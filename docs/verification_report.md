@@ -50,3 +50,19 @@ Backend/unit-тесты и локальный HTTP smoke SQLite проверяю
 В `frontend/tests/e2e/storage.spec.ts` проверка провайдера ограничена конкретной карточкой «Режим хранения» (`article.metric-card`) и проверяет как режим (`SQL` или `S3`), так и название провайдера (`sqlite`, `postgresql`, `s3-compatible`). Никакие значения в UI и логика API не изменялись.
 
 **Приёмка исправления:** запустить `scripts\test_storage.cmd` на Windows; ожидать успешную браузерную проверку на SQLite, затем PostgreSQL и S3. Полный браузерный прогон после изменения **ещё не подтверждён**. Предупреждения pytest о зависимостях не влияют на данный сбой.
+
+## Итоговые результаты на Windows — 17.11.2026
+
+После исправления v1.2.2 получены реальные логи `scripts\test_storage.cmd` во всех трёх профилях:
+
+| Профиль | Python (pytest) | HTTP backend/frontend | React Playwright | Cleanup Vite |
+|---|---|---|---|---|
+| SQLite | 23 PASS, 2 warnings | PASS, `provider=sqlite`, `sha256_valid=true` | 1 PASS | PASS |
+| PostgreSQL | 23 PASS, 2 warnings | PASS, `provider=postgresql`, `sha256_valid=true` | 1 PASS | PASS |
+| S3 / SILO | 23 PASS, 2 warnings | PASS, `provider=s3-compatible`, `sha256_valid=true` | 1 PASS | PASS |
+
+В каждом профиле итоговое сообщение: `Storage test suite PASSED (Python + live HTTP + browser)`. Лог PySide6: `Ran 8 tests ... OK`; пользователь подтвердил обычный запуск desktop как из скрипта, так и из PyCharm. Предупреждение `QFontDatabase: Cannot find font directory` не прервало тесты; `ResourceWarning` указывает на сетевой ресурс в тестовом окружении и должен быть устранён планово.
+
+**Интерпретация:** эти результаты заменяют устаревшие отметки «не подтверждён» в предыдущих подразделах протокола для именно тех тестов, которые затем были успешно выполнены. Они **не** доказывают физическое отключение альтернативного хранилища, работу полных Compose-профилей или успешное выполнение desktop-диагностики с каждым живым провайдером.
+
+Актуальный перечень открытых проверок — [stage1_status.md](stage1_status.md).

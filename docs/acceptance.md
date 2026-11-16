@@ -1,4 +1,13 @@
-# Этап 1 и дополнения 1.1–1.2 — критерии приёмки
+# Этап 1 — критерии приёмки и фактические результаты (17.11.2026)
+
+## Подтверждение реальными логами Windows
+
+- `switch_sqlite.cmd` + `test_storage.cmd`: **23 passed**, живой API `mode=sql`, `provider=sqlite`, `frontend_http=passed`, `sha256_valid=true`, Playwright **1 passed**.
+- `switch_postgres.cmd` + `test_storage.cmd`: **23 passed**, `provider=postgresql`, `frontend_http=passed`, `sha256_valid=true`, Playwright **1 passed**.
+- `switch_s3.cmd` + `test_storage.cmd`: **23 passed**, `provider=s3-compatible`, `frontend_http=passed`, `sha256_valid=true`, Playwright **1 passed**.
+- Для PySide6: `test_frontend_2.cmd` — **8 tests OK**, запуск desktop через `.cmd` и PyCharm успешен. Браузерные тесты относятся **только к React**, GUI-test PySide6 использует тестовый HTTP-сервер.
+
+**Текущий вывод:** основной рабочий контур всех трёх провайдеров принят. Проверки физической автономности при выключенном альтернативном сервисе и полные Compose-профили ещё не подтверждены. Подробнее [stage1_status.md](stage1_status.md).
 
 ## Этап 1. Работа трёх хранилищ
 
@@ -13,7 +22,7 @@
 | 7 | Миграции | SQL-схема создаётся и не повреждается повторным запуском | Alembic, SQL tests |
 | 8 | Авторизация | `/storage/status` без токена отвечает 401 | HTTP smoke и pytest |
 
-Пользовательскими проверками на Windows/PyCharm подтверждалась работоспособность SQLite, SILO и PostgreSQL при старом ручном переключении. После добавления скриптов 1.1 требуется **повторный live-прогон** через новые команды; автоматические тесты с подменой S3-клиента не заменяют реальные Docker-тесты.
+Работа SQLite, PostgreSQL и SILO после переключения скриптами 1.1 подтверждена реальными Windows-логами. Тесты с подменой S3-клиента сами по себе не являются подтверждением работы реального S3-сервера; такой сервер отдельно проверен через SILO.
 
 ## Дополнение 1.1. Управляемое переключение и сквозные тесты
 
@@ -63,3 +72,23 @@
 | A19 | Тип содержимого HTTP-запросов | Регрессионный unit-тест `test_frontend_verify_requests_html_instead_of_json` | Для `/` frontend запрашивается `Accept: text/html`, для API — `Accept: application/json` |
 
 После исправления общий локальный набор составляет **23 Python-теста**. Этот результат не заменяет реального прогона Playwright на Windows.
+
+## Дополнение 1.2.2 и Frontend 2 — закрытие регрессий
+
+| Проверка | Подтверждение | Статус |
+|---|---|---|
+| Исправление двусмысленного Playwright-селектора `sqlite` | 1 успешный браузерный тест в SQLite, PostgreSQL и S3 | PASS |
+| Тест из React вызывает настоящий `POST /storage/self-test` | `frontend_http=passed`, `sha256_valid=true`, Playwright PASS | PASS |
+| Временный Vite останавливается после теста | Сообщение `[Frontend] Temporary Vite stopped` во всех трёх прогонах | PASS |
+| HTTP-клиент и Qt Widgets `frontend_2` | `Ran 8 tests ... OK` | PASS |
+| Запуск отдельного PySide6 из PyCharm | Подтверждение пользователя | PASS |
+| Диагностика из PySide6 при трёх реальных провайдерах | Отдельных отчётов нет | PENDING |
+
+### Незакрытые инфраструктурные проверки
+
+- Выключить PostgreSQL и проверить S3; выключить S3 и проверить SQL (не удалять volumes).
+- Испытать S3 persistence без локальной постоянной копии, после перезапуска процесса.
+- Проверить Docker Compose end-to-end для каждого профиля, помимо запуска Docker-зависимостей через переключатель.
+- Добавить CI workflow; отсутствие CI не означает неработоспособности локальных тестов.
+
+Команды и критерии сведены в [stage1_status.md](stage1_status.md).
