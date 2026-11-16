@@ -71,7 +71,7 @@ services:
       - backend-postgres
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     profiles: [s3-minio]
     command: server /data --console-address ':9001'
     environment:
@@ -82,6 +82,11 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - minio-data:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   backend-s3:
     <<: *api
@@ -96,7 +101,8 @@ services:
       S3_PREFIX: idm/v1
       API_TOKEN: ${API_TOKEN:?Set API_TOKEN}
     depends_on:
-      - minio
+      minio:
+        condition: service_healthy
 
   frontend-s3:
     <<: *ui

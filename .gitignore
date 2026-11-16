@@ -29,3 +29,9 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+# Local storage profile (contains database and S3 passwords)
+config/storage-profiles.local.json
+# Runtime state, logs and test output
+playwright-report/
+frontend/test-results/
+frontend/playwright-report/

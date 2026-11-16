@@ -1,0 +1,22 @@
+{
+  "sqlite": {
+    "database_url": "sqlite:///./data/idm.sqlite3"
+  },
+  "postgres": {
+    "database_url": "postgresql+psycopg://idm:idm-local-password@127.0.0.1:5433/idm",
+    "container": "idm-postgres",
+    "image": "postgres:17-alpine",
+    "volume": "idm-postgres-data"
+  },
+  "s3": {
+    "endpoint_url": "http://127.0.0.1:9000",
+    "bucket": "image-dataset-manager",
+    "region": "us-east-1",
+    "access_key": "idm-local",
+    "secret_key": "local-minio-password-2026",
+    "prefix": "idm/v1",
+    "container": "idm-minio",
+    "image": "pgsty/silo:RELEASE.2026-11-12T00-00-00Z",
+    "volume": "idm-minio-data"
+  }
+}

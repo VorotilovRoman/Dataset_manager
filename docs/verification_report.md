@@ -19,3 +19,34 @@
 Итоговая приёмка по ТЗ требует запуска **трёх реальных профилей** и smoke test в каждом. Не считать имитацию S3 равнозначной проверке MinIO.
 
 Для команд и шагов см. [acceptance.md](acceptance.md).
+
+## Дополнение 1.1 — изменения и границы проверки
+
+В обновлении Python suite: **17 passed** (исходная сборка: 11 passed). Smoke test с настоящим FastAPI + SQLite выполнен отдельно.
+
+Добавлены `scripts/switch_{sqlite,postgres,s3}.cmd`, `scripts/switch_storage.ps1`, сохраняемые локальные профили `config/storage-profiles.local.json`, `scripts/verify_stack.py`, `scripts/test_storage.cmd` и реальный Playwright E2E (`frontend/tests/e2e/storage.spec.ts`). Docker Compose S3 использует `pgsty/silo:RELEASE.2026-11-12T00-00-00Z`.
+
+Backend/unit-тесты и локальный HTTP smoke SQLite проверяются в среде сборки. **Новые** Windows PowerShell/Docker-контейнеры и браузер Playwright необходимо проверить на компьютере пользователя; результат предыдущей ручной диагностики не является доказательством, что новые сценарии переключения уже выполнялись.
+
+## Дополнение 1.2 — автозапуск и очистка frontend для тестов
+
+Исправлен отказ `Frontend is not serving the expected React root` при отсутствии вручную запущенного Vite. `scripts/test_storage.ps1` теперь автоматически запускает временный Vite на свободном порту 5173, ждёт готовности и завершает созданный им процесс по окончании тестов (в том числе при ошибке). При уже работающем frontend этого проекта процесс не затрагивается. При чужом сервисе на 5173 тест выдаёт явную ошибку и не завершает посторонние процессы.
+
+Дополнен `verify_stack.py`: HTML frontend проверяется по названию проекта, React root и скрипту `src/main.tsx`, чтобы не принять страницу другого проекта за успешный frontend. Добавлены 5 unit-проверок распознавания страницы. **Локальные Python-тесты: 22 passed.**
+
+**Граница проверки:** PowerShell 5.1, запуск Node/Vite на Windows и Playwright Chromium в этой среде не выполнялись. Для их приёмки на Windows применяются пункты A12–A17 в [acceptance.md](acceptance.md).
+
+## Дополнение 1.2.1 — исправление HTTP-проверки Vite
+
+Получен Windows-лог: `switch_sqlite.cmd` успешно запустил SQLite backend, **22/22** теста прошли, PowerShell запустил временный Vite и подтвердил `[Frontend] Ready`; последующий Python smoke-test выдавал `Port 5173 does not serve this project's React/Vite page`. Причина: единый HTTP helper в `scripts/verify_stack.py` выставлял `Accept: application/json` для всех запросов, включая HTML-документ. В Vite это может приводить к ответу 404 (HTML fallback зависит от `Accept`).
+
+Исправление: передача `Accept: text/html` при запросе frontend и сохранение `application/json` для API. Добавлен регрессионный тест имитации HTTP-сервера, отдающего HTML только по браузерному Accept. **Python-тесты в среде сборки: 23 passed**. Реальный повторный прогон `test_storage.cmd` и Playwright на Windows после данного исправления пока не подтверждён.
+
+
+## Дополнение 1.2.2 — устранение неоднозначного селектора в Playwright
+
+На Windows подтверждено: `test_storage.cmd` успешно проходит 23 Python-теста, автоматически запускает Vite, проверяет доступность React и диагностирует SQLite через API (`frontend_http=passed`, `sha256_valid=true`). Следующий браузерный тест останавливался на Playwright `strict mode violation`: текст `sqlite` одновременно отображается в карточке режима (`<small>`) и в таблице активной конфигурации (`<code>`). Это **ошибка тестового селектора**, а не хранилища или React.
+
+В `frontend/tests/e2e/storage.spec.ts` проверка провайдера ограничена конкретной карточкой «Режим хранения» (`article.metric-card`) и проверяет как режим (`SQL` или `S3`), так и название провайдера (`sqlite`, `postgresql`, `s3-compatible`). Никакие значения в UI и логика API не изменялись.
+
+**Приёмка исправления:** запустить `scripts\test_storage.cmd` на Windows; ожидать успешную браузерную проверку на SQLite, затем PostgreSQL и S3. Полный браузерный прогон после изменения **ещё не подтверждён**. Предупреждения pytest о зависимостях не влияют на данный сбой.

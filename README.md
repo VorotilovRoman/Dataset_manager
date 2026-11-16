@@ -1,4 +1,4 @@
-# Image Dataset Manager — этап 1
+# Image Dataset Manager — этап 1 (дополнение 1.2.1)
 
 Рабочий **единый проект для PyCharm** с backend (Python/FastAPI), frontend (React/TypeScript) и двумя независимыми режимами постоянного хранения — SQL и S3. Соответствует **этапу 1 «Каркас и два backend»** ТЗ v1.0. Модули этапов 2–6 пока не реализованы; их каталоги созданы заранее.
 
@@ -36,47 +36,49 @@
 
 > В PyCharm Professional доступны настройки React/TypeScript/npm. В Community Edition редактирование TypeScript может быть ограничено, но проект запускается из встроенного терминала.
 
-## Docker — три полностью независимых профиля
+## Быстрое переключение хранилищ (Windows/PyCharm) — дополнение этапа 1.1
 
-Из **корня проекта** запускать только один профиль за раз. Профили имеют одинаковые порты 8000 и 5173.
+Один проект, один `.env`, три запускаемые команды — **никакого ручного редактирования `.env` при каждом переключении**:
 
-**SQLite (не требует S3 и PostgreSQL):**
+```powershell
+scripts\switch_sqlite.cmd
+scripts\switch_postgres.cmd
+scripts\switch_s3.cmd
+```
+
+Скрипты автоматически выбирают профиль, запускают/используют контейнер PostgreSQL (порт **5433**) или SILO (S3 API **9000**, консоль **9001**), при необходимости запускают управляемый backend на 8000 и проверяют активный `provider` через API.
+
+**Перед переключением** остановите backend, который вы запустили вручную из PyCharm (`Ctrl+C`). Переключатель откажется изменять настройки при занятом неизвестным процессом порту 8000. Backend, ранее запущенный самим переключателем, он перезапускает автоматически. Frontend можно запустить вручную через `scripts\start_frontend.cmd`, но для тестов это больше не требуется.
+
+При первом использовании создаётся приватный `config/storage-profiles.local.json` на основе образца и текущего `.env`. **Один раз проверьте** там параметры уже созданных PostgreSQL/SILO контейнеров. Данные и `API_TOKEN` не стираются. Новый образ S3 — **`pgsty/silo:RELEASE.2026-11-12T00-00-00Z`**, вместо недоступного `minio/minio:latest`.
+
+После первоначальной установки Playwright/Chromium проверка одной командой:
+
+```powershell
+scripts\test_storage.cmd
+```
+
+Она выполняет `pytest`, автоматически запускает **временный Vite**, если frontend ещё не запущен, затем проверяет HTTP **реального** backend и браузерный Playwright-тест с нажатием кнопки в React, настоящим HTTP `POST` и проверкой SHA-256. Если frontend на `5173` уже запущен и принадлежит этому проекту, тест использует его и **не завершает**. Свой временный Vite тест останавливает независимо от результата. Если порт занят другим сервисом — сообщает об ошибке, не отключая чужой процесс.
+
+Backend после `switch_*.cmd` должен работать на `8000`; тестовый сценарий сам backend не переключает и не запускает. Для проверки без браузера: `scripts\test_storage.cmd -SkipBrowser` (HTTP frontend и API всё равно проверяются; Playwright пропускается, поэтому полного E2E PASS нет). Перед первым полноценным запуском установите Chromium: `cd frontend; npx playwright install chromium; cd ..`. Журнал временного Vite — `data/runtime/test-frontend.*.log`. В тестовую процедуру **не входят** автоматический `npm install` и изменение `.env`.
+
+**Исправление 1.2.1:** в HTTP smoke-test исправлен заголовок для загрузки HTML с Vite. Раньше `verify_stack.py` отправлял `Accept: application/json` даже для `/` frontend, и Vite мог ответить не HTML-страницей. Теперь frontend запрашивается с `Accept: text/html`, API по-прежнему проверяется с `application/json`. Если ранее после сообщения `[Frontend] Ready` появлялось `Port 5173 does not serve this project's React/Vite page`, установите обновление и повторите `scripts\test_storage.cmd`. Автозапуск и очистка временного Vite не изменились.
+
+Подробные процедуры переключения, примеры ошибок, настройка разовых паролей и приёмка: **[docs/storage_switching.md](docs/storage_switching.md)** и **[docs/acceptance.md](docs/acceptance.md)**.
+
+## Docker Compose (опционально, приложение целиком в Docker)
+
+Три независимых профиля остаются доступными. При обычной разработке в PyCharm лучше использовать переключатели выше и запускать backend/frontend локально. Не включайте одновременно контейнеры API из Compose и локальный backend на одном порту 8000.
 
 ```shell
 docker compose --env-file infra/env.examples/sqlite.env -f infra/compose.yml --profile sql-sqlite up --build
-```
-
-**PostgreSQL (не требует S3):**
-
-```shell
 docker compose --env-file infra/env.examples/postgres.env -f infra/compose.yml --profile sql-postgres up --build
-```
-
-**MinIO/S3 (не требует SQL):**
-
-```shell
 docker compose --env-file infra/env.examples/minio.env -f infra/compose.yml --profile s3-minio up --build
 ```
 
-Frontend: http://localhost:5173 · API: http://localhost:8000/docs · MinIO console (S3-профиль): http://localhost:9001.
+В S3-профиле Compose также используется SILO. Для остановки используйте `docker compose ... down` **без** флага `-v` (он уничтожает persistent volumes).
 
-Для остановки: `docker compose --env-file <использованный-файл> -f infra/compose.yml --profile <профиль> down`. **Не используйте `down -v`**, если хотите сохранить данные.
-
-## Переключение SQL / S3 без Docker
-
-Для S3-режима запустите MinIO, затем укажите в корневом `.env`:
-
-```dotenv
-STORAGE_MODE=s3
-S3_ENDPOINT_URL=http://127.0.0.1:9000
-S3_ACCESS_KEY=idm-local
-S3_SECRET_KEY=change-this-s3-password
-S3_BUCKET=image-dataset-manager
-```
-
-Перезапустите backend. При S3-режиме `DATABASE_URL` игнорируется, SQL-движок **не создаётся**. Для PostgreSQL укажите `STORAGE_MODE=sql` и `DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/idm`.
-
-**Важно:** смена режима на заполненном приложении **не переносит данные**. Инструмент экспорта/импорта и безопасной миграции — **этап 6**, сейчас разрабатывается инфраструктура и тестовая запись. Не переключайте реальные данные вручную.
+**Важно:** переключение не мигрирует данные из одного хранилища в другое — инструмент переноса предусмотрен на этапе 6.
 
 ## Тесты и диагностика
 
