@@ -1,0 +1,97 @@
+"""ASGI application entrypoint. No SQL or S3 client is created at import time."""
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.v1.system import router as system_router
+from app.core.config import Settings, get_settings
+from app.core.logging import configure_logging
+from app.storage.factory import make_storage_backend
+
+logger = logging.getLogger("idm.http")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    current = settings if settings is not None else get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        configure_logging(current.app_log_level)
+        backend = make_storage_backend(current)
+        backend.initialize()
+        app.state.storage = backend
+        logger.info("Storage initialized: mode=%s", current.storage_mode)
+        try:
+            yield
+        finally:
+            backend.close()
+
+    api = FastAPI(title=current.app_name, version="0.1.0", lifespan=lifespan)
+    api.state.settings = current
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=current.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    )
+
+    @api.middleware("http")
+    async def request_context(request: Request, call_next):
+        request_id = str(uuid.uuid4())
+        request.state.request_id = request_id
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("Unhandled request exception", extra={"request_id": request_id})
+            raise
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+        response.headers["X-Request-ID"] = request_id
+        logger.info("HTTP request", extra={
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": elapsed_ms,
+        })
+        return response
+
+    @api.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        message = exc.detail if isinstance(exc.detail, str) else "HTTP error"
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": {"code": f"HTTP_{exc.status_code}", "message": message, "details": {}},
+                     "request_id": getattr(request.state, "request_id", "")},
+            headers=exc.headers,
+        )
+
+    @api.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        return JSONResponse(
+            status_code=422,
+            content={"error": {"code": "VALIDATION_ERROR", "message": "Invalid request", "details": {"errors": exc.errors()}},
+                     "request_id": getattr(request.state, "request_id", "")},
+        )
+
+    @api.exception_handler(Exception)
+    async def unhandled_error(request: Request, exc: Exception):
+        logger.exception("Unhandled API error", extra={"request_id": getattr(request.state, "request_id", "")})
+        return JSONResponse(
+            status_code=500,
+            content={"error": {"code": "INTERNAL_ERROR", "message": "Internal server error", "details": {}},
+                     "request_id": getattr(request.state, "request_id", "")},
+        )
+
+    api.include_router(system_router, prefix="/api/v1")
+    return api
+
+
+app = create_app()

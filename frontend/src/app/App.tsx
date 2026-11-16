@@ -1,0 +1,72 @@
+import { useState, type FormEvent } from 'react'
+import { Activity, Boxes, ChevronDown, Database, FolderKanban, Images, Layers3, LogOut, Menu, Settings2, ShieldCheck, Tag, Workflow } from 'lucide-react'
+import StoragePanel from '../features/storage-status/StoragePanel'
+
+type View = 'overview' | 'storage'
+
+const futureModules = [
+  { icon: FolderKanban, title: 'Проекты', stage: 'Этап 2' },
+  { icon: Images, title: 'Галерея', stage: 'Этап 3' },
+  { icon: Tag, title: 'Аннотации', stage: 'Этап 4' },
+  { icon: Layers3, title: 'Датасеты', stage: 'Этап 5' },
+  { icon: Workflow, title: 'Экспорт', stage: 'Этап 6' },
+]
+
+export default function App() {
+  const [view, setView] = useState<View>('overview')
+  const [inputToken, setInputToken] = useState('')
+  const [token, setToken] = useState('')
+  const [showConnect, setShowConnect] = useState(true)
+  const [mobileNav, setMobileNav] = useState(false)
+
+  function connect(event: FormEvent) {
+    event.preventDefault()
+    setToken(inputToken.trim())
+    setInputToken('')
+    setShowConnect(false)
+    setView('storage')
+  }
+
+  function disconnect() { setToken(''); setView('overview'); setShowConnect(true) }
+
+  return (
+    <div className="layout">
+      <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
+        <div className="branding"><div className="brand-mark"><Boxes size={24}/></div><div className="brand-label"><strong>Dataset Manager</strong><small>Image data workspace</small></div></div>
+        <div className="nav-title">РАБОЧАЯ ОБЛАСТЬ</div>
+        <nav aria-label="Главная навигация">
+          <button className={`nav-link ${view === 'overview' ? 'active' : ''}`} onClick={() => {setView('overview'); setMobileNav(false)}}><Boxes size={18}/> Обзор</button>
+          {futureModules.map(({ icon: Icon, title, stage }) => <div className="nav-link unavailable" key={title} title={`Будет доступно: ${stage}`}><Icon size={18}/><span>{title}</span><small>{stage}</small></div>)}
+          <div className="nav-title nav-title-second">СИСТЕМА</div>
+          <button className={`nav-link ${view === 'storage' ? 'active' : ''}`} onClick={() => {setView('storage'); setMobileNav(false)}}><Database size={18}/> Хранилище</button>
+          <div className="nav-link unavailable" title="Следующие этапы"><Settings2 size={18}/> Настройки <small>Позже</small></div>
+        </nav>
+        <div className="sidebar-footer"><div className="footer-icon"><ShieldCheck size={16}/></div><span>Этап 1 · Каркас системы</span><strong>v0.1</strong></div>
+      </aside>
+      <main className="main-area">
+        <header className="topbar">
+          <button className="mobile-menu icon-button" onClick={() => setMobileNav(!mobileNav)} aria-label="Открыть меню"><Menu size={20}/></button>
+          <div className="breadcrumb"><span>Рабочая область</span><span className="slash">/</span><b>{view === 'overview' ? 'Обзор' : 'Хранилище'}</b></div>
+          <div className="top-actions"><div className="environment"><span className="env-dot"/> Локальная среда</div>
+            {token && <button className="button subtle" onClick={disconnect}><LogOut size={16}/> Отключиться</button>}
+            {!token && <button className="button primary small" onClick={() => setShowConnect(true)}><ShieldCheck size={16}/> Подключиться</button>}
+          </div>
+        </header>
+        <div className="content">
+          {view === 'overview' ? <>
+            <div className="page-heading"><div className="eyebrow">IMAGE DATASET MANAGER</div><h1>Обзор системы</h1><p>Единая среда для хранения, каталогизации и подготовки датасетов изображений.</p></div>
+            <section className="welcome-card"><div className="welcome-icon"><Boxes size={28}/></div><div><div className="eyebrow">ТЕКУЩИЙ ЭТАП РАЗРАБОТКИ</div><h2>Основа приложения готова к подключению</h2><p>Backend на FastAPI и frontend на React работают в одном проекте. Для SQL и S3 предусмотрены независимые адаптеры. Проверьте работу своего хранилища.</p><button className="button primary" onClick={() => setView('storage')}>Открыть диагностику <ChevronDown size={16} className="rotated"/></button></div></section>
+            <div className="section-heading modules-heading"><div><h2>Модули приложения</h2><p>Структура подготовлена заранее. Модули будут подключаться по этапам ТЗ.</p></div></div>
+            <div className="modules-grid">{futureModules.map(({ icon: Icon, title, stage }) => <div className="module-card" key={title}><span className="module-icon"><Icon size={20}/></span><b>{title}</b><small>{stage}</small></div>)}</div>
+            <section className="footer-note"><Activity size={18}/> Страница диагностики доступна уже на первом этапе. Бизнес-функции каталога будут подключены на следующих этапах.</section>
+          </> : <><div className="page-heading"><div className="eyebrow">ИНФРАСТРУКТУРА</div><h1>Диагностика хранилища</h1><p>Доступность, состояние схемы и базовая проверка сохранения данных.</p></div><StoragePanel token={token}/></>}
+        </div>
+      </main>
+      {showConnect && !token && <div className="dialog-backdrop"><form className="connect-dialog" onSubmit={connect}>
+        <div className="dialog-icon"><ShieldCheck size={23}/></div><h2>Подключение к API</h2><p>Введите значение <code>API_TOKEN</code> из файла <code>.env</code>. Токен хранится только в памяти текущей страницы.</p>
+        <label htmlFor="api-token">API Token</label><input type="password" id="api-token" value={inputToken} autoFocus placeholder="Введите токен" autoComplete="off" onChange={e => setInputToken(e.target.value)} required minLength={12}/>
+        <div className="dialog-actions"><button type="button" className="button subtle" onClick={() => setShowConnect(false)}>Позже</button><button type="submit" className="button primary" disabled={inputToken.trim().length < 12}>Подключиться</button></div>
+      </form></div>}
+    </div>
+  )
+}

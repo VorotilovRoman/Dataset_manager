@@ -1,0 +1,23 @@
+# Два режима хранения — требования и состояние
+
+## SQL
+
+- `STORAGE_MODE=sql` и `DATABASE_URL=sqlite:///...` или `postgresql+psycopg://...`.
+- SQLAlchemy 2.x; Alembic `0001_initial` при старте (`AUTO_MIGRATE=true`).
+- 16 бизнес-таблиц (`domains`, `projects`, `assets`, `asset_blobs`, `asset_previews`, `project_assets`, `classes`, `annotation_sets`, `annotation_revisions`, `image_labels`, `object_annotations`, `datasets`, `dataset_versions`, `dataset_items`, `jobs`, `audit_events`) и 2 технические проверочные таблицы. Версия Alembic хранится в `schema_migrations`.
+- Файлы в `asset_blobs.data` и `asset_previews.data` (LargeBinary/BLOB/BYTEA), никогда не во временном каталоге как постоянный источник.
+- Статус provider = `sqlite` или `postgresql`.
+
+## S3
+
+- `STORAGE_MODE=s3` и S3_*; SQL не нужен, `DATABASE_URL` игнорируется.
+- Schema marker: `<prefix>/system/schema.json`. В дальнейшем `records/<entity_type>/<uuid>.json`, `blobs/sha256/ab/<sha256>` и `previews/<asset_uuid>/thumb.webp`.
+- Для текущей проверки: временные `system/probes/<uuid>.json/.bin`, которые удаляются после чтения.
+- S3 не поддерживает кросс-объектные ACID-транзакции, поэтому на следующих этапах — порядок записей, неизменяемые ревизии, обнаружение сиротских объектов и один writer.
+- Не допускать распределённой конкурентной записи до реализации/проверки соответствующего протокола.
+
+## Обновления и перенос
+
+- Схема SQL эволюционирует через новые ревизии Alembic. Не редактируйте старую миграцию при обновлениях.
+- Миграция данных SQL↔S3 и SQLite↔PG **не реализована на этапе 1**, запланирована на этапе 6. Простая смена `DATABASE_URL` или `STORAGE_MODE` не переносит данные.
+- Примерные параметры облачного S3 не подтверждены на конкретном поставщике: проверка сейчас ориентирована на MinIO и тестовый SDK.

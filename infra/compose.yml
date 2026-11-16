@@ -1,0 +1,112 @@
+# Start ONE profile at a time:
+# docker compose --env-file infra/env.examples/sqlite.env -f infra/compose.yml --profile sql-sqlite up --build
+# docker compose --env-file infra/env.examples/postgres.env -f infra/compose.yml --profile sql-postgres up --build
+# docker compose --env-file infra/env.examples/minio.env -f infra/compose.yml --profile s3-minio up --build
+x-api: &api
+  build:
+    context: ../backend
+  ports:
+    - "127.0.0.1:8000:8000"
+  restart: unless-stopped
+x-ui: &ui
+  build:
+    context: ../frontend
+  ports:
+    - "127.0.0.1:5173:5173"
+  restart: unless-stopped
+
+services:
+  backend-sqlite:
+    <<: *api
+    profiles: [sql-sqlite]
+    environment:
+      STORAGE_MODE: sql
+      DATABASE_URL: sqlite:////data/idm.sqlite3
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN in env file}
+      AUTO_MIGRATE: "true"
+      APP_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    volumes:
+      - sqlite-data:/data
+
+  frontend-sqlite:
+    <<: *ui
+    profiles: [sql-sqlite]
+    environment:
+      VITE_API_TARGET: http://backend-sqlite:8000
+    depends_on:
+      - backend-sqlite
+
+  postgres:
+    image: postgres:17-alpine
+    profiles: [sql-postgres]
+    environment:
+      POSTGRES_USER: idm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: idm
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U idm -d idm"]
+      interval: 5s
+      retries: 15
+
+  backend-postgres:
+    <<: *api
+    profiles: [sql-postgres]
+    environment:
+      STORAGE_MODE: sql
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN}
+      AUTO_MIGRATE: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend-postgres:
+    <<: *ui
+    profiles: [sql-postgres]
+    environment:
+      VITE_API_TARGET: http://backend-postgres:8000
+    depends_on:
+      - backend-postgres
+
+  minio:
+    image: minio/minio:latest
+    profiles: [s3-minio]
+    command: server /data --console-address ':9001'
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/data
+
+  backend-s3:
+    <<: *api
+    profiles: [s3-minio]
+    environment:
+      STORAGE_MODE: s3
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: image-dataset-manager
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+      S3_PREFIX: idm/v1
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN}
+    depends_on:
+      - minio
+
+  frontend-s3:
+    <<: *ui
+    profiles: [s3-minio]
+    environment:
+      VITE_API_TARGET: http://backend-s3:8000
+    depends_on:
+      - backend-s3
+
+volumes:
+  sqlite-data:
+  postgres-data:
+  minio-data:
