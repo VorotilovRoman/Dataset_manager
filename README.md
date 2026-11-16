@@ -1,4 +1,4 @@
-# Image Dataset Manager — этап 1 (дополнение 1.2.1)
+# Image Dataset Manager — этап 1 (React + дополнительный PySide6-клиент)
 
 Рабочий **единый проект для PyCharm** с backend (Python/FastAPI), frontend (React/TypeScript) и двумя независимыми режимами постоянного хранения — SQL и S3. Соответствует **этапу 1 «Каркас и два backend»** ТЗ v1.0. Модули этапов 2–6 пока не реализованы; их каталоги созданы заранее.
 
@@ -9,6 +9,7 @@
 - **S3-режим**: MinIO или совместимый S3, **без SQL**. Инициализация bucket и `idm/v1/system/schema.json`; все постоянные данные — объекты bucket.
 - Защищённый API-токен, структурированный журнал с `request_id`, CORS.
 - React-страницы «Обзор» и «Хранилище» с диагностикой; заглушки будущих разделов.
+- Независимый `frontend_2/` на PySide6 (Qt Widgets): тот же REST API, диагностика без браузера.
 - CLI проверка записи, чтения и удаления JSON + бинарного объекта; Python tests.
 
 ## Открыть проект в PyCharm (Windows)
@@ -65,6 +66,18 @@ Backend после `switch_*.cmd` должен работать на `8000`; т�
 **Исправление 1.2.1:** в HTTP smoke-test исправлен заголовок для загрузки HTML с Vite. Раньше `verify_stack.py` отправлял `Accept: application/json` даже для `/` frontend, и Vite мог ответить не HTML-страницей. Теперь frontend запрашивается с `Accept: text/html`, API по-прежнему проверяется с `application/json`. Если ранее после сообщения `[Frontend] Ready` появлялось `Port 5173 does not serve this project's React/Vite page`, установите обновление и повторите `scripts\test_storage.cmd`. Автозапуск и очистка временного Vite не изменились.
 
 Подробные процедуры переключения, примеры ошибок, настройка разовых паролей и приёмка: **[docs/storage_switching.md](docs/storage_switching.md)** и **[docs/acceptance.md](docs/acceptance.md)**.
+
+## Дополнительный независимый desktop frontend — PySide6
+
+Помимо **основного React (`frontend/`)**, теперь предусмотрен **второй клиент на Python/PySide6 (`frontend_2/`)**. Он работает как обычное окно Windows и обращается к тому же FastAPI через REST API; не использует прямой доступ к SQL или S3. React и PySide6 можно запускать одновременно.
+
+```powershell
+.\scripts\setup_frontend_2.cmd   # один раз установить PySide6 в .venv
+.\scripts\start_frontend_2.cmd   # открыть настольный интерфейс
+.\scripts\test_frontend_2.cmd    # тесты HTTP + PySide6 GUI
+```
+
+Backend предварительно выбирается и запускается `switch_sqlite.cmd` / `switch_postgres.cmd` / `switch_s3.cmd`. Для подключения в диалоге PySide6 можно ввести токен или явно загрузить его из корневого `.env`. Секрет не сохраняется клиентом. Подробнее: **[docs/frontend_2.md](docs/frontend_2.md)**. Существующий `test_storage.cmd` остаётся отдельной проверкой React.
 
 ## Docker Compose (опционально, приложение целиком в Docker)
 

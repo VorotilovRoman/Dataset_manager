@@ -1,0 +1,236 @@
+"""Desktop shell: navigation, auth session, asynchronous HTTP requests."""
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from PySide6.QtCore import QThread, Signal, QTimer
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+                               QMessageBox, QPushButton, QStackedWidget, QVBoxLayout,
+                               QWidget)
+
+from frontend_2.app.api.client import ApiClient, ApiError
+from frontend_2.app.config import DEFAULT_API_URL
+from frontend_2.app.ui.connection_dialog import ConnectionDialog
+from frontend_2.app.ui.overview_page import OverviewPage
+from frontend_2.app.ui.storage_page import StoragePage
+
+
+class ApiThread(QThread):
+    success = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, operation: Callable[[], dict[str, Any]], parent=None):
+        super().__init__(parent)
+        self.operation = operation
+
+    def run(self) -> None:
+        try:
+            self.success.emit(self.operation())
+        except ApiError as exc:
+            self.failed.emit(str(exc))
+        except Exception:
+            self.failed.emit("Неожиданная ошибка при запросе API")
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, show_connect_dialog: bool = True):
+        super().__init__()
+        self.setWindowTitle("Image Dataset Manager · PySide6")
+        self.resize(1120, 760)
+        self.setMinimumSize(780, 540)
+        self._client: ApiClient | None = None
+        self._api_url = DEFAULT_API_URL
+        self._session = 0
+        self._threads: set[ApiThread] = set()
+        self._request_in_progress = False
+        self._build_ui()
+        if show_connect_dialog:
+            QTimer.singleShot(100, self.open_connection_dialog)
+
+    def _build_ui(self) -> None:
+        root = QWidget()
+        self.setCentralWidget(root)
+        row = QHBoxLayout(root)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(238)
+        side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(14, 23, 14, 18)
+        side_layout.setSpacing(9)
+        brand = QLabel("▣  Dataset Manager")
+        brand.setObjectName("brand")
+        side_layout.addWidget(brand)
+        side_layout.addSpacing(25)
+        subtitle = QLabel("РАБОЧАЯ ОБЛАСТЬ")
+        subtitle.setObjectName("eyebrow")
+        side_layout.addWidget(subtitle)
+        self.overview_nav = QPushButton("Обзор")
+        self.storage_nav = QPushButton("Хранилище")
+        for btn, index in ((self.overview_nav, 0), (self.storage_nav, 1)):
+            btn.setObjectName("nav")
+            btn.setCheckable(True)
+            btn.clicked.connect(lambda _, i=index: self._show_page(i))
+            side_layout.addWidget(btn)
+        side_layout.addSpacing(10)
+        side_layout.addWidget(QLabel("СЛЕДУЮЩИЕ ЭТАПЫ"))
+        for name in ("Проекты", "Галерея", "Аннотации", "Датасеты", "Экспорт"):
+            disabled = QPushButton(f"{name}   ·   позже")
+            disabled.setObjectName("nav")
+            disabled.setEnabled(False)
+            side_layout.addWidget(disabled)
+        side_layout.addStretch(1)
+        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 1 · API v1")
+        footer.setObjectName("muted")
+        side_layout.addWidget(footer)
+        row.addWidget(sidebar)
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setSpacing(0)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        topbar = QFrame()
+        topbar.setObjectName("topbar")
+        bar_layout = QHBoxLayout(topbar)
+        bar_layout.setContentsMargins(28, 15, 28, 15)
+        self.breadcrumb = QLabel("Рабочая область / Обзор")
+        bar_layout.addWidget(self.breadcrumb)
+        bar_layout.addStretch(1)
+        self.connection_state = QLabel("Не подключено")
+        self.connection_state.setObjectName("muted")
+        bar_layout.addWidget(self.connection_state)
+        self.connection_btn = QPushButton("Подключиться")
+        self.connection_btn.setObjectName("primary")
+        self.connection_btn.clicked.connect(self._toggle_connection)
+        bar_layout.addWidget(self.connection_btn)
+        content_layout.addWidget(topbar)
+
+        self.stack = QStackedWidget()
+        self.overview = OverviewPage()
+        self.storage = StoragePage()
+        self.stack.addWidget(self.overview)
+        self.stack.addWidget(self.storage)
+        self.overview.open_storage.connect(lambda: self._show_page(1))
+        self.storage.refresh_requested.connect(self.refresh_status)
+        self.storage.test_requested.connect(self.run_self_test)
+        content_layout.addWidget(self.stack)
+        row.addWidget(content, 1)
+        self._show_page(0)
+
+    def _show_page(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        self.overview_nav.setChecked(index == 0)
+        self.storage_nav.setChecked(index == 1)
+        self.breadcrumb.setText("Рабочая область / " + ("Обзор" if index == 0 else "Хранилище"))
+
+    def _toggle_connection(self) -> None:
+        if self._client:
+            self.disconnect_api()
+        else:
+            self.open_connection_dialog()
+
+    def open_connection_dialog(self) -> None:
+        if self._client:
+            return
+        dialog = ConnectionDialog(self._api_url, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        url, token = dialog.credentials()
+        try:
+            client = ApiClient(url, token)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Подключение", str(exc))
+            return
+        self._session += 1
+        self._client = client
+        self._api_url = client.base_url
+        self.connection_state.setText("Подключение…")
+        self.connection_btn.setEnabled(False)
+        self._show_page(1)
+        self.refresh_status(initial=True)
+
+    def disconnect_api(self) -> None:
+        self._session += 1
+        self._client = None
+        self._request_in_progress = False
+        self.connection_state.setText("Не подключено")
+        self.connection_btn.setEnabled(True)
+        self.connection_btn.setText("Подключиться")
+        self.storage.reset()
+
+    def _start_request(self, operation: Callable[[], dict[str, Any]],
+                       on_success: Callable[[dict[str, Any]], None],
+                       on_failure: Callable[[str], None]) -> None:
+        session = self._session
+        thread = ApiThread(operation, self)
+        self._threads.add(thread)
+        thread.success.connect(lambda data: on_success(data) if session == self._session else None)
+        thread.failed.connect(lambda msg: on_failure(msg) if session == self._session else None)
+        thread.finished.connect(lambda: self._threads.discard(thread))
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
+
+    def refresh_status(self, initial: bool = False) -> None:
+        if self._client is None or self._request_in_progress:
+            return
+        self._request_in_progress = True
+        client = self._client
+        self.storage.set_busy(refreshing=True, testing=False)
+
+        def succeeded(data: dict[str, Any]) -> None:
+            self._request_in_progress = False
+            self.storage.render_status(data)
+            self.storage.set_busy(False, False)
+            self.connection_state.setText(f"{data['provider']} · {data['state']}")
+            self.connection_btn.setEnabled(True)
+            self.connection_btn.setText("Отключиться")
+            self.connection_btn.setObjectName("disconnect")
+            self.connection_btn.style().unpolish(self.connection_btn)
+            self.connection_btn.style().polish(self.connection_btn)
+
+        def failed(message: str) -> None:
+            self._request_in_progress = False
+            self.storage.show_error(message)
+            self.storage.set_busy(False, False, connected=not initial)
+            self.connection_btn.setEnabled(True)
+            if initial:
+                self.disconnect_api()
+                self.storage.show_error(message)
+                self.connection_state.setText("Ошибка подключения")
+            else:
+                self.connection_state.setText("Сервер недоступен")
+
+        self._start_request(client.storage_status, succeeded, failed)
+
+    def run_self_test(self) -> None:
+        if self._client is None or self._request_in_progress:
+            return
+        self._request_in_progress = True
+        client = self._client
+        self.storage.result_label.clear()
+        self.storage.error_label.clear()
+        self.storage.set_busy(refreshing=False, testing=True)
+
+        def succeeded(data: dict[str, Any]) -> None:
+            self._request_in_progress = False
+            self.storage.render_test(data)
+            self.storage.set_busy(False, False)
+            # Refresh status after completion (without altering or switching the backend).
+            self.refresh_status()
+
+        def failed(message: str) -> None:
+            self._request_in_progress = False
+            self.storage.show_error(message)
+            self.storage.set_busy(False, False)
+
+        self._start_request(client.storage_self_test, succeeded, failed)
+
+    def closeEvent(self, event) -> None:
+        # QThread objects cannot be destroyed while their native thread is running.
+        # Requests have a 10s timeout; wait only when the user closes the window.
+        self._session += 1
+        for thread in tuple(self._threads):
+            if thread.isRunning():
+                thread.wait(11000)
+        super().closeEvent(event)

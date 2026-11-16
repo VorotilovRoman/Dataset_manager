@@ -1,7 +1,9 @@
 # Архитектура и размещение модулей
 
 ```text
-frontend (React/TS) ── REST /api/v1 ──> FastAPI routers
+frontend (React/TS) ───┐
+                       ├── REST /api/v1 ──> FastAPI routers
+frontend_2 (PySide6) ──┘
                                              │
                                       application services
                                              │
@@ -27,7 +29,11 @@ frontend (React/TS) ── REST /api/v1 ──> FastAPI routers
 - `imaging`: чтение изображений / метаданные / миниатюры (этап 2).
 - `exports`: YOLO export (этап 6).
 - `jobs`: очередь задач (этап 6).
-- `frontend/src/features`: самостоятельные UI-модули.
+- `frontend/src/features`: модули основного веб-интерфейса React/TypeScript.
+- `frontend_2/app/api`: самостоятельный Python HTTP-клиент для `/api/v1`, без импорта backend.
+- `frontend_2/app/ui`: нативные Qt Widgets, QThread для фоновых HTTP-запросов.
+
+Общими для двух frontend остаются только **FastAPI + OpenAPI-контракт**. Клиенты не обращаются к SQL/S3 напрямую и не используют общий UI-код. Настольный frontend запускается независимо от браузера и Vite, см. [frontend_2.md](frontend_2.md).
 
 ## Правила следующего этапа
 

@@ -1,0 +1,2 @@
+# Python 3.11+; installed separately from backend requirements.
+PySide6>=6.8,<7
