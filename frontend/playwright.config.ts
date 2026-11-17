@@ -6,7 +6,7 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: process.env.IDM_E2E_BASE_URL || 'http://127.0.0.1:5173',
     browserName: 'chromium',
     headless: true,
     trace: 'retain-on-failure',

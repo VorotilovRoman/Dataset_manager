@@ -1,0 +1,364 @@
+# Проверка работоспособности Image Dataset Manager — подробное руководство
+
+**Редакция:** 17.11.2026 · **Область:** этап 1, Windows/PyCharm + Docker Compose + GitHub Actions.
+
+Это документ для выполнения и интерпретации тестов. Для установки с нуля сначала прочитайте [first_run_windows.md](first_run_windows.md). Все команды ниже запускаются **из корня проекта**, в котором присутствует `.venv\Scripts\python.exe`.
+
+## 1. Какие проверки существуют и что именно они доказывают
+
+| Команда | Проверяет | Использует живой backend | Проверяет браузер/окно | Меняет рабочие данные |
+|---|---|---|---|---|
+| `fix_portability.cmd` | Относительные пути и общие Run-конфигурации | Нет | Нет | Может исправить `.run` с резервной копией |
+| `test_backend.cmd` | Python unit, API, контракты адаптеров | Нет (тестовый API) | Нет | Нет пользовательских данных |
+| `test_frontend_2.cmd` | HTTP-клиент и Qt GUI на тестовом сервере | Нет | Да, Qt offscreen | Нет |
+| `test_storage.cmd` | Выбранный реальный backend, API, реальный React/Vite/Playwright | **Да** | Да, Chromium | Создаёт и очищает временные объекты в активном хранилище |
+| `test_stage1_matrix.cmd` | 3 независимые Compose-конфигурации, API, React, PySide6, S3 persistence | **Да, в изолированных контейнерах** | React/Chromium + Qt offscreen | **Только временные тестовые Compose-ресурсы** |
+| GitHub Actions `stage1.yml` | Unit/build + по одному независимому профилю на CI-runner | Да, для матрицы | Да | Только временная CI-среда |
+
+**Ключевая разница:** `test_frontend_2.cmd` использует тестовый HTTP-сервер и **не** доказывает работу PySide6 с PostgreSQL/S3. Именно `test_stage1_matrix.cmd` вызывает `verify_desktop_gui.py` с живым FastAPI для каждого провайдера.
+
+## 2. Простейшие проверки без Docker и живого backend
+
+### 2.1 Переносимость
+
+```powershell
+.\scripts\fix_portability.cmd
+```
+
+Ожидаемые сообщения:
+
+```text
+[Run configs] Already portable; no changes needed.
+[PORTABILITY PASS] Shared PyCharm configs and launch scripts have no developer-specific paths.
+```
+
+Если найдены дубликаты, вместо `Already portable` появятся сообщения о сохранении резервных копий и восстановлении XML; итоговый `PORTABILITY PASS` должен сохраниться. Эта проверка **не ищет абсолютные пути во всех ваших локальных пользовательских файлах** — только в общих конфигурациях/запускателях проекта.
+
+### 2.2 Backend
+
+```powershell
+.\scripts\test_backend.cmd
+```
+
+Проверяется выбор адаптера, SQL/S3-контракты, API, параметры окружения и инварианты сценариев. Количество тестов зависит от версии; ориентир для текущего набора — **38 Python-тестов** после последнего исправления переносимости, но критерием PASS является **0 failures/errors**, а не строго заданная цифра.
+
+Также можно запустить напрямую через **локальный** Python:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest backend/tests -q
+```
+
+Пример результата:
+
+```text
+...................................... [100%]
+38 passed, 2 warnings in ...s
+```
+
+`PytestRemovedIn10Warning` и `StarletteDeprecationWarning` ранее наблюдались в установленном окружении. Если тесты завершаются с кодом `0`, это не блокирующие предупреждения; зависимости позже нужно обновить отдельно. `failed`/`error`/ненулевой код — FAIL.
+
+### 2.3 PySide6 на тестовом HTTP-сервере
+
+```powershell
+.\scripts\test_frontend_2.cmd
+```
+
+Пример ранее полученного результата:
+
+```text
+Ran 8 tests in ...s
+OK
+PySide6 frontend tests PASSED.
+```
+
+Сценарий запускает GUI **в offscreen-режиме**: окно не обязано появиться на экране. Отдельно он выполняет `--smoke-ui`. Проверяются запросы, ошибки подключения, Bearer-авторизация и кнопка диагностики с тестовым сервером.
+
+Для **видимого окна** используйте `start_frontend_2.cmd` при запущенном backend. Для проверки PySide6 на каждом реальном хранилище используйте полную матрицу (§4).
+
+## 3. Проверка текущего активного хранилища и React
+
+Требования: завершена установка, есть Node/Vite и Chromium Playwright. Если проверяете PostgreSQL или S3, должен работать Docker Desktop.
+
+### 3.1 Выбрать backend
+
+```powershell
+# Начните с SQLite; Docker не нужен
+.\scripts\switch_sqlite.cmd
+```
+
+Пример ожидаемого результата:
+
+```json
+{
+  "ok": true,
+  "mode": "sql",
+  "provider": "sqlite",
+  "schema_version": 1,
+  "api": "passed",
+  "frontend_http": "skipped",
+  "sha256_valid": true
+}
+```
+
+Для остальных режимов позднее выполните аналогично `switch_postgres.cmd` и `switch_s3.cmd`.
+
+### 3.2 Проверить backend + frontend автоматически
+
+```powershell
+.\scripts\test_storage.cmd
+```
+
+**Вручную запускать React не нужно**: если на 5173 нет Vite, тест временно запустит его и после проверки остановит; уже запущенный React этого проекта не закрывается. Backend **должен быть запущен** переключателем заранее.
+
+Ожидаемая последовательность:
+
+```text
+[1/3] Python unit, contract and API tests...
+... passed, ... warnings in ...s
+[Frontend] Starting temporary Vite (PID ...)...
+[Frontend] Ready at http://127.0.0.1:5173/
+[2/3] Live backend + frontend HTTP + selected storage checks...
+{
+  "ok": true,
+  "mode": "sql",
+  "provider": "sqlite",
+  "schema_version": 1,
+  "api": "passed",
+  "frontend_http": "passed",
+  "sha256_valid": true
+}
+[3/3] Playwright: real React button click and API response...
+1 passed (...s)
+[Frontend] Temporary Vite stopped; pre-existing frontend sessions were not touched.
+Storage test suite PASSED (Python + live HTTP + browser).
+```
+
+Тест сверяет **фактически активный провайдер** с `.env`, проверяет `401` без токена и `POST /api/v1/storage/self-test`. Playwright открывает страницу, вводит токен, нажимает кнопку и проверяет ответ API и SHA-256. Значение SHA-256 может отличаться от предыдущих запусков — важны совпадение данных и формат 64 hex-символов.
+
+### 3.3 Проверить каждый режим по отдельности
+
+```powershell
+.\scripts\switch_sqlite.cmd
+.\scripts\test_storage.cmd
+
+.\scripts\switch_postgres.cmd
+.\scripts\test_storage.cmd
+
+.\scripts\switch_s3.cmd
+.\scripts\test_storage.cmd
+```
+
+Ожидаемые пары `mode/provider`:
+
+| Команда | `mode` | `provider` |
+|---|---|---|
+| `switch_sqlite.cmd` | `sql` | `sqlite` |
+| `switch_postgres.cmd` | `sql` | `postgresql` |
+| `switch_s3.cmd` | `s3` | `s3-compatible` |
+
+В варианте **без браузера** можно вызвать:
+
+```powershell
+.\scripts\test_storage.cmd -SkipBrowser
+```
+
+Он всё равно проверит HTTP-страницу React, но пропустит Playwright. Итоговое сообщение **не является полной E2E-приёмкой**. Не используйте флаг при окончательной приёмке.
+
+## 4. Полная автономная матрица: SQLite, PostgreSQL, S3 + React + PySide6
+
+**Главная проверка перед завершением этапа 1**:
+
+```powershell
+.\scripts\test_stage1_matrix.cmd
+```
+
+Требуются Docker Desktop, работающий Docker Engine, установленные React/npm/Chromium и PySide6. **Не нужно** предварительно запускать backend или вызывать `switch_*.cmd` — матрица создаёт собственные серверы. Локальные `idm-postgres`/`idm-minio`, их данные, `.env` и профили она **не изменяет**.
+
+Что делает сценарий:
+
+1. Выполняет unit/backend и fake-GUI тесты (если не указан `--skip-unit`).
+2. Создаёт случайное имя Compose-проекта, временные пароли, API-токен и свободные host-порты для профиля `sqlite`.
+3. Запускает только `backend-sqlite` и `frontend-sqlite`, проверяет реальный состав контейнеров.
+4. Проверяет готовность FastAPI, авторизацию, `mode/provider`, self-test и HTML React.
+5. Запускает Playwright против этого React и живого API.
+6. Проверяет PySide6 GUI (Qt offscreen) с этим же живым API, включая нажатие кнопки диагностики.
+7. Удаляет тестовый Compose-проект и **его** volumes.
+8. Повторяет для `postgres`: 3 контейнера (`postgres`, `backend-postgres`, `frontend-postgres`), **без SILO**.
+9. Повторяет для `s3`: 3 контейнера (`minio` = SILO, `backend-s3`, `frontend-s3`), **без PostgreSQL**. Дополнительно сохраняет объект S3, пересоздаёт backend и сверяет сохранённые байты.
+
+Примеры команд для отдельных профилей:
+
+```powershell
+.\scripts\test_stage1_matrix.cmd --profile sqlite
+.\scripts\test_stage1_matrix.cmd --profile postgres
+.\scripts\test_stage1_matrix.cmd --profile s3
+```
+
+Возможные опции (только для диагностики):
+
+```powershell
+.\scripts\test_stage1_matrix.cmd --profile s3 --timeout 240
+.\scripts\test_stage1_matrix.cmd --profile postgres --skip-browser
+.\scripts\test_stage1_matrix.cmd --profile sqlite --skip-desktop
+.\scripts\test_stage1_matrix.cmd --skip-unit
+```
+
+**Для полной приёмки не используйте `--skip-browser` или `--skip-desktop`.** При пропуске GUI сценарий должен сообщить `STAGE 1 PARTIAL MATRIX PASSED`, а не `FULL`.
+
+Ожидаемые признаки успеха:
+
+```text
+[sqlite] independent services: backend-sqlite, frontend-sqlite
+[sqlite] PASS — isolated Compose, API, React, Playwright, PySide6
+[postgres] independent services: backend-postgres, frontend-postgres, postgres
+[postgres] PASS — isolated Compose, API, React, Playwright, PySide6
+[s3] independent services: backend-s3, frontend-s3, minio
+[s3] object survived replacement of backend container: PASS
+[s3] PASS — isolated Compose, API, React, Playwright, PySide6
+STAGE 1 FULL MATRIX PASSED
+```
+
+Это **пример требуемого результата, а не уже полученный журнал**. До успешного реального прогона на Windows/CI не отмечайте матрицу как PASS.
+
+### Что значит «автономность» в этих тестах
+
+Для каждого профиля создаётся **отдельный Compose-проект** со своими контейнерами/volumes. SQL-профили не запускают S3-сервис; S3-профиль не запускает SQL-сервис. Это проверяет, что внутри тестового стека **нет обязательного альтернативного хранилища**. Но матрица **не останавливает все другие PostgreSQL/S3-инстансы компьютера** и сама по себе не доказывает полное отсутствие внешней зависимости от произвольного сервера. Для дополнительной строгости нужны сетевые ограничения или проверка фактических соединений в контейнере; это отдельное усовершенствование.
+
+### Безопасность очистки
+
+В конце каждого профиля сценарий выполняет `docker compose ... down --volumes` **только со случайным именем тестового проекта**. Ваши рабочие `idm-postgres`, `idm-minio` и volumes не должны затрагиваться. Если очистка завершилась предупреждением, сохраните выведенное имя тестового проекта и удалите **только его** после проверки.
+
+**Не выполняйте `docker volume prune` и не удаляйте рабочие volumes**, пытаясь устранить ошибку теста. Если Docker занят другим сервисом, не останавливайте его без проверки.
+
+## 5. Ручной запуск Docker Compose (дополнительный способ)
+
+Обычно достаточно **автоматической матрицы из §4**. Для ручной диагностики конкретного Compose-профиля можно запустить полный стек в Docker. **Остановите** локальный backend/Vite на портах 8000/5173, а для S3 — сервисы на 9000/9001, если они уже используют эти порты. Compose-профили по умолчанию публикуют одни и те же host-порты, поэтому **не запускайте все три одновременно** такими командами.
+
+Сначала создайте **локальные** env-файлы (названия `.env.*` исключены из Git), скопировав примеры и заменив тестовые секреты:
+
+```powershell
+Copy-Item infra/env.examples/sqlite.env .env.compose-sqlite
+Copy-Item infra/env.examples/postgres.env .env.compose-postgres
+Copy-Item infra/env.examples/minio.env .env.compose-s3
+```
+
+В каждом `.env.compose-*` укажите собственный `API_TOKEN`. Для PostgreSQL согласуйте `POSTGRES_PASSWORD` и пароль в `DATABASE_URL`; для S3 — `S3_ACCESS_KEY` и `S3_SECRET_KEY`. Примеры в репозитории предназначены только для локальной разработки, не для публичного сервера.
+
+**SQLite (все компоненты в Docker):**
+
+```powershell
+docker compose --project-name idm-manual-sqlite --env-file .env.compose-sqlite -f infra/compose.yml --profile sql-sqlite up -d --build
+# Проверить React: http://127.0.0.1:5173/
+docker compose --project-name idm-manual-sqlite --env-file .env.compose-sqlite -f infra/compose.yml --profile sql-sqlite ps
+# Остановить (без удаления volume с данными):
+docker compose --project-name idm-manual-sqlite --env-file .env.compose-sqlite -f infra/compose.yml --profile sql-sqlite down
+```
+
+**PostgreSQL:**
+
+```powershell
+docker compose --project-name idm-manual-postgres --env-file .env.compose-postgres -f infra/compose.yml --profile sql-postgres up -d --build
+docker compose --project-name idm-manual-postgres --env-file .env.compose-postgres -f infra/compose.yml --profile sql-postgres ps
+docker compose --project-name idm-manual-postgres --env-file .env.compose-postgres -f infra/compose.yml --profile sql-postgres down
+```
+
+**S3/SILO:**
+
+```powershell
+docker compose --project-name idm-manual-s3 --env-file .env.compose-s3 -f infra/compose.yml --profile s3-minio up -d --build
+docker compose --project-name idm-manual-s3 --env-file .env.compose-s3 -f infra/compose.yml --profile s3-minio ps
+docker compose --project-name idm-manual-s3 --env-file .env.compose-s3 -f infra/compose.yml --profile s3-minio down
+```
+
+Вручную запущенные Compose-стэки **не являются** изолированным автоматическим тестом: для полной проверки правильного провайдера, клика React и PySide6 всё равно используйте `test_stage1_matrix.cmd`. Не добавляйте `--volumes` при остановке своего рабочего Compose-проекта, если хотите сохранить его данные. **Не используйте** `docker volume prune`.
+
+## 6. GitHub Actions (CI)
+
+В проекте есть `.github/workflows/stage1.yml`. Если репозиторий размещён на GitHub и Actions разрешены, workflow запускается при **push** и **pull request**.
+
+В интерфейсе GitHub: откройте репозиторий → **Actions** → **Stage 1 - SQL, S3, React and PySide6**. Ожидаются:
+
+| Задание | Назначение |
+|---|---|
+| `unit` | Backend pytest, тесты PySide6 на mock API, React TypeScript/build и проверка относительных путей |
+| `isolated-compose (sqlite)` | Живая Compose-проверка SQLite + React + PySide6 |
+| `isolated-compose (postgres)` | Живая Compose-проверка PostgreSQL + React + PySide6 |
+| `isolated-compose (s3)` | Живая Compose-проверка S3/SILO + React + PySide6 + сохранность объекта после пересоздания backend |
+
+Порядок:
+
+```powershell
+git status
+git add README.md docs/first_run_windows.md docs/testing_guide.md docs/portability.md
+git commit -m "docs: explain fresh setup and stage 1 verification"
+git push
+```
+
+Команды приведены как пример. **Не добавляйте в Git** `.env`, локальные профили, `.venv`, Docker volumes или пароли. После push проверьте, что все четыре задания имеют статус успешного завершения. Если workflow отсутствует, убедитесь, что `.github/workflows/stage1.yml` отслеживается Git и Actions включены для репозитория.
+
+В случае падения откройте лог задания. При сбое Playwright посмотрите прикреплённые артефакты `playwright-<profile>` (если были созданы).
+
+**Наличие workflow не означает успешный CI:** реальные результаты нужно отдельно подтвердить в GitHub Actions.
+
+## 7. Частые сбои и действия
+
+| Симптом | Диагностика и исправление |
+|---|---|
+| `PORTABILITY FAIL ... .run/... absolute filesystem path` | `.\scripts\fix_portability.cmd`; затем выбрать локальный `.venv` в PyCharm |
+| `python.exe: Системе не удаётся найти указанный путь` | Использовать `.\.venv\Scripts\python.exe --version`; если путь не существует, выполнить `setup_windows.ps1` |
+| Ошибка `pip` при установке | Проверить Python/интернет, активные прокси; повторить установку, не переносить `.venv` между ПК |
+| Docker `Cannot connect to the Docker daemon` | Запустить Docker Desktop и проверить `docker info` |
+| `port 5432 ... bind ... forbidden` | Для переключателя используется host `5433`. Проверить, не занят ли также `5433` |
+| `Port 8000 is in use` | Остановить запущенный вручную backend или управляемый backend соответствующей командой |
+| `Port 5173 does not serve this project's React/Vite page` | Порт занят чужим сайтом/проверяется другая страница; остановить нужный процесс вручную и повторить тест |
+| Browser `Executable doesn't exist` | `cd frontend; npx playwright install chromium; cd ..` |
+| Playwright `strict mode violation` на `sqlite` | Нужна версия теста с селектором `article.metric-card`; проверьте актуальность файлов |
+| `HeadBucket 403 Forbidden` | Проверить пароль/логин SILO, endpoint, bucket; `docker logs idm-minio` |
+| `minio/minio:latest: pull access denied` | Профиль должен использовать проверенный образ `pgsty/silo:RELEASE.2026-11-12T00-00-00Z` |
+| Qt `QFontDatabase: Cannot find font directory` | При `Ran ... OK` не блокирует тест; отдельно проверить системные шрифты/рендеринг |
+| `ResourceWarning: unclosed socket` | Тестовый сервер/сокет не закрыт вовремя; если тесты PASS — предупреждение требует исправления, но не признак провала хранения |
+| `npm warn allow-scripts ... esbuild` | Если Vite не запускается, проверить разрешение postinstall через `npm approve-scripts`, затем повторить `npm install` |
+| Compose matrix: `STAGE 1 MATRIX FAILED` | Найти профиль/команду непосредственно перед ошибкой, проверить `docker info`, `docker compose version`, образ, свободность портов и реальные контейнеры |
+
+### Полезные диагностические команды
+
+```powershell
+# Контейнеры (без изменения данных)
+docker ps -a
+
+# Состояние PostgreSQL/SILO, если эти контейнеры существуют
+docker logs --tail 50 idm-postgres
+docker logs --tail 50 idm-minio
+
+# Журналы управляемого backend
+Get-Content .\data\runtime\backend.stderr.log -Tail 60
+
+# Проверка порта 8000
+Get-NetTCPConnection -LocalPort 8000 -ErrorAction SilentlyContinue
+
+# Проверка доступности backend
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/live
+```
+
+Логи `data/runtime/` локальные и исключены из Git. Скрипты старательно не печатают секреты, но **перед пересылкой любого журнала вручную удаляйте токены, пароли и URL с учётными данными**.
+
+## 8. Протокол приёмки на каждом ПК
+
+Сохраните текстовый протокол (без секретов) с: датой, версией проекта/Git commit, версией Python/Node/Docker, выбранным профилем, результатом `PORTABILITY PASS`, числом `pytest passed`, результатами `test_frontend_2.cmd`, `test_storage.cmd` и `STAGE 1 FULL MATRIX PASSED`, плюс ссылкой на соответствующий GitHub Actions run.
+
+**Критерий закрытия этапа 1:** все заявленные обязательные сценарии реально выполнены с нулём ошибок; ранее известные результаты для локальных SQLite/PostgreSQL/S3 не заменяют обязательный запуск новой матрицы и CI на целевом окружении.
+
+## Проверка предварительного запуска backend (preflight)
+
+В Python-набор добавлены unit-тесты: SQLite без Docker, запуск собственного остановленного S3/SQL-контейнера, запрет доступа к чужим/несовпадающим контейнерам, отсутствие управления Docker для удалённых адресов, диагностика неработающего Docker Engine и отсутствие пароля в Docker CLI-аргументах. Они входят в `scripts\test_backend.cmd` и полную матрицу тестов.
+
+Отдельная ручная проверка на Windows (Docker Desktop должен быть установлен):
+
+```powershell
+.\scripts\switch_s3.cmd              # выбрать S3, подготовить контейнер
+.\scripts\stop_managed_backend.cmd   # освободить 8000
+docker stop idm-minio               # остановить только свой локальный контейнер
+.\scripts\start_backend.cmd          # preflight должен запустить idm-minio
+```
+
+Ожидаемо: `[Preflight] S3 endpoint is ready.`, `Application startup complete`, API-диагностика `ok=true`. Если Docker Desktop остановлен, preflight должен завершиться с понятной ошибкой, без большого traceback. Для удалённого endpoint Docker-команды не выполняются. Подробности: [startup_preflight.md](startup_preflight.md).

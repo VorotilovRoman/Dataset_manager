@@ -38,40 +38,6 @@ function Stop-ManagedBackend {
     }
     Remove-Item $pidFile -Force
 }
-function Ensure-Container([string]$Service) {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not found. Install/start Docker Desktop or use -NoDocker.' }
-    & docker info --format '{{.ServerVersion}}' *> $null
-    Check-Exit 'Docker Engine connection'
-    $json = & $python $tool docker-params --mode $Service --root $root
-    Check-Exit 'Read Docker profile'
-    $cfg = $json | ConvertFrom-Json
-    $found = & docker container inspect --format '{{.State.Status}}' $cfg.container 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        if ($found.Trim() -ne 'running') {
-            & docker start $cfg.container | Out-Null
-            Check-Exit "Start existing container $($cfg.container)"
-        } else { Write-Host "Using running container: $($cfg.container)" }
-    } else {
-        Write-Host "Creating local container: $($cfg.container)"
-        if ($Service -eq 'postgres') {
-            $dockerArgs = @('run','-d','--name',$cfg.container,'-p',"127.0.0.1:$($cfg.host_port):5432",'-e',"POSTGRES_USER=$($cfg.db_user)",'-e',"POSTGRES_PASSWORD=$($cfg.db_password)",'-e',"POSTGRES_DB=$($cfg.db_name)",'-v',"$($cfg.volume):/var/lib/postgresql/data",$cfg.image)
-        } else {
-            $dockerArgs = @('run','-d','--name',$cfg.container,'-p',"127.0.0.1:$($cfg.host_port):9000",'-p',"127.0.0.1:$($cfg.console_port):9001",'-e',"MINIO_ROOT_USER=$($cfg.access_key)",'-e',"MINIO_ROOT_PASSWORD=$($cfg.secret_key)",'-v',"$($cfg.volume):/data",$cfg.image,'server','/data','--console-address',':9001')
-        }
-        & docker @dockerArgs | Out-Null
-        Check-Exit "Create container $($cfg.container)"
-    }
-    for ($i = 0; $i -lt 45; $i++) {
-        if ($Service -eq 'postgres') {
-            & docker exec $cfg.container pg_isready -U $cfg.db_user -d $cfg.db_name *> $null
-        } else {
-            & docker exec $cfg.container silo healthcheck ready *> $null
-        }
-        if ($LASTEXITCODE -eq 0) { Write-Host "$Service service is ready"; return }
-        Start-Sleep -Seconds 1
-    }
-    throw "$Service service did not become ready. Run: docker logs $($cfg.container)"
-}
 
 try {
     # Do not replace configuration under an unmanaged PyCharm backend.
@@ -81,7 +47,12 @@ try {
     }
     & $python $tool init --root $root | Out-Null
     Check-Exit 'Initialize local storage profiles'
-    if (($Mode -ne 'sqlite') -and (-not $NoDocker)) { Ensure-Container $Mode }
+    # Shared preflight also runs from backend/run.py (PyCharm and start_backend.cmd).
+    # Verify the TARGET profile before changing .env.
+    $preflightArgs = @((Join-Path $PSScriptRoot 'preflight_storage.py'), '--mode', $Mode, '--allow-create')
+    if ($NoDocker) { $preflightArgs += '--no-docker' }
+    & $python @preflightArgs
+    Check-Exit 'Storage preflight' 
     & $python $tool apply --mode $Mode --root $root
     Check-Exit 'Apply storage profile'
     if ($NoBackend) {

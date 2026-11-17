@@ -1,0 +1,79 @@
+name: Stage 1 - SQL, S3, React and PySide6
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Backend + PySide6 tests and React build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Python dependencies
+        run: |
+          python -m pip install -r backend/requirements-dev.txt
+          python -m pip install -r frontend_2/requirements.txt
+      - name: Backend tests (unit, contract, API, offline matrix invariants)
+        run: python -m pytest backend/tests -q
+      - name: Desktop tests (mock HTTP + Qt widget)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s frontend_2/tests -p 'test_*.py' -v
+      - name: Install React dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - name: React typecheck and production build
+        working-directory: frontend
+        run: npm run build
+
+  isolated-compose:
+    name: ${{ matrix.profile }} / Docker Compose + both GUIs
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [sqlite, postgres, s3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python dependencies (API, S3 and PySide6)
+        run: |
+          python -m pip install -r backend/requirements-dev.txt
+          python -m pip install -r frontend_2/requirements.txt
+      - name: React and Playwright dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - name: Chromium and Linux system libraries
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run actual isolated Compose profile and two GUI E2E checks
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python scripts/test_stage1_matrix.py --profile ${{ matrix.profile }} --skip-unit
+      - name: Upload Playwright trace on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.profile }}
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
