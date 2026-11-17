@@ -39,8 +39,8 @@
    powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
    ```
 
-   Скрипт создаёт `.env` из `.env.example`, создаёт виртуальную среду `.venv`, устанавливает Python-пакеты и `npm`-зависимости. При первом запуске `npm install` создаёт `frontend/package-lock.json`.
-3. В PyCharm выберите интерпретатор **`<проект>/.venv/Scripts/python.exe`**. В `.env` замените `API_TOKEN` на свой секретный токен. Для первого запуска оставьте `STORAGE_MODE=sql` и `DATABASE_URL=sqlite:///./data/idm.sqlite3`.
+   Скрипт создаёт локальные `.env` и `.venv`, устанавливает зависимости backend, PySide6 и React, а также Chromium для Playwright. На другом ПК запускайте его **заново**: переносить `.venv` нельзя. При необходимости можно добавить `-SkipChromium` (тогда полноценные браузерные тесты не будут готовы).
+3. В PyCharm выберите интерпретатор проекта **`<проект>/.venv/Scripts/python.exe`** (однократно на каждом ПК). Конфигурации `.run` используют `IS_MODULE_SDK=true` и `$PROJECT_DIR$`, а не конкретный путь к Python. В `.env` замените `API_TOKEN` на свой секретный токен. Для первого запуска оставьте `STORAGE_MODE=sql` и `DATABASE_URL=sqlite:///./data/idm.sqlite3`.
 4. Запустите **Backend (FastAPI)** и **Frontend (Vite)** через конфигурации в `.run/`. Для `Frontend 2 (PySide6)` предназначена отдельная конфигурация; оба frontend могут работать одновременно. Если IDE не распознала их, запустите через терминалы:
 
    ```powershell
@@ -53,6 +53,20 @@
 6. Backend Swagger: **http://127.0.0.1:8000/docs**. Backend `live`: **http://127.0.0.1:8000/api/v1/health/live**.
 
 > В PyCharm Professional доступны настройки React/TypeScript/npm. В Community Edition редактирование TypeScript может быть ограничено, но проект запускается из встроенного терминала.
+
+## Перенос между компьютерами / новый путь проекта (1.4)
+
+Проект переносим: исходные пути вычисляются от корня проекта (`$PROJECT_DIR$` в PyCharm, `%~dp0` в `.cmd`, `$PSScriptRoot` в PowerShell, `Path(__file__)` в Python). **В общих файлах нет путей вида `C:\Users\...`**. Имя каталога, диск, имя пользователя Windows и путь к Python могут быть другими. `127.0.0.1:8000`, `:5173`, `:5433` и `:9000` — **адреса локальных сервисов**, а не пути к файлам; свободность портов проверяется на каждом ПК.
+
+1. Клонируйте репозиторий или перенесите **исходники** в любую папку. **Не копируйте** `.venv/`, `.env`, `.idea/`, `data/`, `node_modules/`, `config/storage-profiles.local.json` с другого ПК. `.run/` переносить можно.
+2. Установите Python 3.12 (допускается 3.11+), Node.js/npm и, для S3/PostgreSQL, Docker Desktop. Выполните `powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1` из корня. Скрипт подтянет также PySide6 и Playwright Chromium.
+3. На **каждом** компьютере выберите его собственный `.venv\Scripts\python.exe` в настройках Python Interpreter PyCharm. Если после изменения интерпретатора конфигурации запусков по-прежнему выделены красным, переоткройте проект и снова выберите Project Interpreter; не прописывайте путь к старому ПК в XML.
+4. Создайте новый локальный `API_TOKEN` в `.env` (`.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"`); при первом переключении выберите `switch_sqlite.cmd`, `switch_postgres.cmd` или `switch_s3.cmd`. Для PostgreSQL/SILO проверьте доступность портов и созданные на **данном ПК** Docker-контейнеры. Docker volumes не переезжают автоматически с кодом.
+5. Проверяйте переносимость командой `scripts\fix_portability.cmd`, затем `scripts\test_storage.cmd` или `scripts\test_stage1_matrix.cmd`. Проверка переносимости входит также в `pytest` и GitHub Actions. **Используйте `.venv\Scripts\python.exe` или этот `.cmd`**, а не голую команду `python`: на другом ПК она может ссылаться на несуществующий старый путь.
+
+**Исправление ошибки `PORTABILITY FAIL` с конфигурациями PyCharm:** ранее PyCharm мог создать дополнительные файлы `.run/Backend (FastAPI).run.xml` и `.run/Frontend 2 (PySide6).run.xml` с абсолютным `SDK_HOME`. Теперь `setup_windows.ps1` автоматически сохраняет такие конфликтующие конфигурации в `data/runtime/run-config-backups/` и удаляет дубликаты из `.run`. Для исправления без повторной установки зависимостей достаточно `scripts\fix_portability.cmd`; команда также проверяет результат. Не удаляйте `.run/Backend.run.xml` и `.run/Frontend_2_PySide6.run.xml` — это общие переносимые версии. После исправления переоткройте PyCharm и выберите локальный интерпретатор проекта.
+
+> Переключение хранилища и перенос исходников **не выполняют миграцию данных**. Для переноса датасетов потребуется отдельный экспорт/импорт; работа над ним относится к следующему этапу разработки. Если проект переносится из другой папки **на том же ПК**, старое `.venv` нужно пересоздать, а существующие контейнеры можно использовать после проверки локального профиля.
 
 ## Быстрое переключение хранилищ (Windows/PyCharm) — дополнение этапа 1.1
 
@@ -83,6 +97,19 @@ Backend после `switch_*.cmd` должен работать на `8000`; т�
 История исправлений HTTP-запросов Vite (v1.2.1) и селектора провайдера Playwright (v1.2.2) приведена в [протоколе проверок](docs/verification_report.md). Оба исправления подтверждены успешными тестами на Windows.
 
 Подробные процедуры переключения, примеры ошибок, настройка разовых паролей и приёмка: **[docs/storage_switching.md](docs/storage_switching.md)** и **[docs/acceptance.md](docs/acceptance.md)**.
+
+## Финальные инфраструктурные тесты этапа 1 — изолированная матрица
+
+Начиная с этапа 1.3 добавлена **полная проверка трёх профилей Docker Compose без переключения рабочего `.env`**: автономность SQL/S3, живой backend, React/Playwright, реальный PySide6 GUI и сохранность объекта S3 после пересоздания backend. Временные контейнеры и volumes изолированы от ваших `idm-postgres`/`idm-minio` и автоматически удаляются.
+
+```powershell
+.\scripts\test_stage1_matrix.cmd                    # SQLite + PostgreSQL + S3
+.\scripts\test_stage1_matrix.cmd --profile postgres # один профиль
+```
+
+Перед первым запуском необходимы Docker Desktop, установленные Python-зависимости обоих frontend и Playwright Chromium. **Не требуется** запускать backend или frontend вручную. Результат реального запуска этой новой матрицы на Windows пока не подтверждён; существующие `test_storage.cmd` и `test_frontend_2.cmd` проверяют другие (уже подтверждённые) сценарии.
+
+CI включён в `.github/workflows/stage1.yml`: push / pull request запускают unit + сборку React и изолированные интеграционные прогоны по всем трём провайдерам. Итог CI считается подтверждённым только после успешных jobs в GitHub Actions. Полная инструкция и критерии — **[docs/stage1_matrix.md](docs/stage1_matrix.md)**.
 
 ## Дополнительный независимый desktop frontend — PySide6
 

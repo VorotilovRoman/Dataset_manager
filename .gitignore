@@ -35,3 +35,5 @@ config/storage-profiles.local.json
 playwright-report/
 frontend/test-results/
 frontend/playwright-report/
+# Preserved unusable virtual environments after moving the project
+.venv.invalid-*/
