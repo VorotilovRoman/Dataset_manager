@@ -1,5 +1,8 @@
 # GitHub Actions — проверка CI для этапа 1
 
+> **Статус 18.11.2026:** Stage 1 Actions успешно завершился на `015a166` в `master` (Linux EGL для PySide6 исправлен). **Это инфраструктурный CI:** отсутствуют обязательный для курса шаг `ruff check`, прикладные CRUD/seed E2E и CD публикации релиза/деплоя. План расширения без удаления успешной матрицы — [roadmap.md](roadmap.md); матрица требований — [course_requirements.md](course_requirements.md).
+
+
 **Workflow:** `.github/workflows/stage1.yml` — `Stage 1 - SQL, S3, React and PySide6`.  
 **Когда запускается:** `push`, `pull_request`, а также вручную (`workflow_dispatch`).
 

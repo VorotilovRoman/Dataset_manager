@@ -1,7 +1,10 @@
 # Image Dataset Manager
 
-**Этап:** 1 (каркас приложения, независимые SQL/S3-хранилища, два frontend и тестовая инфраструктура).  
-**Состояние документации:** 18.11.2026 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+**Этап разработки:** 1 (инфраструктура успешно проверена); следующий подэтап 1.1 — закрепление миграций/CI перед прикладным CRUD.  
+**Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
+**Состояние документации:** 18.11.2026 · ТЗ редакции 1.1 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+
+[![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
 **Image Dataset Manager** — приложение для управления датасетами изображений. В одном проекте находятся сервер и два независимых клиента:
 
@@ -27,6 +30,34 @@ Dataset_manager/
 | S3 / SILO | Объекты S3 и JSON-метаданные | S3-совместимое хранилище; **SQL не требуется** |
 
 В первой версии есть диагностика хранилищ и заготовка предметной модели. **CRUD проектов, загрузка пользовательских изображений, галерея, разметка и экспорт** относятся к следующим этапам; наличие таблиц/каталогов не означает, что эти функции уже реализованы. **Переключение хранилища не переносит данные между ними.**
+
+## Дорожная карта и требования итоговой работы
+
+**Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
+
+| Рубеж | Что означает | Статус на 18.11.2026 |
+|---|---|---|
+| Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
+| Этап 1.1 | Заморозить историческую `0001`, ввести Ruff в CI, документировать учебные требования | ⏳ Следующий короткий подэтап |
+| Этапы 2–3 | Реальный CRUD проектов, seed, каталог изображений с пагинацией, PostgreSQL E2E, React/PySide6 | ❌ Ещё не реализовано |
+| Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
+| Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
+
+**Не путать** зелёный CI инфраструктуры с завершением итоговой работы: пока в backend только системные `GET`/`POST`, у пользовательских сущностей нет рабочих `PATCH/DELETE`, seed и пагинации. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
+
+## Хранилище и модель данных
+
+- Эталонное хранилище **для учебной демонстрации — PostgreSQL 17**, потому что оно поддерживает FK, транзакции и индексы; SQLite используется для локальной разработки/тестов.
+- Альтернативный независимый режим — S3/SILO: JSON-метаданные и неизменяемые файлы хранятся только в bucket, без обязательной SQL-БД.
+- Модель: `Domain → Project`; `Project ↔ Asset` через `project_assets`; `Project → Class` и `Project → Dataset → DatasetVersion`.
+- Разметка связана через `AnnotationSet → AnnotationRevision`; двоичные изображения и превью в SQL хранятся в `asset_blobs` и `asset_previews`.
+- `NOT NULL`, `UNIQUE`, `FK`, `CHECK` защищают схему в БД; межсущностные и геометрические правила должны дополнительно проверять сервисы.
+- Индекс `ix_assets_created_at` предназначен для будущего `GET /assets?sort=created_at` (сортировка каталога по дате).
+- Индекс `ix_annotation_sets_project_asset` предназначен для будущего `GET /projects/{id}/assets/{asset_id}/annotation-sets` (поиск наборов разметки по проекту и снимку).
+- Приведённые индексы реально объявлены в модели, но **целевые бизнес-запросы ещё не реализованы**; эффективность необходимо проверить `EXPLAIN` после этапов 2–4.
+- Начальная схема создаётся при `AUTO_MIGRATE=true` (команда `scripts\switch_postgres.cmd`); seed-команда **планируется** в этапе 2, а не доступна сейчас.
+
+**Развёртывание чистой PostgreSQL:** настроить `.env` и локальный профиль, включить Docker Desktop, выполнить `.\scripts\switch_postgres.cmd`; backend автоматически применит Alembic `upgrade head`. Подробные создание, схемы, проверка/бэкап: [docs/database_setup.md](docs/database_setup.md). **Тестовая матрица** `.\scripts\test_stage1_matrix.cmd` создаёт отдельные временные базы и удаляет их после тестов; она НЕ создаёт постоянную рабочую базу.
 
 ## С чего начать
 
@@ -105,16 +136,17 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 | Файл | Содержание |
 |---|---|
 | **[docs/first_run_windows.md](docs/first_run_windows.md)** | **Установка с нуля, PyCharm, API_TOKEN, запуск трёх компонентов, переключение хранилищ, ошибки** |
+| **[docs/roadmap.md](docs/roadmap.md)** | **Дорожная карта с приоритетом требований курса и критериями каждого этапа** |
+| **[docs/course_requirements.md](docs/course_requirements.md)** | **Матрица соответствия учебным условиям, недоработки и контрольные тесты** |
 | **[docs/database_setup.md](docs/database_setup.md)** | **Создание постоянных SQLite, PostgreSQL и S3/SILO, настройка учётных данных, проверка структуры, резервное копирование и восстановление** |
 | **[docs/testing_guide.md](docs/testing_guide.md)** | **Все автотесты: unit, React E2E, PySide6, Compose-матрица, CI, примеры PASS/FAIL** |
 | [docs/portability.md](docs/portability.md) | Перенос исходников между ПК, починка Run/Debug XML и `.venv` |
 | [docs/storage_switching.md](docs/storage_switching.md) | Хранилища, контейнеры, локальные профили и управление backend |
-| [docs/stage1_matrix.md](docs/stage1_matrix.md) | Техническое описание изолированной Docker Compose-матрицы |
 | [docs/github_actions.md](docs/github_actions.md) | Проверка GitHub Actions, список jobs, просмотр ошибок и повторный запуск |
 | [docs/frontend_2.md](docs/frontend_2.md) | Устройство и функции PySide6-клиента |
 | [docs/architecture.md](docs/architecture.md) | Архитектура, назначение модулей и границы слоёв |
 | [docs/api.md](docs/api.md) | Доступные маршруты FastAPI |
-| [docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md) | Исходное техническое задание |
+| [docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md) | ТЗ, редакция 1.1: учебные требования и расширенный MVP |
 
 ## Безопасность при переносе и запуске
 
@@ -123,3 +155,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 ## Preflight при запуске Backend (FastAPI)
 
 При запуске из PyCharm, `scripts\start_backend.cmd` и `scripts\switch_*.cmd` теперь выполняется общая проверка выбранного хранилища. SQLite не зависит от Docker; локальные PostgreSQL и S3/SILO могут автоматически запускать **свои проверенные** остановленные контейнеры; удалённые подключения Docker не вызывают. Неисправность Docker или подключения показывается коротким сообщением без длинного traceback. Подробное описание, `.env`-параметры, сценарии и ошибки: [docs/startup_preflight.md](docs/startup_preflight.md).
+
+## CI/CD и сдача
+
+`Stage 1 - SQL, S3, React and PySide6` запускается при `push`, `pull_request` и вручную: устанавливает Python/Node, проверяет переносимость, выполняет unit/desktop, React build и Docker Compose матрицу SQLite/PostgreSQL/S3. По состоянию на коммит `015a166` завершился **Success**; в текущем `stage1.yml` **нет Ruff и CD**, поэтому это ещё не полный CI/CD итоговой работы. План: этап 1.1 добавляет lint и проверку чистых миграций; этап 3.5 добавляет предметные тесты и автоматическую публикацию release/деплой. После каждого изменения новый запуск проверяется отдельно. Перед публикацией Git-репозитория необходимо исключить секреты также из истории коммитов.
