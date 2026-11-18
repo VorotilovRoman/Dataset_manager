@@ -67,6 +67,15 @@ jobs:
       - name: Chromium and Linux system libraries
         working-directory: frontend
         run: npx playwright install --with-deps chromium
+      - name: Install EGL and OpenGL libraries for PySide6 on Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0
+      - name: Verify PySide6 can initialize without a display
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); print('PySide6 offscreen PASS')"
       - name: Run actual isolated Compose profile and two GUI E2E checks
         env:
           QT_QPA_PLATFORM: offscreen
