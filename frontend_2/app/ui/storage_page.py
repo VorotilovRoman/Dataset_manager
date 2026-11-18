@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from typing import Any
-import re
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
