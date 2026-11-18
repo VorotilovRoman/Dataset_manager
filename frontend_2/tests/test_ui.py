@@ -4,6 +4,8 @@ import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from frontend_2.app.qt_runtime import configure_font_directory
+configure_font_directory()
 
 try:
     from PySide6.QtWidgets import QApplication

@@ -1,5 +1,8 @@
 """Verify the independent desktop client against a real local HTTP server."""
 import tempfile
+from io import BytesIO
+from unittest.mock import patch
+from urllib.error import HTTPError
 import unittest
 from pathlib import Path
 
@@ -35,6 +38,17 @@ class ApiClientTests(unittest.TestCase):
                 ApiClient(url, secret).storage_status()
             self.assertIn("401", str(context.exception))
             self.assertNotIn(secret, str(context.exception))
+
+    def test_http_errors_close_the_underlying_response(self):
+        # A real HTTPError owns a file/socket until explicitly closed.
+        for status in (401, 403, 503, 500):
+            with self.subTest(status=status):
+                body = BytesIO(b"server error")
+                error = HTTPError("http://127.0.0.1/", status, "error", {}, body)
+                with patch("frontend_2.app.api.client.urlopen", side_effect=error):
+                    with self.assertRaises(ApiError):
+                        ApiClient("http://127.0.0.1:8000", TEST_TOKEN).storage_status()
+                self.assertTrue(body.closed, f"HTTP {status} response was not closed")
 
     def test_bad_api_url_rejected(self):
         for url in (

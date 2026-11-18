@@ -54,13 +54,16 @@ class ApiClient:
             with urlopen(req, timeout=self.timeout) as response:
                 raw = response.read(1024 * 1024)
         except HTTPError as exc:
-            if exc.code == 401:
-                raise ApiError("Ошибка авторизации (401). Проверьте API_TOKEN в .env") from None
-            if exc.code == 403:
-                raise ApiError("Доступ запрещён (403)") from None
-            if exc.code == 503:
-                raise ApiError("Хранилище временно недоступно (503). Проверьте backend и Docker") from None
-            raise ApiError(f"Сервер вернул HTTP {exc.code}") from None
+            # urllib.error.HTTPError is also an open HTTP response.  Without
+            # closing it, rejected credentials can leak sockets into GC.
+            with exc:
+                if exc.code == 401:
+                    raise ApiError("Ошибка авторизации (401). Проверьте API_TOKEN в .env") from None
+                if exc.code == 403:
+                    raise ApiError("Доступ запрещён (403)") from None
+                if exc.code == 503:
+                    raise ApiError("Хранилище временно недоступно (503). Проверьте backend и Docker") from None
+                raise ApiError(f"Сервер вернул HTTP {exc.code}") from None
         except (URLError, TimeoutError, socket.timeout, ConnectionError, OSError) as exc:
             # Deliberately do not include the URL, HTTP headers, or the token in diagnostics.
             raise ApiError(f"Не удалось подключиться к backend: {type(exc).__name__}. Проверьте адрес и запуск сервера") from None

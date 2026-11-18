@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT))
 
 
 def verify(base_url: str, token: str, expected_mode: str, expected_provider: str, timeout: float = 20.0) -> None:
+    from frontend_2.app.qt_runtime import configure_font_directory
+    configure_font_directory()
     from PySide6.QtWidgets import QApplication
     from frontend_2.app.api.client import ApiClient
     from frontend_2.app.ui.main_window import MainWindow

@@ -75,7 +75,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 .\scripts\test_stage1_matrix.cmd
 ```
 
-**Все режимы тестирования с ожидаемыми результатами и пояснениями:** [Руководство по тестированию](docs/testing_guide.md).
+**Все режимы тестирования с ожидаемыми результатами и пояснениями:** [Руководство по тестированию](docs/testing_guide.md). **CI на GitHub:** [Проверка GitHub Actions](docs/github_actions.md).
 
 </details>
 
@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 **По предоставленным журналам на Windows:** обычные локальные переключатели SQLite, PostgreSQL и S3/SILO выполняли диагностику `api=passed`, `sha256_valid=true`. В каждом профиле успешно проходили 23 Python-теста и 1 React/Playwright E2E. Для PySide6 подтверждены 8 тестов и обычный запуск окна. В последующих сборках проверялись расширенные Python-тесты и исправления переносимости.
 
-**Отдельная приёмка пока требуется:** реальный запуск новой **изолированной Compose-матрицы** `test_stage1_matrix.cmd` со всеми тремя профилями и проверка успешных **GitHub Actions** после push/PR. Наличие файлов тестов и workflow само по себе не равнозначно PASS. Запуск на втором ПК выявил конфликтующие `.run` и некорректный глобальный `python`; для них подготовлен `fix_portability.cmd`, но повторный результат на втором ПК ещё не получен.
+**Последняя подтверждённая приёмка на Windows:** `test_stage1_matrix.cmd` успешно выполнил 46 backend-тестов, 8 desktop unit/GUI-тестов и полные отдельные Compose-прогоны SQLite, PostgreSQL, S3/SILO (React/Playwright + PySide6 + проверка сохранности S3-объекта). **GitHub Actions** после push/PR пока необходимо проверить. Наличие файлов тестов и workflow само по себе не равнозначно PASS. Запуск на втором ПК выявил конфликтующие `.run` и некорректный глобальный `python`; для них подготовлен `fix_portability.cmd`, но повторный результат на втором ПК ещё не получен.
 
 Точные статусы и история: [статус этапа 1](docs/stage1_status.md), [отчёт о проверках](docs/verification_report.md), [критерии приёмки](docs/acceptance.md).
 
@@ -109,6 +109,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 | [docs/portability.md](docs/portability.md) | Перенос исходников между ПК, починка Run/Debug XML и `.venv` |
 | [docs/storage_switching.md](docs/storage_switching.md) | Хранилища, контейнеры, локальные профили и управление backend |
 | [docs/stage1_matrix.md](docs/stage1_matrix.md) | Техническое описание изолированной Docker Compose-матрицы |
+| [docs/github_actions.md](docs/github_actions.md) | Проверка GitHub Actions, список jobs, просмотр ошибок и повторный запуск |
 | [docs/frontend_2.md](docs/frontend_2.md) | Устройство и функции PySide6-клиента |
 | [docs/architecture.md](docs/architecture.md) | Архитектура, назначение модулей и границы слоёв |
 | [docs/api.md](docs/api.md) | Доступные маршруты FastAPI |

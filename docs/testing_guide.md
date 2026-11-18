@@ -55,7 +55,7 @@
 38 passed, 2 warnings in ...s
 ```
 
-`PytestRemovedIn10Warning` и `StarletteDeprecationWarning` ранее наблюдались в установленном окружении. Если тесты завершаются с кодом `0`, это не блокирующие предупреждения; зависимости позже нужно обновить отдельно. `failed`/`error`/ненулевой код — FAIL.
+В старых окружениях встречались `PytestRemovedIn10Warning` (AnyIO 4.13.x) и `StarletteDeprecationWarning` (TestClient с httpx). В исправлении v1.3.4 тестовые зависимости обновлены до `anyio>=4.15` и `httpx2>=2`. Для применения на уже установленном ПК выполните обновление зависимостей из §6. Если предупреждение остаётся, проверьте, **откуда** импортируется пакет; не скрывайте сообщения через `filterwarnings`. `failed`/`error`/ненулевой код — FAIL.
 
 ### 2.3 PySide6 на тестовом HTTP-сервере
 
@@ -362,3 +362,25 @@ docker stop idm-minio               # остановить только свой
 ```
 
 Ожидаемо: `[Preflight] S3 endpoint is ready.`, `Application startup complete`, API-диагностика `ok=true`. Если Docker Desktop остановлен, preflight должен завершиться с понятной ошибкой, без большого traceback. Для удалённого endpoint Docker-команды не выполняются. Подробности: [startup_preflight.md](startup_preflight.md).
+
+
+## 6. Устранение предупреждений и повторная проверка (v1.3.4)
+
+Из корня проекта в PowerShell выполните:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --upgrade -r backend/requirements-dev.txt
+.\.venv\Scripts\python.exe -c "import anyio, httpx2; print('AnyIO:', anyio.__file__); print('HTTPX2:', httpx2.__file__)"
+.\scripts\test_backend.cmd
+.\scripts\test_frontend_2.cmd
+.\scripts\test_stage1_matrix.cmd
+```
+
+- `PytestRemovedIn10Warning`: устранён обновлением **AnyIO 4.15+**, где больше не используется устаревший `CallSpec2`.
+- `StarletteDeprecationWarning`: установлен `httpx2`, который Starlette 1.10+ выбирает вместо устаревающего тестового клиента на `httpx`.
+- `QFontDatabase`: PySide6 в Windows получает `QT_QPA_FONTDIR` из системной папки Windows Fonts, если папка существует; никаких шрифтов в репозитории нет.
+- `ResourceWarning`: HTTP-ответ `HTTPError` закрывается при ошибке аутентификации или другого HTTP-статуса.
+
+Если `anyio.__file__` указывает на `AppData/.../site-packages`, а не `.venv`, проверьте настройки интерпретатора PyCharm и создайте чистое окружение командой `scripts/setup_windows.ps1`. Важно: **отсутствие предупреждений на одном ПК не гарантирует их отсутствия на другом**, поэтому повторите тесты после новой установки.
+
+Для проверки выполнения CI: [docs/github_actions.md](github_actions.md).
