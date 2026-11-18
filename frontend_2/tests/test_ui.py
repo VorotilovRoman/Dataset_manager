@@ -15,7 +15,7 @@ try:
 except ImportError:
     QT_READY = False
 
-from fake_server import TEST_TOKEN, fake_server
+from fake_server import TEST_TOKEN, fake_server  # noqa: E402  (Qt setup must happen first)
 
 
 @unittest.skipUnless(QT_READY, "Install frontend_2/requirements.txt to test GUI")
