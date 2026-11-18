@@ -122,7 +122,7 @@ docker exec idm-postgres psql -U idm -d idm -c "\dt"
 .\scripts\test_stage1_matrix.cmd
 ```
 
-Он создаёт **временный** Docker Compose-проект с уникальными портами/volumes, не вызывает `switch_*.cmd`, не меняет `.env` и удаляет свои тестовые ресурсы. Все три профиля проверяются через реальный API, React/Playwright и PySide6; S3 проверяется также на сохранность объекта после пересоздания backend. Подробности: [stage1_matrix.md](stage1_matrix.md).
+Он создаёт **временный** Docker Compose-проект с уникальными портами/volumes, не вызывает `switch_*.cmd`, не меняет `.env` и удаляет свои тестовые ресурсы. Все три профиля проверяются через реальный API, React/Playwright и PySide6; S3 проверяется также на сохранность объекта после пересоздания backend. Подробности: [testing_guide.md](testing_guide.md).
 
 ## Общий preflight для переключателей и запуска из PyCharm
 
