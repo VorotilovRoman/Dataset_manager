@@ -1,7 +1,7 @@
 # Image Dataset Manager
 
 **Этап:** 1 (каркас приложения, независимые SQL/S3-хранилища, два frontend и тестовая инфраструктура).  
-**Состояние документации:** 17.11.2026 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+**Состояние документации:** 18.11.2026 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 **Image Dataset Manager** — приложение для управления датасетами изображений. В одном проекте находятся сервер и два независимых клиента:
 
@@ -94,9 +94,9 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 ## Что протестировано, а что ещё ожидает подтверждения
 
-**По предоставленным журналам на Windows:** обычные локальные переключатели SQLite, PostgreSQL и S3/SILO выполняли диагностику `api=passed`, `sha256_valid=true`. В каждом профиле успешно проходили 23 Python-теста и 1 React/Playwright E2E. Для PySide6 подтверждены 8 тестов и обычный запуск окна. В последующих сборках проверялись расширенные Python-тесты и исправления переносимости.
+**Подтверждено на двух компьютерах Windows:** локальная полная матрица `test_stage1_matrix.cmd` прошла для SQLite, PostgreSQL и S3/SILO: FastAPI, React/Playwright, PySide6 и сохранность S3-объекта после пересоздания backend. На втором ПК после обновлений выполнены 46 backend-тестов и 12 desktop unit/GUI-тестов; устранены ошибки переносимости `.run`.
 
-**Последняя подтверждённая приёмка на Windows:** `test_stage1_matrix.cmd` успешно выполнил 46 backend-тестов, 8 desktop unit/GUI-тестов и полные отдельные Compose-прогоны SQLite, PostgreSQL, S3/SILO (React/Playwright + PySide6 + проверка сохранности S3-объекта). **GitHub Actions** после push/PR пока необходимо проверить. Наличие файлов тестов и workflow само по себе не равнозначно PASS. Запуск на втором ПК выявил конфликтующие `.run` и некорректный глобальный `python`; для них подготовлен `fix_portability.cmd`, но повторный результат на втором ПК ещё не получен.
+**GitHub Actions:** workflow `Stage 1 - SQL, S3, React and PySide6` завершился **Success** для коммита `015a166` в ветке `master` после добавления системных EGL-библиотек Linux. Это подтверждает успешный CI этапа 1; новые изменения необходимо проверять повторными запусками.
 
 Точные статусы и история: [статус этапа 1](docs/stage1_status.md), [отчёт о проверках](docs/verification_report.md), [критерии приёмки](docs/acceptance.md).
 
@@ -105,6 +105,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 | Файл | Содержание |
 |---|---|
 | **[docs/first_run_windows.md](docs/first_run_windows.md)** | **Установка с нуля, PyCharm, API_TOKEN, запуск трёх компонентов, переключение хранилищ, ошибки** |
+| **[docs/database_setup.md](docs/database_setup.md)** | **Создание постоянных SQLite, PostgreSQL и S3/SILO, настройка учётных данных, проверка структуры, резервное копирование и восстановление** |
 | **[docs/testing_guide.md](docs/testing_guide.md)** | **Все автотесты: unit, React E2E, PySide6, Compose-матрица, CI, примеры PASS/FAIL** |
 | [docs/portability.md](docs/portability.md) | Перенос исходников между ПК, починка Run/Debug XML и `.venv` |
 | [docs/storage_switching.md](docs/storage_switching.md) | Хранилища, контейнеры, локальные профили и управление backend |
