@@ -282,7 +282,7 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 check_services(compose_services(project), profile)
                 wait_for_api(backend_url, identity, frontend_url, timeout)
                 verify_s3_persistence(*s3_fixture)
-                verify_s3_catalog_live(backend_url, token, previous=s3_catalog_fixture)
+                verify_catalog_live(backend_url, token, previous=s3_catalog_fixture)
                 print('[s3] object and Domain/Project/Class survived backend container replacement: PASS', flush=True)
             print(f'[{profile}] PASS — isolated Compose, API, React' +
                   (', Playwright' if browser else '') + (', PySide6' if desktop else ''), flush=True)
