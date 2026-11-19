@@ -126,6 +126,12 @@ def test_class_create_update_archive_and_read_archived(sql_catalog):
     assert repo.list_classes(CatalogListQuery(
         project_id=project.id, sort="code",
     )).total == 1
+    assert repo.list_classes(CatalogListQuery(
+        project_id=project.id, sort="code", q="crack",
+    )).total == 0  # code is DEFECT in this fixture
+    assert repo.list_classes(CatalogListQuery(
+        project_id=project.id, sort="code", q="defect",
+    )).total == 1
     with pytest.raises(CatalogError) as exc:
         repo.create_class(project.id, class_data())
     assert status(exc) == 409
