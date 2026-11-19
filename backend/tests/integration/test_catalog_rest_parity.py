@@ -6,7 +6,6 @@ SQLite and an S3-compatible in-memory API; real SILO remains in Compose CI.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 import pytest
@@ -47,11 +46,12 @@ def catalog_client(request, tmp_path, monkeypatch):
 @pytest.fixture
 def postgres_catalog_client(pg_schema):
     """Real PostgreSQL 17, isolated random schema, CI-only access guard."""
-    from app import main as main_module
-    from app.storage.sql.backend import SQLBackend
-
     storage = pg_schema
-    settings = storage.settings
+    settings = Settings(
+        _env_file=None, storage_mode="sql", auto_migrate=True,
+        database_url=storage.database_url,
+        api_token="test-token-change-me-123",
+    )
     # Reuse the isolated-schema URL only. The ASGI application constructs a
     # separate SQLBackend with the same migration/search_path configuration.
     with TestClient(create_app(settings)) as client:
