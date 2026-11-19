@@ -1,8 +1,8 @@
 # Image Dataset Manager
 
-**Этап разработки:** 1 (инфраструктура успешно проверена); следующий подэтап 1.1 — закрепление миграций/CI перед прикладным CRUD.  
+**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 — планирование реального CRUD Domain/Project/Class в отдельной ветке.  
 **Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
-**Состояние документации:** 18.11.2026 · ТЗ редакции 1.1 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+**Состояние документации:** 19.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 [![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -33,13 +33,14 @@ Dataset_manager/
 
 ## Дорожная карта и требования итоговой работы
 
-**Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
+**Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. **Детальный план этапа 2:** [docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md) (контракт, DTO, миграции, SQL/S3, seed, два GUI, проверки). Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
 
 | Рубеж | Что означает | Статус на 18.11.2026 |
 |---|---|---|
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
-| Этап 1.1 | Заморозить историческую `0001`, ввести Ruff в CI, документировать учебные требования | ⏳ Следующий короткий подэтап |
-| Этапы 2–3 | Реальный CRUD проектов, seed, каталог изображений с пагинацией, PostgreSQL E2E, React/PySide6 | ❌ Ещё не реализовано |
+| Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
+| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | 📝 План подготовлен, код ещё не реализован |
+| Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Ещё не реализовано |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
 
@@ -127,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 **Подтверждено на двух компьютерах Windows:** локальная полная матрица `test_stage1_matrix.cmd` прошла для SQLite, PostgreSQL и S3/SILO: FastAPI, React/Playwright, PySide6 и сохранность S3-объекта после пересоздания backend. На втором ПК после обновлений выполнены 46 backend-тестов и 12 desktop unit/GUI-тестов; устранены ошибки переносимости `.run`.
 
-**GitHub Actions:** workflow `Stage 1 - SQL, S3, React and PySide6` завершился **Success** для коммита `015a166` в ветке `master` после добавления системных EGL-библиотек Linux. Это подтверждает успешный CI этапа 1; новые изменения необходимо проверять повторными запусками.
+**GitHub Actions:** workflow `Stage 1 - SQL, S3, React and PySide6` завершился **Success** для merge-коммита `cbafa69` на `master`: 4/4 jobs (backend/Qt/React, три Compose-профиля). Включены Ruff, аудит истории и тест чистой PostgreSQL; Windows-матрица после слияния — 48 passed, 1 skipped, 12 desktop passed, три профиля PASS. Это подтверждает этапы 1 и 1.1, но не прикладной CRUD.
 
 Точные статусы и история: [статус этапа 1](docs/stage1_status.md), [отчёт о проверках](docs/verification_report.md), [критерии приёмки](docs/acceptance.md).
 
@@ -137,6 +138,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 |---|---|
 | **[docs/first_run_windows.md](docs/first_run_windows.md)** | **Установка с нуля, PyCharm, API_TOKEN, запуск трёх компонентов, переключение хранилищ, ошибки** |
 | **[docs/roadmap.md](docs/roadmap.md)** | **Дорожная карта с приоритетом требований курса и критериями каждого этапа** |
+| **[docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md)** | **Пошаговое ТЗ этапа 2: Domain/Project/Class, REST CRUD, SQL/S3, seed, React, PySide6, тесты и DoD** |
 | **[docs/course_requirements.md](docs/course_requirements.md)** | **Матрица соответствия учебным условиям, недоработки и контрольные тесты** |
 | **[docs/database_setup.md](docs/database_setup.md)** | **Создание постоянных SQLite, PostgreSQL и S3/SILO, настройка учётных данных, проверка структуры, резервное копирование и восстановление** |
 | **[docs/testing_guide.md](docs/testing_guide.md)** | **Все автотесты: unit, React E2E, PySide6, Compose-матрица, CI, примеры PASS/FAIL** |
@@ -158,4 +160,4 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 ## CI/CD и сдача
 
-`Stage 1 - SQL, S3, React and PySide6` запускается при `push`, `pull_request` и вручную: устанавливает Python/Node, проверяет переносимость, выполняет unit/desktop, React build и Docker Compose матрицу SQLite/PostgreSQL/S3. По состоянию на коммит `015a166` завершился **Success**; в текущем `stage1.yml` **нет Ruff и CD**, поэтому это ещё не полный CI/CD итоговой работы. План: этап 1.1 добавляет lint и проверку чистых миграций; этап 3.5 добавляет предметные тесты и автоматическую публикацию release/деплой. После каждого изменения новый запуск проверяется отдельно. Перед публикацией Git-репозитория необходимо исключить секреты также из истории коммитов.
+`Stage 1 - SQL, S3, React and PySide6` запускается при `push`, `pull_request` и вручную: устанавливает Python/Node, проверяет переносимость, выполняет unit/desktop, React build и Docker Compose матрицу SQLite/PostgreSQL/S3. По состоянию на merge-коммит `cbafa69` завершился **Success (4/4)**. Ruff (`E4,E7,E9,F`), проверка Git-истории и тест чистой PostgreSQL уже входят в CI. **CD ещё не реализован**, а предметные CRUD/seed/E2E входят в этап 2; этап 3.5 добавит автоматическую публикацию релиза/деплой и окончательную учебную приёмку. После каждого изменения новый запуск проверяется отдельно. Перед публикацией Git-репозитория необходимо исключить секреты также из истории коммитов.
