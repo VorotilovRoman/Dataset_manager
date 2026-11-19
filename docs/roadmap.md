@@ -53,6 +53,8 @@
 
 **Нормативный детальный план и текущие статусы:** [stage2_implementation_plan.md](stage2_implementation_plan.md), подэтапы 2.0–2.7. Базовая ветка `master` @ `cbafa69`, рабочая ветка `feature/stage2-catalog-crud`. **Факт на ветке:** контракт/DTO, `0002`, SQL-репозиторий и первый SQL REST-срез реализованы с тестами; **дальше:** автономный S3 → паритет REST → безопасный seed → React → PySide6 → приёмка. Частичный API не объявлять принятым.
 
+**Приёмка 2.1 (19.11.2026): ✅ PASS.** SQLite/SQL-контракты, реальный PostgreSQL CRUD, миграция заполненной `0001→0002`, конкурентный PATCH (412), rollback, индексы и EXPLAIN; CI на `c37edd8` — 4/4 Success; Windows — 76 passed / 6 skipped, 12 Qt tests, три Compose-профиля и три Playwright PASS. Зафиксировано **только** в рабочей ветке, `master` не изменён. Следующая задача — 2.2 S3/SILO catalog; весь этап 2 не принят.
+
 **API минимум:** CRUD проектов `GET/POST/PATCH/DELETE`, связанные REST-операции доменов и классов, списки `items/total/limit/offset`; 200/201/204/401/404/409/422 и оптимистическая конкурентность с `ETag`/`If-Match` (412/428). Мягкое удаление Project, архивирование Class, запрет удаления занятой Domain. Точные поля и таблица из 15 маршрутов — в [плане этапа 2](stage2_implementation_plan.md).
 
 **Проверки:** сохранность после перезапуска, FK/NOT NULL/UNIQUE/CHECK, транзакционный rollback, конкурирующие PATCH, отсутствие SQL в S3, N+1/пагинация, независимый seed с `--dry-run` и `--apply`. При изменении модели — новая ревизия `0002`, без правки `0001`; React и PySide6 выполняют реальный CRUD через общий API. Детальная матрица PASS/FAIL — [stage2_implementation_plan.md](stage2_implementation_plan.md).

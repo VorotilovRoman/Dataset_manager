@@ -26,6 +26,10 @@
 | 8 | Git: публичный repo, чистая история, .gitignore | ◐ | `.gitignore` есть, репозиторий **private** | Добавить `venv/`, аудит истории и только затем открыть repo; ссылка в LMS |
 | 9 | Тема «своя» согласована | ? | Подтверждения от преподавателя нет | Получить согласование темы «менеджер датасетов изображений» |
 
+## Протокол этапа 2.1 (рабочая feature-ветка, 19.11.2026)
+
+**ACCEPTED только подэтап SQL-хранилищ 2.1.** На PostgreSQL 17 выполнены пять обязательных бизнес-тестов: CRUD, ограничения, обновление заполненной схемы, конкурентные изменения и EXPLAIN/индексы. SQLite-контракты и REST-интеграция прошли локально; полная Windows-матрица (76 passed / 6 skipped, 12 PySide6, SQLite/PostgreSQL/S3 Compose, три Playwright) — PASS. GitHub Actions для `c37edd8` — 4/4 Success. Доказательства: [подробный план 2.1](stage2_implementation_plan.md), [CI](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44537201288). Статусы общей учебной работы в матрице ниже/выше относятся к принятому `master` и **не превращаются в ✅** до слияния полного этапа 2.
+
 ## Обновление дорожной карты (19.11.2026)
 
 - **Этап 1.1 закрыт:** [PR № 1](https://github.com/VorotilovRoman/Dataset_manager/pull/1) слит в `master` (`cbafa69`); все 4 GitHub Actions job — Success, Windows `48 passed, 1 skipped`, 12 PySide6, все три Compose-профиля PASS. Проверки миграции PostgreSQL, Ruff и известные паттерны секретов встроены в CI.

@@ -10,7 +10,7 @@
 | Подэтап | Состояние в ветке | Подтверждение |
 |---|---|---|
 | 2.0 | ✅ Доменные модели, DTO, правила нормализации и каталог-порт | `test_catalog_contracts.py`, Ruff |
-| 2.1 | ◐ SQL CRUD, миграция `0002`, индексы и backfill; новый PostgreSQL acceptance добавлен в CI, итоговый PASS ожидает проверки | `test_sql_catalog.py`, `test_frozen_initial_migration.py`, `test_postgres_stage2_catalog.py` (CRUD, миграция 0001→0002, конкуренция, rollback, EXPLAIN) |
+| 2.1 | ✅ ПРИНЯТО 19.11.2026 в feature-ветке; SQL CRUD, миграция `0002`, индексы и backfill | SQLite-контракт и REST, 5 реальных PostgreSQL-тестов (CRUD, миграция 0001→0002, конкурентность, rollback, EXPLAIN), Windows 76 passed / 6 skipped, три Compose-профиля PASS, GitHub Actions 4/4 PASS (`c37edd8`) |
 | 2.2 | ⏳ S3-каталог не реализован; старый S3 self-test сохранён | Контрактные тесты S3 в плане |
 | 2.3 | ◐ 15 REST-маршрутов подключены только к SQL; в S3 временно 503 | `test_catalog_api.py`; после 2.2 подключить S3 |
 | 2.4–2.6 | ⏳ Seed и оба UI не реализованы | Впереди |
@@ -24,7 +24,23 @@
 
 Проверяются CRUD с бизнес-ограничениями в реальной PostgreSQL, миграция уже заполненной `0001` в `0002` с сохранением строк, конкурентные PATCH со старой ревизией, атомарный rollback при сбое аудита, работа реальных запросов и `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`. Тест отдельно подтверждает наличие новых индексов; PostgreSQL вправе выбрать прежний уникальный индекс для части запросов, поэтому `EXPLAIN` не должен требовать конкретный индекс при любом плане.
 
-Проверка выполняется в CI до запуска GUI. Её пропуск в локальном `pytest backend/tests` без переменной `IDM_STAGE2_PG_ACCEPTANCE` ожидаем; для официальной приёмки нужен самостоятельный PASS этого шага в CI и повторная Windows-матрица.
+Проверка выполняется в CI до запуска GUI. Её пропуск в локальном `pytest backend/tests` без переменной `IDM_STAGE2_PG_ACCEPTANCE` ожидаем. **PASS подтверждён:** пять PostgreSQL-тестов прошли в обязательном CI, все четыре job GitHub Actions для `c37edd8` имеют `Success`; на Windows повторены 76 passed / 6 skipped, 12 PySide6 tests, SQLite/PostgreSQL/S3 Compose, React/Playwright и сохранность S3-объекта после перезапуска контейнера.
+
+### Протокол приёмки подэтапа 2.1 — 19.11.2026
+
+**Решение: ACCEPTED в рабочей ветке `feature/stage2-catalog-crud`.** Проверены SQLite и PostgreSQL как SQL-хранилища, без изменения пользовательских БД и стабильной ветки `master`.
+
+| Критерий | Доказательство | Статус |
+|---|---|---|
+| Миграция `0001 → 0002` на заполненной PostgreSQL и SQLite, сохранность и повторный запуск | `test_postgres_stage2_catalog.py`, `test_frozen_initial_migration.py` | PASS |
+| Domain/Project/Class SQL CRUD и ограничения | Контрактные SQLite-тесты + PostgreSQL бизнес-тесты | PASS |
+| Оптимистическая конкурентность | Параллельные PostgreSQL PATCH с одинаковой исходной ревизией: одна успешная запись, один 412 | PASS |
+| Атомарность транзакций | Искусственный сбой аудита, rollback данных и ревизий | PASS |
+| Составные индексы и планы | Проверка индексов и `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`; индекс для Class может быть выбран существующий `uq_class_project_code` | PASS |
+| CI на `c37edd8` | [GitHub Actions](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44537201288), 4/4 Success | PASS |
+| Windows полная регрессия | 76 passed / 6 skipped, 12 PySide6, три Compose-профиля, 3 Playwright, S3 persistence | PASS |
+
+**Область приёмки ограничена 2.1.** Этап 2 целиком **не принят**: S3 предметный CRUD (2.2), паритет REST (2.3), seed (2.4), React (2.5), PySide6 (2.6) и конечный контроль (2.7) требуют разработки и тестов. PR № 2 остаётся черновиком до полного завершения этапа 2. SQL-проверки в CI работают с изолированными временными схемами и не затрагивают рабочие базы.
 
 ## 1. Цель и границы
 
