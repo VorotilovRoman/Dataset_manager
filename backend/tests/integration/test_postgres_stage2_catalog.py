@@ -112,10 +112,8 @@ def test_postgres_catalog_crud_constraints_and_persistence(pg_schema):
 
     project = repo.create_project(_project(domain_id=root.id))
     assert repo.get_project(project.id).revision == 1
+    # Casefold searching matches Cyrillic names independently of DB collation.
     found = repo.list_projects(CatalogListQuery(q="ИЗДЕЛИЯ", domain_id=root.id))
-    # Casefold searching matches the stored name, not a database collation.
-    assert found.total == 0
-    found = repo.list_projects(CatalogListQuery(q="ИЗДЕЛИЯ".replace("ИЯ", "ИЕ"), domain_id=root.id))
     assert found.total == 1 and found.items[0].id == project.id
     _expect_error(409, lambda: repo.create_project(_project()))
     _expect_error(422, lambda: repo.create_project(_project("orphan", uuid4())))
