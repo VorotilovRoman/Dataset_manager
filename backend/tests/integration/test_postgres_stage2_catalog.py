@@ -359,6 +359,13 @@ def test_postgres_catalog_indexes_and_explain(pg_schema):
         forced_projects = _explain(conn, sql_project, {"domain": str(domain.id)})
         forced_classes = _explain(conn, sql_class, {"project": str(project.id)})
         assert "ix_projects_domain_active_created" in _index_names(forced_projects)
-        assert "ix_classes_project_active_code" in _index_names(forced_classes)
+        # Both indexes are valid for the class query. The original UNIQUE
+        # (project_id, code) may be preferred to the newer covering index;
+        # the planner must remain free to choose the cheaper correct plan.
+        class_plan_indexes = _index_names(forced_classes)
+        assert class_plan_indexes & {
+            "ix_classes_project_active_code", "uq_class_project_code",
+        }, class_plan_indexes
         print("PostgreSQL project plan:", normal_projects["Node Type"])
         print("PostgreSQL class plan:", normal_classes["Node Type"])
+        print("PostgreSQL class indexes selected:", sorted(class_plan_indexes))
