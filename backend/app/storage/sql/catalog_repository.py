@@ -129,7 +129,7 @@ class SQLCatalogRepository:
         return or_(
             table.c.name_search.contains(key, autoescape=True),
             table.c.slug.contains(key, autoescape=True)
-            if "slug" in table.c else table.c.code.contains(key, autoescape=True),
+            if "slug" in table.c else func.lower(table.c.code).contains(key, autoescape=True),
         )
 
     @staticmethod
