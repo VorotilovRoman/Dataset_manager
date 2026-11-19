@@ -49,6 +49,8 @@
 
 **Факт PASS 1.1:** PR № 1 слит в `master` (`cbafa69`), все четыре CI jobs зелёные; Windows: backend 48 passed / 1 skipped, PySide6 12 passed, SQLite/PostgreSQL/S3 Compose + React/Playwright + Qt GUI PASS. Ruff (`E4,E7,E9,F`), чистая PostgreSQL и аудит истории Git запускались в CI. Наличие зафиксированной схемы не означает готовность CRUD/seed.
 
+**Реализация 2.3 (20.11.2026): ◐ В ПРОВЕРКЕ.** Добавлены общие тесты REST-каталога на SQLite/S3 и отдельный реальный PostgreSQL CI, описание стандартных ошибок в OpenAPI, CORS для ETag/Location и живой CRUD-сценарий на каждом Docker-профиле. Приёмка требует CI последнего коммита и Windows-матрицы. React/PySide6 предметный UI в 2.3 не входит.
+
 **Приёмка 2.2 (20.11.2026): ✅ PASS.** 13/13 S3-тестов; Windows backend 89 passed / 6 skipped, PySide6 12/12, SQLite/PostgreSQL/S3 Docker Compose 3/3 и Playwright 3/3; реальный SILO REST для Domain/Project/Class, ETag, пагинация и сохранность после пересоздания FastAPI — PASS. Последний кодовый коммит `8e3c042`: [GitHub Actions 4/4 Success](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44558333836). Принят только подэтап 2.2 в feature-ветке; `master` не изменён. One-writer и не-ACID S3 ограничения остаются обязательными.
 
 ### Этап 2 — реальный предметный CRUD (в разработке: модели, SQL и SQL REST)

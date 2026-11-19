@@ -12,7 +12,7 @@
 | 2.0 | ✅ Доменные модели, DTO, правила нормализации и каталог-порт | `test_catalog_contracts.py`, Ruff |
 | 2.1 | ✅ ПРИНЯТО 19.11.2026 в feature-ветке; SQL CRUD, миграция `0002`, индексы и backfill | SQLite-контракт и REST, 5 реальных PostgreSQL-тестов (CRUD, миграция 0001→0002, конкурентность, rollback, EXPLAIN), Windows 76 passed / 6 skipped, три Compose-профиля PASS, GitHub Actions 4/4 PASS (`c37edd8`) |
 | 2.2 | ✅ ПРИНЯТО 20.11.2026 в feature-ветке: S3 CRUD, JSON, RAM-индексы, one-writer и журнал восстановления | Windows: 13/13 S3-тестов, backend 89 passed / 6 skipped, PySide6 12/12, SQLite/PostgreSQL/S3 Compose 3/3, 3 Playwright, SILO restart/persistence PASS; GitHub Actions 4/4 Success (`8e3c042`) |
-| 2.3 | ◐ 15 REST-маршрутов работают в SQL и S3; UI-клиенты и полная прикладная приёмка ещё впереди | `test_catalog_api.py`, `test_s3_catalog_api.py`, SILO live HTTP в Compose |
+| 2.3 | ◐ Единый REST-контракт реализован и проходит тестирование: 15 маршрутов, HTTP-ошибки, CORS, OpenAPI, ревизии, пагинация, фильтрация и сортировка | `test_catalog_rest_parity.py` (общие SQLite/S3 + CI PostgreSQL), CI и живые Compose-сценарии для всех трёх провайдеров; итоговая Windows-приёмка впереди |
 | 2.4–2.6 | ⏳ Seed и оба UI не реализованы | Впереди |
 | 2.7 | ⏳ Финальная приёмка не проводилась | Полная SQL/S3/GUI-матрица и PR |
 
@@ -70,6 +70,16 @@
 **Решение: 2.2 ACCEPTED исключительно в `feature/stage2-catalog-crud`.** Подэтап 2.3 остаётся частично реализованным до полного приёмочного покрытия REST на трёх провайдерах; seed (2.4), предметные React (2.5), PySide6 (2.6) и итоговая приёмка (2.7) пока не завершены. PR № 2 остаётся Draft. Никакого слияния в `master` не выполнено.
 
 **Эксплуатационные ограничения:** только один пишущий backend на bucket/prefix, без распределённой блокировки и без ACID между S3-объектами. После неопределённого исхода записи требуется восстановление по журналу и чтение фактического состояния до повторения POST. Повреждённые данные не исправляются автоматически. Эти ограничения сохраняются после приёмки.
+
+### Протокол реализации 2.3 — единый REST-контракт (проверка в работе)
+
+**Код:** `backend/app/api/v1/catalog.py`, `schemas/catalog.py`, `app/main.py`. Все 15 маршрутов Domain/Project/Class реализованы через один FastAPI router и `CatalogRepository` для SQLite, PostgreSQL и автономного S3/SILO. Система авторизации Bearer, DTO Pydantic, `ETag: "rev-N"`, `If-Match`, `Location`, единый `request_id` и `error` не зависят от хранилища. Ошибки 401/404/409/412/422/428/503 описаны в OpenAPI с отдельным DTO. CORS принимает `If-Match` и открывает браузеру `ETag`, `Location`, `X-Request-ID`.
+
+**Контрактные проверки:** `backend/tests/integration/test_catalog_rest_parity.py` запускает одинаковый REST-сценарий на SQLite и S3 Memory, а в специальном PostgreSQL CI — в случайной изолированной схеме `idm_stage1_ci`. Проверяются валидность полей, недопустимый UUID, уникальность, иерархия и циклы Domain, URI Location, Unicode-поиск, фильтры, сортировки, `items/total/limit/offset`, пустой PATCH, stale revision, отсутствие If-Match, запрещённый sort, архивный Class, soft-deleted Project и OpenAPI/CORS. Отдельный S3 HTTP-тест проверяет 503 на неопределённом исходе записи и восстановление после перезапуска.
+
+**Реальная матрица:** `scripts/test_stage1_matrix.py` выполняет предметный HTTP CRUD/ETag/pagination на **каждом** Compose-профиле: SQLite, PostgreSQL и S3. В S3 остаётся дополнительная проверка пересоздания backend и сохранности метаданных.
+
+**Текущий статус:** реализация добавлена в feature-ветку. Успех локального/CI-тестирования фиксируется отдельно; до полной автоматической матрицы и Windows-приёмки этап 2.3 не считать принятым. Подэтап 2.3 не включает реализацию React/PySide6 (они остаются 2.5–2.6) или seed (2.4).
 
 ## 1. Цель и границы
 
