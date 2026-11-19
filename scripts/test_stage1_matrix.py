@@ -22,6 +22,8 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -140,6 +142,73 @@ def verify_s3_persistence(client: object, key: str, expected: bytes) -> None:
         raise RuntimeError('S3 object changed/lost after backend container replacement')
 
 
+def s3_catalog_live_request(base_url: str, token: str, method: str, path: str,
+                            payload: dict | None = None, etag: str | None = None) -> tuple[int, dict, str | None]:
+    """Minimal live HTTP client for isolated S3 catalog acceptance."""
+    headers = {'Authorization': f'Bearer {token}'}
+    if payload is not None:
+        headers['Content-Type'] = 'application/json'
+    if etag is not None:
+        headers['If-Match'] = etag
+    request = Request(
+        base_url + path, method=method, headers=headers,
+        data=json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None,
+    )
+    try:
+        with urlopen(request, timeout=20) as response:
+            body = response.read()
+            return response.status, json.loads(body) if body else {}, response.headers.get('ETag')
+    except HTTPError as exc:
+        body = exc.read()
+        details = json.loads(body) if body else {}
+        return exc.code, details, exc.headers.get('ETag')
+
+
+def verify_s3_catalog_live(base_url: str, token: str, previous: dict | None = None) -> dict:
+    """Exercise S3-only domain/project/class REST and validate restart recovery."""
+    call = lambda method, path, payload=None, etag=None: s3_catalog_live_request(
+        base_url, token, method, path, payload, etag,
+    )
+    if previous is None:
+        code, area, _ = call('POST', '/api/v1/domains', {
+            'name': 'Предметная область', 'slug': 'stage2-s3-area',
+        })
+        if code != 201:
+            raise RuntimeError(f'S3 catalog Domain POST failed: {code} {area}')
+        code, item, etag = call('POST', '/api/v1/projects', {
+            'name': 'Сохранённый проект', 'slug': 'stage2-s3-project',
+            'domain_id': area['id'],
+        })
+        if code != 201 or etag != '"rev-1"':
+            raise RuntimeError(f'S3 catalog Project POST failed: {code} {item}')
+        code, klass, _ = call('POST', f'/api/v1/projects/{item["id"]}/classes', {
+            'name': 'Трещина', 'code': 'CRACK', 'color_hex': '#112233', 'kind': 'object',
+        })
+        if code != 201:
+            raise RuntimeError(f'S3 catalog Class POST failed: {code} {klass}')
+        code, result, _ = call('PATCH', f'/api/v1/projects/{item["id"]}', {
+            'name': 'Проект после обновления',
+        }, etag)
+        if code != 200 or result.get('revision') != 2:
+            raise RuntimeError(f'S3 catalog Project PATCH failed: {code} {result}')
+        code, result, _ = call('PATCH', f'/api/v1/projects/{item["id"]}', {
+            'name': 'Устаревшее изменение',
+        }, etag)
+        if code != 412:
+            raise RuntimeError(f'S3 catalog stale If-Match must be 412: {code} {result}')
+        previous = {'domain': area['id'], 'project': item['id'], 'klass': klass['id']}
+    code, result, etag = call('GET', f'/api/v1/projects/{previous["project"]}')
+    if code != 200 or result.get('name') != 'Проект после обновления' or etag != '"rev-2"':
+        raise RuntimeError(f'S3 catalog persistence failed: {code} {result}')
+    code, result, _ = call('GET', f'/api/v1/classes/{previous["klass"]}')
+    if code != 200 or result.get('code') != 'CRACK':
+        raise RuntimeError(f'S3 catalog Class persistence failed: {code} {result}')
+    code, result, _ = call('GET', '/api/v1/projects?limit=1&offset=0')
+    if code != 200 or result.get('total') != 1:
+        raise RuntimeError(f'S3 catalog pagination failed: {code} {result}')
+    return previous
+
+
 def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int) -> None:
     _, expected_mode, provider, _ = PROFILES[profile]
     project = f'idm-stage1-{uuid.uuid4().hex[:10]}'
@@ -169,6 +238,7 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             pass
         base = compose_base(project, env_file, profile)
         s3_fixture = None
+        s3_catalog_fixture = None
         try:
             print(f'[{profile}] isolated project {project} (no existing data/containers touched)', flush=True)
             config_result = run(base + ['config', '--quiet'], env=env)
@@ -202,6 +272,8 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 result = run([sys.executable, str(ROOT / 'scripts/verify_desktop_gui.py')], env=qt_env)
                 print(result.stdout[-2000:], flush=True)
             if profile == 's3':
+                print('[s3] catalog: Domain/Project/Class REST, PATCH/ETag and pagination...', flush=True)
+                s3_catalog_fixture = verify_s3_catalog_live(backend_url, token)
                 print('[s3] persistence: create object, recreate ONLY FastAPI container, read object...', flush=True)
                 s3_fixture = s3_persistence_before_recreate(ports['s3'], s3_password)
                 result = run(base + ['up', '-d', '--no-deps', '--force-recreate', 'backend-s3'], env=env)
@@ -209,7 +281,8 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 check_services(compose_services(project), profile)
                 wait_for_api(backend_url, identity, frontend_url, timeout)
                 verify_s3_persistence(*s3_fixture)
-                print('[s3] object survived replacement of backend container: PASS', flush=True)
+                verify_s3_catalog_live(backend_url, token, previous=s3_catalog_fixture)
+                print('[s3] object and Domain/Project/Class survived backend container replacement: PASS', flush=True)
             print(f'[{profile}] PASS — isolated Compose, API, React' +
                   (', Playwright' if browser else '') + (', PySide6' if desktop else ''), flush=True)
         except subprocess.CalledProcessError as exc:
