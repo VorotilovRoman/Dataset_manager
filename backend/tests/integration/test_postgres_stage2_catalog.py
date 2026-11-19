@@ -120,6 +120,9 @@ def test_postgres_catalog_crud_constraints_and_persistence(pg_schema):
     klass = repo.create_class(project.id, _klass())
     _expect_error(409, lambda: repo.create_class(project.id, _klass()))
     assert repo.list_classes(CatalogListQuery(project_id=project.id, sort="code")).total == 1
+    assert repo.list_classes(CatalogListQuery(
+        project_id=project.id, sort="code", q="crack",
+    )).total == 1
     updated = repo.patch_class(klass.id, {"name": "Пора"}, 1)
     assert updated.revision == 2
     repo.archive_class(klass.id, 2)
