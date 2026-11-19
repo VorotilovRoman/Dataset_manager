@@ -11,7 +11,7 @@ from __future__ import annotations
 import unicodedata
 
 from alembic import op
-from sqlalchemy import Column, Index, Integer, String, inspect, text
+from sqlalchemy import Column, Integer, String, text
 
 revision = "0002_stage2_catalog"
 down_revision = "0001_initial"
