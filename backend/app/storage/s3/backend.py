@@ -1,8 +1,8 @@
 """Autonomous S3 backend: every persistent byte lives in one bucket.
 
 Metadata is JSON and blobs are S3 objects. SQLite/PostgreSQL are never opened.
-MVP restriction: one process performing writes; later stages implement an
-in-memory index and conflict-safe revisions for domain records.
+Catalog writes require one process per bucket/prefix. A journal-backed
+in-memory catalog index is implemented in catalog_repository.py.
 """
 import json
 import time
