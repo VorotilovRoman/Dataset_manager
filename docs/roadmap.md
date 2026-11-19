@@ -49,9 +49,9 @@
 
 **Факт PASS 1.1:** PR № 1 слит в `master` (`cbafa69`), все четыре CI jobs зелёные; Windows: backend 48 passed / 1 skipped, PySide6 12 passed, SQLite/PostgreSQL/S3 Compose + React/Playwright + Qt GUI PASS. Ruff (`E4,E7,E9,F`), чистая PostgreSQL и аудит истории Git запускались в CI. Наличие зафиксированной схемы не означает готовность CRUD/seed.
 
-### Этап 2 — реальный предметный CRUD (план утверждён, реализация не начата)
+### Этап 2 — реальный предметный CRUD (в разработке: модели, SQL и SQL REST)
 
-**Нормативный детальный план:** [stage2_implementation_plan.md](stage2_implementation_plan.md), подэтапы 2.0–2.7. Базовая ветка `master` @ `cbafa69`, рабочая ветка `feature/stage2-catalog-crud`. **Порядок:** контракт/DTO → `0002` и SQL → автономный S3 → REST → безопасный seed → React → PySide6 → тесты и приёмка. Все операции должны быть реализованы, а не только описаны.
+**Нормативный детальный план и текущие статусы:** [stage2_implementation_plan.md](stage2_implementation_plan.md), подэтапы 2.0–2.7. Базовая ветка `master` @ `cbafa69`, рабочая ветка `feature/stage2-catalog-crud`. **Факт на ветке:** контракт/DTO, `0002`, SQL-репозиторий и первый SQL REST-срез реализованы с тестами; **дальше:** автономный S3 → паритет REST → безопасный seed → React → PySide6 → приёмка. Частичный API не объявлять принятым.
 
 **API минимум:** CRUD проектов `GET/POST/PATCH/DELETE`, связанные REST-операции доменов и классов, списки `items/total/limit/offset`; 200/201/204/401/404/409/422 и оптимистическая конкурентность с `ETag`/`If-Match` (412/428). Мягкое удаление Project, архивирование Class, запрет удаления занятой Domain. Точные поля и таблица из 15 маршрутов — в [плане этапа 2](stage2_implementation_plan.md).
 
