@@ -10,6 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.system import router as system_router
+from app.api.v1.catalog import router as catalog_router
+from app.domain.catalog import CatalogError
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.storage.factory import make_storage_backend
@@ -26,6 +28,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backend = make_storage_backend(current)
         backend.initialize()
         app.state.storage = backend
+        if current.storage_mode == "sql":
+            from app.storage.sql.catalog_repository import SQLCatalogRepository
+            app.state.catalog = SQLCatalogRepository(backend.engine)
+        else:
+            # Until the independent S3 catalog repository is implemented in 2.2.
+            app.state.catalog = None
         logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:
             yield
@@ -63,6 +71,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         })
         return response
 
+    @api.exception_handler(CatalogError)
+    async def catalog_error(request: Request, exc: CatalogError):
+        return JSONResponse(
+            status_code=exc.status,
+            content={"error": {
+                "code": exc.code, "message": exc.message, "details": exc.details,
+            }, "request_id": getattr(request.state, "request_id", "")},
+        )
+
     @api.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
         message = exc.detail if isinstance(exc.detail, str) else "HTTP error"
@@ -77,7 +94,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def validation_error(request: Request, exc: RequestValidationError):
         return JSONResponse(
             status_code=422,
-            content={"error": {"code": "VALIDATION_ERROR", "message": "Invalid request", "details": {"errors": exc.errors()}},
+            content={"error": {"code": "VALIDATION_ERROR", "message": "Invalid request", "details": {"errors": [
+                         {"loc": list(e.get("loc", [])), "msg": str(e.get("msg", "")),
+                          "type": str(e.get("type", ""))} for e in exc.errors()
+                     ]}},
                      "request_id": getattr(request.state, "request_id", "")},
         )
 
@@ -91,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     api.include_router(system_router, prefix="/api/v1")
+    api.include_router(catalog_router, prefix="/api/v1")
     return api
 
 
