@@ -7,13 +7,26 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 
 from app.api.v1.schemas.catalog import (
     ClassCreate, ClassPatch, ClassRead, DomainCreate, DomainPatch, DomainRead,
-    Page, ProjectCreate, ProjectPatch, ProjectRead,
+    Page, ProjectCreate, ProjectPatch, ProjectRead, CatalogErrorResponse,
 )
 from app.core.security import require_api_token
 from app.domain.catalog import entity_tag, not_found, parse_entity_tag
 from app.storage.contracts.repositories import CatalogListQuery, CatalogRepository
 
-router = APIRouter(tags=["Catalog"], dependencies=[Depends(require_api_token)])
+CATALOG_ERROR_RESPONSES = {
+    401: {"model": CatalogErrorResponse, "description": "Bearer authentication required"},
+    404: {"model": CatalogErrorResponse, "description": "Resource not found"},
+    409: {"model": CatalogErrorResponse, "description": "Business conflict or uniqueness violation"},
+    412: {"model": CatalogErrorResponse, "description": "Stale If-Match revision"},
+    422: {"model": CatalogErrorResponse, "description": "Invalid body, query or precondition syntax"},
+    428: {"model": CatalogErrorResponse, "description": "Missing If-Match revision"},
+    503: {"model": CatalogErrorResponse, "description": "Selected catalog temporarily unavailable"},
+}
+
+router = APIRouter(
+    tags=["Catalog"], dependencies=[Depends(require_api_token)],
+    responses=CATALOG_ERROR_RESPONSES,
+)
 
 
 def get_catalog(request: Request) -> CatalogRepository:
@@ -21,7 +34,7 @@ def get_catalog(request: Request) -> CatalogRepository:
     if catalog is None:
         raise HTTPException(
             status_code=503,
-            detail="Catalog is not yet available for the selected storage provider",
+            detail="Catalog is unavailable for the selected storage provider",
         )
     return catalog
 

@@ -50,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-Match"],
+        expose_headers=["ETag", "Location", "X-Request-ID"],
     )
 
     @api.middleware("http")

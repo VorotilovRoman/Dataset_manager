@@ -5,7 +5,7 @@ No storage implementation types may cross the API boundary.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Generic, Literal, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -204,3 +204,14 @@ class PageParams(CatalogSchema):
     offset: int = Field(default=0, ge=0)
     q: str | None = Field(default=None, max_length=200)
     sort: str = "-created_at"
+
+
+class CatalogErrorBody(CatalogSchema):
+    code: str
+    message: str
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class CatalogErrorResponse(CatalogSchema):
+    error: CatalogErrorBody
+    request_id: str
