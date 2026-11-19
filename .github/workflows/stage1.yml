@@ -13,8 +13,24 @@ jobs:
     name: Backend + PySide6 tests and React build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: idm_ci
+          POSTGRES_PASSWORD: ephemeral-ci-only
+          POSTGRES_DB: idm_stage1_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U idm_ci -d idm_stage1_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -27,8 +43,16 @@ jobs:
           python -m pip install -r frontend_2/requirements.txt
       - name: Check portable launch configurations
         run: python scripts/check_portability.py
+      - name: Python lint (Ruff)
+        run: python -m ruff check --select E4,E7,E9,F backend scripts frontend_2
+      - name: Audit tracked Git history for secret patterns
+        run: python scripts/audit_git_history.py
       - name: Backend tests (unit, contract, API, offline matrix invariants)
         run: python -m pytest backend/tests -q
+      - name: Clean PostgreSQL migration, constraints and transaction rollback
+        env:
+          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
+        run: python -m pytest backend/tests/integration/test_postgres_initial_migration.py -q -rs
       - name: Desktop tests (mock HTTP + Qt widget)
         env:
           QT_QPA_PLATFORM: offscreen

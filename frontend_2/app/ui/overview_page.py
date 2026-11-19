@@ -1,6 +1,6 @@
 """Overview and future feature placeholders; stage 1 scope only."""
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QFrame, QGridLayout, QLabel,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 
