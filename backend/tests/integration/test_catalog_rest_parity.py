@@ -44,9 +44,9 @@ def catalog_client(request, tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def postgres_catalog_client(pg_schema):
+def postgres_catalog_client(request):
     """Real PostgreSQL 17, isolated random schema, CI-only access guard."""
-    storage = pg_schema
+    storage = request.getfixturevalue("pg_schema")
     settings = Settings(
         _env_file=None, storage_mode="sql", auto_migrate=True,
         database_url=storage.database_url,
