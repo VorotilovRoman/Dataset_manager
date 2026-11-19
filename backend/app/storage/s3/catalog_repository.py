@@ -310,7 +310,10 @@ class S3CatalogRepository:
         if name not in fields:
             raise CatalogError(422, "INVALID_SORT", "Unsupported sort field")
         column = "name_search" if name == "name" else name
-        rows.sort(key=lambda row: (row[column], row["id"]), reverse=descending)
+        # SQL always applies id ASC as a stable secondary ordering, even for
+        # descending primary sort. Python's stable sort preserves that tie-break.
+        rows.sort(key=lambda row: row["id"])
+        rows.sort(key=lambda row: row[column], reverse=descending)
         total = len(rows)
         return CatalogPage(
             items=[mapper(row) for row in rows[query.offset:query.offset + query.limit]],
@@ -320,7 +323,7 @@ class S3CatalogRepository:
     def _match(self, kind: str, row: dict[str, Any], query: CatalogListQuery) -> bool:
         key = normalize_search(query.q or "")
         code_field = "code" if kind == "classes" else "slug"
-        return not key or key in row["name_search"] or key in row[code_field]
+        return not key or key in row["name_search"] or key in row[code_field].casefold()
 
     def list_domains(self, query: CatalogListQuery) -> CatalogPage[DomainRecord]:
         with self._lock:
