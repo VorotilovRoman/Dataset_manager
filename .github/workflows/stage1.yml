@@ -53,6 +53,11 @@ jobs:
         env:
           IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
         run: python -m pytest backend/tests/integration/test_postgres_initial_migration.py -q -rs
+      - name: Stage 2.1 PostgreSQL CRUD, 0001-to-0002 upgrade, concurrency and EXPLAIN
+        env:
+          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
+          IDM_STAGE2_PG_ACCEPTANCE: "1"
+        run: python -m pytest backend/tests/integration/test_postgres_stage2_catalog.py -v -rs
       - name: Desktop tests (mock HTTP + Qt widget)
         env:
           QT_QPA_PLATFORM: offscreen
