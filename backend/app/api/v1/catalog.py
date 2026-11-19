@@ -1,8 +1,4 @@
-"""Stage 2 SQL catalog REST endpoints, provider-independent public contract.
-
-The S3 repository will be registered when stage 2.2 is implemented; until
-then a non-SQL catalog returns 503 instead of pretending the feature works.
-"""
+"""Provider-independent Stage 2 REST routes for SQL and S3 catalogs."""
 from __future__ import annotations
 
 from uuid import UUID
