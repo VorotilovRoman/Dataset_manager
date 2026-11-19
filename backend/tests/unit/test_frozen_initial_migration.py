@@ -1,4 +1,4 @@
-"""Regression tests: the frozen Alembic 0001 DDL matches the original schema."""
+"""Regression tests: frozen 0001, additive 0002 and old-data compatibility."""
 from pathlib import Path
 from uuid import uuid4
 
@@ -51,7 +51,7 @@ def test_frozen_migration_matches_original_sqlite_schema(tmp_path):
             with storage.engine.connect() as conn:
                 assert conn.exec_driver_sql(
                     "SELECT version_num FROM schema_migrations"
-                ).scalar_one() == "0001_initial"
+                ).scalar_one() == "0002_stage2_catalog"
         finally:
             storage.close()
     finally:
@@ -64,14 +64,14 @@ def test_existing_v1_sqlite_database_is_not_recreated(tmp_path):
     engine = create_engine(url)
     domain_id = str(uuid4())
     try:
-        metadata.create_all(engine)
         with engine.begin() as conn:
-            conn.execute(insert(domains).values(
-                id=domain_id, name="Existing", slug="existing"
-            ))
             config = Config(str(ROOT / "alembic.ini"))
             config.attributes["connection"] = conn
-            command.stamp(config, "0001_initial")
+            command.upgrade(config, "0001_initial")
+        with engine.begin() as conn:
+            conn.execute(insert(domains).values(
+                id=domain_id, name="  СВАРКА  ", slug="existing"
+            ))
     finally:
         engine.dispose()
     storage = SQLBackend(Settings(
@@ -85,7 +85,7 @@ def test_existing_v1_sqlite_database_is_not_recreated(tmp_path):
         with storage.engine.connect() as conn:
             assert conn.scalar(select(domains.c.name).where(
                 domains.c.id == domain_id
-            )) == "Existing"
+            )) == "  СВАРКА  "
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
             ).scalar_one() == "0001_initial"
