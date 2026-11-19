@@ -166,9 +166,10 @@ def s3_catalog_live_request(base_url: str, token: str, method: str, path: str,
 
 def verify_s3_catalog_live(base_url: str, token: str, previous: dict | None = None) -> dict:
     """Exercise S3-only domain/project/class REST and validate restart recovery."""
-    call = lambda method, path, payload=None, etag=None: s3_catalog_live_request(
-        base_url, token, method, path, payload, etag,
-    )
+    def call(method, path, payload=None, etag=None):
+        return s3_catalog_live_request(
+            base_url, token, method, path, payload, etag,
+        )
     if previous is None:
         code, area, _ = call('POST', '/api/v1/domains', {
             'name': 'Предметная область', 'slug': 'stage2-s3-area',
