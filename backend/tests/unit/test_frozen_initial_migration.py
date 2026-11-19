@@ -88,6 +88,12 @@ def test_existing_v1_sqlite_database_is_not_recreated(tmp_path):
             )) == "  СВАРКА  "
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
-            ).scalar_one() == "0001_initial"
+            ).scalar_one() == "0002_stage2_catalog"
+            assert conn.scalar(select(domains.c.name_search).where(
+                domains.c.id == domain_id
+            )) == "сварка"
+            assert conn.scalar(select(domains.c.revision).where(
+                domains.c.id == domain_id
+            )) == 1
     finally:
         storage.close()
