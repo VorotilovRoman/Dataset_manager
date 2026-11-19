@@ -9,7 +9,7 @@ from app.domain.catalog import CatalogError
 from app.storage.contracts.repositories import CatalogListQuery
 from app.storage.sql.backend import SQLBackend
 from app.storage.sql.catalog_repository import SQLCatalogRepository
-from app.storage.sql.models import audit_events, domains, projects
+from app.storage.sql.models import audit_events, projects
 
 
 @pytest.fixture
