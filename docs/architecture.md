@@ -24,7 +24,7 @@ frontend_2 (PySide6) ──┘
 - `services`: сценарии приложения, портами подключены к storage.
 - `storage/contracts`: общие интерфейсы.
 - `storage/sql`: SQLAlchemy Core/ORM, миграции Alembic и бинарные поля LargeBinary.
-- `storage/s3`: операции S3; в последующих этапах — JSON, индекс RAM, защита revision, recovery.
+- `storage/s3`: автономный `catalog_repository.py` — JSON, RAM-индекс, revision, журнал, восстановление и ограничения one-writer.
 - `storage/migration`: канонический перенос на этапе 6.
 - `imaging`: чтение изображений / метаданные / миниатюры (этап 3).
 - `exports`: YOLO export (этап 6).
@@ -52,7 +52,7 @@ frontend_2 (PySide6) ──┘
 - Этап 1.1 принят на `master` (`cbafa69`), 4/4 job GitHub Actions SUCCESS, полная Windows-матрица PASS. Отдельно задокументированы [статус инфраструктуры](stage1_status.md), [приёмка](acceptance.md) и [desktop frontend](frontend_2.md).
 - Выбранный провайдер переключается скриптами и перезапуском backend; обе GUI используют активный провайдер. Синхронизация/миграция пользовательских данных между провайдерами пока не реализована.
 
-## Целевая декомпозиция этапа 2 (план, код пока не реализован)
+## Реализованная декомпозиция хранения каталога этапа 2 (GUI/seed ещё в плане)
 
 Полный порядок разработки и проверки — [stage2_implementation_plan.md](stage2_implementation_plan.md).
 

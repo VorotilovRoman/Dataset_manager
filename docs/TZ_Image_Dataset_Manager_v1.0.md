@@ -8,7 +8,7 @@
 
 **Источник внешних критериев:** условия итоговой проектной работы курса, предоставленные заказчиком 18.11.2026; терминология REST и модульности — лекция МТУСИ «Модули и структура проекта. HTTP, REST, requests» (занятие 8). **Дорожная карта:** [roadmap.md](roadmap.md); проверка учебных требований: [course_requirements.md](course_requirements.md).
 
-> **Статус на 19.11.2026:** этапы **1 и 1.1 приняты**: merge `cbafa69` в `master`, четыре задания GitHub Actions — Success, Windows — 48 backend passed / 1 skipped, 12 PySide6 passed, все три Compose-профиля — PASS. В CI включены Ruff, проверка истории и чистой PostgreSQL. **Этап 2 в разработке в отдельной ветке:** подэтап **2.1 SQLite/PostgreSQL принят** на основании бизнес CRUD, миграции `0001→0002`, конкурентности, rollback и EXPLAIN (CI 4/4 PASS, Windows PASS). Domain/Project/Class REST работает в SQL; S3-паритет, seed, GUI и CD ещё не реализованы. Подробное исполнение — [stage2_implementation_plan.md](stage2_implementation_plan.md).
+> **Статус на 19.11.2026:** этапы **1 и 1.1 приняты**: merge `cbafa69` в `master`, четыре задания GitHub Actions — Success, Windows — 48 backend passed / 1 skipped, 12 PySide6 passed, все три Compose-профиля — PASS. В CI включены Ruff, проверка истории и чистой PostgreSQL. **Этап 2 в разработке в отдельной ветке:** подэтап **2.1 SQLite/PostgreSQL принят** на основании бизнес CRUD, миграции `0001→0002`, конкурентности, rollback и EXPLAIN (CI 4/4 PASS, Windows PASS). Domain/Project/Class REST работает в SQL; S3 CRUD/REST с журналом восстановления реализован в feature-ветке и проходит CI; Windows-приёмка 2.2, seed, GUI и CD ещё не выполнены. Подробное исполнение — [stage2_implementation_plan.md](stage2_implementation_plan.md).
 
 ---
 
