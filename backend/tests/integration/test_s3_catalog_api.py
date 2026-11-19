@@ -81,3 +81,46 @@ def test_s3_http_catalog_crud_pagination_etag_and_restart(monkeypatch, tmp_path)
 
     assert list(tmp_path.iterdir()) == []  # S3 only, never local database
     assert all(not x.endswith(".sqlite3") for x in fake.objects)
+
+
+
+def test_s3_http_uncertain_write_is_503_until_restart(monkeypatch, tmp_path):
+    """HTTP behavior must reflect an ambiguous multi-object S3 commit."""
+    monkeypatch.chdir(tmp_path)
+    fake = MemoryS3Client()
+    with _client(monkeypatch, fake) as client:
+        created = client.post("/api/v1/projects", headers=AUTH, json={
+            "name": "Before failure", "slug": "faulty-project",
+        })
+        assert created.status_code == 201, created.text
+        project_id = created.json()["id"]
+        original_put = fake.put_object
+        failures = {"count": 0}
+
+        def fail_entity_once(*, Bucket, Key, Body, **kwargs):
+            if "/records/projects/" in Key and failures["count"] == 0:
+                failures["count"] += 1
+                raise OSError("injected network write failure")
+            return original_put(Bucket=Bucket, Key=Key, Body=Body, **kwargs)
+
+        with monkeypatch.context() as injected:
+            injected.setattr(fake, "put_object", fail_entity_once)
+            failed = client.patch(
+                f"/api/v1/projects/{project_id}",
+                headers={**AUTH, "If-Match": '"rev-1"'},
+                json={"name": "Recovered after restart"},
+            )
+        assert failures["count"] == 1
+        assert failed.status_code == 503
+        assert failed.json()["error"]["code"] == "CATALOG_WRITE_UNCERTAIN"
+        blocked = client.get(f"/api/v1/projects/{project_id}", headers=AUTH)
+        assert blocked.status_code == 503
+        assert blocked.json()["error"]["code"] == "CATALOG_RECOVERY_REQUIRED"
+
+    with _client(monkeypatch, fake) as recovered:
+        response = recovered.get(f"/api/v1/projects/{project_id}", headers=AUTH)
+        assert response.status_code == 200, response.text
+        assert response.json()["revision"] == 2
+        assert response.json()["name"] == "Recovered after restart"
+        assert response.headers["ETag"] == '"rev-2"'
+        assert not any("/system/catalog/transactions/" in k for k in fake.objects)
