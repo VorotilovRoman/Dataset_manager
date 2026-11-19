@@ -142,9 +142,9 @@ def verify_s3_persistence(client: object, key: str, expected: bytes) -> None:
         raise RuntimeError('S3 object changed/lost after backend container replacement')
 
 
-def s3_catalog_live_request(base_url: str, token: str, method: str, path: str,
+def catalog_live_request(base_url: str, token: str, method: str, path: str,
                             payload: dict | None = None, etag: str | None = None) -> tuple[int, dict, str | None]:
-    """Minimal live HTTP client for isolated S3 catalog acceptance."""
+    """Minimal live HTTP client for isolated SQL/S3 catalog acceptance."""
     headers = {'Authorization': f'Bearer {token}'}
     if payload is not None:
         headers['Content-Type'] = 'application/json'
@@ -164,10 +164,10 @@ def s3_catalog_live_request(base_url: str, token: str, method: str, path: str,
         return exc.code, details, exc.headers.get('ETag')
 
 
-def verify_s3_catalog_live(base_url: str, token: str, previous: dict | None = None) -> dict:
-    """Exercise S3-only domain/project/class REST and validate restart recovery."""
+def verify_catalog_live(base_url: str, token: str, previous: dict | None = None) -> dict:
+    """Exercise provider-neutral Domain/Project/Class REST and restart recovery."""
     def call(method, path, payload=None, etag=None):
-        return s3_catalog_live_request(
+        return catalog_live_request(
             base_url, token, method, path, payload, etag,
         )
     if previous is None:
@@ -272,9 +272,9 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 print(f'[{profile}] PySide6 real GUI -> real API...', flush=True)
                 result = run([sys.executable, str(ROOT / 'scripts/verify_desktop_gui.py')], env=qt_env)
                 print(result.stdout[-2000:], flush=True)
+            print(f'[{profile}] catalog: Domain/Project/Class REST, PATCH/ETag and pagination...', flush=True)
+            s3_catalog_fixture = verify_catalog_live(backend_url, token)
             if profile == 's3':
-                print('[s3] catalog: Domain/Project/Class REST, PATCH/ETag and pagination...', flush=True)
-                s3_catalog_fixture = verify_s3_catalog_live(backend_url, token)
                 print('[s3] persistence: create object, recreate ONLY FastAPI container, read object...', flush=True)
                 s3_fixture = s3_persistence_before_recreate(ports['s3'], s3_password)
                 result = run(base + ['up', '-d', '--no-deps', '--force-recreate', 'backend-s3'], env=env)
