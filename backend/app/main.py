@@ -32,8 +32,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             from app.storage.sql.catalog_repository import SQLCatalogRepository
             app.state.catalog = SQLCatalogRepository(backend.engine)
         else:
-            # Until the independent S3 catalog repository is implemented in 2.2.
-            app.state.catalog = None
+            from app.storage.s3.catalog_repository import S3CatalogRepository
+            catalog = S3CatalogRepository(backend)
+            catalog.initialize()
+            app.state.catalog = catalog
         logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:
             yield
@@ -47,7 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=current.cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-Match"],
     )
 
     @api.middleware("http")
