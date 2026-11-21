@@ -372,3 +372,27 @@ def test_postgres_catalog_indexes_and_explain(pg_schema):
         print("PostgreSQL project plan:", normal_projects["Node Type"])
         print("PostgreSQL class plan:", normal_classes["Node Type"])
         print("PostgreSQL class indexes selected:", sorted(class_plan_indexes))
+
+
+
+def test_postgres_seed_dry_run_idempotent_and_preserves_user_data(pg_schema):
+    """Stage 2.4 seed uses the isolated PostgreSQL schema, never user DBs."""
+    from app.services.seed_service import apply_seed, plan_seed
+
+    storage = pg_schema
+    storage.initialize()
+    repo = SQLCatalogRepository(storage.engine)
+    user = repo.create_domain(_domain(slug="my-real-domain"))
+    preview = plan_seed(repo, "stage2-demo", 4)
+    assert not preview.conflicts
+    assert preview.report("postgresql", "dry-run")["create"] == {
+        "domains": 3, "projects": 4, "classes": 12,
+    }
+    assert repo.list_projects(CatalogListQuery()).total == 0
+    assert apply_seed(repo, preview) == {"domains": 3, "projects": 4, "classes": 12}
+    reopened = SQLCatalogRepository(storage.engine)
+    repeat = plan_seed(reopened, "stage2-demo", 4)
+    assert not repeat.conflicts
+    assert apply_seed(reopened, repeat) == {"domains": 0, "projects": 0, "classes": 0}
+    assert reopened.get_domain(user.id).name == user.name
+    assert reopened.list_projects(CatalogListQuery()).total == 4
