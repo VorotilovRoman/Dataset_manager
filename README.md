@@ -173,3 +173,12 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 ```
 
 Не запускать `--apply` в рабочем хранилище без проверки выбранного профиля и предварительного просмотра. Seed не меняет и не удаляет пользовательские записи. Этап 2.4 пока не принят, до полной проверки CI и трёх хранилищ.
+
+
+Автоматизированная приёмка этапа **2.4** на временных реальных хранилищах SQLite, PostgreSQL 17 и S3/SILO (Docker Desktop, Node.js и Chromium Playwright):
+
+```cmd
+scripts\test_stage2_seed.cmd
+```
+
+Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Отметка о приёмке ставится только после CI и Windows PASS.**
