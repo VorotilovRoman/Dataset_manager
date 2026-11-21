@@ -1,11 +1,11 @@
 # Этап 2.4 — безопасный демонстрационный seed (разработка)
 
-Команда запускается **из каталога `backend`** и использует выбранный профиль из корневого `.env`. Предварительно запустите/инициализируйте выбранное хранилище штатным способом. Seed не выполняет миграции, не создаёт SQL-файл или S3 bucket.
+Команда запускается **из корня проекта** и использует выбранный профиль из корневого `.env`. Относительный путь SQLite (`sqlite:///./data/idm.sqlite3`) разрешается относительно текущего рабочего каталога, поэтому запуск непосредственно из `backend` может выбрать другую базу. Предварительно запустите/инициализируйте выбранное хранилище штатным способом. Seed не выполняет миграции, не создаёт SQL-файл или S3 bucket.
 
 ```powershell
-cd backend
-..\.venv\Scripts\python.exe -m app.cli seed --namespace stage2-demo --projects 10 --dry-run
-..\.venv\Scripts\python.exe -m app.cli seed --namespace stage2-demo --projects 10 --apply --confirm-provider sqlite
+$env:PYTHONPATH = (Join-Path (Get-Location).Path 'backend')
+.\.venv\Scripts\python.exe -m app.cli seed --namespace stage2-demo --projects 10 --dry-run
+.\.venv\Scripts\python.exe -m app.cli seed --namespace stage2-demo --projects 10 --apply --confirm-provider sqlite
 ```
 
 Для PostgreSQL замените `sqlite` на `postgresql`, для S3/SILO — на `s3-compatible`. Альтернативно из корня проекта:
@@ -14,6 +14,8 @@ cd backend
 scripts\seed.cmd --namespace stage2-demo --projects 10 --dry-run
 scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provider postgresql
 ```
+
+**Перед запуском на S3:** остановите управляемый FastAPI через `scripts\stop_managed_backend.cmd` (или завершите ручной запуск в PyCharm). Seed создаёт собственный процесс `S3CatalogRepository` и не должен писать одновременно с работающим backend; после seed запустите `scripts\start_backend.cmd` из корня проекта или снова переключите профиль. Для единообразия остановка backend рекомендуется и для SQL.
 
 **Безопасность:** режим по умолчанию — dry-run; `--apply` требует явного `--confirm-provider`, совпадающего с фактическим провайдером. Перед созданием seed читает каталог целиком и проверяет совпадения slug/code с существующими записями; пересечение с чужим объектом останавливает выполнение до записи. Для повторных запусков принадлежность определяется стабильным маркером `[idm-seed:v1:<namespace>:<key>]` в description доменов/проектов или name классов. Исходные пользовательские данные не изменяются и не удаляются. Если пользователь изменил slug демо-записи, запуск сообщает конфликт для ручного разрешения, а не пытается переименовать или перезаписать её.
 
