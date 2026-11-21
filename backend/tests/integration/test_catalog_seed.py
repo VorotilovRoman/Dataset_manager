@@ -1,16 +1,12 @@
 """Safe Stage 2.4 seed contract over real SQLite and in-memory S3 adapters."""
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from uuid import uuid4
 
 import pytest
 
 from app.core.config import Settings
 from app.services.seed_service import apply_seed, plan_seed
 from app.storage.contracts.repositories import CatalogListQuery
-from app.storage.s3.catalog_repository import S3CatalogRepository
 from app.storage.sql.backend import SQLBackend
 from app.storage.sql.catalog_repository import SQLCatalogRepository
 from tests.contract.test_s3_catalog import make_repo
