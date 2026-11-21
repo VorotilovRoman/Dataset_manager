@@ -113,7 +113,7 @@ jobs:
       - name: Run actual isolated Compose profile and two GUI E2E checks
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python scripts/test_stage1_matrix.py --profile ${{ matrix.profile }} --skip-unit
+        run: python scripts/test_stage1_matrix.py --profile ${{ matrix.profile }} --skip-unit --with-seed
       - name: Upload Playwright trace on failure
         if: failure()
         uses: actions/upload-artifact@v4
