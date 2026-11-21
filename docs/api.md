@@ -55,9 +55,9 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 **Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed и предметные React/PySide6 не реализованы.**
 
-**Подэтап 2.2 S3/SILO ACCEPTED 20.11.2026:** Windows и GitHub Actions подтвердили реальный CRUD, ETag, пагинацию и сохранность данных после пересоздания backend. Однако полной приёмки REST-паритета 2.3 ещё нет; seed и предметные GUI ещё не готовы.
+**Подэтап 2.2 S3/SILO ACCEPTED 20.11.2026:** Windows и GitHub Actions подтвердили реальный CRUD, ETag, пагинацию и сохранность данных после пересоздания backend. **REST-паритет 2.3 ACCEPTED 21.11.2026** на SQLite/PostgreSQL/S3; seed и предметные GUI ещё не готовы.
 
-**Этап 2.3 — в тестировании:** единый контракт проверяется параметризованным набором `test_catalog_rest_parity.py` (SQLite, S3 и PostgreSQL CI). API описывает ошибки через DTO `CatalogErrorResponse`, CORS открывает `ETag`, `Location`, `X-Request-ID` и принимает `If-Match`. Набор живых REST-тестов включён в каждый Docker-профиль. До итогового PASS в CI и Windows статус 2.3 не ACCEPTED.
+**Этап 2.3 — ACCEPTED 21.11.2026:** единый контракт проверен параметризованным набором `test_catalog_rest_parity.py` (SQLite, S3 и реальная PostgreSQL в CI). API документирует ошибки через `CatalogErrorResponse`, CORS открывает `ETag`, `Location`, `X-Request-ID` и принимает `If-Match`; живой REST-каталог проверен в каждом Compose-профиле. Windows: 4/1 REST, 94/7 backend, PySide6 12, Compose/Playwright 3/3, S3 persistence PASS. [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), PostgreSQL REST 5 passed. Это не приёмка seed и предметных GUI.
 
 **Таблица ниже описывает общий реализованный REST-контракт SQL/S3; seed и предметные GUI ещё не готовы.**
 

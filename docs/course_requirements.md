@@ -26,9 +26,9 @@
 | 8 | Git: публичный repo, чистая история, .gitignore | ◐ | `.gitignore` есть, репозиторий **private** | Добавить `venv/`, аудит истории и только затем открыть repo; ссылка в LMS |
 | 9 | Тема «своя» согласована | ? | Подтверждения от преподавателя нет | Получить согласование темы «менеджер датасетов изображений» |
 
-## Промежуточная проверка 2.3 (feature-ветка, 20.11.2026)
+## Приёмка 2.3 (feature-ветка, 21.11.2026)
 
-REST CRUD `Domain / Project / Class` реализован для SQL и S3 через общие 15 маршрутов. Добавлены параметризованные проверки ошибок/валидации/ETag/фильтрации/пагинации/сортировки, OpenAPI и CORS (в т.ч. доступность `ETag` и `Location` для React). PostgreSQL-контракт запускается только в изолированном CI; живой предметный HTTP-сценарий добавлен во все три Compose-профиля. **Пока не приниматься как завершённый 2.3 без финального CI/Windows PASS.** Публичный `master` остаётся на этапе 1.1.
+REST CRUD `Domain / Project / Class` реализован для SQL и S3 через общие 15 маршрутов. Добавлены параметризованные проверки ошибок/валидации/ETag/фильтрации/пагинации/сортировки, OpenAPI и CORS (в т.ч. доступность `ETag` и `Location` для React). PostgreSQL-контракт запускается только в изолированном CI; живой предметный HTTP-сценарий добавлен во все три Compose-профиля. **ACCEPTED 21.11.2026:** Windows REST 4 passed / 1 skipped, backend 94 passed / 7 skipped, PySide6 12, SQLite/PostgreSQL/S3 Docker Compose 3/3, Playwright 3/3, S3 persistence PASS. [CI `751940e`: 4/4 Success](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), PostgreSQL REST 5 passed. Статус относится только к feature-ветке; `master` остаётся на принятом этапе 1.1. Ещё нужны seed, предметные React/PySide6 и итоговая приёмка этапа 2.
 
 ## Протокол этапа 2.2 (рабочая feature-ветка, 20.11.2026)
 
@@ -41,7 +41,7 @@ REST CRUD `Domain / Project / Class` реализован для SQL и S3 че�
 ## Обновление дорожной карты (19.11.2026)
 
 - **Этап 1.1 закрыт:** [PR № 1](https://github.com/VorotilovRoman/Dataset_manager/pull/1) слит в `master` (`cbafa69`); все 4 GitHub Actions job — Success, Windows `48 passed, 1 skipped`, 12 PySide6, все три Compose-профиля PASS. Проверки миграции PostgreSQL, Ruff и известные паттерны секретов встроены в CI.
-- **Этап 2, статус «В РАЗРАБОТКЕ»:** [stage2_implementation_plan.md](stage2_implementation_plan.md) — проверенный SQL-срез Domain/Project/Class (DTO, Alembic 0002, транзакционный репозиторий, REST и тесты). Полный S3-паритет, seed, React/PySide6 и окончательные бизнес E2E ещё отсутствуют; в `master` код этапа 2 пока не слит.
+- **Этап 2, статус «В РАЗРАБОТКЕ»:** [stage2_implementation_plan.md](stage2_implementation_plan.md) — проверенный SQL-срез Domain/Project/Class (DTO, Alembic 0002, транзакционный репозиторий, REST и тесты). SQL/S3 REST-паритет 2.3 уже принят в feature-ветке; seed, предметные React/PySide6 и итоговые бизнес E2E ещё отсутствуют; в `master` код этапа 2 пока не слит.
 - **Этап 3:** изображения, байтовая идентичность, дедупликация и галерея; эти задачи не смешиваются с CRUD метаданных этапа 2.
 - **Этап 3.5:** публичный репозиторий и CD остаются условиями учебной сдачи после проверки истории на секреты и согласования темы.
 

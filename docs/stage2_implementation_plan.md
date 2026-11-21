@@ -1,22 +1,22 @@
 # Этап 2 — подробный план реализации предметного каталога (Domain / Project / Class)
 
-**Статус (19.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы 2.0 и 2.1 проверены. Подэтап **2.2 S3/SILO ПРИНЯТ 20.11.2026**: контрактные тесты, реальный SILO в Docker, сохранность после пересоздания FastAPI, Windows-матрица и GitHub Actions — PASS. REST-каталог доступен через SQL и S3, но seed, React, PySide6 CRUD и итоговая приёмка этапа 2 ещё не выполнены.  
+**Статус (21.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0, 2.1, 2.2, 2.3 ПРИНЯТЫ** в `feature/stage2-catalog-crud`. Единый REST-контракт Domain/Project/Class подтверждён на SQLite, PostgreSQL 17 и S3/SILO (CI 4/4, Windows PASS). Seed (2.4), предметные React (2.5), PySide6 (2.6) и итоговая приёмка (2.7) ещё не выполнены.  
 **Базовая версия:** `master`, merge-коммит `cbafa69` (этап 1.1 принят).  
 **Рабочая ветка:** `feature/stage2-catalog-crud`; никаких изменений в `master` до итоговой проверки.  
 **Родительские документы:** [актуальное ТЗ](TZ_Image_Dataset_Manager_v1.0.md), [дорожная карта](roadmap.md), [API](api.md), [учебные требования](course_requirements.md).
 
-## Промежуточный протокол реализации (19.11.2026)
+## Промежуточный протокол реализации (обновлён 21.11.2026)
 
 | Подэтап | Состояние в ветке | Подтверждение |
 |---|---|---|
 | 2.0 | ✅ Доменные модели, DTO, правила нормализации и каталог-порт | `test_catalog_contracts.py`, Ruff |
 | 2.1 | ✅ ПРИНЯТО 19.11.2026 в feature-ветке; SQL CRUD, миграция `0002`, индексы и backfill | SQLite-контракт и REST, 5 реальных PostgreSQL-тестов (CRUD, миграция 0001→0002, конкурентность, rollback, EXPLAIN), Windows 76 passed / 6 skipped, три Compose-профиля PASS, GitHub Actions 4/4 PASS (`c37edd8`) |
 | 2.2 | ✅ ПРИНЯТО 20.11.2026 в feature-ветке: S3 CRUD, JSON, RAM-индексы, one-writer и журнал восстановления | Windows: 13/13 S3-тестов, backend 89 passed / 6 skipped, PySide6 12/12, SQLite/PostgreSQL/S3 Compose 3/3, 3 Playwright, SILO restart/persistence PASS; GitHub Actions 4/4 Success (`8e3c042`) |
-| 2.3 | ◐ Единый REST-контракт реализован и проходит тестирование: 15 маршрутов, HTTP-ошибки, CORS, OpenAPI, ревизии, пагинация, фильтрация и сортировка | `test_catalog_rest_parity.py` (общие SQLite/S3 + CI PostgreSQL), CI и живые Compose-сценарии для всех трёх провайдеров; итоговая Windows-приёмка впереди |
+| 2.3 | ✅ ACCEPTED 21.11.2026: 15 REST-маршрутов, ошибки HTTP, ETag/If-Match, CORS/OpenAPI, пагинация, сортировка, Unicode-фильтрация, soft-delete/archive, восстановление S3 503 | Windows: REST 4 passed / 1 skipped, backend 94 passed / 7 skipped, PySide6 12, Compose 3/3, Playwright 3/3, S3 restart PASS; GitHub Actions 4/4 Success (`751940e`), PostgreSQL REST CI 5 passed |
 | 2.4–2.6 | ⏳ Seed и оба UI не реализованы | Впереди |
 | 2.7 | ⏳ Финальная приёмка не проводилась | Полная SQL/S3/GUI-матрица и PR |
 
-**Граница:** частичный SQL API не означает, что этап 2 завершён или его можно сливать в `master`. SQL- и S3-репозитории добавлены; при этом seed и предметные GUI ещё отсутствуют, а Windows-приёмка S3 20.11.2026 успешно проведена.
+**Граница:** SQL/S3 REST и предметный CRUD подтверждены тестами (2.0–2.3), но это не означает завершение всего этапа 2 или готовность к слиянию в `master`: безопасный seed и предметные GUI пока отсутствуют.
 
 ### Новая проверка PostgreSQL (этап 2.1)
 
@@ -67,11 +67,11 @@
 | Изолированная очистка тестовых Docker-проектов | PASS |
 | GitHub Actions, последний кодовый коммит `8e3c042` | [4/4 Success](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44558333836) |
 
-**Решение: 2.2 ACCEPTED исключительно в `feature/stage2-catalog-crud`.** Подэтап 2.3 остаётся частично реализованным до полного приёмочного покрытия REST на трёх провайдерах; seed (2.4), предметные React (2.5), PySide6 (2.6) и итоговая приёмка (2.7) пока не завершены. PR № 2 остаётся Draft. Никакого слияния в `master` не выполнено.
+**Решение: 2.2 ACCEPTED исключительно в `feature/stage2-catalog-crud`.** Подэтап 2.3 также принят 21.11.2026 с общим REST-контрактом для трёх провайдеров; seed (2.4), предметные React (2.5), PySide6 (2.6) и итоговая приёмка (2.7) пока не завершены. PR № 2 остаётся Draft. Никакого слияния в `master` не выполнено.
 
 **Эксплуатационные ограничения:** только один пишущий backend на bucket/prefix, без распределённой блокировки и без ACID между S3-объектами. После неопределённого исхода записи требуется восстановление по журналу и чтение фактического состояния до повторения POST. Повреждённые данные не исправляются автоматически. Эти ограничения сохраняются после приёмки.
 
-### Протокол реализации 2.3 — единый REST-контракт (проверка в работе)
+### Протокол реализации и приёмки 2.3 — единый REST-контракт (ACCEPTED, 21.11.2026)
 
 **Код:** `backend/app/api/v1/catalog.py`, `schemas/catalog.py`, `app/main.py`. Все 15 маршрутов Domain/Project/Class реализованы через один FastAPI router и `CatalogRepository` для SQLite, PostgreSQL и автономного S3/SILO. Система авторизации Bearer, DTO Pydantic, `ETag: "rev-N"`, `If-Match`, `Location`, единый `request_id` и `error` не зависят от хранилища. Ошибки 401/404/409/412/422/428/503 описаны в OpenAPI с отдельным DTO. CORS принимает `If-Match` и открывает браузеру `ETag`, `Location`, `X-Request-ID`.
 
@@ -79,7 +79,7 @@
 
 **Реальная матрица:** `scripts/test_stage1_matrix.py` выполняет предметный HTTP CRUD/ETag/pagination на **каждом** Compose-профиле: SQLite, PostgreSQL и S3. В S3 остаётся дополнительная проверка пересоздания backend и сохранности метаданных.
 
-**Текущий статус:** реализация добавлена в feature-ветку. Успех локального/CI-тестирования фиксируется отдельно; до полной автоматической матрицы и Windows-приёмки этап 2.3 не считать принятым. Подэтап 2.3 не включает реализацию React/PySide6 (они остаются 2.5–2.6) или seed (2.4).
+**Решение (21.11.2026): ACCEPTED в feature-ветке.** Windows: `test_catalog_rest_parity.py` — **4 passed / 1 skipped** (PostgreSQL acceptance включается отдельно в CI); все backend-тесты — **94 passed / 7 skipped**; PySide6 — **12/12**; SQLite/PostgreSQL/S3 Compose — **3/3 PASS**; Playwright — **3/3 PASS**; реальные Domain/Project/Class REST/ETag/pagination проверены во всех профилях; S3 JSON и каталог сохранились при пересоздании FastAPI. CI коммита `751940e` — [**4/4 Success**](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), отдельный PostgreSQL REST-шаг — **5 passed**. Все временные Docker-проекты удалены, рабочие данные не затронуты. Наличие инфраструктурных GUI E2E пока **не означает наличие предметных CRUD-форм** React или PySide6: они запланированы на 2.5 и 2.6. Seed (2.4) тоже отсутствует. PR № 2 остаётся Draft, без слияния в `master`.
 
 ## 1. Цель и границы
 
