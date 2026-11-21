@@ -34,7 +34,9 @@ def _seed(args: argparse.Namespace) -> int:
         backend.check_ready()
         provider = backend.status().provider
         if args.apply and args.confirm_provider != provider:
-            raise ValueError(\n                f"Target provider is {provider!r}; pass --confirm-provider {provider}"\n            )
+            raise ValueError(
+                f"Target provider is {provider!r}; pass --confirm-provider {provider}"
+            )
         if settings.storage_mode == "sql":
             from sqlalchemy import text
             from app.storage.sql.catalog_repository import SQLCatalogRepository
