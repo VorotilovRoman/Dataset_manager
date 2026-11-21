@@ -1,6 +1,6 @@
 # Этап 2 — подробный план реализации предметного каталога (Domain / Project / Class)
 
-**Статус (21.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0, 2.1, 2.2, 2.3 ПРИНЯТЫ** в `feature/stage2-catalog-crud`. Единый REST-контракт Domain/Project/Class подтверждён на SQLite, PostgreSQL 17 и S3/SILO (CI 4/4, Windows PASS). Seed (2.4), предметные React (2.5), PySide6 (2.6) и итоговая приёмка (2.7) ещё не выполнены.  
+**Статус (21.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0, 2.1, 2.2, 2.3 ПРИНЯТЫ** в `feature/stage2-catalog-crud`. Единый REST-контракт Domain/Project/Class подтверждён на SQLite, PostgreSQL 17 и S3/SILO (CI 4/4, Windows PASS). Seed (2.4) реализуется и проверяется, но ещё не принят; предметные React (2.5), PySide6 (2.6) и итоговая приёмка (2.7) не выполнены.  
 **Базовая версия:** `master`, merge-коммит `cbafa69` (этап 1.1 принят).  
 **Рабочая ветка:** `feature/stage2-catalog-crud`; никаких изменений в `master` до итоговой проверки.  
 **Родительские документы:** [актуальное ТЗ](TZ_Image_Dataset_Manager_v1.0.md), [дорожная карта](roadmap.md), [API](api.md), [учебные требования](course_requirements.md).
@@ -13,7 +13,8 @@
 | 2.1 | ✅ ПРИНЯТО 19.11.2026 в feature-ветке; SQL CRUD, миграция `0002`, индексы и backfill | SQLite-контракт и REST, 5 реальных PostgreSQL-тестов (CRUD, миграция 0001→0002, конкурентность, rollback, EXPLAIN), Windows 76 passed / 6 skipped, три Compose-профиля PASS, GitHub Actions 4/4 PASS (`c37edd8`) |
 | 2.2 | ✅ ПРИНЯТО 20.11.2026 в feature-ветке: S3 CRUD, JSON, RAM-индексы, one-writer и журнал восстановления | Windows: 13/13 S3-тестов, backend 89 passed / 6 skipped, PySide6 12/12, SQLite/PostgreSQL/S3 Compose 3/3, 3 Playwright, SILO restart/persistence PASS; GitHub Actions 4/4 Success (`8e3c042`) |
 | 2.3 | ✅ ACCEPTED 21.11.2026: 15 REST-маршрутов, ошибки HTTP, ETag/If-Match, CORS/OpenAPI, пагинация, сортировка, Unicode-фильтрация, soft-delete/archive, восстановление S3 503 | Windows: REST 4 passed / 1 skipped, backend 94 passed / 7 skipped, PySide6 12, Compose 3/3, Playwright 3/3, S3 restart PASS; GitHub Actions 4/4 Success (`751940e`), PostgreSQL REST CI 5 passed |
-| 2.4–2.6 | ⏳ Seed и оба UI не реализованы | Впереди |
+| 2.4 | 🧪 Seed CLI, dry-run и защита существующих данных добавлены; проверка/приёмка ожидаются | `seed_service.py`, `test_catalog_seed.py`, изолированный PostgreSQL тест, [инструкция](seed.md) |
+| 2.5–2.6 | ⏳ Предметные React и PySide6 ещё не реализованы | Впереди |
 | 2.7 | ⏳ Финальная приёмка не проводилась | Полная SQL/S3/GUI-матрица и PR |
 
 **Граница:** SQL/S3 REST и предметный CRUD подтверждены тестами (2.0–2.3), но это не означает завершение всего этапа 2 или готовность к слиянию в `master`: безопасный seed и предметные GUI пока отсутствуют.
