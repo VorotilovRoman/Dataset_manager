@@ -32,6 +32,9 @@ def _seed(args: argparse.Namespace) -> int:
         # Deliberately DO NOT call initialize(): it may create a bucket, upgrade
         # migrations, or write schema metadata during an allegedly read-only run.
         backend.check_ready()
+        provider = backend.status().provider
+        if args.apply and args.confirm_provider != provider:
+            raise ValueError(\n                f"Target provider is {provider!r}; pass --confirm-provider {provider}"\n            )
         if settings.storage_mode == "sql":
             from sqlalchemy import text
             from app.storage.sql.catalog_repository import SQLCatalogRepository
@@ -51,11 +54,6 @@ def _seed(args: argparse.Namespace) -> int:
             if not args.apply and repo._keys("system/catalog/transactions/"):
                 raise RuntimeError("Pending S3 journal; dry-run cannot recover or change storage")
             repo.initialize()
-        provider = backend.status().provider
-        if args.apply and args.confirm_provider != provider:
-            raise ValueError(
-                f"Target provider is {provider!r}; pass --confirm-provider {provider}"
-            )
         plan = plan_seed(repo, args.namespace, args.projects)
         report = plan.report(provider, "apply" if args.apply else "dry-run")
         if plan.conflicts:
