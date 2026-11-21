@@ -308,6 +308,8 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             result = run(base + ['down', '--volumes', '--remove-orphans'], env=env, check=False)
             if result.returncode != 0:
                 print(f'[{profile}] WARNING: project cleanup failed; remove manually: {project}', file=sys.stderr)
+                if seed:
+                    raise RuntimeError(f'Stage 2.4 cleanup failed for disposable project {project}')
             else:
                 print(f'[{profile}] temporary containers + volumes removed; developer containers untouched', flush=True)
 
