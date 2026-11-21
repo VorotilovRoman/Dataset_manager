@@ -210,7 +210,8 @@ def verify_catalog_live(base_url: str, token: str, previous: dict | None = None)
     return previous
 
 
-def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int) -> None:
+def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int,
+                     seed: bool = False) -> None:
     _, expected_mode, provider, _ = PROFILES[profile]
     project = f'idm-stage1-{uuid.uuid4().hex[:10]}'
     chosen: set[int] = set()
@@ -284,6 +285,12 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 verify_s3_persistence(*s3_fixture)
                 verify_catalog_live(backend_url, token, previous=s3_catalog_fixture)
                 print('[s3] object and Domain/Project/Class survived backend container replacement: PASS', flush=True)
+            if seed:
+                import stage2_seed_matrix
+                stage2_seed_matrix.verify_seed_compose(
+                    sys.modules[__name__], base, env, profile, provider,
+                    backend_url, frontend_url, token, identity, timeout, project,
+                )
             print(f'[{profile}] PASS — isolated Compose, API, React' +
                   (', Playwright' if browser else '') + (', PySide6' if desktop else ''), flush=True)
         except subprocess.CalledProcessError as exc:
@@ -308,6 +315,8 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--profile', choices=('all', *PROFILES), default='all')
+    p.add_argument('--with-seed', action='store_true',
+                   help='Run Stage 2.4 live seed checks in each disposable Compose profile')
     p.add_argument('--skip-unit', action='store_true', help='Skip Python + desktop fake API tests (e.g. already run in CI)')
     p.add_argument('--skip-browser', action='store_true', help='Skip browser (not full acceptance)')
     p.add_argument('--skip-desktop', action='store_true', help='Skip PySide6 GUI (not full acceptance)')
@@ -338,7 +347,11 @@ def main() -> int:
             print(completed.stdout[-3000:], flush=True)
         for profile in (PROFILES if args.profile == 'all' else (args.profile,)):
             exercise_profile(profile, browser=not args.skip_browser, desktop=not args.skip_desktop,
-                             timeout=args.timeout)
+                             timeout=args.timeout, seed=args.with_seed)
+        if args.with_seed:
+            print('STAGE 2.4 FULL SEED MATRIX PASSED' if not (args.skip_browser or args.skip_desktop)
+                  else 'STAGE 2.4 PARTIAL SEED MATRIX PASSED (GUI checks skipped)', flush=True)
+            return 0
         print('STAGE 1 FULL MATRIX PASSED' if not (args.skip_browser or args.skip_desktop)
               else 'STAGE 1 PARTIAL MATRIX PASSED (some E2E checks skipped)', flush=True)
         return 0
