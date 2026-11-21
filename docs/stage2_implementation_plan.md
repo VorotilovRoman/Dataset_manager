@@ -13,7 +13,7 @@
 | 2.1 | ✅ ПРИНЯТО 19.11.2026 в feature-ветке; SQL CRUD, миграция `0002`, индексы и backfill | SQLite-контракт и REST, 5 реальных PostgreSQL-тестов (CRUD, миграция 0001→0002, конкурентность, rollback, EXPLAIN), Windows 76 passed / 6 skipped, три Compose-профиля PASS, GitHub Actions 4/4 PASS (`c37edd8`) |
 | 2.2 | ✅ ПРИНЯТО 20.11.2026 в feature-ветке: S3 CRUD, JSON, RAM-индексы, one-writer и журнал восстановления | Windows: 13/13 S3-тестов, backend 89 passed / 6 skipped, PySide6 12/12, SQLite/PostgreSQL/S3 Compose 3/3, 3 Playwright, SILO restart/persistence PASS; GitHub Actions 4/4 Success (`8e3c042`) |
 | 2.3 | ✅ ACCEPTED 21.11.2026: 15 REST-маршрутов, ошибки HTTP, ETag/If-Match, CORS/OpenAPI, пагинация, сортировка, Unicode-фильтрация, soft-delete/archive, восстановление S3 503 | Windows: REST 4 passed / 1 skipped, backend 94 passed / 7 skipped, PySide6 12, Compose 3/3, Playwright 3/3, S3 restart PASS; GitHub Actions 4/4 Success (`751940e`), PostgreSQL REST CI 5 passed |
-| 2.4 | 🧪 Seed CLI, dry-run и защита существующих данных добавлены; проверка/приёмка ожидаются | `seed_service.py`, `test_catalog_seed.py`, изолированный PostgreSQL тест, [инструкция](seed.md) |
+| 2.4 | 🧪 Seed CLI, dry-run и защита существующих данных добавлены; проверка/приёмка ожидаются | `seed_service.py`, `test_catalog_seed.py`, PostgreSQL, [Docker seed-матрица](seed.md) и `scripts/test_stage2_seed.cmd`; CI включён, Windows PASS ожидается |
 | 2.5–2.6 | ⏳ Предметные React и PySide6 ещё не реализованы | Впереди |
 | 2.7 | ⏳ Финальная приёмка не проводилась | Полная SQL/S3/GUI-матрица и PR |
 
