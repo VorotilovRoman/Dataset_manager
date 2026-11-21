@@ -55,3 +55,37 @@ def test_available_ports_are_distinct():
     second = matrix.available_port(used)
     assert first != second
     assert first in used and second in used
+
+
+def test_seed_cli_json_parser_ignores_compose_output():
+    report = {
+        "status": "ok", "mode": "dry-run", "provider": "sqlite",
+        "namespace": "stage2-demo", "projects_requested": 10,
+        "create": {"domains": 3, "projects": 10, "classes": 30},
+        "skip": {"domains": 0, "projects": 0, "classes": 0},
+        "conflicts": [], "conflict_count": 0,
+    }
+    import json
+
+    raw = "Docker Compose created disposable container\\n" + json.dumps(
+        report, indent=2, ensure_ascii=False,
+    ) + "\\nContainer removed"
+    # Input should contain ordinary newline characters, not escaped backslashes.
+    raw = raw.replace("\\\\n", "\\n")
+    assert matrix._cli_document(raw) == report
+    matrix._expect_seed_counts(
+        report, "sqlite", created=report["create"],
+        skipped=report["skip"], mode="dry-run",
+    )
+
+
+def test_seed_report_rejects_incorrect_provider_or_counts():
+    empty = {"domains": 0, "projects": 0, "classes": 0}
+    report = {
+        "status": "ok", "mode": "dry-run", "provider": "sqlite",
+        "create": empty, "skip": empty, "conflict_count": 0,
+    }
+    with pytest.raises(RuntimeError, match="Unexpected seed"):
+        matrix._expect_seed_counts(
+            report, "postgresql", created=empty, skipped=empty, mode="dry-run",
+        )
