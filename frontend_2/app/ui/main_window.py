@@ -117,6 +117,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.catalog)
         self.catalog.requested.connect(self._catalog_request)
         self.overview.open_storage.connect(lambda: self._show_page(1))
+        self.overview.open_catalog.connect(lambda: self._show_page(2))
         self.storage.refresh_requested.connect(self.refresh_status)
         self.storage.test_requested.connect(self.run_self_test)
         content_layout.addWidget(self.stack)
