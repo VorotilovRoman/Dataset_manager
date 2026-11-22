@@ -154,7 +154,7 @@ test('React project list uses real server pagination and search', async ({ page,
   const search = page.getByRole('textbox', { name: 'Поиск в каталоге' })
   await search.fill(`Paged ${suffix} 20`)
   await page.getByRole('button', { name: 'Найти' }).click()
-  await expect(page.getByRole('cell', { name: `Paged ${suffix} 20` })).toBeVisible()
+  await expect(page.getByRole('cell', { name: `Paged ${suffix} 20`, exact: true })).toBeVisible()
   await expect(page.getByText('Всего:').locator('..')).toContainText('1')
 
   // Preserve the existing matrix's clean-catalog assumption: soft-delete every
