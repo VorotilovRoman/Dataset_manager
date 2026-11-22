@@ -95,10 +95,22 @@ test('React catalog CRUD via live REST, with stale revision protection', async (
   await dialog.getByRole('button', { name: 'Подтвердить' }).click()
   await expect(page.getByText('Записи не найдены. Создайте первую или измените фильтры.')).toBeVisible()
 
-  // The created Domain is no longer referenced by an active Project.
+  // A soft-deleted project still references its Domain: both providers must reject deletion.
   await page.getByRole('tab', { name: 'Предметные области' }).click()
   await page.getByRole('button', { name: `Удалить ${domainName}` }).click()
   dialog = page.getByRole('dialog', { name: 'Подтверждение удаления' })
   await dialog.getByRole('button', { name: 'Подтвердить' }).click()
-  await expect(page.getByText('Записи не найдены. Создайте первую или измените фильтры.')).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('Конфликт (409)')
+  await dialog.getByRole('button', { name: 'Отмена' }).click()
+
+  // A free Domain is actually deletable using the same user-facing dialog.
+  await page.getByRole('button', { name: 'Создать' }).click()
+  dialog = page.getByRole('dialog', { name: 'Новая запись' })
+  await dialog.getByLabel('Название').fill('Независимая область')
+  await dialog.getByLabel('Slug').fill(`ui-free-${suffix}`)
+  await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  await page.getByRole('button', { name: 'Удалить Независимая область' }).click()
+  dialog = page.getByRole('dialog', { name: 'Подтверждение удаления' })
+  await dialog.getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByRole('button', { name: 'Удалить Независимая область' })).toHaveCount(0)
 })
