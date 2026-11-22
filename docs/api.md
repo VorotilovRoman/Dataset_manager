@@ -57,7 +57,7 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 **Подэтап 2.4 — ACCEPTED 22.11.2026:** CLI `python -m app.cli seed --namespace ... --projects 10 --dry-run` и `--apply --confirm-provider sqlite|postgresql|s3-compatible` проверен на трёх реальных хранилищах (Windows 105/8 backend, Qt 12, Compose 3/3, Playwright 3/3, CI 4/4). Создание 3 Domain / 10 Project / 30 Class, идемпотентность, audit, чужие записи и перезапуск — PASS. Подробности: [seed.md](seed.md), [протокол](acceptance.md). Это **не** API endpoint и не приёмка двух GUI.
 
-**Подэтап 2.2 S3/SILO ACCEPTED 20.11.2026:** Windows и GitHub Actions подтвердили реальный CRUD, ETag, пагинацию и сохранность данных после пересоздания backend. **REST-паритет 2.3 ACCEPTED 21.11.2026** на SQLite/PostgreSQL/S3; seed и предметные GUI ещё не готовы.
+**Историческая контрольная точка 2.2–2.3:** Windows и GitHub Actions подтвердили реальный S3/SILO CRUD, ETag, пагинацию, restart и REST-паритет. **Позже, 22.11.2026:** seed (2.4) и оба предметных GUI (React 2.5, PySide6 2.6) приняты в feature-ветке. Итоговая приёмка 2.7 ещё не завершена.
 
 **Этап 2.3 — ACCEPTED 21.11.2026:** единый контракт проверен параметризованным набором `test_catalog_rest_parity.py` (SQLite, S3 и реальная PostgreSQL в CI). API документирует ошибки через `CatalogErrorResponse`, CORS открывает `ETag`, `Location`, `X-Request-ID` и принимает `If-Match`; живой REST-каталог проверен в каждом Compose-профиле. Windows: 4/1 REST, 94/7 backend, PySide6 12, Compose/Playwright 3/3, S3 persistence PASS. [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), PostgreSQL REST 5 passed. Это не приёмка seed и предметных GUI.
 

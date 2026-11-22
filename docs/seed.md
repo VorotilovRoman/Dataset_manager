@@ -25,7 +25,7 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 
 **Ограничения проверки:** удалённый Project резервирует slug и не отображается в обычном списке. Попытка создать такой slug будет остановлена на проверке уникальности репозитория, но если предыдущие объекты уже записаны, возможно частичное выполнение. Повторный прогон в штатном состоянии безопасен; перед применением на рабочем профиле рекомендуется отдельный namespace. Отчёт включает `create`, `skip`, `conflicts` и выбранный провайдер без вывода URL подключения или секретов.
 
-**Статус: ACCEPTED 22.11.2026 в feature-ветке.** Windows: `test_stage2_seed.cmd` — 105 passed / 8 skipped backend, Qt 12/12, Compose 3/3, Playwright 3/3. Реальные SQLite/PostgreSQL/S3 seed, audit, конфликты, рестарт и очистка проверены; [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Для слияния в `master` нужны 2.5–2.7.
+**Статус: ACCEPTED 22.11.2026 в feature-ветке.** Windows: `test_stage2_seed.cmd` — 105 passed / 8 skipped backend, Qt 12/12, Compose 3/3, Playwright 3/3. Реальные SQLite/PostgreSQL/S3 seed, audit, конфликты, рестарт и очистка проверены; [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Для слияния в `master` осталась итоговая приёмка 2.7; 2.5 и 2.6 уже приняты.
 
 
 ## Автоматическая Windows-приёмка в Docker (предпочтительный способ)
@@ -55,4 +55,4 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 
 Полный успех: `STAGE 2.4 FULL SEED MATRIX PASSED`. При ошибке: ненулевой код, сохранённый вывод с точной причиной; при отказе очистки скрипт сообщает уникальное имя временного проекта. Не выполняйте `docker volume prune`.
 
-Этот сценарий также запускается в GitHub Actions через `scripts/test_stage1_matrix.py --profile ... --skip-unit --with-seed`. Приёмка подтверждена реальными CI и Windows-прогонами 22.11.2026; все последующие изменения должны снова пройти CI. Предметные GUI пока не реализованы.
+Этот сценарий также запускается в GitHub Actions через `scripts/test_stage1_matrix.py --profile ... --skip-unit --with-seed`. Приёмка подтверждена реальными CI и Windows-прогонами 22.11.2026; все последующие изменения должны снова пройти CI. Предметные GUI (React 2.5 и PySide6 2.6) уже реализованы и приняты в feature-ветке 22.11.2026. Итоговая приёмка 2.7 ещё не выполнена.

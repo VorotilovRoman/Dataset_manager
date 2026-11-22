@@ -2,7 +2,7 @@
 
 **Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); **React CRUD 2.5 ПРИНЯТ 22.11.2026** (Windows 9/9 Playwright, Compose 3/3, GitHub Actions 4/4), **PySide6 CRUD 2.6 ПРИНЯТ 22.11.2026** (Windows Qt 20/20, Compose 3/3, GitHub Actions 4/4); финальная 2.7 впереди.  
 **Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
-**Состояние документации:** 19.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+**Состояние документации:** 22.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 [![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -72,7 +72,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 .\scripts\fix_portability.cmd
 ```
 
-После установки задайте `API_TOKEN` в `.env`, выберите `.venv\Scripts\python.exe` в PyCharm и запустите SQLite:
+После установки задайте `API_TOKEN` в `.env`, выберите `.venv\Scripts\python.exe` в PyCharm и запустите SQLite. Три XML-конфигурации запуска: `.run/Backend.run.xml`, `.run/Frontend.run.xml`, `.run/Frontend_2_PySide6.run.xml`:
 
 ```powershell
 .\scripts\switch_sqlite.cmd
@@ -142,7 +142,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 | **[docs/course_requirements.md](docs/course_requirements.md)** | **Матрица соответствия учебным условиям, недоработки и контрольные тесты** |
 | **[docs/database_setup.md](docs/database_setup.md)** | **Создание постоянных SQLite, PostgreSQL и S3/SILO, настройка учётных данных, проверка структуры, резервное копирование и восстановление** |
 | **[docs/testing_guide.md](docs/testing_guide.md)** | **Все автотесты: unit, React E2E, PySide6, Compose-матрица, CI, примеры PASS/FAIL** |
-| [docs/portability.md](docs/portability.md) | Перенос исходников между ПК, починка Run/Debug XML и `.venv` |
+| [docs/portability.md](docs/portability.md) | Три переносимые Run/Debug XML (Backend, Vite, PySide6), исправление `Unknown` и `.venv` |
 | [docs/storage_switching.md](docs/storage_switching.md) | Хранилища, контейнеры, локальные профили и управление backend |
 | [docs/github_actions.md](docs/github_actions.md) | Проверка GitHub Actions, список jobs, просмотр ошибок и повторный запуск |
 | [docs/frontend_2.md](docs/frontend_2.md) | Устройство и функции PySide6-клиента |
@@ -202,3 +202,6 @@ scripts\test_stage2_seed.cmd
 ### Локальные сервисы: диагностика и сброс тестовых БД
 
 Команда `scripts\manage_services.cmd -Action status` показывает владельцев основных портов и состояние локальных Docker-контейнеров. Явные stop/restart доступны через `-Action stop|restart -Service frontend|backend|postgres|s3`. Для очистки только локальной тестовой БД предусмотрен отдельный `scripts\reset_local_storage.cmd --mode sqlite|postgres|s3`: по умолчанию просмотр, фактический сброс только через `--apply --confirm DELETE-LOCAL-<mode>`. См. [docs/local_services.md](docs/local_services.md).
+
+
+**Актуальные инструкции:** [три XML PyCharm](docs/portability.md), [первый запуск React/Vite](docs/first_run_windows.md), [порты, перезапуск и безопасная очистка](docs/local_services.md), [проверки React/PySide6 CRUD на трёх хранилищах](docs/testing_guide.md). Исторические протоколы сохраняют статусы на даты своих испытаний и не заменяют текущий план.
