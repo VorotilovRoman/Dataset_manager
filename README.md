@@ -192,3 +192,8 @@ scripts\test_stage2_seed.cmd
 ### Этап 2.6 — PySide6 CRUD (ACCEPTED 22.11.2026)
 
 Независимый `frontend_2` содержит страницы Domain/Project/Class, формы, связи, сортировку/поиск, серверную пагинацию, подтверждение удаления/архивации. Все запросы идут через `ApiClient` и QThread к общему REST API. Windows `scripts\\test_stage2_catalog.cmd`: backend 105 passed / 8 skipped, PySide6 20/20, Compose SQLite/PostgreSQL 17/S3 3/3, Playwright 9/9 и живой Qt CRUD 3/3, seed и перезапуск PASS, временные Docker volumes очищены. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это приёмка только 2.6; следующий подэтап — 2.7 итоговая приёмка и проверка PR в `master`.
+
+
+### PyCharm — запуск React/Vite без npm-плагина
+
+Конфигурация `.run/Frontend.run.xml` использует стандартный Python Run Configuration и `scripts/run_frontend.py`, который запускает `npm run dev` из каталога `frontend/`. Достаточно выбрать локальную `.venv` как Project Interpreter и открыть **Frontend (Vite)** в Run/Debug Configurations. Аналогичная команда на Windows — `scripts\\start_frontend.cmd`. Если порт 5173 уже занят Vite этого проекта, скрипт сообщает его URL и не запускает второй экземпляр. При стороннем процессе он ничего не завершает, а показывает способ определить владельца порта. Повреждённый XML старого типа `js.build_tools.npm` восстановит `scripts\\fix_portability.cmd`; исходный файл сохраняется в `data/runtime/run-config-backups/`.

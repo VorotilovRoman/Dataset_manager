@@ -1,4 +1,4 @@
-"""Repair only the project's two shared PyCharm Python run configurations.
+"""Repair the project's three shared PyCharm Python run configurations.
 
 The repair is safe to repeat and does not touch arbitrary user run profiles.
 Legacy/invalid configurations are backed up outside .run, so PyCharm will not
@@ -19,10 +19,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SHARED = {
     "Backend (FastAPI)": ("Backend.run.xml", "backend/run.py"),
     "Frontend 2 (PySide6)": ("Frontend_2_PySide6.run.xml", "frontend_2/run.py"),
+    "Frontend (Vite)": ("Frontend.run.xml", "scripts/run_frontend.py"),
 }
 LEGACY_FILENAMES = {
     "Backend (FastAPI).run.xml": "Backend (FastAPI)",
     "Frontend 2 (PySide6).run.xml": "Frontend 2 (PySide6)",
+    "Frontend (Vite).run.xml": "Frontend (Vite)",
 }
 
 
