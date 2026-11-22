@@ -155,7 +155,7 @@ test('React project list uses real server pagination and search', async ({ page,
   await search.fill(`Paged ${suffix} 20`)
   await page.getByRole('button', { name: 'Найти' }).click()
   await expect(page.getByRole('cell', { name: `Paged ${suffix} 20`, exact: true })).toBeVisible()
-  await expect(page.getByText('Всего:').locator('..')).toContainText('1')
+  await expect(page.locator('.catalog-pagination > span')).toHaveText('Всего: 1')
 
   // Preserve the existing matrix's clean-catalog assumption: soft-delete every
   // pagination fixture before verify_catalog_live runs after Playwright.
