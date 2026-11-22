@@ -197,3 +197,8 @@ scripts\test_stage2_seed.cmd
 ### PyCharm — запуск React/Vite без npm-плагина
 
 Конфигурация `.run/Frontend.run.xml` использует стандартный Python Run Configuration и `scripts/run_frontend.py`, который запускает `npm run dev` из каталога `frontend/`. Достаточно выбрать локальную `.venv` как Project Interpreter и открыть **Frontend (Vite)** в Run/Debug Configurations. Аналогичная команда на Windows — `scripts\\start_frontend.cmd`. Если порт 5173 уже занят Vite этого проекта, скрипт сообщает его URL и не запускает второй экземпляр. При стороннем процессе он ничего не завершает, а показывает способ определить владельца порта. Повреждённый XML старого типа `js.build_tools.npm` восстановит `scripts\\fix_portability.cmd`; исходный файл сохраняется в `data/runtime/run-config-backups/`.
+
+
+### Локальные сервисы: диагностика и сброс тестовых БД
+
+Команда `scripts\manage_services.cmd -Action status` показывает владельцев основных портов и состояние локальных Docker-контейнеров. Явные stop/restart доступны через `-Action stop|restart -Service frontend|backend|postgres|s3`. Для очистки только локальной тестовой БД предусмотрен отдельный `scripts\reset_local_storage.cmd --mode sqlite|postgres|s3`: по умолчанию просмотр, фактический сброс только через `--apply --confirm DELETE-LOCAL-<mode>`. См. [docs/local_services.md](docs/local_services.md).
