@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from storage_profiles import ROOT, PRIVATE, validate_profiles
+from storage_profiles import ROOT, validate_profiles
 
 EXPECTED = {
     "postgres": ("/var/lib/postgresql/data", "5432/tcp"),
@@ -65,11 +65,15 @@ def sqlite_file(root: Path, profiles: dict) -> Path:
     if not db_url.startswith("sqlite:///./data/"):
         raise ResetRefused("Only sqlite:///./data/<filename> is resettable")
     relative = unquote(db_url[len("sqlite:///"):])
-    candidate = (root / relative).resolve()
+    candidate = root / relative
     safe_root = (root / "data").resolve()
+    # Check symlinks before resolve(): resolve() would hide the link itself.
+    if candidate.is_symlink() or candidate.parent.is_symlink():
+        raise ResetRefused("Refusing symlinked SQLite database or directory")
+    candidate = candidate.resolve()
     if candidate.parent != safe_root or candidate.suffix not in {".sqlite3", ".db", ".sqlite"}:
         raise ResetRefused("SQLite file must reside directly under project data/")
-    if candidate.name in {".", ".."} or candidate.is_symlink():
+    if candidate.name in {".", ".."}:
         raise ResetRefused("Refusing unsafe or symlinked SQLite path")
     return candidate
 
@@ -113,9 +117,20 @@ def docker_target(mode: str, profiles: dict) -> dict:
     mounts = record.get("Mounts", [])
     found = [m for m in mounts if m.get("Type") == "volume"
              and m.get("Name") == volume and m.get("Destination") == destination]
-    bindings = record.get("HostConfig", {}).get("PortBindings", {}).get(container_port, [])
+    port_map = record.get("HostConfig", {}).get("PortBindings", {})
+    bindings = port_map.get(container_port, []) or []
     bound = any(str(b.get("HostPort")) == str(expected_port)
                 and b.get("HostIp", "") in {"127.0.0.1", "localhost"} for b in bindings)
+    if mode == "s3":
+        console_bindings = port_map.get("9001/tcp", []) or []
+        bound = bound and any(str(b.get("HostPort")) == "9001"
+                              and b.get("HostIp", "") in {"127.0.0.1", "localhost"}
+                              for b in console_bindings)
+    # This profile is only permitted to own the one named data volume.
+    unexpected = [m for m in mounts if m.get("Type") == "volume"
+                  and m.get("Name") != volume]
+    if unexpected:
+        raise ResetRefused("Container uses additional named volumes; refusing reset")
     actual_name = record.get("Name")
     actual_image = record.get("Config", {}).get("Image")
     if (actual_name != "/" + name or actual_image != image or len(found) != 1 or not bound):
