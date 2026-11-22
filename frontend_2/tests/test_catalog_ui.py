@@ -9,9 +9,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from frontend_2.app.qt_runtime import configure_font_directory
 configure_font_directory()
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
-from frontend_2.app.ui.catalog_page import CatalogForm, CatalogPage  # noqa: E402
+try:
+    from PySide6.QtWidgets import QApplication  # noqa: E402
+    from frontend_2.app.ui.catalog_page import CatalogForm, CatalogPage  # noqa: E402
+    QT_READY = True
+except ImportError:
+    QT_READY = False
 
 
 DOMAIN = {
@@ -50,6 +53,7 @@ class StubClient:
         return {"items": [dict(CLASS)], "total": 1, "offset": 0, "limit": 20}
 
 
+@unittest.skipUnless(QT_READY, 'Install Qt and EGL/OpenGL libraries for widget tests')
 class CatalogWidgetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
