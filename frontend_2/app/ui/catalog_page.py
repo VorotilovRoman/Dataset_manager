@@ -233,6 +233,10 @@ class CatalogPage(QScrollArea):
         self.edit_btn = QPushButton("Изменить")
         self.edit_btn.clicked.connect(self.edit_record)
         actions.addWidget(self.edit_btn)
+        self.classes_btn = QPushButton("Классы проекта")
+        self.classes_btn.setObjectName("catalogOpenClasses")
+        self.classes_btn.clicked.connect(self._open_selected_classes)
+        actions.addWidget(self.classes_btn)
         self.delete_btn = QPushButton("Удалить")
         self.delete_btn.clicked.connect(self.delete_record)
         actions.addWidget(self.delete_btn)
@@ -300,6 +304,8 @@ class CatalogPage(QScrollArea):
         self.create_btn.setEnabled(self._connected and not self._busy and
                                    (self._section() != "classes" or bool(self.relation_filter.currentData())))
         self.edit_btn.setEnabled(editable)
+        self.classes_btn.setVisible(self._section() == "projects")
+        self.classes_btn.setEnabled(editable and self._section() == "projects")
         self.delete_btn.setEnabled(editable)
         self.delete_btn.setText("Архивировать" if self._section() == "classes" else "Удалить")
         if not self._busy:
@@ -383,6 +389,11 @@ class CatalogPage(QScrollArea):
     def _goto(self, offset: int) -> None:
         self._offset = offset
         self.refresh()
+
+    def _open_selected_classes(self) -> None:
+        selected = self._selected()
+        if selected and self._section() == "projects":
+            self.open_project_classes(selected["id"])
 
     def open_project_classes(self, project_id: str) -> None:
         if self._busy:
