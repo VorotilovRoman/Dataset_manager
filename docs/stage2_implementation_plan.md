@@ -1,6 +1,6 @@
 # Этап 2 — подробный план реализации предметного каталога (Domain / Project / Class)
 
-**Статус (22.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0–2.4 ПРИНЯТЫ** в `feature/stage2-catalog-crud`: REST-контракт Domain/Project/Class и безопасный seed проверены на реальных SQLite, PostgreSQL 17 и S3/SILO (Windows PASS, CI 4/4). React CRUD (2.5) реализуется и проходит CI, приёмка ещё не проводилась; PySide6 (2.6) и итоговая приёмка (2.7) не выполнены.  
+**Статус (22.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0–2.5 ПРИНЯТЫ** в `feature/stage2-catalog-crud`: REST-контракт Domain/Project/Class и безопасный seed проверены на реальных SQLite, PostgreSQL 17 и S3/SILO (Windows PASS, CI 4/4). React CRUD (2.5) принят по Windows и CI; PySide6 (2.6) и итоговая приёмка (2.7) не выполнены.  
 **Базовая версия:** `master`, merge-коммит `cbafa69` (этап 1.1 принят).  
 **Рабочая ветка:** `feature/stage2-catalog-crud`; никаких изменений в `master` до итоговой проверки.  
 **Родительские документы:** [актуальное ТЗ](TZ_Image_Dataset_Manager_v1.0.md), [дорожная карта](roadmap.md), [API](api.md), [учебные требования](course_requirements.md).
@@ -14,10 +14,15 @@
 | 2.2 | ✅ ПРИНЯТО 20.11.2026 в feature-ветке: S3 CRUD, JSON, RAM-индексы, one-writer и журнал восстановления | Windows: 13/13 S3-тестов, backend 89 passed / 6 skipped, PySide6 12/12, SQLite/PostgreSQL/S3 Compose 3/3, 3 Playwright, SILO restart/persistence PASS; GitHub Actions 4/4 Success (`8e3c042`) |
 | 2.3 | ✅ ACCEPTED 21.11.2026: 15 REST-маршрутов, ошибки HTTP, ETag/If-Match, CORS/OpenAPI, пагинация, сортировка, Unicode-фильтрация, soft-delete/archive, восстановление S3 503 | Windows: REST 4 passed / 1 skipped, backend 94 passed / 7 skipped, PySide6 12, Compose 3/3, Playwright 3/3, S3 restart PASS; GitHub Actions 4/4 Success (`751940e`), PostgreSQL REST CI 5 passed |
 | 2.4 | ✅ ACCEPTED 22.11.2026: безопасный CLI seed, `dry-run` / `--apply`, проверка провайдера, сохранность чужих данных, идемпотентность | Windows `test_stage2_seed.cmd`: backend 105/8, Qt 12, Compose 3/3, Playwright 3/3, seed 3/10/30 во всех профилях; [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471) |
-| 2.5 | 🧪 React Domain / Project / Class CRUD, таблицы, фильтры, пагинация, модальные формы и ETag-конфликты реализованы; полная CI/Windows-приёмка ожидается | `CatalogPanel.tsx`, `shared/api/catalog.ts`, `tests/e2e/catalog.spec.ts` (живой Playwright на SQLite/PostgreSQL/S3) |\n| 2.6 | ⏳ Предметный PySide6 CRUD не реализован | Впереди |
+| 2.5 | ✅ ACCEPTED 22.11.2026: React Domain/Project/Class CRUD, фильтры, серверная пагинация, формы, ETag-конфликты | Windows: 9/9 Playwright в трёх Docker-профилях, backend 105/8, Qt 12; [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179) |
+| 2.6 | ⏳ Предметный PySide6 CRUD не реализован | Впереди |
 | 2.7 | ⏳ Финальная приёмка не проводилась | Полная SQL/S3/GUI-матрица и PR |
 
-**Граница:** предметный REST-каталог и безопасный seed подтверждены тестами (2.0–2.4), но весь этап 2 и слияние в `master` не завершены: приёмка React CRUD, предметный PySide6 CRUD и итоговая приёмка впереди.
+**Граница:** предметный REST-каталог и безопасный seed подтверждены тестами (2.0–2.4), но весь этап 2 и слияние в `master` не завершены: предметный PySide6 CRUD (2.6) и итоговая приёмка (2.7) впереди.
+
+### Протокол приёмки подэтапа 2.5 — 22.11.2026
+
+**Подэтап 2.5 — React CRUD: ACCEPTED (22.11.2026) в `feature/stage2-catalog-crud`.** По предоставленному Windows-журналу `scripts/test_stage2_seed.cmd`: **105 passed / 8 skipped** (backend), **12/12** тестов PySide6 (инфраструктура, не предметный CRUD), **3/3** Compose (SQLite, PostgreSQL 17, S3/SILO), **9/9** Playwright (3 на каждый профиль), **3/3** проверок живого PySide6 GUI к диагностике и повторная seed-матрица **3/3**. Playwright подтвердил создание Domain/Project/Class из React, редактирование и `If-Match` с отказом **412** при устаревшей ревизии, архивирование класса, мягкое удаление проекта, фильтрацию и серверную пагинацию на 21 проекте. Удаление Domain, связанного с Project, отклоняется с **409**. Тестовые Docker-контейнеры и volumes очищены. Кодовый коммит `c52d87a`: [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). React CRUD E2E разрешён только в одноразовой Docker-матрице, не на обычной пользовательской базе. **Весь этап 2 не завершён:** впереди **2.6 PySide6 CRUD** и **2.7 итоговая приёмка**; PR № 2 Draft, `master` не затронут.
 
 ### Протокол приёмки подэтапа 2.4 — 22.11.2026
 

@@ -53,7 +53,7 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 ## Детализация этапа 2 (SQL и S3 каталог реализованы в feature-ветке)
 
-**Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed (2.4) уже принят, но предметные React/PySide6 CRUD (2.5/2.6) и 2.7 не завершены.**
+**Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed (2.4) уже принят, но React CRUD (2.5) уже принят; PySide6 CRUD (2.6) и финальная приёмка (2.7) не завершены.**
 
 **Подэтап 2.4 — ACCEPTED 22.11.2026:** CLI `python -m app.cli seed --namespace ... --projects 10 --dry-run` и `--apply --confirm-provider sqlite|postgresql|s3-compatible` проверен на трёх реальных хранилищах (Windows 105/8 backend, Qt 12, Compose 3/3, Playwright 3/3, CI 4/4). Создание 3 Domain / 10 Project / 30 Class, идемпотентность, audit, чужие записи и перезапуск — PASS. Подробности: [seed.md](seed.md), [протокол](acceptance.md). Это **не** API endpoint и не приёмка двух GUI.
 
@@ -80,3 +80,8 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 Доменная схема уже присутствует в SQL, но новая ревизия Alembic `0002` должна добавляться только для реальных новых полей/индексов. Начальная `0001_initial` не изменяется. S3 реализует тот же REST-контракт независимо от SQL.
 
 **Граница следующего этапа:** `POST /projects/{id}/assets`, загрузка бинарных изображений, `GET /assets`, миниатюры, дедупликация и UI-галерея запланированы на этап 3.
+
+
+## React CRUD — этап 2.5 (ACCEPTED 22.11.2026)
+
+React использует 15 общих REST-маршрутов Domain/Project/Class для SQLite, PostgreSQL 17 и S3/SILO. Для PATCH/DELETE передаётся `If-Match: "rev-N"`; 412 не перезаписывается автоматически. Успешный DELETE Project логический, Class архивируется. Живые Playwright E2E подтвердили 3/3 профиля, 9/9 сценариев: CRUD, поиск/серверную пагинацию на 21 проекте, конфликт ревизии и 409 при связанных Domain. Windows backend 105/8 и PySide6 12/12 (диагностика), [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). Это не означает готовность предметного PySide6 UI 2.6.
