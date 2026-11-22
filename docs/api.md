@@ -53,13 +53,15 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 ## Детализация этапа 2 (SQL и S3 каталог реализованы в feature-ветке)
 
-**Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed и предметные React/PySide6 не реализованы.**
+**Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed (2.4) уже принят, но предметные React/PySide6 CRUD (2.5/2.6) и 2.7 не завершены.**
+
+**Подэтап 2.4 — ACCEPTED 22.11.2026:** CLI `python -m app.cli seed --namespace ... --projects 10 --dry-run` и `--apply --confirm-provider sqlite|postgresql|s3-compatible` проверен на трёх реальных хранилищах (Windows 105/8 backend, Qt 12, Compose 3/3, Playwright 3/3, CI 4/4). Создание 3 Domain / 10 Project / 30 Class, идемпотентность, audit, чужие записи и перезапуск — PASS. Подробности: [seed.md](seed.md), [протокол](acceptance.md). Это **не** API endpoint и не приёмка двух GUI.
 
 **Подэтап 2.2 S3/SILO ACCEPTED 20.11.2026:** Windows и GitHub Actions подтвердили реальный CRUD, ETag, пагинацию и сохранность данных после пересоздания backend. **REST-паритет 2.3 ACCEPTED 21.11.2026** на SQLite/PostgreSQL/S3; seed и предметные GUI ещё не готовы.
 
 **Этап 2.3 — ACCEPTED 21.11.2026:** единый контракт проверен параметризованным набором `test_catalog_rest_parity.py` (SQLite, S3 и реальная PostgreSQL в CI). API документирует ошибки через `CatalogErrorResponse`, CORS открывает `ETag`, `Location`, `X-Request-ID` и принимает `If-Match`; живой REST-каталог проверен в каждом Compose-профиле. Windows: 4/1 REST, 94/7 backend, PySide6 12, Compose/Playwright 3/3, S3 persistence PASS. [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), PostgreSQL REST 5 passed. Это не приёмка seed и предметных GUI.
 
-**Таблица ниже описывает общий реализованный REST-контракт SQL/S3; seed и предметные GUI ещё не готовы.**
+**Таблица ниже описывает общий реализованный REST-контракт SQL/S3; seed реализован отдельной CLI-командой, не REST-маршрутом, предметные GUI ещё не готовы.**
 
 Нормативный рабочий документ — [stage2_implementation_plan.md](stage2_implementation_plan.md). Этот раздел показывает **целевой** контракт, а не фактический OpenAPI сервера. Реализованные системные URL выше остаются без изменений.
 

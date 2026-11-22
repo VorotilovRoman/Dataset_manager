@@ -1,6 +1,6 @@
 # Image Dataset Manager
 
-**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); seed/GUI ещё в работе.  
+**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); предметные GUI 2.5/2.6 ещё в работе.  
 **Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
 **Состояние документации:** 19.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
@@ -35,16 +35,16 @@ Dataset_manager/
 
 **Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. **Детальный план этапа 2:** [docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md) (контракт, DTO, миграции, SQL/S3, seed, два GUI, проверки). Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
 
-| Рубеж | Что означает | Статус на 18.11.2026 |
+| Рубеж | Что означает | Статус на 22.11.2026 (feature-ветка, если не оговорено иное) |
 |---|---|---|
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
 | Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
-| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Подэтап 2.1 SQL принят (CI 4/4, Windows матрица PASS); подэтап 2.2 S3/SILO принят; 2.3 REST-паритет также принят (Windows 94 passed / 7 skipped, 3 Compose, CI 4/4); seed и предметные UI ещё не реализованы |
+| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Приняты 2.0–2.4 (SQL, S3, REST и безопасный seed, Windows+CI PASS); предметные React/PySide6 2.5/2.6 и итоговая приёмка 2.7 впереди |
 | Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Ещё не реализовано |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
 
-**Не путать** зелёный CI инфраструктуры с завершением итоговой работы: пока в backend только системные `GET`/`POST`, у пользовательских сущностей нет рабочих `PATCH/DELETE`, seed и пагинации. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
+**Не путать** зелёный CI с завершением итоговой работы: REST CRUD/пагинация Domain/Project/Class и безопасный seed уже приняты в feature-ветке; предметные React/PySide6 CRUD, загрузка изображений, итоговая приёмка и релиз ещё впереди. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
 
 ## Хранилище и модель данных
 
@@ -56,7 +56,7 @@ Dataset_manager/
 - Индекс `ix_assets_created_at` предназначен для будущего `GET /assets?sort=created_at` (сортировка каталога по дате).
 - Индекс `ix_annotation_sets_project_asset` предназначен для будущего `GET /projects/{id}/assets/{asset_id}/annotation-sets` (поиск наборов разметки по проекту и снимку).
 - Приведённые индексы реально объявлены в модели, но **целевые бизнес-запросы ещё не реализованы**; эффективность необходимо проверить `EXPLAIN` после этапов 2–4.
-- Начальная схема создаётся при `AUTO_MIGRATE=true` (команда `scripts\switch_postgres.cmd`); seed-команда **планируется** в этапе 2, а не доступна сейчас.
+- Начальная схема создаётся при `AUTO_MIGRATE=true` (команда `scripts\switch_postgres.cmd`); безопасный seed доступен в CLI (`scripts\seed.cmd`), автоматическая приёмка — `scripts\test_stage2_seed.cmd`.
 
 **Развёртывание чистой PostgreSQL:** настроить `.env` и локальный профиль, включить Docker Desktop, выполнить `.\scripts\switch_postgres.cmd`; backend автоматически применит Alembic `upgrade head`. Подробные создание, схемы, проверка/бэкап: [docs/database_setup.md](docs/database_setup.md). **Тестовая матрица** `.\scripts\test_stage1_matrix.cmd` создаёт отдельные временные базы и удаляет их после тестов; она НЕ создаёт постоянную рабочую базу.
 
@@ -163,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 `Stage 1 - SQL, S3, React and PySide6` запускается при `push`, `pull_request` и вручную: устанавливает Python/Node, проверяет переносимость, выполняет unit/desktop, React build и Docker Compose матрицу SQLite/PostgreSQL/S3. По состоянию на merge-коммит `cbafa69` завершился **Success (4/4)**. Ruff (`E4,E7,E9,F`), проверка Git-истории и тест чистой PostgreSQL уже входят в CI. **CD ещё не реализован**, а предметные CRUD/seed/E2E входят в этап 2; этап 3.5 добавит автоматическую публикацию релиза/деплой и окончательную учебную приёмку. После каждого изменения новый запуск проверяется отдельно. Перед публикацией Git-репозитория необходимо исключить секреты также из истории коммитов.
 
 
-### Этап 2.4 — демонстрационный каталог (в разработке)
+### Этап 2.4 — демонстрационный каталог (ACCEPTED 22.11.2026)
 
 Безопасный seed с предпросмотром и повторным применением реализуется в рабочей ветке. Подробные команды и эксплуатационные ограничения: [docs/seed.md](docs/seed.md). Пример из Windows (активный профиль SQLite):
 
@@ -172,7 +172,7 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --dry-run
 scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provider sqlite
 ```
 
-Не запускать `--apply` в рабочем хранилище без проверки выбранного профиля и предварительного просмотра. Seed не меняет и не удаляет пользовательские записи. Этап 2.4 пока не принят, до полной проверки CI и трёх хранилищ.
+Не запускать `--apply` в рабочем хранилище без проверки выбранного профиля и предварительного просмотра. Seed не меняет и не удаляет пользовательские записи. Этап 2.4 принят по итогам Windows и GitHub Actions: 105 backend passed / 8 skipped, Qt 12, Compose 3/3, Playwright 3/3, seed без дублей, чужие записи сохранены.
 
 
 Автоматизированная приёмка этапа **2.4** на временных реальных хранилищах SQLite, PostgreSQL 17 и S3/SILO (Docker Desktop, Node.js и Chromium Playwright):
@@ -181,4 +181,4 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 scripts\test_stage2_seed.cmd
 ```
 
-Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Отметка о приёмке ставится только после CI и Windows PASS.**
+Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Приёмка 2.4 подтверждена 22.11.2026:** [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Следующий подэтап — 2.5 React CRUD; `master` до полного этапа 2 не меняем.
