@@ -80,7 +80,7 @@ test('React catalog CRUD via live REST, with stale revision protection', async (
   dialog = page.getByRole('dialog', { name: 'Подтверждение удаления' })
   await dialog.getByRole('button', { name: 'Подтвердить' }).click()
   await page.getByLabel('Показывать архивные').check()
-  await expect(page.getByRole('cell', { name: 'Архив' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Архив', exact: true })).toBeVisible()
 
   // Verify the filter is a server-backed query, then soft-delete the project.
   await page.getByRole('tab', { name: 'Проекты' }).click()
