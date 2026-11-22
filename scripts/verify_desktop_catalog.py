@@ -20,7 +20,7 @@ def verify(url: str, token: str, provider: str, timeout: float = 25.0) -> None:
     from frontend_2.app.qt_runtime import configure_font_directory
     configure_font_directory()
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+    from PySide6.QtWidgets import QApplication, QMessageBox
     from frontend_2.app.api.client import ApiClient
     from frontend_2.app.ui.catalog_page import CatalogForm
     from frontend_2.app.ui.main_window import MainWindow
