@@ -122,6 +122,7 @@ test('React project list uses real server pagination and search', async ({ page,
   const suffix = Math.random().toString(36).slice(2, 10)
   const base = process.env.IDM_E2E_BASE_URL || 'http://127.0.0.1:5173'
   const headers = { Authorization: `Bearer ${token}` }
+  const created: { id: string; revision: number }[] = []
   for (let n = 0; n < 21; n++) {
     const response = await request.post(`${base}/api/v1/projects`, {
       headers, data: {
@@ -131,6 +132,7 @@ test('React project list uses real server pagination and search', async ({ page,
       },
     })
     expect(response.status()).toBe(201)
+    created.push(await response.json() as { id: string; revision: number })
   }
   await page.goto('/')
   await page.getByLabel('API Token').fill(token)
@@ -149,4 +151,13 @@ test('React project list uses real server pagination and search', async ({ page,
   await page.getByRole('button', { name: 'Найти' }).click()
   await expect(page.getByRole('cell', { name: `Paged ${suffix} 20` })).toBeVisible()
   await expect(page.getByText('Всего:').locator('..')).toContainText('1')
+
+  // Preserve the existing matrix's clean-catalog assumption: soft-delete every
+  // pagination fixture before verify_catalog_live runs after Playwright.
+  for (const item of created) {
+    const response = await request.delete(`${base}/api/v1/projects/${item.id}`, {
+      headers: { ...headers, 'If-Match': `"rev-${item.revision}"` },
+    })
+    expect(response.status()).toBe(204)
+  }
 })
