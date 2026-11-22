@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QColorDialog, QDialog, QDialogButtonBox, QFormLayout,
     QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
     QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabBar,
-    QTabWidget, QTextEdit, QVBoxLayout, QWidget,
+    QTabBar, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from frontend_2.app.api.client import ApiClient, ApiError
@@ -171,7 +171,7 @@ class CatalogPage(QScrollArea):
         self._total = 0
         self._domains: list[dict[str, Any]] = []
         self._projects: list[dict[str, Any]] = []
-        self._refresh_generation = 0
+        self._pending_notice = ""
         self._build()
         self.reset()
 
@@ -191,16 +191,13 @@ class CatalogPage(QScrollArea):
         hint.setWordWrap(True)
         hint.setObjectName("muted")
         layout.addWidget(hint)
-        self.tabs = QTabWidget()
+        self.tabs = QTabBar()
         self.tabs.setObjectName("catalogTabs")
-        self.tabs.tabBar().setExpanding(False)
+        self.tabs.setExpanding(False)
         for label in TITLES:
-            self.tabs.addTab(QWidget(), label)
+            self.tabs.addTab(label)
         self.tabs.currentChanged.connect(self._change_section)
-        layout.addWidget(self.tabs.tabBar())
-        self.tabs.tabBar().setParent(root)
-        # The tabs are only navigation; the shared table stays below them.
-        self.tabs.hide()
+        layout.addWidget(self.tabs)
         filters = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setObjectName("catalogSearch")
@@ -286,7 +283,7 @@ class CatalogPage(QScrollArea):
 
     def _set_busy(self, active: bool) -> None:
         self._busy = active
-        self.tabs.tabBar().setEnabled(self._connected and not active)
+        self.tabs.setEnabled(self._connected and not active)
         for widget in (self.search, self.search_btn, self.refresh_btn,
                        self.relation_filter, self.sort, self.inactive,
                        self.previous, self.next):
@@ -338,7 +335,7 @@ class CatalogPage(QScrollArea):
 
     def reset(self) -> None:
         self._connected = False
-        self._refresh_generation += 1
+        self._pending_notice = ""
         self._offset = 0
         self._records = []
         self._total = 0
@@ -386,10 +383,20 @@ class CatalogPage(QScrollArea):
         self.refresh()
 
     def open_project_classes(self, project_id: str) -> None:
+        if self._busy:
+            return
+        self.tabs.blockSignals(True)
         self.tabs.setCurrentIndex(2)
+        self.tabs.blockSignals(False)
+        self._offset = 0
+        self.search.clear()
+        self._sync_filters()
         index = self.relation_filter.findData(project_id)
         if index >= 0:
+            self.relation_filter.blockSignals(True)
             self.relation_filter.setCurrentIndex(index)
+            self.relation_filter.blockSignals(False)
+        self.refresh()
 
     def refresh(self) -> None:
         if not self._connected or self._busy:
@@ -423,7 +430,13 @@ class CatalogPage(QScrollArea):
             self._projects = data["projects"]
             # Preserve the exact selected filters across lookup refresh.
             chosen = self.relation_filter.currentData()
+            previous_sort = self.sort.currentData()
             self._sync_filters()
+            sort_index = self.sort.findData(previous_sort)
+            if sort_index >= 0:
+                self.sort.blockSignals(True)
+                self.sort.setCurrentIndex(sort_index)
+                self.sort.blockSignals(False)
             index = self.relation_filter.findData(chosen)
             if index >= 0:
                 self.relation_filter.blockSignals(True)
@@ -455,10 +468,12 @@ class CatalogPage(QScrollArea):
             self.page_label.setText(
                 f"{self._offset // PAGE_SIZE + 1} / {max(1, (self._total + PAGE_SIZE - 1) // PAGE_SIZE)}"
             )
-            self.message.setText(
+            status = (
                 "Выберите проект, чтобы просмотреть классы." if section == "classes" and not related_id
                 else "Записи не найдены." if not self._records else ""
             )
+            self.message.setText(self._pending_notice or status)
+            self._pending_notice = ""
             self._update_buttons()
 
         def failed(message: str) -> None:
@@ -477,9 +492,8 @@ class CatalogPage(QScrollArea):
         def succeeded(_result: dict[str, Any]) -> None:
             self._set_busy(False)
             self._offset = 0
-            self.refresh()
-            # The refresh may show its loading message; report success after it.
             self._pending_notice = success
+            self.refresh()
 
         def failed(message: str) -> None:
             self._set_busy(False)
