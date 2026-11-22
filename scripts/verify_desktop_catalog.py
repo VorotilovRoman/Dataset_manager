@@ -174,8 +174,34 @@ def verify(url: str, token: str, provider: str, timeout: float = 25.0) -> None:
         assert all(x["id"] != project["id"] for x in client.all_projects())
         # The Domain remains because the soft-deleted Project still references it.
         assert client.get_domain(domain["id"])["slug"] == area_slug
+        page.tabs.setCurrentIndex(0)
+        until(loaded, "Domain list after project delete")
+        page.search.setText(area_slug)
+        page.search_btn.click()
+        until(lambda: loaded() and len(page._records) == 1 and
+              page._records[0]["slug"] == area_slug, "referenced Domain")
+        page.table.selectRow(0)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page.delete_btn.click()
+        until(lambda: not page._busy and "409" in page.message.text(), "referenced Domain 409")
+        assert client.get_domain(domain["id"])["slug"] == area_slug
+
+        # Verify successful Domain deletion separately (no Project references).
+        free_slug = "qt-free-" + suffix
+        popup(page.create_btn, {"name": "Свободная область", "slug": free_slug})
+        until(lambda: loaded() and page.message.text() == "Запись создана.", "free Domain create")
+        page.search.setText(free_slug)
+        page.search_btn.click()
+        until(lambda: loaded() and len(page._records) == 1 and
+              page._records[0]["slug"] == free_slug, "free Domain search")
+        page.table.selectRow(0)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page.delete_btn.click()
+        until(lambda: loaded() and page.message.text() == "Операция завершена.",
+              "free Domain delete")
+        assert all(d["slug"] != free_slug for d in client.all_domains())
         print(f"PySide6 catalog live PASS: {provider} -> Domain/Project/Class CRUD, "
-              "stale 412, archive, soft-delete and Qt QThread", flush=True)
+              "stale 412, referenced Domain 409, archive, soft-delete and Qt QThread", flush=True)
     finally:
         window.close()
         app.processEvents()
