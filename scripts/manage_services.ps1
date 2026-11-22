@@ -81,17 +81,15 @@ function DockerInfo([string]$Mode) {
     $expectedPort = 0
     $internalPort = if ($Mode -eq 'postgres') { '5432/tcp' } else { '9000/tcp' }
     if ($Mode -eq 'postgres') {
-        $url = [string]$profile.database_url
-        if ($url -notmatch '^postgresql\+psycopg://[^/]+@(?:127\.0\.0\.1|localhost):(?<port>\d+)/') {
-            throw 'Configured PostgreSQL URL is not strictly local'
-        }
-        $expectedPort = [int]$Matches['port']
+        $match = [regex]::Match([string]$profile.database_url,
+            '^postgresql\+psycopg://[^/]+@(?:127\.0\.0\.1|localhost):(?<port>\d+)/')
+        if (!$match.Success) { throw 'Configured PostgreSQL URL is not strictly local' }
+        $expectedPort = [int]$match.Groups['port'].Value
     } else {
-        $endpoint = [string]$profile.endpoint_url
-        if ($endpoint -notmatch '^http://(?:127\.0\.0\.1|localhost):(?<port>\d+)$') {
-            throw 'Configured S3 URL is not strictly local'
-        }
-        $expectedPort = [int]$Matches['port']
+        $match = [regex]::Match([string]$profile.endpoint_url,
+            '^http://(?:127\.0\.0\.1|localhost):(?<port>\d+)$')
+        if (!$match.Success) { throw 'Configured S3 URL is not strictly local' }
+        $expectedPort = [int]$match.Groups['port'].Value
     }
     $bindingProp = $info.HostConfig.PortBindings.PSObject.Properties[$internalPort]
     if ($null -eq $bindingProp) { throw "$name has no configured local port binding" }
