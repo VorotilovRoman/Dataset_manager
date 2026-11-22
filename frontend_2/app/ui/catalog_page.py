@@ -278,6 +278,8 @@ class CatalogPage(QScrollArea):
         return SECTIONS[self.tabs.currentIndex()]
 
     def _selected(self) -> dict[str, Any] | None:
+        if not self.table.selectionModel().hasSelection():
+            return None
         row = self.table.currentRow()
         return self._records[row] if 0 <= row < len(self._records) else None
 
@@ -481,6 +483,8 @@ class CatalogPage(QScrollArea):
             self.message.setText(message)
             self.table.setRowCount(0)
             self._records = []
+            self._total = 0
+            self._pending_notice = ""
             self._update_buttons()
 
         self.requested.emit(request, succeeded, failed)
