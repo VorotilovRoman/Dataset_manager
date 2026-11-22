@@ -1,7 +1,7 @@
 import { apiRequest } from './client'
 import type { CatalogClass, CatalogPage, CatalogQuery, ClassInput, Domain, DomainInput, Project, ProjectInput } from '../types/catalog'
 
-function params(query: Record<string, string | number | boolean | undefined>): string {
+function params<T extends object>(query: T): string {
   const search = new URLSearchParams()
   Object.entries(query).forEach(([key, value]) => { if (value !== undefined && value !== '') search.set(key, String(value)) })
   return '?' + search.toString()
