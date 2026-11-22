@@ -20,7 +20,6 @@ DOMAIN = {
 
 class CatalogHandler(BaseHTTPRequestHandler):
     calls: list[tuple[str, str, str, dict | None]] = []
-    domain = dict(DOMAIN)
 
     def do_GET(self):
         self.serve()
@@ -54,24 +53,24 @@ class CatalogHandler(BaseHTTPRequestHandler):
             params = parse_qs(uri.query)
             if params.get("q") == ["несуществующее"]:
                 return self.respond(200, {"items": [], "total": 0, "limit": 20, "offset": 0})
-            return self.respond(200, {"items": [self.domain], "total": 1, "limit": 100, "offset": 0})
+            return self.respond(200, {"items": [self.server.domain], "total": 1, "limit": 100, "offset": 0})
         if uri.path == "/api/v1/projects" and self.command == "GET":
             return self.respond(200, {"items": [], "total": 0, "limit": 100, "offset": 0})
         if uri.path == "/api/v1/projects/test-project/classes" and self.command == "GET":
             return self.respond(200, {"items": [], "total": 0, "limit": 20, "offset": 0})
         if uri.path == "/api/v1/domains" and self.command == "POST":
-            self.domain = {**DOMAIN, **payload}
-            return self.respond(201, self.domain)
+            self.server.domain = {**DOMAIN, **payload}
+            return self.respond(201, self.server.domain)
         if uri.path == "/api/v1/domains/" + DOMAIN["id"]:
             if self.command == "GET":
-                return self.respond(200, self.domain)
-            if self.headers.get("If-Match") != f'"rev-{self.domain["revision"]}"':
+                return self.respond(200, self.server.domain)
+            if self.headers.get("If-Match") != f'"rev-{self.server.domain["revision"]}"':
                 return self.respond(412, {"error": {
                     "code": "REVISION_MISMATCH", "message": "Resource has changed",
                 }})
             if self.command == "PATCH":
-                self.domain = {**self.domain, **payload, "revision": self.domain["revision"] + 1}
-                return self.respond(200, self.domain)
+                self.server.domain = {**self.server.domain, **payload, "revision": self.server.domain["revision"] + 1}
+                return self.respond(200, self.server.domain)
             if self.command == "DELETE":
                 return self.respond(204)
         return self.respond(409, {"error": {"code": "CATALOG_CONFLICT", "message": "Related records exist"}})
@@ -86,6 +85,7 @@ def catalog_server():
         "calls": [], "domain": dict(DOMAIN),
     })
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.domain = dict(DOMAIN)
     worker = Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
