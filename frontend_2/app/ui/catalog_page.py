@@ -14,10 +14,10 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QColorDialog, QDialog, QDialogButtonBox, QFormLayout,
     QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
     QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabBar,
-    QTabBar, QTextEdit, QVBoxLayout, QWidget,
+    QTextEdit, QVBoxLayout, QWidget,
 )
 
-from frontend_2.app.api.client import ApiClient, ApiError
+from frontend_2.app.api.client import ApiClient
 
 SECTIONS = ("domains", "projects", "classes")
 TITLES = ("Предметные области", "Проекты", "Классы")
@@ -514,13 +514,14 @@ class CatalogPage(QScrollArea):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         values = dialog.values()
-        if section == "domains":
-            op = lambda client: client.create_domain(values)
-        elif section == "projects":
-            op = lambda client: client.create_project(values)
-        else:
-            op = lambda client: client.create_class(project_id, values)
-        self._submit(op, "Запись создана.")
+        def operation(client: ApiClient) -> dict[str, Any]:
+            if section == "domains":
+                return client.create_domain(values)
+            if section == "projects":
+                return client.create_project(values)
+            return client.create_class(project_id, values)
+
+        self._submit(operation, "Запись создана.")
 
     def edit_record(self) -> None:
         current = self._selected()
@@ -532,13 +533,14 @@ class CatalogPage(QScrollArea):
             return
         values = dialog.values()
         identifier, revision = current["id"], current["revision"]
-        if section == "domains":
-            op = lambda client: client.patch_domain(identifier, values, revision)
-        elif section == "projects":
-            op = lambda client: client.patch_project(identifier, values, revision)
-        else:
-            op = lambda client: client.patch_class(identifier, values, revision)
-        self._submit(op, "Изменения сохранены.")
+        def operation(client: ApiClient) -> dict[str, Any]:
+            if section == "domains":
+                return client.patch_domain(identifier, values, revision)
+            if section == "projects":
+                return client.patch_project(identifier, values, revision)
+            return client.patch_class(identifier, values, revision)
+
+        self._submit(operation, "Изменения сохранены.")
 
     def delete_record(self) -> None:
         current = self._selected()
@@ -558,10 +560,11 @@ class CatalogPage(QScrollArea):
         if reply != QMessageBox.StandardButton.Yes:
             return
         identifier, revision = current["id"], current["revision"]
-        if section == "domains":
-            op = lambda client: client.delete_domain(identifier, revision)
-        elif section == "projects":
-            op = lambda client: client.delete_project(identifier, revision)
-        else:
-            op = lambda client: client.archive_class(identifier, revision)
-        self._submit(op, "Операция завершена.")
+        def operation(client: ApiClient) -> dict[str, Any]:
+            if section == "domains":
+                return client.delete_domain(identifier, revision)
+            if section == "projects":
+                return client.delete_project(identifier, revision)
+            return client.archive_class(identifier, revision)
+
+        self._submit(operation, "Операция завершена.")
