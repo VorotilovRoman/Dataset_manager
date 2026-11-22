@@ -30,6 +30,14 @@
 
 Команда запускает проверки HTTP-клиента, включая CRUD/If-Match и ошибки 409/412, на временном локальном HTTP-сервере, GUI-тесты форм и навигации, диагностику и smoke-тест Qt. SQL и Docker не нужны. На Linux GUI-тесты требуют Qt/EGL; без этих библиотек они пропускаются в основном CI и выполняются в отдельном GUI-профиле.
 
+**Одна команда для Windows-приёмки этапа 2.6** (реальные временные SQLite/PostgreSQL/S3, React + Qt CRUD, ETag и seed):
+
+```powershell
+.\\scripts\\test_stage2_catalog.cmd
+```
+
+При запуске из корня проекта `Dataset_manager`, Docker Desktop должен работать, а `.venv`, Node.js и Playwright Chromium — быть установлены. После окончания теста временные Compose volumes автоматически удаляются. При успешном полном прогоне выводится `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`. Вы можете проверить один профиль: `scripts\\test_stage2_catalog.cmd --profile sqlite` (без отметки полного PASS).
+
 Изолированная полная Docker-проверка: `scripts\\test_stage2_seed.cmd` — при включённом seed запускает также `scripts/verify_desktop_catalog.py` и живой GUI CRUD для каждого профиля SQLite, PostgreSQL и S3/SILO. Этот **пишущий** E2E разрешён только на одноразовых Compose volumes; запуск вне матрицы блокируется через `IDM_E2E_DESKTOP_CATALOG`.
 
 Для проверки с настоящим backend: запустите его переключателем, откройте PySide6, подключитесь и выполните диагностику. Можно одновременно открыть React; переключение хранилища делает сервер, оба клиента видят провайдера после обновления состояния.
