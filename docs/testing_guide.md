@@ -1,9 +1,9 @@
 # Проверка работоспособности Image Dataset Manager — подробное руководство
 
-> **Актуальность 18.11.2026:** Windows-матрица на двух ПК и GitHub Actions `015a166`/`master` успешно завершены для инфраструктурного этапа 1. Этот документ содержит также историю прошлых отказов. Предметные CRUD/seed/пагинация пока не проверяются, поскольку не реализованы. Их будущие обязательные тесты и Ruff в CI определены в [roadmap.md](roadmap.md) и [course_requirements.md](course_requirements.md).
+> **Актуальность 22.11.2026:** далее сохранена история тестов этапа 1, но в текущей feature-ветке предметные REST/seed/React/PySide6 CRUD (2.0–2.6) уже реализованы и приняты по Windows и CI. Следующий подэтап 2.7, PR № 2 Draft; `master` не изменён. Текущая полная матрица: `scripts/test_stage2_catalog.cmd`. [Протокол](acceptance.md).
 
 
-**Редакция:** 17.11.2026 · **Область:** этап 1, Windows/PyCharm + Docker Compose + GitHub Actions.
+**Редакция:** 22.11.2026 · **Область:** текущий этап 2 и сохранённые тесты этапа 1, Windows/PyCharm + Docker Compose + GitHub Actions.
 
 Это документ для выполнения и интерпретации тестов. Для установки с нуля сначала прочитайте [first_run_windows.md](first_run_windows.md). Все команды ниже запускаются **из корня проекта**, в котором присутствует `.venv\Scripts\python.exe`.
 
@@ -15,10 +15,13 @@
 | `test_backend.cmd` | Python unit, API, контракты адаптеров | Нет (тестовый API) | Нет | Нет пользовательских данных |
 | `test_frontend_2.cmd` | HTTP-клиент и Qt GUI на тестовом сервере | Нет | Да, Qt offscreen | Нет |
 | `test_storage.cmd` | Выбранный реальный backend, API, реальный React/Vite/Playwright | **Да** | Да, Chromium | Создаёт и очищает временные объекты в активном хранилище |
-| `test_stage1_matrix.cmd` | 3 независимые Compose-конфигурации, API, React, PySide6, S3 persistence | **Да, в изолированных контейнерах** | React/Chromium + Qt offscreen | **Только временные тестовые Compose-ресурсы** |
+| `test_stage1_matrix.cmd` | Историческая инфраструктурная матрица этапа 1 | **Да, в изолированных контейнерах** | React/Chromium + Qt offscreen | **Только временные тестовые Compose-ресурсы** |
+| **`test_stage2_catalog.cmd`** | **Этапы 2.4–2.6: seed, REST, React CRUD и PySide6 CRUD на трёх хранилищах** | Да, одноразовые Compose контейнеры | React/Chromium + Qt offscreen | Только временные тестовые ресурсы |
+| `manage_services.cmd -Action status` | Определить PID занятых портов и Docker-сервисы | Нет | Нет | Нет |
+| `reset_local_storage.cmd --mode sqlite|postgres|s3` | Dry-run очистки постоянной локальной БД | Нет | Нет | **Нет без явного `--apply --confirm`** |
 | GitHub Actions `stage1.yml` | Unit/build + по одному независимому профилю на CI-runner | Да, для матрицы | Да | Только временная CI-среда |
 
-**Ключевая разница:** `test_frontend_2.cmd` использует тестовый HTTP-сервер и **не** доказывает работу PySide6 с PostgreSQL/S3. Именно `test_stage1_matrix.cmd` вызывает `verify_desktop_gui.py` с живым FastAPI для каждого провайдера.
+**Ключевая разница:** `test_frontend_2.cmd` использует тестовый HTTP-сервер и не доказывает работу PySide6 с PostgreSQL/S3. Исторический `test_stage1_matrix.cmd` вызывает `verify_desktop_gui.py` для диагностики, а `test_stage2_catalog.cmd` дополнительно выполняет **живой Qt CRUD** через `verify_desktop_catalog.py` на каждом временном хранилище.
 
 ## 2. Простейшие проверки без Docker и живого backend
 
@@ -43,7 +46,7 @@
 .\scripts\test_backend.cmd
 ```
 
-Проверяется выбор адаптера, SQL/S3-контракты, API, параметры окружения и инварианты сценариев. Количество тестов зависит от версии; ориентир для текущего набора — **38 Python-тестов** после последнего исправления переносимости, но критерием PASS является **0 failures/errors**, а не строго заданная цифра.
+Проверяется выбор адаптера, SQL/S3-контракты, API, параметры окружения и инварианты сценариев. Количество тестов зависит от версии. Числа в исторических примерах ниже относятся к прежним этапам: критерием PASS служит **0 failures/errors и успешный код завершения**, а не фиксированное количество.
 
 Также можно запустить напрямую через **локальный** Python:
 
@@ -387,3 +390,14 @@ docker stop idm-minio               # остановить только свой
 Если `anyio.__file__` указывает на `AppData/.../site-packages`, а не `.venv`, проверьте настройки интерпретатора PyCharm и создайте чистое окружение командой `scripts/setup_windows.ps1`. Важно: **отсутствие предупреждений на одном ПК не гарантирует их отсутствия на другом**, поэтому повторите тесты после новой установки.
 
 Для проверки выполнения CI: [docs/github_actions.md](github_actions.md).
+
+
+## Текущая полная матрица этапа 2
+
+```powershell
+.\scripts\test_stage2_catalog.cmd
+```
+
+Проверяются реальный REST CRUD, seed dry-run/apply/audit, React/Playwright, PySide6 Qt CRUD и ошибки 409/412 на отдельных SQLite/PostgreSQL/S3 Compose-хранилищах. Исторические результаты приёмки 2.6: backend 105 passed / 8 skipped, Qt 20/20, Playwright 9/9, Compose 3/3 — это не неизменяемые требования к будущим коммитам. [Протоколы](acceptance.md).
+
+Диагностику постоянных сервисов и dry-run возможной очистки баз см. в [local_services.md](local_services.md). Не выполняйте `reset_local_storage --apply` ради тестовой матрицы: она сама очищает собственные временные ресурсы.
