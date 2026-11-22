@@ -273,6 +273,15 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 print(f'[{profile}] PySide6 real GUI -> real API...', flush=True)
                 result = run([sys.executable, str(ROOT / 'scripts/verify_desktop_gui.py')], env=qt_env)
                 print(result.stdout[-2000:], flush=True)
+                if seed:
+                    # Mutating Qt CRUD E2E runs only with disposable Compose volumes.
+                    qt_catalog_env = {**qt_env, 'IDM_E2E_DESKTOP_CATALOG': '1'}
+                    print(f'[{profile}] PySide6 catalog CRUD -> real API...', flush=True)
+                    qt_catalog = run(
+                        [sys.executable, str(ROOT / 'scripts/verify_desktop_catalog.py')],
+                        env=qt_catalog_env,
+                    )
+                    print(qt_catalog.stdout[-2600:], flush=True)
             print(f'[{profile}] catalog: Domain/Project/Class REST, PATCH/ETag and pagination...', flush=True)
             s3_catalog_fixture = verify_catalog_live(backend_url, token)
             if profile == 's3':
