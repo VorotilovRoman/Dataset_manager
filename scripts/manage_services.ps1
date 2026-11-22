@@ -82,118 +82,13 @@ function DockerInfo([string]$Mode) {
     $internalPort = if ($Mode -eq 'postgres') { '5432/tcp' } else { '9000/tcp' }
     if ($Mode -eq 'postgres') {
         $url = [string]$profile.database_url
-        if ($url -notmatch '^postgresql\\+psycopg://[^/]+@(?:127\\.0\\.0\\.1|localhost):(?<port>\\d+)/') {
+        if ($url -notmatch '^postgresql\+psycopg://[^/]+@(?:127\.0\.0\.1|localhost):(?<port>\d+)/') {
             throw 'Configured PostgreSQL URL is not strictly local'
         }
         $expectedPort = [int]$Matches['port']
     } else {
         $endpoint = [string]$profile.endpoint_url
-        if ($endpoint -notmatch '^http://(?:127\\.0\\.0\\.1|localhost):(?<port>\\d+)
-    if ($LASTEXITCODE -ne 0 -or @($users | Where-Object { $_ -and $_ -ne $name }).Count) {
-        throw "Volume $volume is shared with other containers; refusing changes"
-    }
-    return @{ Name=$name; Info=$info }
-}
-function StopDocker([string]$Mode) {
-    $verified = DockerInfo $Mode
-    if ($null -eq $verified) { Write-Host "[$Mode] no configured container"; return }
-    if ($verified.Info.State.Running) {
-        Write-Host "[$Mode] stopping verified container $($verified.Name)..."
-        & docker stop --time 20 $verified.Name
-        if ($LASTEXITCODE -ne 0) { throw "Could not stop $($verified.Name)" }
-    }
-}
-function RestartDocker([string]$Mode) {
-    $verified = DockerInfo $Mode
-    if ($null -eq $verified) { throw "[$Mode] no configured container. Use scripts\switch_$Mode.cmd" }
-    & docker restart --time 20 $verified.Name
-    if ($LASTEXITCODE -ne 0) { throw "Could not restart $($verified.Name)" }
-}
-function StopFrontend {
-    $owners = @(VerifyOwnPort 5173 'frontend')
-    foreach ($pidValue in $owners) {
-        Write-Host "[frontend] terminating verified Vite PID $pidValue"
-        Stop-Process -Id $pidValue -Force -ErrorAction Stop
-    }
-}
-function StopBackend {
-    $owners = @(VerifyOwnPort 8000 'backend')
-    if ($owners.Count) {
-        & (Join-Path $PSScriptRoot 'stop_managed_backend.cmd')
-        if ($LASTEXITCODE -ne 0) { throw 'Managed backend stop failed' }
-        Start-Sleep -Milliseconds 500
-        if (@(PortOwners 8000).Count) { throw 'Port 8000 remains occupied' }
-    }
-}
-function Status {
-    PrintPort 5173 'frontend'
-    PrintPort 8000 'backend'
-    PrintPort 5433 'postgres'
-    PrintPort 9000 's3-api'
-    PrintPort 9001 's3-console'
-    if (Get-Command docker -ErrorAction SilentlyContinue) {
-        foreach ($mode in @('postgres','s3')) {
-            try {
-                $info = DockerInfo $mode
-                if ($info) {
-                    $state = if ($info.Info.State.Running) { 'running' } else { 'stopped' }
-                    Write-Host "[$mode] $($info.Name): $state (validated profile)"
-                }
-            } catch { Write-Warning "[$mode] $($_.Exception.Message)" }
-        }
-    }
-    Write-Host 'For details: Get-CimInstance Win32_Process -Filter "ProcessId=<PID>" | Select-Object Name,CommandLine'
-}
-
-try {
-    if ($Action -eq 'status') { Status; exit 0 }
-    if ($Action -eq 'restart' -and $Service -eq 'all') {
-        throw 'Restart-all is intentionally disabled: choose frontend/backend/postgres/s3 to avoid restarting unused databases'
-    }
-    $targets = if ($Service -eq 'all') { @('frontend','backend','postgres','s3') } else { @($Service) }
-    # Preflight every requested target before touching any process.
-    foreach ($item in $targets) {
-        switch ($item) {
-            'frontend' { $null = VerifyOwnPort 5173 'frontend' }
-            'backend' { $null = VerifyOwnPort 8000 'backend' }
-            default { if (!(Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI unavailable' }; $null = DockerInfo $item }
-        }
-    }
-    if ($Action -eq 'stop') {
-        foreach ($item in $targets) {
-            switch ($item) {
-                'frontend' { StopFrontend }
-                'backend' { StopBackend }
-                default { StopDocker $item }
-            }
-        }
-        Write-Host "[Services] Stop completed for $Service"
-        exit 0
-    }
-    if ($Service -eq 'frontend') {
-        StopFrontend
-        Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $PSScriptRoot 'start_frontend.cmd') + '"')) -WorkingDirectory $root
-    } elseif ($Service -eq 'backend') {
-        StopBackend
-        $python = Join-Path $root '.venv\Scripts\python.exe'
-        if (!(Test-Path $python)) { throw 'Missing .venv Python' }
-        $mode = (& $python (Join-Path $PSScriptRoot 'storage_profiles.py') active --root $root).Trim()
-        if ($LASTEXITCODE -ne 0 -or $mode -notin @('sqlite','postgres','s3')) {
-            throw 'No selected local storage profile'
-        }
-        & (Join-Path $PSScriptRoot 'switch_storage.ps1') -Mode $mode
-        if ($LASTEXITCODE -ne 0) { throw 'Backend restart failed' }
-    } else {
-        RestartDocker $Service
-        Write-Host "[$Service] Container restarted. Check/restart a manually running backend if it lost its connection."
-    }
-    Write-Host "[Services] Restart completed for $Service"
-    exit 0
-} catch {
-    Write-Error $_.Exception.Message
-    exit 1
-}
-) {
+        if ($endpoint -notmatch '^http://(?:127\.0\.0\.1|localhost):(?<port>\d+)$') {
             throw 'Configured S3 URL is not strictly local'
         }
         $expectedPort = [int]$Matches['port']
