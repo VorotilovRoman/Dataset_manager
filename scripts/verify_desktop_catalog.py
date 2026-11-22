@@ -20,7 +20,7 @@ def verify(url: str, token: str, provider: str, timeout: float = 25.0) -> None:
     from frontend_2.app.qt_runtime import configure_font_directory
     configure_font_directory()
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
     from frontend_2.app.api.client import ApiClient
     from frontend_2.app.ui.catalog_page import CatalogForm
     from frontend_2.app.ui.main_window import MainWindow
@@ -47,32 +47,42 @@ def verify(url: str, token: str, provider: str, timeout: float = 25.0) -> None:
         return not page._busy and page.message.text() != "Загрузка…"
 
     def popup(button, values: dict[str, str]) -> None:
+        problems: list[Exception] = []
+
         def fill() -> None:
             dialog = QApplication.activeModalWidget()
-            if not isinstance(dialog, CatalogForm):
-                raise AssertionError(f"Qt expected CatalogForm, got {type(dialog)}")
-            if "name" in values:
-                dialog.name.setText(values["name"])
-            if "slug" in values:
-                assert dialog.slug
-                dialog.slug.setText(values["slug"])
-            if "domain_id" in values:
-                assert dialog.domain
-                index = dialog.domain.findData(values["domain_id"])
-                assert index >= 0, "Qt Domain not selectable"
-                dialog.domain.setCurrentIndex(index)
-            if "code" in values:
-                assert dialog.code
-                dialog.code.setText(values["code"])
-            if "color_hex" in values:
-                assert dialog.color
-                dialog.color.setText(values["color_hex"])
-            if "kind" in values:
-                assert dialog.kind
-                dialog.kind.setCurrentIndex(dialog.kind.findData(values["kind"]))
-            dialog.accept()
+            try:
+                if not isinstance(dialog, CatalogForm):
+                    raise AssertionError(f"Qt expected CatalogForm, got {type(dialog)}")
+                if "name" in values:
+                    dialog.name.setText(values["name"])
+                if "slug" in values:
+                    assert dialog.slug
+                    dialog.slug.setText(values["slug"])
+                if "domain_id" in values:
+                    assert dialog.domain
+                    index = dialog.domain.findData(values["domain_id"])
+                    assert index >= 0, "Qt Domain not selectable"
+                    dialog.domain.setCurrentIndex(index)
+                if "code" in values:
+                    assert dialog.code
+                    dialog.code.setText(values["code"])
+                if "color_hex" in values:
+                    assert dialog.color
+                    dialog.color.setText(values["color_hex"])
+                if "kind" in values:
+                    assert dialog.kind
+                    dialog.kind.setCurrentIndex(dialog.kind.findData(values["kind"]))
+                dialog.accept()
+            except Exception as exc:
+                problems.append(exc)
+                if isinstance(dialog, QDialog):
+                    dialog.reject()
+
         QTimer.singleShot(0, fill)
         button.click()
+        if problems:
+            raise AssertionError(f"Qt form interaction failed: {problems[0]}") from problems[0]
 
     def choose(slug: str) -> None:
         page.search.setText(slug)
