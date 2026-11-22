@@ -46,7 +46,7 @@ function VerifyOwnPort([int]$Port, [string]$Kind) {
 }
 function PrintPort([int]$Port, [string]$Kind) {
     $owners = @(PortOwners $Port)
-    if (!$owners.Count) { Write-Host "[$Kind] $Port: free"; return }
+    if (!$owners.Count) { Write-Host "[$Kind] ${Port}: free"; return }
     foreach ($pidValue in $owners) {
         $proc = ProcessInfo $pidValue
         $name = if ($null -ne $proc) { $proc.Name } else { 'unknown' }
@@ -54,7 +54,7 @@ function PrintPort([int]$Port, [string]$Kind) {
             IsOwnBackend $proc $pidValue
         } else { $false }
         $tag = if ($owned) { 'project-managed' } else { 'unknown/unmanaged' }
-        Write-Host "[$Kind] $Port: PID=$pidValue process=$name ($tag)"
+        Write-Host "[$Kind] ${Port}: PID=$pidValue process=$name ($tag)"
     }
 }
 function DockerInfo([string]$Mode) {
