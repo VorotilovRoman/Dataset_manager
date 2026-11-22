@@ -1,6 +1,6 @@
 # Image Dataset Manager
 
-**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); **React CRUD 2.5 ПРИНЯТ 22.11.2026** (Windows 9/9 Playwright, Compose 3/3, GitHub Actions 4/4), PySide6 CRUD 2.6 и 2.7 впереди.  
+**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); **React CRUD 2.5 ПРИНЯТ 22.11.2026** (Windows 9/9 Playwright, Compose 3/3, GitHub Actions 4/4), PySide6 CRUD 2.6 реализуется и проверяется; приёмка 2.6 и финальная 2.7 ещё впереди.  
 **Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
 **Состояние документации:** 19.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
@@ -39,7 +39,7 @@ Dataset_manager/
 |---|---|---|
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
 | Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
-| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Приняты 2.0–2.5 (SQL, S3, REST и безопасный seed, Windows+CI PASS); предметный PySide6 CRUD 2.6 и итоговая приёмка 2.7 впереди |
+| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Приняты 2.0–2.5 (SQL, S3, REST и безопасный seed, Windows+CI PASS); приёмка предметного PySide6 CRUD 2.6 и итоговая приёмка 2.7 впереди |
 | Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Ещё не реализовано |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
