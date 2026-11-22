@@ -181,12 +181,12 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 scripts\test_stage2_seed.cmd
 ```
 
-Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Приёмка 2.4 подтверждена 22.11.2026:** [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Следующий подэтап — 2.5 React CRUD; `master` до полного этапа 2 не меняем.
+Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Приёмка 2.4 подтверждена 22.11.2026:** [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). На момент приёмки 2.4 следующим был подэтап 2.5; **сейчас 2.5 и 2.6 уже приняты, впереди 2.7**. `master` до полного этапа 2 не меняем.
 
 
 ### Этап 2.5 — React CRUD (ACCEPTED 22.11.2026)
 
-В навигации React доступен предметный каталог Domain/Project/Class: формы создания/изменения, подтверждение удаления/архивирования, серверные поиск/фильтры/пагинация, безопасный конфликт `If-Match` / 412. Приёмка по реальному Windows-прогону `scripts\test_stage2_seed.cmd`: backend 105 passed / 8 skipped, Qt 12/12 (инфраструктура), Playwright 9/9 и Compose 3/3 для SQLite, PostgreSQL 17 и S3/SILO, seed регрессия PASS. [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). Следующий этап — 2.6 PySide6 CRUD, весь этап 2 и PR в `master` не приняты.
+В навигации React доступен предметный каталог Domain/Project/Class: формы создания/изменения, подтверждение удаления/архивирования, серверные поиск/фильтры/пагинация, безопасный конфликт `If-Match` / 412. Приёмка по реальному Windows-прогону `scripts\test_stage2_seed.cmd`: backend 105 passed / 8 skipped, Qt 12/12 (инфраструктура), Playwright 9/9 и Compose 3/3 для SQLite, PostgreSQL 17 и S3/SILO, seed регрессия PASS. [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). На дату этой приёмки следующим был 2.6; **сейчас PySide6 CRUD 2.6 уже принят, весь этап 2 и PR в `master` ещё не приняты до 2.7**.
 
 
 ### Этап 2.6 — PySide6 CRUD (ACCEPTED 22.11.2026)
