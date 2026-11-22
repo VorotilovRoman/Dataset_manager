@@ -1,6 +1,6 @@
 # Переносимость Image Dataset Manager между компьютерами
 
-**Редакция:** 17.11.2026. Полный порядок новой установки: [first_run_windows.md](first_run_windows.md). Перечень проверок: [testing_guide.md](testing_guide.md).
+**Редакция:** 22.11.2026. Полный порядок новой установки: [first_run_windows.md](first_run_windows.md). Перечень проверок: [testing_guide.md](testing_guide.md).
 
 ## 1. Что можно переносить
 
@@ -45,14 +45,17 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 .run/Frontend 2 (PySide6).run.xml
 ```
 
-В них остался машинно-зависимый `SDK_HOME`. Переносимые конфигурации имели **другие имена**:
+В них остался машинно-зависимый `SDK_HOME`. Переносимые конфигурации имеют **канонические имена**:
 
 ```text
 .run/Backend.run.xml
+.run/Frontend.run.xml
 .run/Frontend_2_PySide6.run.xml
 ```
 
-Поэтому первый патч не перезаписал дубликаты. В исправлении 1.3.2 установщик запускает `scripts/repair_run_configs.py`. Он сохраняет конфликтующие конфигурации в `data/runtime/run-config-backups/`, удаляет только дубли общих `Backend (FastAPI)` и `Frontend 2 (PySide6)`, восстанавливает переносимые XML и запускает `check_portability.py`. Другие пользовательские конфигурации он не должен удалять.
+**Frontend (Vite)** в PyCharm — стандартный **Python Run Configuration**, вызывающий `scripts/run_frontend.py` → `npm run dev`. Ранний тип `js.build_tools.npm` в PyCharm без нужного плагина отображался как `Unknown` и был заменён. Отдельный npm-плагин больше не требуется.
+
+Поэтому первый патч не перезаписал дубликаты. В исправлении 1.3.2 установщик запускает `scripts/repair_run_configs.py`. Он сохраняет конфликтующие конфигурации в `data/runtime/run-config-backups/`, убирает дубли общих `Backend (FastAPI)`, `Frontend (Vite)` и `Frontend 2 (PySide6)`, восстанавливает переносимые XML и запускает `check_portability.py`. Другие пользовательские конфигурации он не должен удалять.
 
 **Самостоятельное исправление:**
 
@@ -89,13 +92,18 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 1. `fix_portability.cmd` завершился с `PORTABILITY PASS`.
 2. Локальный `.venv\Scripts\python.exe` запускается.
-3. В PyCharm запускаются `Backend (FastAPI)` и `Frontend 2 (PySide6)` после выбора проектного интерпретатора.
+3. В PyCharm запускаются все три конфигурации: `Backend (FastAPI)`, `Frontend (Vite)` (в разделе **Python**) и `Frontend 2 (PySide6)` после выбора проектного интерпретатора.
 4. `switch_sqlite.cmd` и `test_storage.cmd` выполняются на этом ПК.
-5. Для поддержки PostgreSQL/S3 и полной матрицы отдельно проверены Docker Desktop и `test_stage1_matrix.cmd`.
+5. Для поддержки PostgreSQL/S3 и текущей полной матрицы отдельно проверены Docker Desktop и `test_stage2_catalog.cmd`; исторический `test_stage1_matrix.cmd` оставлен для регрессии этапа 1.
 
-**Статус:** исходный лог второго ПК подтвердил обнаружение ошибки в `.run`, но успешный повторный запуск версии 1.3.2 на втором ПК пока не предъявлен. Не считать переносимость полностью проверенной на втором ПК до фактических PASS.
+**Актуальная проверка:** на втором Windows-компьютере `fix_portability.cmd` вернул `PORTABILITY PASS`, пользователь подтвердил запуск React/Vite из исправленной конфигурации PyCharm. Новые скрипты управления сервисами и очисткой локальных баз требуют отдельной проверки Windows на этапе 2.7.
 
 
 ## Диагностика занятых портов и остановка сервисов
 
 Из корня проекта выполняйте `scripts\manage_services.cmd -Action status`; подробный порядок определения PID, командной строки и безопасной остановки/рестарта описан в [local_services.md](local_services.md). Сброс локальных тестовых баз не связан с обычным перезапуском и требует отдельного dry-run и `--apply --confirm`.
+
+
+## 7. Где найти XML для React
+
+**[.run/Frontend.run.xml](../.run/Frontend.run.xml)** — файл в корне проекта (скрытая папка `.run`). В PyCharm: **Run → Edit Configurations → Python → Frontend (Vite)**. Script: `$PROJECT_DIR$/scripts/run_frontend.py`, Working directory: `$PROJECT_DIR$`, Project Interpreter — локальная `.venv`. Если конфигурация в `Unknown`, выполните `scripts/fix_portability.cmd` и переоткройте проект. Без IDE: `scripts/start_frontend.cmd`. Порты и безопасный останов: [local_services.md](local_services.md).
