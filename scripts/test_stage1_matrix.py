@@ -261,7 +261,7 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             result = wait_for_api(backend_url, identity, frontend_url, timeout)
             assert result['provider'] == provider and result['frontend_http'] == 'passed'
             if browser:
-                e2e_env = {**env, 'IDM_E2E_TOKEN': token, 'IDM_E2E_PROFILE': profile,
+                e2e_env = {**env, 'IDM_E2E_CATALOG': '1', 'IDM_E2E_TOKEN': token, 'IDM_E2E_PROFILE': profile,
                            'IDM_E2E_BASE_URL': frontend_url}
                 print(f'[{profile}] Playwright React -> real API...', flush=True)
                 result = run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'test:e2e'], env=e2e_env, cwd=ROOT / 'frontend')

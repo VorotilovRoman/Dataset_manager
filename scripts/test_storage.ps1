@@ -110,7 +110,9 @@ try {
         # Preserve caller's environment, including any existing E2E variables.
         $oldToken = [Environment]::GetEnvironmentVariable('IDM_E2E_TOKEN', 'Process')
         $oldProfile = [Environment]::GetEnvironmentVariable('IDM_E2E_PROFILE', 'Process')
+        $oldCatalog = [Environment]::GetEnvironmentVariable('IDM_E2E_CATALOG', 'Process')
         try {
+            $env:IDM_E2E_CATALOG = '0' # Never mutate an existing developer catalog.
             $env:IDM_E2E_TOKEN = $token
             $env:IDM_E2E_PROFILE = $profile
             Write-Host '[3/3] Playwright: real React button click and API response...'
@@ -122,6 +124,7 @@ try {
         } finally {
             [Environment]::SetEnvironmentVariable('IDM_E2E_TOKEN', $oldToken, 'Process')
             [Environment]::SetEnvironmentVariable('IDM_E2E_PROFILE', $oldProfile, 'Process')
+            [Environment]::SetEnvironmentVariable('IDM_E2E_CATALOG', $oldCatalog, 'Process')
         }
     }
     $passed = $true

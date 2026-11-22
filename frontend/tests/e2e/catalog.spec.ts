@@ -2,6 +2,11 @@ import { test, expect } from '@playwright/test'
 
 const token = process.env.IDM_E2E_TOKEN
 
+// Real CRUD tests deliberately mutate the catalog: run only on disposable Compose volumes.
+test.beforeEach(() => {
+  test.skip(process.env.IDM_E2E_CATALOG !== '1', 'Catalog E2E requires isolated disposable Compose storage')
+})
+
 test('React catalog CRUD via live REST, with stale revision protection', async ({ page, request }) => {
   test.setTimeout(90_000)
   if (!token) throw new Error('IDM_E2E_TOKEN must be set')
