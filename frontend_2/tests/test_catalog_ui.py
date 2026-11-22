@@ -9,9 +9,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from frontend_2.app.qt_runtime import configure_font_directory
 configure_font_directory()
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from frontend_2.app.ui.catalog_page import CatalogForm, CatalogPage
+from frontend_2.app.ui.catalog_page import CatalogForm, CatalogPage  # noqa: E402
 
 
 DOMAIN = {
