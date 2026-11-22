@@ -156,7 +156,7 @@ def verify(url: str, token: str, provider: str, timeout: float = 25.0) -> None:
         choose(project_slug)
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
             page.delete_btn.click()
-        assert client.get_project(project["id"])["deleted_at"] if False else True
+        assert client.get_project(project["id"])["id"] == project["id"]
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             page.delete_btn.click()
         until(lambda: loaded() and page.message.text() == "Операция завершена.",
