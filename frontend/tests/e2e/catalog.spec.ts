@@ -114,3 +114,39 @@ test('React catalog CRUD via live REST, with stale revision protection', async (
   await dialog.getByRole('button', { name: 'Подтвердить' }).click()
   await expect(page.getByRole('button', { name: 'Удалить Независимая область' })).toHaveCount(0)
 })
+
+
+test('React project list uses real server pagination and search', async ({ page, request }) => {
+  test.setTimeout(120_000)
+  if (!token) throw new Error('IDM_E2E_TOKEN must be set')
+  const suffix = Math.random().toString(36).slice(2, 10)
+  const base = process.env.IDM_E2E_BASE_URL || 'http://127.0.0.1:5173'
+  const headers = { Authorization: `Bearer ${token}` }
+  for (let n = 0; n < 21; n++) {
+    const response = await request.post(`${base}/api/v1/projects`, {
+      headers, data: {
+        name: `Paged ${suffix} ${String(n).padStart(2, '0')}`,
+        slug: `paged-${suffix}-${String(n).padStart(2, '0')}`,
+        description: null, domain_id: null,
+      },
+    })
+    expect(response.status()).toBe(201)
+  }
+  await page.goto('/')
+  await page.getByLabel('API Token').fill(token)
+  await page.getByRole('button', { name: 'Подключиться' }).last().click()
+  await page.getByRole('button', { name: 'Каталог' }).click()
+  await expect(page.getByRole('tab', { name: 'Проекты' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: 'Далее' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Далее' }).click()
+  await expect(page.getByText('2 / 2', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Назад' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Назад' }).click()
+  await expect(page.getByText('1 / 2', { exact: true })).toBeVisible()
+
+  const search = page.getByRole('textbox', { name: 'Поиск в каталоге' })
+  await search.fill(`Paged ${suffix} 20`)
+  await page.getByRole('button', { name: 'Найти' }).click()
+  await expect(page.getByRole('cell', { name: `Paged ${suffix} 20` })).toBeVisible()
+  await expect(page.getByText('Всего:').locator('..')).toContainText('1')
+})
