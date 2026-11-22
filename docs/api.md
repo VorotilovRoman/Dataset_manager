@@ -53,7 +53,7 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 ## Детализация этапа 2 (SQL и S3 каталог реализованы в feature-ветке)
 
-**Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed (2.4) уже принят, но React CRUD (2.5) уже принят; PySide6 CRUD (2.6) и финальная приёмка (2.7) не завершены.**
+**Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed 2.4 и оба GUI (React 2.5, PySide6 2.6) приняты; финальная приёмка 2.7 не завершена.**
 
 **Подэтап 2.4 — ACCEPTED 22.11.2026:** CLI `python -m app.cli seed --namespace ... --projects 10 --dry-run` и `--apply --confirm-provider sqlite|postgresql|s3-compatible` проверен на трёх реальных хранилищах (Windows 105/8 backend, Qt 12, Compose 3/3, Playwright 3/3, CI 4/4). Создание 3 Domain / 10 Project / 30 Class, идемпотентность, audit, чужие записи и перезапуск — PASS. Подробности: [seed.md](seed.md), [протокол](acceptance.md). Это **не** API endpoint и не приёмка двух GUI.
 
@@ -61,7 +61,7 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 **Этап 2.3 — ACCEPTED 21.11.2026:** единый контракт проверен параметризованным набором `test_catalog_rest_parity.py` (SQLite, S3 и реальная PostgreSQL в CI). API документирует ошибки через `CatalogErrorResponse`, CORS открывает `ETag`, `Location`, `X-Request-ID` и принимает `If-Match`; живой REST-каталог проверен в каждом Compose-профиле. Windows: 4/1 REST, 94/7 backend, PySide6 12, Compose/Playwright 3/3, S3 persistence PASS. [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), PostgreSQL REST 5 passed. Это не приёмка seed и предметных GUI.
 
-**Таблица ниже описывает общий реализованный REST-контракт SQL/S3; seed реализован отдельной CLI-командой, не REST-маршрутом, предметные GUI ещё не готовы.**
+**Таблица ниже описывает общий реализованный REST-контракт SQL/S3; seed реализован отдельной CLI-командой, не REST-маршрутом; оба предметных GUI приняты 22.11.2026.**
 
 Нормативный рабочий документ — [stage2_implementation_plan.md](stage2_implementation_plan.md). Этот раздел показывает **целевой** контракт, а не фактический OpenAPI сервера. Реализованные системные URL выше остаются без изменений.
 
@@ -85,3 +85,8 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 ## React CRUD — этап 2.5 (ACCEPTED 22.11.2026)
 
 React использует 15 общих REST-маршрутов Domain/Project/Class для SQLite, PostgreSQL 17 и S3/SILO. Для PATCH/DELETE передаётся `If-Match: "rev-N"`; 412 не перезаписывается автоматически. Успешный DELETE Project логический, Class архивируется. Живые Playwright E2E подтвердили 3/3 профиля, 9/9 сценариев: CRUD, поиск/серверную пагинацию на 21 проекте, конфликт ревизии и 409 при связанных Domain. Windows backend 105/8 и PySide6 12/12 (диагностика), [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). Это не означает готовность предметного PySide6 UI 2.6.
+
+
+## PySide6 CRUD — этап 2.6 (ACCEPTED 22.11.2026)
+
+Независимый клиент `frontend_2` использует `ApiClient` и те же Domain/Project/Class REST-маршруты, что React, без прямого доступа к SQL или S3. Запросы выполняются через QThread, списки и формы доступны в Qt. Изменение/удаление отправляют `If-Match: "rev-N"`; `412` не приводит к повторному сохранению устаревшей ревизии, связанному Domain возвращается `409`, Project удаляется логически, Class архивируется. Windows `scripts/test_stage2_catalog.cmd`: 20/20 PySide6, 9/9 Playwright, 3/3 Compose и 3/3 живых Qt CRUD, backend 105/8, seed/restart PASS. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это приёмка 2.6, не всего этапа 2; 2.7 и PR пока открыты.

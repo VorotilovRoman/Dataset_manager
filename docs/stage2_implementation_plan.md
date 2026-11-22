@@ -1,6 +1,6 @@
 # Этап 2 — подробный план реализации предметного каталога (Domain / Project / Class)
 
-**Статус (22.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0–2.5 ПРИНЯТЫ** в `feature/stage2-catalog-crud`: REST-контракт Domain/Project/Class и безопасный seed проверены на реальных SQLite, PostgreSQL 17 и S3/SILO (Windows PASS, CI 4/4). React CRUD (2.5) принят по Windows и CI; PySide6 CRUD (2.6) реализуется и проверяется в CI, но пока не принят; итоговая приёмка (2.7) не выполнена.  
+**Статус (22.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0–2.6 ПРИНЯТЫ** в `feature/stage2-catalog-crud`: REST-контракт Domain/Project/Class и безопасный seed проверены на реальных SQLite, PostgreSQL 17 и S3/SILO (Windows PASS, CI 4/4). React CRUD (2.5) принят по Windows и CI; PySide6 CRUD (2.6) принят по Windows и GitHub Actions; итоговая приёмка (2.7) не выполнена.  
 **Базовая версия:** `master`, merge-коммит `cbafa69` (этап 1.1 принят).  
 **Рабочая ветка:** `feature/stage2-catalog-crud`; никаких изменений в `master` до итоговой проверки.  
 **Родительские документы:** [актуальное ТЗ](TZ_Image_Dataset_Manager_v1.0.md), [дорожная карта](roadmap.md), [API](api.md), [учебные требования](course_requirements.md).
@@ -15,10 +15,14 @@
 | 2.3 | ✅ ACCEPTED 21.11.2026: 15 REST-маршрутов, ошибки HTTP, ETag/If-Match, CORS/OpenAPI, пагинация, сортировка, Unicode-фильтрация, soft-delete/archive, восстановление S3 503 | Windows: REST 4 passed / 1 skipped, backend 94 passed / 7 skipped, PySide6 12, Compose 3/3, Playwright 3/3, S3 restart PASS; GitHub Actions 4/4 Success (`751940e`), PostgreSQL REST CI 5 passed |
 | 2.4 | ✅ ACCEPTED 22.11.2026: безопасный CLI seed, `dry-run` / `--apply`, проверка провайдера, сохранность чужих данных, идемпотентность | Windows `test_stage2_seed.cmd`: backend 105/8, Qt 12, Compose 3/3, Playwright 3/3, seed 3/10/30 во всех профилях; [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471) |
 | 2.5 | ✅ ACCEPTED 22.11.2026: React Domain/Project/Class CRUD, фильтры, серверная пагинация, формы, ETag-конфликты | Windows: 9/9 Playwright в трёх Docker-профилях, backend 105/8, Qt 12; [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179) |
-| 2.6 | 🧪 PySide6 Domain/Project/Class CRUD, формы, таблицы, фильтры, QThread и revision/ETag добавлены; проходит CI, пока **не ACCEPTED** | `frontend_2/app/ui/catalog_page.py`, `test_catalog_client.py`, `test_catalog_ui.py`, изолированный `verify_desktop_catalog.py`; Windows `scripts/test_stage2_catalog.cmd` |
+| 2.6 | ✅ ACCEPTED 22.11.2026: PySide6 Domain/Project/Class CRUD, формы, фильтры, пагинация, QThread, revision/If-Match и защита 409/412 | Windows: backend 105/8, Qt 20/20, React E2E 9/9, Compose и живой Qt CRUD 3/3; [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072) |
 | 2.7 | ⏳ Финальная приёмка не проводилась | Полная SQL/S3/GUI-матрица и PR |
 
-**Граница:** предметный REST-каталог и безопасный seed подтверждены тестами (2.0–2.4), но весь этап 2 и слияние в `master` не завершены: приёмка предметного PySide6 CRUD (2.6) и итоговая приёмка (2.7) впереди.
+**Граница:** предметный REST-каталог и безопасный seed подтверждены тестами (2.0–2.4), но весь этап 2 и слияние в `master` не завершены: осталась только итоговая приёмка (2.7); PR № 2 пока Draft.
+
+### Протокол приёмки подэтапа 2.6 — 22.11.2026
+
+**Подэтап 2.6 — PySide6 CRUD: ACCEPTED (22.11.2026) в `feature/stage2-catalog-crud`.** Windows `scripts/test_stage2_catalog.cmd`: backend **105 passed / 8 skipped**, PySide6 unit+Qt **20/20**, временные SQLite/PostgreSQL 17/S3-SILO Compose **3/3 PASS**, React/Playwright **9/9** (по 3 теста для каждого провайдера), живые Qt диагностика **3/3** и предметный PySide6 CRUD **3/3**. Из GUI через QThread и общий REST API проверены создание и изменение Domain/Project/Class, `If-Match` и отказ `412` при устаревшей ревизии без перезаписи, отказ `409` при удалении Domain с зависимым Project, успешное удаление свободного Domain, архивирование Class, логическое удаление Project. Повторная безопасная seed-матрица (dry-run, 3/10/30 apply, повтор без дублей, аудит, конфликт и restart) **3/3 PASS**; S3 объект и каталог пережили пересоздание backend; временные Docker-контейнеры и volumes удалены, рабочие данные не затронуты. Коммит `2bfbff1`: [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). **Решение:** принят только подэтап 2.6; весь этап 2 не закрыт до **2.7 (финальная приёмка и проверка PR)**. PR № 2 Draft, `master` не менялся.
 
 ### Протокол приёмки подэтапа 2.5 — 22.11.2026
 

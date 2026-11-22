@@ -21,7 +21,7 @@
 | API | Только health, storage status, storage self-test | `backend/app/api/v1/system.py` |
 | Модель SQL | 16 предметных таблиц + 2 проверочные, индексы и часть ограничений | `backend/app/storage/sql/models.py` |
 | Миграции | `0001_initial` заморожена как явные Alembic DDL; `0002` для каталога — только при изменении схемы | `backend/migrations/versions/0001_initial_schema.py` |
-| Прикладные функции | Domain/Project/Class REST CRUD и seed приняты в feature-ветке; предметные GUI, каталог изображений, аннотации, публикация и экспорт впереди | `backend/app/api/v1/catalog.py`, `seed_service.py`, [протокол 2.4](stage2_implementation_plan.md) |
+| Прикладные функции | Domain/Project/Class REST CRUD, seed и оба предметных GUI приняты в feature-ветке; каталог изображений, аннотации, публикация и экспорт впереди | `backend/app/api/v1/catalog.py`, `seed_service.py`, [протокол 2.4](stage2_implementation_plan.md) |
 | Git/README | README уже содержит CI-бейдж и краткую модель данных; репозиторий пока private | GitHub и README |
 
 Прошедшие инфраструктурные тесты не доказывают выполнение бизнес-требований. Точное учебное соответствие: [course_requirements.md](course_requirements.md).
@@ -49,6 +49,8 @@
 
 **Факт PASS 1.1:** PR № 1 слит в `master` (`cbafa69`), все четыре CI jobs зелёные; Windows: backend 48 passed / 1 skipped, PySide6 12 passed, SQLite/PostgreSQL/S3 Compose + React/Playwright + Qt GUI PASS. Ruff (`E4,E7,E9,F`), чистая PostgreSQL и аудит истории Git запускались в CI. Наличие зафиксированной схемы не означает готовность CRUD/seed.
 
+**Приёмка 2.6 (22.11.2026): ✅ PASS.** Полная Windows-матрица PySide6 CRUD: backend 105 passed / 8 skipped, PySide6 20/20, SQLite/PostgreSQL 17/S3/SILO Compose 3/3, React Playwright 9/9 и реальный Qt CRUD 3/3; проверены If-Match 412, 409 для связанного Domain, soft-delete, archive, seed и restart. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). **Дальше:** только 2.7 — итоговая приёмка всего этапа 2, ревизия diff и PR № 2. `master` не изменён.
+
 **Приёмка 2.5 (22.11.2026): ✅ PASS.** React CRUD Domain/Project/Class принят в feature-ветке: Windows backend 105 passed / 8 skipped, Qt 12/12, SQLite/PostgreSQL/S3 Compose 3/3, Playwright 9/9 (3 теста в каждом профиле), server-side pagination/search, ETag 412, 409, soft-delete/archive и очистка данных; [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). **Дальше:** 2.6 PySide6 CRUD → 2.7 итоговая приёмка. PR Draft, `master` без изменений.
 
 **Приёмка 2.4 (22.11.2026): ✅ PASS.** Seed и CLI прошли полную одноразовую матрицу SQLite/PostgreSQL/S3: 105 backend passed / 8 skipped, 12 PySide6, три Compose и три Playwright PASS; первый apply 3/10/30, повторный 0, foreign-conflict, audit, REST и перезапуск PASS. [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Следующий подэтап — 2.5 React CRUD (код и Playwright E2E реализованы, ожидаются CI/Windows PASS); затем 2.6 PySide6 и 2.7 итоговая приёмка. `master` не изменён.
@@ -59,7 +61,7 @@
 
 ### Этап 2 — реальный предметный CRUD (в разработке: модели, SQL и SQL REST)
 
-**Нормативный детальный план и текущие статусы:** [stage2_implementation_plan.md](stage2_implementation_plan.md), подэтапы 2.0–2.7. Базовая ветка `master` @ `cbafa69`, рабочая ветка `feature/stage2-catalog-crud`. **Факт на ветке:** DTO, `0002`, SQL CRUD и автономный S3/SILO CRUD с журналом восстановления и одним REST API реализованы, добавлены S3-контрактные и SILO live-тесты; **факт:** Windows-приёмка S3 PASS 20.11.2026; **факт:** 2.4 seed принят 22.11.2026 на Windows и CI; **факт:** 2.5 React CRUD принят 22.11.2026; **дальше:** 2.6 PySide6 → 2.7 полная приёмка. Частичный API не объявлять принятым.
+**Нормативный детальный план и текущие статусы:** [stage2_implementation_plan.md](stage2_implementation_plan.md), подэтапы 2.0–2.7. Базовая ветка `master` @ `cbafa69`, рабочая ветка `feature/stage2-catalog-crud`. **Факт на ветке:** DTO, `0002`, SQL CRUD и автономный S3/SILO CRUD с журналом восстановления и одним REST API реализованы, добавлены S3-контрактные и SILO live-тесты; **факт:** Windows-приёмка S3 PASS 20.11.2026; **факт:** 2.4 seed принят 22.11.2026 на Windows и CI; **факт:** 2.5 React CRUD и 2.6 PySide6 CRUD приняты 22.11.2026; **дальше:** 2.7 полная приёмка. Частичный API не объявлять принятым.
 
 **Приёмка 2.1 (19.11.2026): ✅ PASS.** SQLite/SQL-контракты, реальный PostgreSQL CRUD, миграция заполненной `0001→0002`, конкурентный PATCH (412), rollback, индексы и EXPLAIN; CI на `c37edd8` — 4/4 Success; Windows — 76 passed / 6 skipped, 12 Qt tests, три Compose-профиля и три Playwright PASS. Зафиксировано **только** в рабочей ветке, `master` не изменён. Подэтап 2.3 также принят 21.11.2026; весь этап 2 ещё не принят.
 

@@ -30,7 +30,7 @@
 
 Команда запускает проверки HTTP-клиента, включая CRUD/If-Match и ошибки 409/412, на временном локальном HTTP-сервере, GUI-тесты форм и навигации, диагностику и smoke-тест Qt. SQL и Docker не нужны. На Linux GUI-тесты требуют Qt/EGL; без этих библиотек они пропускаются в основном CI и выполняются в отдельном GUI-профиле.
 
-**Одна команда для Windows-приёмки этапа 2.6** (реальные временные SQLite/PostgreSQL/S3, React + Qt CRUD, ETag и seed):
+**Windows-приёмка этапа 2.6: ACCEPTED 22.11.2026.** Команда для повторной проверки (реальные временные SQLite/PostgreSQL/S3, React + Qt CRUD, ETag и seed):
 
 ```powershell
 .\\scripts\\test_stage2_catalog.cmd
@@ -63,3 +63,6 @@ frontend_2/
 ```
 
 Подробнее: [`../docs/frontend_2.md`](../docs/frontend_2.md).
+
+
+**Протокол приёмки (22.11.2026):** 20/20 тестов клиента/Qt, backend 105 passed / 8 skipped, 9/9 React Playwright, 3/3 реальных SQLite/PostgreSQL 17/S3-SILO Docker-профиля и живого Qt CRUD, включая конфликты 409/412, safe seed, рестарт и очистку. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). `master` не менялся; общий этап 2 ожидает приёмки 2.7.

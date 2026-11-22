@@ -1,6 +1,6 @@
 # Image Dataset Manager
 
-**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); **React CRUD 2.5 ПРИНЯТ 22.11.2026** (Windows 9/9 Playwright, Compose 3/3, GitHub Actions 4/4), PySide6 CRUD 2.6 реализуется и проверяется; приёмка 2.6 и финальная 2.7 ещё впереди.  
+**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); **React CRUD 2.5 ПРИНЯТ 22.11.2026** (Windows 9/9 Playwright, Compose 3/3, GitHub Actions 4/4), **PySide6 CRUD 2.6 ПРИНЯТ 22.11.2026** (Windows Qt 20/20, Compose 3/3, GitHub Actions 4/4); финальная 2.7 впереди.  
 **Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
 **Состояние документации:** 19.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
@@ -39,12 +39,12 @@ Dataset_manager/
 |---|---|---|
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
 | Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
-| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Приняты 2.0–2.5 (SQL, S3, REST и безопасный seed, Windows+CI PASS); приёмка предметного PySide6 CRUD 2.6 и итоговая приёмка 2.7 впереди |
+| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Приняты 2.0–2.6 (SQL, S3, REST, seed и оба GUI, Windows+CI PASS); итоговая приёмка 2.7 впереди |
 | Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Ещё не реализовано |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
 
-**Не путать** зелёный CI с завершением итоговой работы: REST CRUD/пагинация Domain/Project/Class и безопасный seed уже приняты в feature-ветке; React CRUD 2.5 принят, предметный PySide6 CRUD 2.6, загрузка изображений, итоговая приёмка и релиз ещё впереди. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
+**Не путать** зелёный CI с завершением итоговой работы: REST CRUD/пагинация Domain/Project/Class и безопасный seed уже приняты в feature-ветке; React CRUD 2.5 и PySide6 CRUD 2.6 приняты в feature-ветке; загрузка изображений, итоговая приёмка и релиз ещё впереди. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
 
 ## Хранилище и модель данных
 
@@ -187,3 +187,8 @@ scripts\test_stage2_seed.cmd
 ### Этап 2.5 — React CRUD (ACCEPTED 22.11.2026)
 
 В навигации React доступен предметный каталог Domain/Project/Class: формы создания/изменения, подтверждение удаления/архивирования, серверные поиск/фильтры/пагинация, безопасный конфликт `If-Match` / 412. Приёмка по реальному Windows-прогону `scripts\test_stage2_seed.cmd`: backend 105 passed / 8 skipped, Qt 12/12 (инфраструктура), Playwright 9/9 и Compose 3/3 для SQLite, PostgreSQL 17 и S3/SILO, seed регрессия PASS. [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). Следующий этап — 2.6 PySide6 CRUD, весь этап 2 и PR в `master` не приняты.
+
+
+### Этап 2.6 — PySide6 CRUD (ACCEPTED 22.11.2026)
+
+Независимый `frontend_2` содержит страницы Domain/Project/Class, формы, связи, сортировку/поиск, серверную пагинацию, подтверждение удаления/архивации. Все запросы идут через `ApiClient` и QThread к общему REST API. Windows `scripts\\test_stage2_catalog.cmd`: backend 105 passed / 8 skipped, PySide6 20/20, Compose SQLite/PostgreSQL 17/S3 3/3, Playwright 9/9 и живой Qt CRUD 3/3, seed и перезапуск PASS, временные Docker volumes очищены. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это приёмка только 2.6; следующий подэтап — 2.7 итоговая приёмка и проверка PR в `master`.
