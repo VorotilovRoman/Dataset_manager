@@ -81,7 +81,6 @@ export default function CatalogPanel({ token, initialSection = 'projects' }: Pro
   function afterSave(message: string) {
     setDialog(null); setNotice(message); setOffset(0); reload()
   }
-  const projectName = (id: string) => projects.find(item => item.id === id)?.name || 'Проект не найден'
   const domainName = (id: string | null) => id ? domains.find(item => item.id === id)?.name || 'Область не найдена' : 'Без области'
   const selectedProject = projects.find(project => project.id === projectId)
 
