@@ -44,11 +44,20 @@ def test_sqlite_outside_data_and_symlink_refused(tmp_path):
     bad["sqlite"]["database_url"] = "sqlite:///./../outside.db"
     with pytest.raises(reset.ResetRefused):
         reset.sqlite_file(tmp_path, bad)
+    # Windows without Developer Mode / SeCreateSymbolicLinkPrivilege cannot
+    # create a symlink. Simulate Path.is_symlink instead so the safety gate
+    # remains covered on regular Windows CI and developer machines.
     outside = tmp_path / "keep.db"
     outside.touch()
-    (tmp_path / "data" / "idm.sqlite3").symlink_to(outside)
-    with pytest.raises(reset.ResetRefused):
-        reset.sqlite_file(tmp_path, profiles())
+    linked = tmp_path / "data" / "idm.sqlite3"
+    original_is_symlink = Path.is_symlink
+
+    def detect_link(path: Path) -> bool:
+        return path == linked or original_is_symlink(path)
+
+    with patch.object(Path, "is_symlink", detect_link):
+        with pytest.raises(reset.ResetRefused, match="symlinked"):
+            reset.sqlite_file(tmp_path, profiles())
     assert outside.exists()
 
 
