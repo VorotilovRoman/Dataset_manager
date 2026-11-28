@@ -16,13 +16,45 @@ import run_frontend  # noqa: E402
 
 
 class FrontendRunConfigTests(unittest.TestCase):
-    def test_repo_run_config_is_python_based(self):
-        path = ROOT / ".run" / "Frontend.run.xml"
-        config = ET.parse(path).getroot().find("configuration")
-        self.assertEqual(config.get("type"), "PythonConfigurationType")
-        self.assertEqual(config.get("name"), "Frontend (Vite)")
-        self.assertEqual(check_portability.inspect_python_run_config(path), [])
-        self.assertEqual(check_portability.audit(), [])
+    @staticmethod
+    def _isolated_project(root: Path) -> None:
+        # Real .run files are mutable PyCharm state. Unit tests must never
+        # depend on their current names or alter developer run configurations.
+        (root / ".run").mkdir()
+        (root / "scripts").mkdir()
+        (root / "backend").mkdir()
+        (root / "frontend_2").mkdir()
+        for name in ("scripts/run_frontend.py", "backend/run.py", "frontend_2/run.py"):
+            (root / name).touch()
+
+    def test_portable_frontend_template_is_python_based(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._isolated_project(root)
+            path = root / ".run" / "Frontend.run.xml"
+            path.write_text(repair_run_configs.portable_xml(
+                "Frontend (Vite)", "scripts/run_frontend.py"
+            ), encoding="utf-8")
+            config = ET.parse(path).getroot().find("configuration")
+            self.assertEqual(config.get("type"), "PythonConfigurationType")
+            self.assertEqual(config.get("factoryName"), "Python")
+            self.assertEqual(config.get("name"), "Frontend (Vite)")
+            self.assertEqual(check_portability.inspect_python_run_config(path, root), [])
+
+    def test_missing_frontend_config_is_repaired_without_modifying_real_pycharm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._isolated_project(root)
+            # Simulates PyCharm removing/renaming the canonical shared XML.
+            self.assertTrue(any("Frontend.run.xml: missing" in problem
+                                for problem in check_portability.audit(root)))
+            changes = repair_run_configs.repair(root)
+            self.assertTrue(any("Restored portable .run/Frontend.run.xml" in change
+                                for change in changes))
+            path = root / ".run" / "Frontend.run.xml"
+            self.assertTrue(path.is_file())
+            self.assertEqual(check_portability.audit(root), [])
+            self.assertEqual(repair_run_configs.repair(root), [])
 
     def test_repairs_unsupported_npm_config_and_preserves_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
