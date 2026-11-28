@@ -81,8 +81,18 @@ def check_services(running: set[str], profile: str) -> None:
 def run(argv: list[str], *, env: dict[str, str] | None = None, cwd: Path = ROOT, check: bool = True) -> subprocess.CompletedProcess:
     print('+', ' '.join(argv[:5]), '...' if len(argv) > 5 else '', flush=True)
     # Never log env_file contents, API_TOKEN, or database passwords.
-    return subprocess.run(argv, env=env, cwd=cwd, text=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, check=check)
+    result = subprocess.run(argv, env=env, cwd=cwd, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, check=False, errors='replace')
+    if check and result.returncode:
+        print(f'[command failed] exit={result.returncode}: {argv[0]} '
+              f'{" ".join(argv[1:5])}', file=sys.stderr, flush=True)
+        # Preserve the actual pytest traceback instead of reducing every failure
+        # to the same uninformative CalledProcessError message.
+        if result.stdout:
+            print('[command output — last 16000 characters]', file=sys.stderr, flush=True)
+            print(result.stdout[-16000:], file=sys.stderr, flush=True)
+        raise subprocess.CalledProcessError(result.returncode, argv, output=result.stdout)
+    return result
 
 
 def compose_base(project: str, env_file: Path, profile: str) -> list[str]:
