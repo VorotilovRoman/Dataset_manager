@@ -419,7 +419,7 @@ docker stop idm-minio               # остановить только свой
 
 Эти флаги передаются в `test_stage1_matrix.py`, поэтому одинаково применимы к `test_stage2_seed.cmd` и `test_stage1_matrix.cmd`.
 
-- Требуется локальный **Windows Docker Desktop** с CLI `docker desktop start/status/stop` и Linux containers. Команда `docker compose version` сама по себе не подтверждает работу Engine.
+- Требуется локальный **Windows Docker Desktop** в режиме Linux containers. `docker compose version` сам по себе не подтверждает работу Engine. Если Desktop CLI (`docker desktop status/start/stop`) отсутствует, на Windows предусмотрен безопасный резервный запуск установленного `Docker Desktop.exe`. Перед запуском проверяется, что соответствующие GUI/backend-процессы ещё не работают; неизвестные или уже работающие экземпляры не трогаются.
 - Если Engine уже работал, он используется **без перезапуска** и не выключается после проверки, даже с `--stop-started-docker`.
 - Скрипт запускает только точно установленный как **stopped** Docker Desktop; при состоянии `starting`, `running` без Linux Engine, неподдерживаемом CLI, удалённом контексте или Windows containers прекращает работу и не пытается переключать режим.
 - `--stop-started-docker` разрешён **только вместе с** `--start-docker`. Остановка выполняется без `--force` и только при отсутствии работающих контейнеров после очистки тестовых Compose-проектов.
