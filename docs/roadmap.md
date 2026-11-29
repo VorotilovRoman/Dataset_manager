@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 1.7 (переход к планированию Stage 3; код не начат) · **Дата:** 29.11.2026 · **ветка:** `master`. Stage 1/2 и 2.8-A/B приняты по Windows. Stage 3 — **PLAN ONLY**, нормативный [детальный план 3-A…3-I](stage3_implementation_plan.md). Открыты 2.8-C (locks), 2.8-D (CI, Issue № 3), 2.8-E (согласование/public Git/LMS), 2.8-F (CD для 10/10) и дополнительные проверки SQL constraints по необходимости.
+**Редакция:** 1.8 (реализация Stage 3 начата в отдельной ветке `stage3`; `master` не изменяется) · **Дата:** 29.11.2026 · **ветка:** `master`. Stage 1/2 и 2.8-A/B приняты по Windows. Stage 3 — **PLAN ONLY**, нормативный [детальный план 3-A…3-I](stage3_implementation_plan.md). Открыты 2.8-C (locks), 2.8-D (CI, Issue № 3), 2.8-E (согласование/public Git/LMS), 2.8-F (CD для 10/10) и дополнительные проверки SQL constraints по необходимости.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -43,7 +43,7 @@
 | **1.1. Закрепление инфраструктуры** | ✅ ПРИНЯТО | Явная миграция `0001`, Ruff, PostgreSQL CI и полная Windows-матрица; merge `cbafa69` | Выполнено, базис этапа 2 |
 | **2. REST + проекты** | ✅ ACCEPTED (Windows, 29.11.2026), MERGED | Domain/Project/Class CRUD, SQL/S3, `0002`, seed, React/PySide6, ETag/412, E2E 3/3 | Историческая приёмка на `c0884047`; обязательные коррекции вынесены в 2.8 |
 | **2.8. Коррекции учебного соответствия** | **P0 сейчас** | ✅ **2.8-A** Windows dependency repair; ✅ **2.8-B** SQLite/PG statement-count (1/20/100, 2/2/3 SQL) | Далее 2.8-C locks/constraints, 2.8-D CI, 2.8-E учебное подтверждение и 2.8-F CD |
-| **3. Изображения и каталог** | **PLAN ONLY / следующий функциональный этап** | [Этапы 3-A…3-I](stage3_implementation_plan.md): JPEG/PNG/TIFF/WebP, SHA dedup, SQL/S3 BLOB, 16-bit preview, M:N, галерея React/PySide6, 1000+ объектов, p95 | Приёмка только по реальной FULL-матрице SQLite/PostgreSQL/S3 и журналу; не блокирует сохранение открытого 2.8 |
+| **3. Изображения и каталог** | **IN PROGRESS (`stage3`), не принято** | [Этапы 3-A…3-I](stage3_implementation_plan.md): JPEG/PNG/TIFF/WebP, SHA dedup, SQL/S3 BLOB, 16-bit preview, M:N, галерея React/PySide6, 1000+ объектов, p95 | Приёмка только по реальной FULL-матрице SQLite/PostgreSQL/S3 и журналу; не блокирует сохранение открытого 2.8 |
 | **3.5. Учебный release gate** | **P0 для курса** | CI тестов+линтера на чистой PG, README+badge, публичный Git, CD | Сдачу на 9–10 |
 | **4. Разметка** | P1 | Multi-label, bbox, неизменяемые ревизии | Полный MVP |
 | **5. Датасеты** | P1 | Split, версии, публикация, статистика | Полный MVP |
@@ -99,6 +99,8 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
+**Рабочий прогресс в `stage3`:** 3-A/3-B IN PROGRESS — ImageFacts/AssetError, декодирование, SHA-256, ограниченное чтение, WebP preview, 24/24 локальных unit tests; REST/persistence SQL/S3/GUI и полная Windows acceptance ещё не готовы. Никакого Stage 3 PASS до проверок трёх профилей.
+
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 
 **Контроль:** ≥20 разных валидных примеров (включая 16-bit TIFF); 1000 реально загруженных Asset, 1–10 МиБ на нагрузочном профиле; p95 ≤2 с для первой страницы 50 на 4 vCPU/8 ГБ/SSD после прогрева; корректные MIME/413/415/422, отсутствующие links, отказ/повтор, restart, query-count/EXPLAIN, Playwright и Qt по 3 профилям. Реальные метрики нельзя заменять предположениями. Stage 3 не утверждается как ACCEPTED до кода, тестов, полного журнала и SHA.
@@ -146,4 +148,4 @@
 
 ### Текущий переход к этапу 3 (29.11.2026)
 
-Этапы 2.0–2.7 **приняты по Windows и объединены с `master`** через [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2); 2.8-A/B приняты по последующим Windows-журналам. **Stage 3 — только план**, реализация ещё не начиналась; [план 3-A…3-I](stage3_implementation_plan.md) задаёт последовательность и тесты. Итоговый GitHub Actions всё ещё **отложен** ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)); 2.8-C/E/F также открыты. На них нельзя ставить PASS по факту появления Stage 3 документации. Учебный release gate этапа 3.5 не равен подэтапам 3-A…3-I и остаётся самостоятельной задачей.
+Этапы 2.0–2.7 **приняты по Windows и объединены с `master`** через [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2); 2.8-A/B приняты по последующим Windows-журналам. **Stage 3 — в разработке в отдельной ветке `stage3`**, первый модуль inspect/thumbnail; функциональная приёмка впереди; [план 3-A…3-I](stage3_implementation_plan.md) задаёт последовательность и тесты. Итоговый GitHub Actions всё ещё **отложен** ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)); 2.8-C/E/F также открыты. На них нельзя ставить PASS по факту появления Stage 3 документации. Учебный release gate этапа 3.5 не равен подэтапам 3-A…3-I и остаётся самостоятельной задачей.
