@@ -27,8 +27,8 @@ if errorlevel 1 (
   exit /b 1
 )
 echo STAGE 3-F REACT STATIC BUILD PASSED
-echo [STAGE3 REACT] Browser E2E uses persistent global SHA assets. To run it, set up a DISPOSABLE
-echo [STAGE3 REACT] backend and Vite first, then set IDM_E2E_TOKEN and IDM_E2E_STAGE3_ISOLATED=1:
-echo [STAGE3 REACT] npx playwright test tests/e2e/assets.spec.ts
+echo [STAGE3 REACT] Browser acceptance uses a new temporary SQLite and isolated
+echo [STAGE3 REACT] backend/Vite. Run scripts\test_stage3_react_browser.cmd
+echo [STAGE3 REACT] Do not use a developer API or data store for Asset browser tests.
 popd
 exit /b 0

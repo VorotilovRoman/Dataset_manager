@@ -1,3 +1,14 @@
+## Stage 3-F — React production build ACCEPTED Windows; изолированный Playwright runner подготовлен, NOT RUN
+
+**Проверка из присланного пользователем PowerShell-журнала (30.11.2026) на SHA `668539b2271b3e5fe8c10cc659c9f5441660d116`:** `scripts/test_stage3_react.cmd` выполнил `tsc -b && vite build` успешно. **Vite 6.4.6**, 1585 modules transformed, **built in 7.40s**, `dist/index.html` 0.59 kB, CSS 17.55 kB, JS 279.26 kB (gzip 84.59 kB). Финальный маркер `STAGE 3-F REACT STATIC BUILD PASSED`; ошибок или предупреждений в логе нет. **TypeScript/build Stage 3-F ACCEPTED**, браузерный E2E по этому журналу НЕ запускался.
+
+**Новый код для безопасного Windows браузерного прогона (ещё NOT RUN):** `scripts/test_stage3_react_browser.cmd` запускает 4 unit safety checks `backend/tests/unit/test_stage3_react_e2e_runner.py`, затем `scripts/run_stage3_react_e2e.py`. Python runner самостоятельно создаёт временную SQLite в `TemporaryDirectory`, задаёт случайный `API_TOKEN`, поднимает один backend uvicorn и один Vite Node на **разных случайных 127.0.0.1 портах** (не использует 8000/5173), принудительно отключает Docker autostart и `STORAGE_MODE=s3`, проверяет пустой SQLite по `/api/v1/storage/status` **через Vite proxy**, запускает только `frontend/tests/e2e/assets.spec.ts` в Chromium и через `finally` завершает **только свои** uvicorn/Vite процессы. Ни рабочие SQLite/PostgreSQL/S3, ни существующие сервисы не изменяются. Токен остаётся только внутри дочерней среды, пользовательские .env не перезаписываются.
+
+**Реальный браузерный сценарий:** создаёт временный Project, загружает PNG, проверяет защищённость и фактическую отрисовку WebP-превью, открывает Viewer, увеличивает и сбрасывает масштаб, скачивает PNG с побайтовым сравнением исходника, выполняет поиск/MIME-фильтр, пакет с одним корректным файлом и одним ошибочным и проверяет сообщения. В обычном окружении он SKIP; runner разрешает его только после проверки временного API. Для просмотра по-прежнему нужен установленный Playwright Chromium (`cd frontend; npx playwright install chromium` при отсутствии).
+
+**Ожидаемые, но НЕ подтверждённые:** runner unit **4 passed**, Playwright **1 passed**, общий backend после добавления 4 safety unit ожидается **около 242 passed / 19 skipped** (последний фактический backend baseline — 238/19 на `0550c89`). **Stage 3-F UI в целом остаётся IN PROGRESS** до E2E и проверки регрессии существующих React функций. GitHub Actions отключён. 3-G PySide6, 3-H NFR, 3-I и 2.8-C/D/E/F остаются открыты.
+
+---
 ## Stage 3 — четырёхпрофильный Asset REST-паритет: ACCEPTED Windows · React 3-F: КОД ДОБАВЛЕН, TESTS NOT RUN
 
 **Фактический пользовательский журнал `Вставленный текст(20261129-225711).txt` на коммите `0550c89bfb4eb79478798bcc6097facf6bb82504` (30.11.2026):**

@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** IN PROGRESS в `stage3`. По Windows завершено: SQL 3-E, mock+real SILO 3-D и **общий Asset REST parity** (SQLite/S3fake 2, PG17 4, real S3 4, Asset API 29, backend **238 passed / 19 skipped**, SHA `0550c89`). **3-F React UI реализован в коде, но типизация/сборка/Playwright NOT RUN**. 3-G Qt UI, 3-H 1000 images/NFR, 3-I и 2.8-C/D/E/F открыты.
+**Статус документа:** **IN PROGRESS** в `stage3`. 3-A/B/C/D/E REST приняты по Windows; четыре provider сценария 2+4+4 PASS, 29 Asset API, backend 238/19. **3-F React production build ACCEPTED Windows** на `668539b` (tsc-b, Vite 1585 modules/7.40s); новый isolated Pytest+Playwright runner реализован, **NOT RUN**, браузерная приёмка ещё открыта. PySide6 3-G, 1000 images/NFR 3-H, full matrix 3-I и 2.8-C/D/E/F открыты.
 **Дата актуализации:** 30.11.2026 · **Рабочая ветка:** `stage3` (от `master` @ `d15245b`) · **Подтверждено Windows:** SQL/S3 Asset REST с одинаковыми контрактами четырёх тестовых профилей. **Stage 3 целиком не принят**, пока не проверены оба GUI, нагрузки/NFR и 3-I.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -15,16 +15,33 @@
 | **3-C** SQL Asset SQLite/PostgreSQL | **ACCEPTED Windows** | Global SHA dedup, BLOB, preview, M:N links, migrations 0001→0003 |
 | **3-D** автономный S3 Asset | **ACCEPTED для проверенных контрактов** | Fake 8 fault points + настоящий SILO: restart/replay/503/integrity |
 | **3-E** Asset catalogue | **ACCEPTED Windows** | Unicode q, MIME, stable pages, 2/3 SELECT query budget, 4-provider REST parity |
-| **3-F** React gallery | **КОД ДОБАВЛЕН — NOT TESTED** | Текущие React API/UI новые; ожидаются `npm run build` и isolated Playwright |
+| **3-F** React gallery | **BUILD ACCEPTED Windows; browser E2E OPEN** | `tsc -b && vite build` PASS на `668539b`; isolated Pytest/Playwright ещё NOT RUN |
 | **3-G** PySide6 gallery | **OPEN** | frontend_2 независим; новый интерфейс изображений ещё не реализован |
 | **3-H** NFR/perf/security | **PARTIAL / OPEN** | 1000+ реальных Asset, p95, 128MiB RSS, сеть и GC orphan S3 |
 | **3-I** финальная Windows матрица/приёмка | **OPEN** | полная триада SQL SQLite/PG/S3, оба GUI, эксплуатационная документация |
 
 **Последний подтверждённый backend SHA:** `0550c89bfb4eb79478798bcc6097facf6bb82504` — SQLite+MemoryS3 parity **2 passed**; реальная PostgreSQL17 **4 passed**; реальный S3/SILO **4 passed**; all Asset REST **29 passed**; backend **238 passed / 19 skipped / 44.20 s**. Временные контейнеры завершены корректно. Новая React галерея появилась *после* этого результата и пока не прошла сборку/браузерный тест.
 
-**Следующее действие:** запустить `scripts/test_stage3_react.cmd` на Windows и Playwright только на отдельно созданном временном API storage. Затем реализовать отдельную PySide6 галерею (3-G) и провести тесты нагрузки/безопасности (3-H). Оставить учебные 2.8-C/D/E/F открытыми.
+**Следующее действие:** production build уже PASS; запустить `scripts/test_stage3_react_browser.cmd` для автоматической изолированной SQLite + Vite + Chromium проверки. Затем реализовать отдельную PySide6 галерею (3-G) и провести тесты нагрузки/безопасности (3-H). Оставить учебные 2.8-C/D/E/F открытыми.
 
 ---
+
+### Stage 3-F — самостоятельный Windows React E2E без использования рабочего хранилища (код готов, NOT RUN)
+
+**Подтверждено:** `scripts/test_stage3_react.cmd` PASS Windows: Vite v6.4.6, 1585 modules, 7.40 s после `tsc -b`. Статическая сборка и проверка типов приняты; **Playwright ещё не выполнялся**.
+
+**Новые файлы:** `scripts/run_stage3_react_e2e.py`, `scripts/test_stage3_react_browser.cmd`, `backend/tests/unit/test_stage3_react_e2e_runner.py` (4 безопасных unit tests). Дополнен `frontend/tests/e2e/assets.spec.ts`: фактически загруженное WebP-превью должно декодироваться в браузере, а скачанный оригинальный PNG — иметь точно те же bytes. Script `test_stage3_react.cmd` теперь указывает безопасный новый runner вместо ручного запуска через текущий backend.
+
+**Свойства runner:** использует исключительно временный SQLite `sqlite:///<TemporaryDirectory>/assets-test.sqlite3`, новый случайный Bearer token, самостоятельные uvicorn и Vite на случайных loopback-портах (НЕ 8000/5173), `LOCAL_DOCKER_AUTOSTART=false`, `STORAGE_MODE=sql`. Прежде чем разрешить Playwright, проверяет `mode=sql`, `provider=sqlite`, `records_count=0`, `blobs_count=0` через HTTP Vite proxy с новым токеном; не переиспользует существующие процессы, не работает с .env текущей среды и закрывает только созданные процессы. При непрохождении любого шага нет финального PASS. Playwright Chrome должен быть установлен, иначе отдельный `cd frontend; npx playwright install chromium`.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_react_browser.cmd
+.\scripts\test_backend.cmd
+```
+
+**Ожидается, НЕ измерено:** четыре runner unit теста PASS, один E2E React gallery PASS, backend около **242 passed / 19 skipped**. Browser UI 3-F станет ACCEPTED по этому набору только после фактического Windows лога и независимого прогона Stage 2 React smoke (без мутации рабочего каталога).
 
 ## Архив промежуточных реализаций и Windows-проверок
 

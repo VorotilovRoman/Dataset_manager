@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 /** Real browser + real backend + no fake network responses.
  * Assets are globally content-addressed and have no physical delete route.
@@ -39,6 +40,10 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await expect(page.getByText('Изображение сохранено в проекте')).toBeVisible()
     const tile = page.getByRole('button', { name: `Просмотреть ${filename}` })
     await expect(tile).toBeVisible()
+    await expect(tile.locator('img')).toBeVisible()
+    await expect.poll(async () =>
+      tile.locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth),
+    ).toBeGreaterThan(0)
 
     // The private preview must be fetched with the bearer token, never URL credentials.
     const imageRequest = await page.request.get(`${base}/api/v1/assets?project_id=${project.id}`, {
@@ -60,7 +65,11 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await expect(dialog.getByText('100%')).toBeVisible()
     const download = page.waitForEvent('download')
     await dialog.getByRole('button', { name: 'Скачать оригинал' }).click()
-    expect((await download).suggestedFilename()).toBe(filename)
+    const originalDownload = await download
+    expect(originalDownload.suggestedFilename()).toBe(filename)
+    const downloadedFile = await originalDownload.path()
+    expect(downloadedFile).toBeTruthy()
+    expect(await readFile(downloadedFile!)).toEqual(png)
     await dialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
 
     await page.getByRole('textbox', { name: 'Поиск изображений' }).fill(filename)

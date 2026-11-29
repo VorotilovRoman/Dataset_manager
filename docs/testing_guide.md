@@ -1,3 +1,25 @@
+## Stage 3-F — самостоятельный изолированный Playwright acceptance (Windows; новый код NOT RUN)
+
+**Последний подтверждённый UI результат:** `scripts/test_stage3_react.cmd` **PASS** на `668539b` (TypeScript `tsc -b`, Vite 6.4.6, 1585 transformed, production build 7.40s). Browser E2E ещё не был запущен.
+
+Запуск **не требует остановки вашего API/Frontend и не использует существующее хранилище**. Скрипт создаёт новую временную SQLite и процессы backend/Vite на случайных портах, проверяет пустой backend *через Vite proxy*, затем выполняет один Playwright тест. В конце завершает только свои процессы и удаляет временную базу.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+# Если Chromium ранее не установлен (однократно):
+cd frontend
+npx playwright install chromium
+cd ..
+# Приёмка через временную SQLite, без существующих сервисов:
+.\scripts\test_stage3_react_browser.cmd
+.\scripts\test_backend.cmd
+```
+
+**Ожидается, не фактический PASS:** `test_stage3_react_browser.cmd`: 4 safety-unit PASS + 1 Chromium Playwright PASS + маркер `STAGE 3-F REACT BROWSER GATE PASSED`; последующая полная backend матрица ~242 passed/19 skipped. Если нет браузера, runner вернёт ошибку; не следует вместо него вручную задавать `IDM_E2E_STAGE3_ISOLATED=1` при работе с существующим API, поскольку глобальные Asset BLOB не удаляются с завершением проекта. GitHub Actions выключен.
+
+---
+
 ## Stage 3-F — React-галерея, новый код; build/E2E Windows НЕ ПРОВЕРЕНЫ
 
 **Подтверждённая основа:** четыре provider-исполнения одного Asset REST helper (SQLite и MemoryS3 2 PASS, PostgreSQL17 4 PASS, live SILO 4 PASS), Asset HTTP 29 PASS, общий backend **238 passed / 19 skipped / 44.20 s** на `0550c89`. Сборка UI к этим результатам **не относится**.
