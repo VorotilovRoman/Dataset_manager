@@ -1,3 +1,19 @@
+## Stage 3 — четырёхпрофильный Asset REST-паритет: ACCEPTED Windows · React 3-F: КОД ДОБАВЛЕН, TESTS NOT RUN
+
+**Фактический пользовательский журнал `Вставленный текст(20261129-225711).txt` на коммите `0550c89bfb4eb79478798bcc6097facf6bb82504` (30.11.2026):**
+- `scripts/test_stage3_parity.cmd`: SQLite + MemoryS3 **2 passed / 4.19 s**; автономный PostgreSQL17 **4 passed, 9 deselected / 8.34 s**; Docker-runner SILO safety **4 passed / 0.14 s**, настоящий S3/SILO **4 passed / 4.64 s**; завершающий маркер **`STAGE 3 ASSET REST FOUR-PROVIDER PARITY PASSED`**.
+- `scripts/test_stage3_api.cmd`: **29 passed / 23.83 s** (включая новый общий Asset REST contract).
+- `scripts/test_backend.cmd`: **238 passed / 19 skipped / 44.20 s**, `[DEPENDENCIES PASS]`. Все `[100%]`, pytest FAIL/ERROR нет. PostgreSQL container с 127.0.0.1:14476 и настоящий SILO container с 127.0.0.1:62397 **остановлены** отдельными runners.
+- Единая процедура `exercise_asset_rest_parity` проверена без ветвления тестового тела по провайдерам: исходный SHA/bytes, PNG и 16-bit TIFF, превью WebP, глобальный dedup, batch partial errors, attach/unlink без удаления общего оригинала, Unicode search, MIME-фильтры, limit/offset stable sort, HTTP ошибки 401/404/415/422. Записи `ERROR/WARNING` при намеренной инъекции сбоя S3 и последующий 503 → restart → recovery являются **ожидаемыми тестовыми сценариями, завершившимися PASSED**.
+
+**Вердикт:** функциональный REST-контракт Asset между SQLite, PostgreSQL17 и автономным S3/SILO **ACCEPTED на Windows в проверенном объёме**. Это НЕ означает прохождение нагрузочных требований, работу 2+ S3 writers, автоматическую очистку orphan blobs или приёмку всех клиентских интерфейсов.
+
+**Следующий срез Stage 3-F, новая реализация (NOT RUN):** основной React frontend теперь показывает действующую «Галерею». Модули `frontend/src/features/assets/AssetsPanel.tsx`, `shared/api/assets.ts`, `shared/types/assets.ts` реализуют Global/Project list + имя внутри проекта, MIME/поиск/сортировка/пагинация 20, защищённые Auth Bearer blob-URL превью и оригинала (токен не попадает в URL), одиночную и пакетную загрузку с частичными ошибками, zoom/pan/reset, скачивание исходного файла. TIFF отображается WebP-превью, а скачивается исходный TIFF побайтово. `App.tsx` открывает навигацию; CSS согласован со стилем Stage 2. Добавлен Playwright `frontend/tests/e2e/assets.spec.ts`, который **запрещает запуск с записью в рабочую базу** без `IDM_E2E_STAGE3_ISOLATED=1`; оригиналы глобальные и не имеют REST physical delete. Отдельный `scripts/test_stage3_react.cmd` запускает TypeScript/Vite build. **Сборка React и Playwright после этих изменений НЕ проверены в Windows; не маркировать 3-F ACCEPTED.**
+
+**Незакрыто:** UI PySide6 (3-G), React browser E2E/acceptance (3-F), 1000 реальных изображений, 128MiB RSS/latency, p95/DoS checks, S3 GC и отказоустойчивость вне подтверждённого сценария, полная 3-I, учебные 2.8-C/D/E/F. GitHub Actions отключён и не проверяется; `master` не тронут.
+
+---
+
 ## Stage 3-D — реальный S3/SILO Windows ACCEPTED; межпровайдерный REST-паритет — новый код, NOT RUN
 
 **Фактический пользовательский PowerShell-журнал `Вставленный текст(20261129-223913).txt` на `f065944` (30.11.2026):** `scripts/test_stage3_minio.cmd` успешно прошёл **4 unit / 0.18 s** (проверки безопасного Docker runner), запустил **одноразовый pgsty/SILO на 127.0.0.1:15331**, выполнил **3 live S3 boto3/FastAPI tests / 7.55 s**, остановил только свой контейнер и напечатал `STAGE 3-D REAL MINIO ASSET ACCEPTANCE PASSED`. `scripts/test_backend.cmd` — **236 passed / 17 skipped / 42.89 s**, `[DEPENDENCIES PASS]`. Тесты дошли до `[100%]` без FAIL/ERROR. Строки logger уровня `ERROR` и `WARNING` при тесте `test_real_minio_link_failure_fails_closed_and_replays` — **преднамеренный fault injection** с ожидаемым 503, последующим restart/replay и PASS, а не неисправность теста.

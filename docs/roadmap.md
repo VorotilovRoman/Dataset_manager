@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 2.8 — реальные S3/SILO Asset тесты ACCEPTED Windows: 4 runner unit + 3 real S3, backend 236 passed/17 skipped на `f065944`; документально подтверждены восстановление после сбоя и byte-exact PNG/TIFF. Следующий срез — общий Asset REST parity SQLite/PostgreSQL17/S3 Memory/SILO, код и безопасные runners готовы, **NOT RUN**. Дата 30.11.2026, работа в `stage3`, `master` без изменений. React/PySide6, NFR 1000/128MiB, GC и Stage 2.8-C/D/E/F остаются открыты. GitHub Actions не проверять.
+**Редакция:** 2.9 — Asset REST four-provider parity ACCEPTED Windows на `0550c89`: SQLite+MemoryS3 2/2, PostgreSQL17 4/4, real SILO 4/4, HTTP 29/29, backend 238 passed/19 skipped, чистое завершение временных контейнеров. 30.11.2026. **Stage 3-F React gallery код готов, сборка/Playwright ещё NOT RUN**. Ветка `stage3`, `master` не менялся; PySide6, нагрузочные/GC/NFR и учебные 2.8-C/D/E/F открыты. GitHub Actions отключён, не проверять.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** 3-E SQL и 3-D mock S3 ранее приняты; **3-D real S3/SILO ACCEPTED Windows**: 4 unit, 3 live boto3 tests, backend **236 passed / 17 skipped / 42.89s**, временный S3 server остановлен (файл 20261129-223913). Новые общие 4-provider Asset REST parity tests подготовлены (2 SQLite/S3 fake, 1 PG17, 1 real SILO), Windows результаты **NOT RUN**; цель — проверить одинаковые успешные и негативные HTTP контракты. После них React/PySide6, performance 1000 объектов, S3 safety/GC и полный 3-I. 2.8-C/D/E/F открыты.
+**Рабочий прогресс в `stage3`:** 3-A/B/C/E и 3-D Asset storage REST функционально ACCEPTED на Windows. **Единый REST-паритет SQLite/PG17/MemoryS3/live SILO принят:** 2/4/4 provider scenarios, 29 HTTP PASS, backend **238 passed / 19 skipped** (SHA `0550c89`). Новая 3-F React gallery интегрирована в навигацию: Auth protected previews, original downloads, project listing, search/MIME/limit/offset, batch upload, viewer zoom/pan, TIFF preview + byte-exact download. **TypeScript build и Playwright E2E требуют Windows-прогона**, ещё не ACCEPTED. PySide6, 1000 real assets, S3 GC/NFR, 2.8-C/D/E/F остаются.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 

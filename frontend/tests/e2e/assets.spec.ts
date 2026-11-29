@@ -1,0 +1,99 @@
+import { test, expect } from '@playwright/test'
+
+/** Real browser + real backend + no fake network responses.
+ * Assets are globally content-addressed and have no physical delete route.
+ * Run ONLY with a disposable Stage 3 database/bucket.
+ */
+const token = process.env.IDM_E2E_TOKEN
+const isolated = process.env.IDM_E2E_STAGE3_ISOLATED === '1'
+const base = process.env.IDM_E2E_BASE_URL || 'http://127.0.0.1:5173'
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAJCAIAAACJ2loDAAAAGElEQVR4nGOUC8hjIASYCKoYVcTAwMAAACk1AO52Sa8BAAAAAElFTkSuQmCC',
+  'base64',
+)
+
+test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', async ({ page, request }) => {
+  test.skip(!isolated, 'Only enable on a disposable database/bucket: global Asset blobs are persistent')
+  if (!token) throw new Error('IDM_E2E_TOKEN is required')
+  test.setTimeout(120_000)
+  const suffix = Math.random().toString(36).slice(2, 11)
+  const filename = `ui-image-${suffix}.png`
+  const create = await request.post(`${base}/api/v1/projects`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { name: `Stage3 UI ${suffix}`, slug: `stage3-ui-${suffix}` },
+  })
+  expect(create.status()).toBe(201)
+  const project = await create.json() as { id: string; revision: number }
+
+  try {
+    await page.goto('/')
+    await page.getByLabel('API Token').fill(token)
+    await page.getByRole('button', { name: 'Подключиться' }).last().click()
+    await page.getByRole('button', { name: 'Галерея', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Галерея изображений' })).toBeVisible()
+
+    await page.getByLabel('Проект галереи').selectOption(project.id)
+    await page.getByLabel('Файлы для загрузки').setInputFiles({
+      name: filename, mimeType: 'image/png', buffer: png,
+    })
+    await expect(page.getByText('Изображение сохранено в проекте')).toBeVisible()
+    const tile = page.getByRole('button', { name: `Просмотреть ${filename}` })
+    await expect(tile).toBeVisible()
+
+    // The private preview must be fetched with the bearer token, never URL credentials.
+    const imageRequest = await page.request.get(`${base}/api/v1/assets?project_id=${project.id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(imageRequest.status()).toBe(200)
+    const imagePage = await imageRequest.json() as { items: { asset: { id: string } }[] }
+    expect(imagePage.items.length).toBe(1)
+    const assetId = imagePage.items[0].asset.id
+    const protectedPreview = await page.request.get(`${base}/api/v1/assets/${assetId}/thumbnail`)
+    expect(protectedPreview.status()).toBe(401)
+
+    await tile.click()
+    const dialog = page.getByRole('dialog', { name: `Просмотр ${filename}` })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Увеличить масштаб' }).click()
+    await expect(dialog.getByText('125%')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Сбросить масштаб' }).click()
+    await expect(dialog.getByText('100%')).toBeVisible()
+    const download = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Скачать оригинал' }).click()
+    expect((await download).suggestedFilename()).toBe(filename)
+    await dialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
+
+    await page.getByRole('textbox', { name: 'Поиск изображений' }).fill(filename)
+    await page.getByRole('button', { name: 'Найти' }).click()
+    await expect(tile).toBeVisible()
+    await page.getByLabel('Формат изображений').selectOption('image/tiff')
+    await expect(page.getByText('Изображений нет.', { exact: false })).toBeVisible()
+    await page.getByLabel('Формат изображений').selectOption('image/png')
+    await expect(tile).toBeVisible()
+
+    await page.getByLabel('Файлы для загрузки').setInputFiles([
+      { name: filename, mimeType: 'image/png', buffer: png },
+      { name: `bad-${suffix}.png`, mimeType: 'image/png', buffer: Buffer.from('not an image') },
+    ])
+    await expect(page.getByText('Загружено: 1 · Ошибок: 1')).toBeVisible()
+    await page.getByText('Результат загрузки по файлам').click()
+    await expect(page.getByText(/INVALID_IMAGE/)).toBeVisible()
+  } finally {
+    // Delete the project link and project, leaving the globally deduplicated
+    // original only in the *disposable* test bucket/database.
+    const r = await request.get(`${base}/api/v1/projects/${project.id}/assets`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (r.ok()) {
+      const body = await r.json() as { items: { asset: { id: string } }[] }
+      for (const item of body.items) {
+        await request.delete(`${base}/api/v1/projects/${project.id}/assets/${item.asset.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      }
+    }
+    await request.delete(`${base}/api/v1/projects/${project.id}`, {
+      headers: { Authorization: `Bearer ${token}`, 'If-Match': `"rev-${project.revision}"` },
+    })
+  }
+})

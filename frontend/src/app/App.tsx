@@ -2,11 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { Activity, Boxes, ChevronDown, Database, FolderKanban, Images, Layers3, LogOut, Menu, Settings2, ShieldCheck, Tag, Workflow } from 'lucide-react'
 import StoragePanel from '../features/storage-status/StoragePanel'
 import CatalogPanel from '../features/projects/CatalogPanel'
+import AssetsPanel from '../features/assets/AssetsPanel'
 
-type View = 'overview' | 'storage' | 'catalog'
+type View = 'overview' | 'storage' | 'catalog' | 'assets'
 
 const futureModules = [
-  { icon: Images, title: 'Галерея', stage: 'Этап 3' },
   { icon: Tag, title: 'Аннотации', stage: 'Этап 4' },
   { icon: Layers3, title: 'Датасеты', stage: 'Этап 5' },
   { icon: Workflow, title: 'Экспорт', stage: 'Этап 6' },
@@ -37,17 +37,18 @@ export default function App() {
         <nav aria-label="Главная навигация">
           <button className={`nav-link ${view === 'overview' ? 'active' : ''}`} onClick={() => {setView('overview'); setMobileNav(false)}}><Boxes size={18}/> Обзор</button>
           <button className={`nav-link ${view === 'catalog' ? 'active' : ''}`} onClick={() => {setView('catalog'); setMobileNav(false)}}><FolderKanban size={18}/> Каталог</button>
+          <button className={`nav-link ${view === 'assets' ? 'active' : ''}`} onClick={() => {setView('assets'); setMobileNav(false)}}><Images size={18}/> Галерея</button>
           {futureModules.map(({ icon: Icon, title, stage }) => <div className="nav-link unavailable" key={title} title={`Будет доступно: ${stage}`}><Icon size={18}/><span>{title}</span><small>{stage}</small></div>)}
           <div className="nav-title nav-title-second">СИСТЕМА</div>
           <button className={`nav-link ${view === 'storage' ? 'active' : ''}`} onClick={() => {setView('storage'); setMobileNav(false)}}><Database size={18}/> Хранилище</button>
           <div className="nav-link unavailable" title="Следующие этапы"><Settings2 size={18}/> Настройки <small>Позже</small></div>
         </nav>
-        <div className="sidebar-footer"><div className="footer-icon"><ShieldCheck size={16}/></div><span>Этап 2.5 · Каталог</span><strong>v0.2</strong></div>
+        <div className="sidebar-footer"><div className="footer-icon"><ShieldCheck size={16}/></div><span>Этап 3 · Изображения</span><strong>v0.3</strong></div>
       </aside>
       <main className="main-area">
         <header className="topbar">
           <button className="mobile-menu icon-button" onClick={() => setMobileNav(!mobileNav)} aria-label="Открыть меню"><Menu size={20}/></button>
-          <div className="breadcrumb"><span>Рабочая область</span><span className="slash">/</span><b>{view === 'overview' ? 'Обзор' : view === 'catalog' ? 'Каталог' : 'Хранилище'}</b></div>
+          <div className="breadcrumb"><span>Рабочая область</span><span className="slash">/</span><b>{view === 'overview' ? 'Обзор' : view === 'catalog' ? 'Каталог' : view === 'assets' ? 'Галерея' : 'Хранилище'}</b></div>
           <div className="top-actions"><div className="environment"><span className="env-dot"/> Локальная среда</div>
             {token && <button className="button subtle" onClick={disconnect}><LogOut size={16}/> Отключиться</button>}
             {!token && <button className="button primary small" onClick={() => setShowConnect(true)}><ShieldCheck size={16}/> Подключиться</button>}
@@ -56,11 +57,11 @@ export default function App() {
         <div className="content">
           {view === 'overview' ? <>
             <div className="page-heading"><div className="eyebrow">IMAGE DATASET MANAGER</div><h1>Обзор системы</h1><p>Единая среда для хранения, каталогизации и подготовки датасетов изображений.</p></div>
-            <section className="welcome-card"><div className="welcome-icon"><Boxes size={28}/></div><div><div className="eyebrow">ТЕКУЩИЙ ЭТАП РАЗРАБОТКИ</div><h2>Предметный каталог доступен</h2><p>Управляйте областями, проектами и классами через единый REST API для SQLite, PostgreSQL и S3/SILO. Диагностика хранилища доступна отдельно.</p><button className="button primary" onClick={() => setView('catalog')}>Открыть каталог <ChevronDown size={16} className="rotated"/></button></div></section>
+            <section className="welcome-card"><div className="welcome-icon"><Boxes size={28}/></div><div><div className="eyebrow">ТЕКУЩИЙ ЭТАП РАЗРАБОТКИ</div><h2>Каталог и галерея изображений</h2><p>Управляйте проектами, загружайте оригиналы и просматривайте изображения через единый REST API для SQLite, PostgreSQL и S3/SILO. Диагностика хранилища доступна отдельно.</p><button className="button primary" onClick={() => setView('catalog')}>Открыть каталог <ChevronDown size={16} className="rotated"/></button></div></section>
             <div className="section-heading modules-heading"><div><h2>Модули приложения</h2><p>Структура подготовлена заранее. Модули будут подключаться по этапам ТЗ.</p></div></div>
-            <div className="modules-grid">{futureModules.map(({ icon: Icon, title, stage }) => <div className="module-card" key={title}><span className="module-icon"><Icon size={20}/></span><b>{title}</b><small>{stage}</small></div>)}</div>
-            <section className="footer-note"><Activity size={18}/> Каталог Domain / Project / Class доступен в разделе «Каталог». Загрузка изображений и аннотаций — следующие этапы.</section>
-          </> : view === 'catalog' ? <CatalogPanel token={token}/> : <><div className="page-heading"><div className="eyebrow">ИНФРАСТРУКТУРА</div><h1>Диагностика хранилища</h1><p>Доступность, состояние схемы и базовая проверка сохранения данных.</p></div><StoragePanel token={token}/></>}
+            <div className="modules-grid"><button className="module-card module-card-button" onClick={() => setView('assets')}><span className="module-icon"><Images size={20}/></span><b>Галерея</b><small>Этап 3 · Доступна</small></button>{futureModules.map(({ icon: Icon, title, stage }) => <div className="module-card" key={title}><span className="module-icon"><Icon size={20}/></span><b>{title}</b><small>{stage}</small></div>)}</div>
+            <section className="footer-note"><Activity size={18}/> Каталог Domain / Project / Class — в разделе «Каталог». Просмотр и загрузка изображений — в «Галерее». Аннотации — следующий этап.</section>
+          </> : view === 'catalog' ? <CatalogPanel token={token}/> : view === 'assets' ? <AssetsPanel token={token}/> : <><div className="page-heading"><div className="eyebrow">ИНФРАСТРУКТУРА</div><h1>Диагностика хранилища</h1><p>Доступность, состояние схемы и базовая проверка сохранения данных.</p></div><StoragePanel token={token}/></>}
         </div>
       </main>
       {showConnect && !token && <div className="dialog-backdrop"><form className="connect-dialog" onSubmit={connect}>

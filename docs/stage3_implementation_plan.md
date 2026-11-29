@@ -1,22 +1,34 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. SQL 3-E и S3 3-D приняты по Windows; реальный S3/SILO **4 unit + 3 live tests PASS**, backend **236 passed / 17 skipped** на `f065944`, безопасный disposable Docker cleaned. Новый этап единообразной Asset REST матрицы SQLite/MemoryS3/PG17/real SILO готов в тестах, **Windows NOT RUN**. Далее React/PySide6, NFR 1000/128MiB, full Stage3 acceptance; 2.8-C/D/E/F открыты.
-**Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
+**Статус документа:** IN PROGRESS в `stage3`. По Windows завершено: SQL 3-E, mock+real SILO 3-D и **общий Asset REST parity** (SQLite/S3fake 2, PG17 4, real S3 4, Asset API 29, backend **238 passed / 19 skipped**, SHA `0550c89`). **3-F React UI реализован в коде, но типизация/сборка/Playwright NOT RUN**. 3-G Qt UI, 3-H 1000 images/NFR, 3-I и 2.8-C/D/E/F открыты.
+**Дата актуализации:** 30.11.2026 · **Рабочая ветка:** `stage3` (от `master` @ `d15245b`) · **Подтверждено Windows:** SQL/S3 Asset REST с одинаковыми контрактами четырёх тестовых профилей. **Stage 3 целиком не принят**, пока не проверены оба GUI, нагрузки/NFR и 3-I.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
-> **Важно:** план не является доказательством реализации. Подэтап помечать `ACCEPTED` только после кода, автоматических тестов, реального Windows-прогона на проверяемом SHA ветки `stage3` и приёмки после слияния в `master`, записи SHA и результатов в `acceptance.md`. Не закрывать CI/CD и другие пункты 2.8 автоматически в связи с началом Stage 3.
+> **Важно:** `ACCEPTED Windows` означает проверенный код/тесты и приложенный Windows-журнал для конкретного SHA ветки `stage3`; это **не** означает merge в `master` или окончательную приёмку Stage 3. Merge/release — отдельные гейты. Не закрывать CI/CD и пункты 2.8 без собственного подтверждения.
 
-## 0. Прогресс реализации в ветке `stage3` (29.11.2026)
+## 0. Текущее состояние Stage 3 в `stage3` (30.11.2026)
 
-**3-A — IN PROGRESS:** `backend/app/domain/assets.py` определяет типизированные `ImageFacts`/`Thumbnail`, `AssetError` и безопасное имя файла; `backend/app/core/config.py` содержит лимиты по байтам, пачке, пикселям, кадрам и превью. Дополнены `.env.example`, Pillow и python-multipart. Полные AssetRepository/BinaryStore и REST DTO ещё не разработаны.
+| Подэтап | Состояние | Подтверждение / открытый gate |
+|---|---|---|
+| **3-A** Image domain, inspector, preview | **ACCEPTED Windows** | PNG/JPEG/TIFF/WebP, 16-bit, SHA source, лимиты, unit+backend |
+| **3-B** Single/batch upload, HTTP body gate | **ACCEPTED Windows** | multipart, partial errors, 413 before parse, исходные bytes, auth |
+| **3-C** SQL Asset SQLite/PostgreSQL | **ACCEPTED Windows** | Global SHA dedup, BLOB, preview, M:N links, migrations 0001→0003 |
+| **3-D** автономный S3 Asset | **ACCEPTED для проверенных контрактов** | Fake 8 fault points + настоящий SILO: restart/replay/503/integrity |
+| **3-E** Asset catalogue | **ACCEPTED Windows** | Unicode q, MIME, stable pages, 2/3 SELECT query budget, 4-provider REST parity |
+| **3-F** React gallery | **КОД ДОБАВЛЕН — NOT TESTED** | Текущие React API/UI новые; ожидаются `npm run build` и isolated Playwright |
+| **3-G** PySide6 gallery | **OPEN** | frontend_2 независим; новый интерфейс изображений ещё не реализован |
+| **3-H** NFR/perf/security | **PARTIAL / OPEN** | 1000+ реальных Asset, p95, 128MiB RSS, сеть и GC orphan S3 |
+| **3-I** финальная Windows матрица/приёмка | **OPEN** | полная триада SQL SQLite/PG/S3, оба GUI, эксплуатационная документация |
 
-**3-B — IN PROGRESS:** `imaging/inspection.py` читает BinaryIO ограниченными чанками, вычисляет SHA-256 исходных байтов, использует закрываемый SpooledTemporaryFile, проверяет MIME, extension, декодируемость, размеры и frame-count. `imaging/thumbnail.py` создаёт отдельное WebP-превью; нормализация 16-bit относится только к display-копии. HTTP multipart, batch processing, постоянное SQL/S3 хранение и оба GUI ещё отсутствуют.
+**Последний подтверждённый backend SHA:** `0550c89bfb4eb79478798bcc6097facf6bb82504` — SQLite+MemoryS3 parity **2 passed**; реальная PostgreSQL17 **4 passed**; реальный S3/SILO **4 passed**; all Asset REST **29 passed**; backend **238 passed / 19 skipped / 44.20 s**. Временные контейнеры завершены корректно. Новая React галерея появилась *после* этого результата и пока не прошла сборку/браузерный тест.
 
-**Windows-проверка 29.11.2026 — подтверждена для ImageInspector:** пользовательский журнал `Вставленный текст(20261129-192813).txt` подтверждает Pillow **12.3.0** внутри `.venv`, `No broken requirements found.` (дважды), `[DEPENDENCIES PASS]` с Pillow и python-multipart, `test_stage3_unit.cmd` **31 passed / 2.40 s** и `test_backend.cmd` **174 passed, 11 skipped / 17.48 s**. Прежний `ModuleNotFoundError: PIL` устранён. Это **локальная Windows-приёмка ImageInspector и окружения**, не завершение полного 3-A/3-B: ещё нужны batch/upload REST, ошибки HTTP и тесты SQL/S3. Полная SQLite/PostgreSQL/S3/Qt/React матрица Stage 3 ещё не выполнялась.
-
-**Следующее действие:** принять новый HTTP-срез по `scripts/test_stage3_api.cmd` и полной регрессии backend. После этого расширить контракт upload batch/links/list и реализовать автономный S3 с тем же сервисом и контрактом. SQL 3-C тесты уже прошли на SQLite и PostgreSQL; следующий код не меняет миграции `0001/0002`.
+**Следующее действие:** запустить `scripts/test_stage3_react.cmd` на Windows и Playwright только на отдельно созданном временном API storage. Затем реализовать отдельную PySide6 галерею (3-G) и провести тесты нагрузки/безопасности (3-H). Оставить учебные 2.8-C/D/E/F открытыми.
 
 ---
+
+## Архив промежуточных реализаций и Windows-проверок
+
+*Материалы ниже сохраняют историю, старые статусы NOT RUN/IN PROGRESS являются состоянием на дату соответствующего коммита и **не заменяют текущую таблицу**.*
 
 ### Windows — восстановление `.venv` и повтор unit-проверок (обязательно перед Stage 3-C)
 
@@ -131,6 +143,24 @@ git pull --ff-only origin stage3
 .\scripts\test_stage3_parity.cmd
 .\scripts\test_stage3_api.cmd
 .\scripts\test_backend.cmd
+```
+
+### Stage 3-F — React-галерея изображений (реализован первый UI-срез, тесты пока NOT RUN)
+
+**Новые модули:** `frontend/src/features/assets/AssetsPanel.tsx` (главная галерея, viewer, preview), `frontend/src/shared/api/assets.ts` (типизированные REST функции, FormData/authorized Blob GET), `frontend/src/shared/types/assets.ts` (DTO), обновлены `frontend/src/app/App.tsx` и `styles.css`. Галерея стала активным элементом Sidebar/Overview вместо Stage 3 заглушки; React остается главным фронтендом, PySide6 — отдельным будущим frontend_2.
+
+**Пользовательский поток:** выбрать проект или глобальную выборку → фильтр MIME/поиск `q` / сортировка / server pagination 20 → просмотр карточек WebP через авторизованный fetch, transient `blob:` URLs → загрузка одиночного `file` либо пачки `files` через multipart и итог по каждому файлу → Viewer по щелчку (PNG/JPEG/WebP original, 16bit TIFF visual WebP preview) → мышиный zoom/pan/reset → скачивание **исходного байтового файла**. Bearer token никогда не помещается в URL, исходные blob URLs освобождаются при размонтировании, сетевые ошибки видимы пользователю. Global список доступен без выбранного Project, загрузка требует Project.
+
+**Приёмка — НЕ ПРОВЕДЕНА:** `scripts/test_stage3_react.cmd` вызывает `npm ci` при отсутствии node_modules и `npm run build` (TypeScript strict + Vite). Playwright `frontend/tests/e2e/assets.spec.ts` проверяет с реальным API upload/search/private preview/zoom/download, partial batch errors и проектную фильтрацию. Он принудительно `test.skip`, пока `IDM_E2E_STAGE3_ISOLATED=1` не установлен, чтобы не записывать контентно-адресуемые бессрочные BLOB в рабочую базу: **запускать только на изолированной временной базе/bucket с `IDM_E2E_TOKEN`, API и Vite**. Нужен лог Windows `npm run build`, браузерного теста и регрессии прежних React Stage 2 E2E. UI 3-F нельзя закрывать до фактического PASS.
+
+**Следующий UI-срез:** доступность, детальная производительность при 20 previews, пустые/ошибочные состояния, возможный attach existing Asset в UI. Qt 3-G, 1000 assets throughput, 128MiB memory, S3 cleaning, 3-H/3-I остаются независимыми задачами.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_react.cmd
+# Только после запуска временных API/Vite и установки IDM_E2E_STAGE3_ISOLATED=1:
+# cd frontend; npx playwright test tests/e2e/assets.spec.ts
 ```
 
 ## 1. Цель, границы, требования и конечный результат

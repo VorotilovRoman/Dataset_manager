@@ -1,3 +1,23 @@
+## Stage 3-F — React-галерея, новый код; build/E2E Windows НЕ ПРОВЕРЕНЫ
+
+**Подтверждённая основа:** четыре provider-исполнения одного Asset REST helper (SQLite и MemoryS3 2 PASS, PostgreSQL17 4 PASS, live SILO 4 PASS), Asset HTTP 29 PASS, общий backend **238 passed / 19 skipped / 44.20 s** на `0550c89`. Сборка UI к этим результатам **не относится**.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_react.cmd
+```
+
+Скрипт проверяет Node/npm, устанавливает зависимости по lockfile при необходимости, запускает `frontend/npm run build` с TypeScript `strict` и Vite. **Браузерный тест нельзя запускать на рабочей базе:** для него нужны запущенные изолированные временные backend+Vite, `IDM_E2E_TOKEN` от временного backend и `IDM_E2E_STAGE3_ISOLATED=1`. В таком окружении:
+
+```powershell
+cd frontend
+npx playwright test tests/e2e/assets.spec.ts
+```
+
+Playwright использует настоящий API и проверяет загрузку, защищённые изображения, zoom/reset, скачивание, поиск, MIME, пачку с ожидаемой ошибкой; не удалённые физически global SHA Asset остаются только во временном тестовом хранилище. Для приёмки Stage 3-F нужно приложить реальные результаты build и Playwright + сохранить PASS Stage 2 браузерных тестов. **Любое ожидаемое число тестов до запуска не является PASS.** GitHub Actions отключён, не запускать.
+
+---
 ## Stage 3 — общий четырёхпрофильный Asset REST parity (новые тесты NOT RUN)
 
 Реальный SILO/MinIO **ACCEPTED Windows на предыдущем коде**: 4 mocked unit + 3 живых boto3/HTTP теста, тестовый контейнер остановлен; общий backend 236 passed / 17 skipped. Новый parity набор вызывает **один** Python helper без различий логики для временной SQLite, MemoryS3Client, реальной PostgreSQL17 и реального SILO (обе последние через ранее созданные изолированные Docker-runners).

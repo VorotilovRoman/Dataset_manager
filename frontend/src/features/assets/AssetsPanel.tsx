@@ -1,0 +1,316 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
+import { AlertCircle, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { allProjects } from '../../shared/api/catalog'
+import { assetBinary, listAssets, uploadAssets } from '../../shared/api/assets'
+import type { Asset, AssetListItem, AssetPage, AssetQuery, BatchUploadResponse } from '../../shared/types/assets'
+import type { Project } from '../../shared/types/catalog'
+
+const PAGE_SIZE = 20
+const IMAGE_TYPES = 'image/png,image/jpeg,image/tiff,image/webp,.tif,.tiff'
+const MIME_OPTIONS = [
+  { value: '', text: 'Все форматы' },
+  { value: 'image/png', text: 'PNG' },
+  { value: 'image/jpeg', text: 'JPEG' },
+  { value: 'image/tiff', text: 'TIFF' },
+  { value: 'image/webp', text: 'WebP' },
+]
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : 'Не удалось выполнить запрос'
+}
+
+function fileSize(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} МиБ`
+    : `${Math.ceil(bytes / 1024)} КиБ`
+}
+
+/** Browser <img> cannot send Authorization headers: fetch a private blob. */
+function Preview({ token, asset }: { token: string; asset: Asset }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failure, setFailure] = useState(false)
+  useEffect(() => {
+    const abort = new AbortController()
+    let blobUrl: string | null = null
+    setUrl(null)
+    setFailure(false)
+    assetBinary(token, asset.id, 'thumbnail', abort.signal)
+      .then(blob => {
+        if (abort.signal.aborted) return
+        blobUrl = URL.createObjectURL(blob)
+        setUrl(blobUrl)
+      })
+      .catch(() => { if (!abort.signal.aborted) setFailure(true) })
+    return () => {
+      abort.abort()
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    }
+  }, [token, asset.id])
+
+  return url ? <img src={url} alt="" loading="lazy" draggable={false} />
+    : <span className="gallery-placeholder" aria-label={failure ? 'Превью недоступно' : 'Загрузка превью'}>
+      {failure ? <AlertCircle size={24}/> : <ImageIcon size={28}/>}
+    </span>
+}
+
+/** Full PNG/JPEG/WebP original; TIFF is downloaded byte-exact but shown as WebP preview. */
+function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  const tif = asset.mime_type === 'image/tiff'
+
+  useEffect(() => {
+    const abort = new AbortController()
+    let blobUrl: string | null = null
+    setUrl(null)
+    setZoom(1); setPan({ x: 0, y: 0 }); setError('')
+    assetBinary(token, asset.id, tif ? 'thumbnail' : 'file', abort.signal)
+      .then(blob => {
+        if (abort.signal.aborted) return
+        blobUrl = URL.createObjectURL(blob)
+        setUrl(blobUrl)
+      })
+      .catch(err => { if (!abort.signal.aborted) setError(message(err)) })
+    return () => {
+      abort.abort()
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    }
+  }, [token, asset.id, tif])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }) }
+  const increase = () => setZoom(current => Math.min(8, Math.round((current + 0.25) * 100) / 100))
+  const decrease = () => setZoom(current => Math.max(1, Math.round((current - 0.25) * 100) / 100))
+
+  function onWheel(event: WheelEvent<HTMLDivElement>) {
+    event.preventDefault()
+    setZoom(current => Math.max(1, Math.min(8, current + (event.deltaY < 0 ? 0.25 : -0.25))))
+  }
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || zoom <= 1) return
+    drag.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  function dragImage(event: PointerEvent<HTMLDivElement>) {
+    if (!drag.current) return
+    const d = drag.current
+    setPan({ x: d.panX + event.clientX - d.x, y: d.panY + event.clientY - d.y })
+  }
+
+  async function download() {
+    setBusy(true); setError('')
+    try {
+      const blob = await assetBinary(token, asset.id, 'file')
+      const link = document.createElement('a')
+      const objectUrl = URL.createObjectURL(blob)
+      link.href = objectUrl
+      link.download = asset.original_filename
+      document.body.appendChild(link); link.click(); link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
+    } catch (err) {
+      setError(message(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <div className="gallery-dialog-backdrop" onMouseDown={event => {
+    if (event.target === event.currentTarget) onClose()
+  }}>
+    <section className="gallery-viewer" role="dialog" aria-modal="true" aria-label={`Просмотр ${asset.original_filename}`}>
+      <header className="gallery-viewer-header">
+        <div><h2>{asset.original_filename}</h2>
+          <p>{asset.width} × {asset.height} · {asset.bit_depth} бит · {fileSize(asset.byte_size)}</p></div>
+        <div className="gallery-viewer-controls">
+          <button className="button subtle" onClick={decrease} aria-label="Уменьшить масштаб"><ZoomOut size={17}/></button>
+          <span aria-live="polite">{Math.round(zoom * 100)}%</span>
+          <button className="button subtle" onClick={increase} aria-label="Увеличить масштаб"><ZoomIn size={17}/></button>
+          <button className="button subtle" onClick={reset} aria-label="Сбросить масштаб"><Maximize2 size={17}/></button>
+          <button className="button primary" onClick={() => void download()} disabled={busy}>
+            <Download size={17}/> Скачать оригинал
+          </button>
+          <button className="button subtle" onClick={onClose} aria-label="Закрыть просмотр"><X size={18}/></button>
+        </div>
+      </header>
+      {tif && <div className="gallery-tip">TIFF отображается через WebP-превью. Скачивание сохраняет исходный TIFF без преобразования.</div>}
+      {error && <div className="alert" role="alert"><AlertCircle size={16}/>{error}</div>}
+      <div className="gallery-image-stage" onWheel={onWheel} onPointerDown={startDrag}
+           onPointerMove={dragImage} onPointerUp={() => { drag.current = null }}
+           onPointerCancel={() => { drag.current = null }} onDoubleClick={reset}
+           style={{ cursor: zoom > 1 ? 'grab' : 'default' }}>
+        {url ? <img src={url} alt={asset.original_filename} draggable={false}
+          style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }} /> :
+          <span>{error ? 'Не удалось открыть изображение' : 'Загрузка изображения…'}</span>}
+      </div>
+      <footer className="gallery-viewer-footer">Колесо мыши — масштаб · Перетаскивание — панорамирование · Двойной щелчок — сброс · Esc — закрыть</footer>
+    </section>
+  </div>
+}
+
+interface Props { token: string }
+export default function AssetsPanel({ token }: Props) {
+  const [projects, setProjects] = useState<Project[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [search, setSearch] = useState('')
+  const [mime, setMime] = useState('')
+  const [sort, setSort] = useState('-created_at')
+  const [offset, setOffset] = useState(0)
+  const [page, setPage] = useState<AssetPage | null>(null)
+  const [version, setVersion] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [uploadReport, setUploadReport] = useState<string[]>([])
+  const [selected, setSelected] = useState<Asset | null>(null)
+  const refresh = useCallback(() => setVersion(value => value + 1), [])
+  const closeViewer = useCallback(() => setSelected(null), [])
+
+  useEffect(() => {
+    let active = true
+    if (!token) { setProjects([]); return }
+    allProjects(token)
+      .then(data => { if (active) setProjects(data) })
+      .catch(err => { if (active) setError(message(err)) })
+    return () => { active = false }
+  }, [token, version])
+
+  useEffect(() => {
+    let active = true
+    if (!token) { setPage(null); return }
+    setError(''); setPage(null); setLoading(true)
+    const query: AssetQuery = {
+      project_id: projectId || undefined, limit: PAGE_SIZE, offset,
+      q: search, mime_type: mime, sort,
+    }
+    listAssets(token, query)
+      .then(data => { if (active) setPage(data) })
+      .catch(err => { if (active) { setPage(null); setError(message(err)) } })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, projectId, offset, search, mime, sort, version])
+
+  function applySearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setOffset(0); setSearch(searchInput.trim())
+    if (search === searchInput.trim()) refresh()
+  }
+  async function uploadFiles(files: FileList | null) {
+    if (!files?.length || !projectId || uploading) return
+    setUploading(true); setError(''); setNotice(''); setUploadReport([])
+    try {
+      const result = await uploadAssets(token, projectId, Array.from(files))
+      if ('items' in result) {
+        const batch = result as BatchUploadResponse
+        setNotice(`Загружено: ${batch.success} · Ошибок: ${batch.failed}`)
+        setUploadReport(batch.items.map(item => item.error
+          ? `${item.filename}: ${item.error.message} (${item.error.code})`
+          : `${item.filename}: ${item.status === 'already_linked' ? 'уже в проекте' : 'сохранено'}`))
+      } else {
+        setNotice(result.link_created ? 'Изображение сохранено в проекте' : 'Изображение уже привязано к проекту')
+      }
+      setOffset(0); refresh()
+    } catch (err) {
+      setError(message(err))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return <div className="gallery-view">
+    <div className="page-heading">
+      <div className="eyebrow">ЭТАП 3 · ХРАНИЛИЩЕ ИЗОБРАЖЕНИЙ</div>
+      <h1>Галерея изображений</h1>
+      <p>Исходные файлы сохраняются без изменений. Превью, поиск и списки загружаются через выбранный REST-профиль.</p>
+    </div>
+    {!token ? <div className="empty-state"><h2>Подключитесь к API</h2><p>Токен требуется для просмотра и загрузки изображений.</p></div> :
+      <section className="panel gallery-panel">
+        <div className="gallery-toolbar">
+          <label>Проект
+            <select aria-label="Проект галереи" value={projectId} onChange={event => {
+              setProjectId(event.target.value); setOffset(0); setSelected(null)
+            }}>
+              <option value="">Все изображения</option>
+              {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+          </label>
+          <div className="gallery-toolbar-actions">
+            <button className="button subtle" onClick={refresh} disabled={loading} aria-label="Обновить галерею">
+              <RefreshCw size={16}/> Обновить
+            </button>
+            <label className={`button primary gallery-upload ${!projectId || uploading ? 'disabled' : ''}`}>
+              {uploading ? <LoaderCircle size={17} className="spin"/> : <Upload size={17}/>}
+              {uploading ? 'Загрузка…' : 'Загрузить изображения'}
+              <input aria-label="Файлы для загрузки" type="file" accept={IMAGE_TYPES} multiple
+                disabled={!projectId || uploading} onChange={event => {
+                  void uploadFiles(event.target.files)
+                  event.target.value = ''
+                }} />
+            </label>
+          </div>
+        </div>
+        {!projectId && <div className="gallery-tip">Для загрузки сначала выберите проект. Просматривать можно и общий каталог.</div>}
+        <form className="gallery-filters" onSubmit={applySearch}>
+          <label className="catalog-search">
+            <Search size={17}/>
+            <input aria-label="Поиск изображений" value={searchInput} maxLength={200}
+              onChange={event => setSearchInput(event.target.value)} placeholder="Имя исходного файла или имя в проекте"/>
+          </label>
+          <button type="submit" className="button subtle">Найти</button>
+          <select aria-label="Формат изображений" value={mime} onChange={event => { setMime(event.target.value); setOffset(0) }}>
+            {MIME_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.text}</option>)}
+          </select>
+          <select aria-label="Сортировка изображений" value={sort} onChange={event => { setSort(event.target.value); setOffset(0) }}>
+            <option value="-created_at">Сначала новые</option><option value="created_at">Сначала старые</option>
+            <option value="original_filename">По имени ↑</option><option value="-original_filename">По имени ↓</option>
+            <option value="-byte_size">По размеру ↓</option>
+          </select>
+        </form>
+        {error && <div className="alert" role="alert"><AlertCircle size={16}/>{error}</div>}
+        {notice && <div className="catalog-notice" role="status">{notice}</div>}
+        {uploadReport.length > 0 && <details className="gallery-upload-report">
+          <summary>Результат загрузки по файлам</summary>
+          <ul>{uploadReport.map((line, index) => <li key={index}>{line}</li>)}</ul>
+        </details>}
+        {loading && <div className="loading-line" role="status">Получение изображений…</div>}
+        {!loading && page?.total === 0 && <div className="catalog-empty">Изображений нет. Загрузите файлы в выбранный проект или измените фильтры.</div>}
+        {page && page.items.length > 0 && <div className="gallery-grid" aria-label="Список изображений">
+          {page.items.map((item: AssetListItem) => <button
+            key={item.asset.id} className="gallery-tile" onClick={() => setSelected(item.asset)}
+            aria-label={`Просмотреть ${item.display_name || item.asset.original_filename}`}>
+            <div className="gallery-thumb"><Preview token={token} asset={item.asset}/></div>
+            <div className="gallery-tile-info">
+              <strong title={item.display_name || item.asset.original_filename}>{item.display_name || item.asset.original_filename}</strong>
+              <small>{item.asset.width} × {item.asset.height} · {item.asset.bit_depth} бит</small>
+              <small>{fileSize(item.asset.byte_size)} · {item.asset.mime_type.replace('image/', '').toUpperCase()}</small>
+            </div>
+          </button>)}
+        </div>}
+        <div className="catalog-pagination gallery-pagination">
+          <span>Всего: {page?.total ?? 0}</span>
+          <div>
+            <button className="button subtle" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+              <ChevronLeft size={16}/> Назад
+            </button>
+            <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil((page?.total ?? 0) / PAGE_SIZE))}</span>
+            <button className="button subtle" disabled={loading || !page || offset + PAGE_SIZE >= page.total} onClick={() => setOffset(offset + PAGE_SIZE)}>
+              Далее <ChevronRight size={16}/>
+            </button>
+          </div>
+        </div>
+      </section>}
+    {selected && <Viewer token={token} asset={selected} onClose={closeViewer}/>}
+  </div>
+}

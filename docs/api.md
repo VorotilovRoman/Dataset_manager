@@ -84,6 +84,12 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 Новый общий тест `tests/support/asset_rest_parity.py` выполняет одинаковые запросы и проверки для SQLite, MemoryS3, PostgreSQL17 и настоящего S3/SILO. Набор контрактов: single upload/batch, repeat SHA, project attach/unlink, metadata, original bytes+SHA, WebP, PNG/16-bit TIFF, Unicode/project-name filter, MIME, stable pagination, 401/404/415/422. Тесты не изменяют поведение API и используют только случайные временные хранилища. **Новый parity gate ещё NOT RUN на Windows**. Отдельно ранее подтверждены real MinIO 3/3 и полный backend 236 passed/17 skipped.
 
+## Stage 3-F — React Asset API-клиент
+
+React обращается к `GET /assets` и `GET /projects/{id}/assets` для server paging/search/MIME/sort, `POST /projects/{id}/assets` или `.../batch` через `FormData`, а превью и исходные файлы `GET /assets/{id}/thumbnail|file` получает **только fetch с Bearer Authorization**. Browser `<img src="/api/v1/assets/...">` не используется, т.к. не передаст Bearer token; вместо него короткоживущие `blob:` URL, которые отзываются при unmount. Исходные TIFF **не перезаписываются**: viewer показывает WebP-превью, загрузка — оригинал. Во всех режимах SQLite/PG/S3 используются одни методы API, без специализированных запросов по провайдеру.
+
+**Статус:** Backend REST parity ACCEPTED Windows (29 API, 238 passed/19 skipped). UI код Stage 3-F реализован, **TypeScript/Vite build + Playwright ещё НЕ ПРОВЕРЕНЫ на Windows**, не объявлять готовым.
+
 ## Историческая детализация этапа 2 (до слияния с `master`)
 
 **Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed 2.4 и оба GUI (React 2.5, PySide6 2.6) приняты; финальная приёмка 2.7 не завершена.**
