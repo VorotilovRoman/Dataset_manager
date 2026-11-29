@@ -1,3 +1,20 @@
+## Stage 3-E — SQL Asset catalogue & additive Alembic 0003 (NOT RUN on Windows)
+
+**Не меняйте рабочую БД вручную.** Команды ниже используют мигрированную временную SQLite и новый одноразовый PostgreSQL17 с автоматической очисткой. Последний подтверждённый Windows baseline до 3-E — **15 API passed, 202 backend passed / 13 skipped**; для новых функций это не доказательство PASS.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_catalog.cmd
+.\scripts\test_stage3_api.cmd
+.\scripts\test_backend.cmd
+.\scripts\test_stage3_postgres.cmd
+```
+
+**Ожидаем:** `test_stage3_catalog.cmd` — **13 passed** (9 Asset API каталог + 1 legacy 0002→0003 migration + 3 SQL statement budget 1/20/100); `test_stage3_api.cmd` — **24 passed** (7 single upload + 8 batch + 9 catalogue), общий backend должен учитывать дополнительный PostgreSQL skip. `test_stage3_postgres.cmd` теперь запускает **3** специализированных PG теста 3-C/3-E, включая Unicode search/attach. Логи обязательно должны показать реальную новую миграцию `0003_asset_search`, отсутствие повторного хранения BLOB, сохранение старых записей, стабильные страницы, 2/3 SELECT и полный backend без регрессии. **Ни один из ожидаемых результатов не является фактическим PASS до нового журнала.**
+
+---
+
 ## Stage 3-B: batch upload и HTTP-body gate — ACCEPTED Windows (15/15, backend 202/13)
 
 Предыдущий single-file SQL Asset REST **принят по журналу**: 7/7 интеграционных тестов, полный backend 193 passed / 13 skipped (23.06s). Следующий код `stage3` добавляет ASGI pre-multipart размерный фильтр и `POST /api/v1/projects/{id}/assets/batch`. **Его тесты после этого изменения не выполнялись на Windows**.

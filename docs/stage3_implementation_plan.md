@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. Подтверждено Windows: batch+ASGI body-limit **15 passed / 10.93s**, общий backend **202 passed / 13 skipped / 31.48s** на `1039b6d`. Первый SQL Asset 3-C ранее принят SQLite 8/8 + PostgreSQL17 2/2. Следующий срез 3-E — глобальная/проектная выдача, поиск, пагинация, прикрепление уже известного Asset с миграцией `0003`. Новый код, миграция и их тесты будут иметь отдельную приёмку. S3 Asset, React/PySide6 и full Stage 3 acceptance ещё впереди.
+**Статус документа:** **IN PROGRESS** в `stage3`. Подтверждённый Windows baseline: batch HTTP + ASGI limiter **15 passed**, весь backend **202 passed / 13 skipped** (SHA `1039b6d`). **Новый 3-E — код подготовлен, тесты ещё NOT RUN:** REST global/project Asset pages с фильтрацией, Unicode search, stable sort, M:N attach, SQL COUNT/page без BLOB, миграция `0003_asset_search` с backfill старых данных. До нового Windows SQLite/PG PASS не закрывать 3-E. Полноценный S3, оба GUI, 1000 assets/p95 и общий Stage 3 acceptance впереди.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -70,6 +70,25 @@ git pull --ff-only origin stage3
 - `backend/tests/integration/test_asset_batch_api.py`: 8 новых тестов, в том числе mixed success/fail, 16-bit TIFF, duplicate SHA, file count, total bytes, ранний HTTP 413 и direct ASGI тесты с чанками без Content-Length. В `test_image_settings.py` добавлена проверка нового лимита. **Проверка на пользовательской Windows после нового коммита ещё не поступила; не заявлять PASS заранее.**
 
 **Следующая команда:** `python -m pytest backend/tests/integration/test_asset_batch_api.py -v -s`, затем `scripts/test_stage3_api.cmd` (**теперь 15 API-тестов: 7 старых + 8 batch**) и `scripts/test_backend.cmd`. Ожидаемые 8 новых тестов — не измеренный факт. Открытые ограничения: multipart parser metadata/field limits FastAPI/Starlette должны выдерживать злоумышленные запросы; 128 MiB RSS/performance и реальные API PostgreSQL/S3, streaming output/GET, 1000 assets не проверены.
+
+### Stage 3-E — первый SQL-каталог Asset, нормализованный поиск и M:N attach (PENDING)
+
+**Рабочие файлы:** `backend/migrations/versions/0003_asset_search.py`, дополнения `storage/sql/models.py`, `storage/sql/asset_repository.py`, `domain/assets.py`, `storage/contracts/repositories.py`, `services/assets_service.py`, `api/v1/assets.py`, `schemas/assets.py`. Начальные REST-контракты: `GET /assets`, `GET /projects/{id}/assets`, `POST /projects/{id}/assets/{asset_id}`. Для поиска по Unicode нормализуются исходное имя и проектное display_name; новые индексы и backfill нужны в SQL, но **0001/0002 не меняются**.
+
+**Поведение:** `GET /assets` с `limit/offset/q/sort/project_id/mime_type/created_from/created_to`; проектный route с собственным `display_name`, `added_at`; `total` до пагинации, `id ASC` tie-break. Allowed sort `created_at/original_filename/byte_size/mime_type` и `added_at` только внутри Project, prefix `-` означает descending. Глобальный результат остаётся глобальным, даже если связь из одного Project удалена; мягко удалённые Asset исключаются. Attach existing UUID не копирует источник/preview, сохраняет независимое имя Project и пишет audit в одной транзакции; повтор link идемпотентен. S3 Asset сейчас корректно 503; полноценный SQL/S3 паритет отложен до 3-D.
+
+**Необходимые тесты:** SQLite миграция 0002→0003 на **непустой** БД с сохранёнными BLOB/ссылками; поиск Unicode, буквальные SQL-wildcard символы, MIME/date, archive/soft delete, стабильная сортировка, страницы 1/20/100, global SQL statement budget **2** и project **3** (включая проверку проекта). Проверка `before_cursor_execute` обязана показать отсутствие `asset_blobs/asset_previews` в запросах списка. Сценарий PostgreSQL 17 включает новый поиск/attach и весь тестируемый upgrade до head 0003. Это **не** 1000 реальных Asset или измерение p95 — они остаются отдельным gate 3-H.
+
+**Windows-команды (после нового коммита):**
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_catalog.cmd
+.\scripts\test_stage3_api.cmd
+.\scripts\test_backend.cmd
+.\scripts\test_stage3_postgres.cmd
+```
+Ожидается 13 специализированных catalog/SQLite SQL-тестов, 24 HTTP-теста, полный backend без регрессий и **3** dedicated PG tests. **Ни один из новых результатов пока не получен.** Не объявлять 3-E ACCEPTED без этих результатов; учесть, что 2.8-D GitHub Actions по-прежнему отложен.
 
 ## 1. Цель, границы, требования и конечный результат
 

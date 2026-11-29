@@ -6,17 +6,19 @@ AssetRepository implements the same protocol, routes fail closed with 503.
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import datetime
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 
 from app.api.v1.schemas.assets import (
-    AssetRead, AssetUploadResponse, BatchFileError, BatchUploadItem, BatchUploadResponse,
+    AssetRead, AssetUploadResponse, AssetLinkRequest, AssetListItemRead, AssetPage,
+    BatchFileError, BatchUploadItem, BatchUploadResponse,
 )
 from app.api.v1.schemas.catalog import CatalogErrorResponse
 from app.core.security import require_api_token
-from app.domain.assets import AssetError, StoredAsset
+from app.domain.assets import AssetError, AssetListQuery, StoredAsset
 from app.services.assets_service import AssetService
 
 
@@ -125,6 +127,84 @@ def upload_assets_batch(
     return BatchUploadResponse(
         project_id=project_id, total=len(items),
         success=len(items)-failures, failed=failures, items=items,
+    )
+
+
+def _asset_page(page) -> AssetPage:
+    return AssetPage(
+        items=[
+            AssetListItemRead(
+                asset=_read_model(item.asset),
+                project_id=item.project_id,
+                display_name=item.display_name,
+                added_at=item.added_at,
+            ) for item in page.items
+        ],
+        total=page.total, limit=page.limit, offset=page.offset,
+    )
+
+
+@router.get("/assets", response_model=AssetPage)
+def list_assets(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    q: str | None = Query(None, max_length=200),
+    project_id: UUID | None = Query(None),
+    mime_type: str | None = Query(None),
+    created_from: datetime | None = Query(None),
+    created_to: datetime | None = Query(None),
+    sort: str = Query("-created_at"),
+    service: AssetService = Depends(get_asset_service),
+):
+    """Metadata-only global page; optional Project membership filter."""
+    return _asset_page(service.list_assets(AssetListQuery(
+        limit=limit, offset=offset, q=q, project_id=project_id,
+        mime_type=mime_type, created_from=created_from,
+        created_to=created_to, sort=sort,
+    )))
+
+
+@router.get("/projects/{project_id}/assets", response_model=AssetPage)
+def list_project_assets(
+    project_id: UUID,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    q: str | None = Query(None, max_length=200),
+    mime_type: str | None = Query(None),
+    created_from: datetime | None = Query(None),
+    created_to: datetime | None = Query(None),
+    sort: str = Query("-created_at"),
+    service: AssetService = Depends(get_asset_service),
+):
+    """Only assets linked to this active Project, including its display names."""
+    return _asset_page(service.list_assets(AssetListQuery(
+        limit=limit, offset=offset, q=q, project_id=project_id,
+        mime_type=mime_type, created_from=created_from,
+        created_to=created_to, sort=sort,
+    )))
+
+
+@router.post(
+    "/projects/{project_id}/assets/{asset_id}",
+    response_model=AssetUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def link_existing_asset(
+    project_id: UUID, asset_id: UUID,
+    payload: AssetLinkRequest, response: Response,
+    service: AssetService = Depends(get_asset_service),
+):
+    """Attach an existing Asset without copying its original or preview."""
+    result = service.link_existing(
+        project_id, asset_id, display_name=payload.display_name,
+    )
+    response.status_code = 201 if result.link_created else 200
+    response.headers["Location"] = f"/api/v1/assets/{asset_id}"
+    return AssetUploadResponse(
+        asset=_read_model(service.require_asset(asset_id)),
+        project_id=project_id,
+        asset_created=False,
+        link_created=result.link_created,
     )
 
 

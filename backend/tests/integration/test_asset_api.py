@@ -198,3 +198,8 @@ def test_s3_provider_fails_closed_without_binary_repository(monkeypatch):
         response = upload(client, project, make_image())
         assert_error(response, 503, "HTTP_503")
         assert_error(client.get(f"{API}/assets/{uuid4()}", headers=AUTH), 503, "HTTP_503")
+        assert_error(client.get(f"{API}/assets", headers=AUTH), 503, "HTTP_503")
+        assert_error(client.get(f"{API}/projects/{project}/assets", headers=AUTH), 503, "HTTP_503")
+        assert_error(client.post(
+            f"{API}/projects/{project}/assets/{uuid4()}", headers=AUTH, json={},
+        ), 503, "HTTP_503")

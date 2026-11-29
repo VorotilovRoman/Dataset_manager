@@ -60,3 +60,27 @@ class BatchUploadResponse(BaseModel):
     success: int = Field(ge=0)
     failed: int = Field(ge=0)
     items: list[BatchUploadItem]
+
+
+class AssetLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, max_length=500)
+
+
+class AssetListItemRead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset: AssetRead
+    project_id: UUID | None = None
+    display_name: str | None = None
+    added_at: datetime | None = None
+
+
+class AssetPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AssetListItemRead]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=100)
+    offset: int = Field(ge=0)

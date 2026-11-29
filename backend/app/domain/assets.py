@@ -53,6 +53,28 @@ class StoredAsset:
     created_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class AssetListQuery:
+    """Whitelisted metadata listing; backend-neutral and deterministic."""
+
+    limit: int = 20
+    offset: int = 0
+    q: str | None = None
+    sort: str = "-created_at"
+    project_id: UUID | None = None
+    mime_type: str | None = None
+    created_from: datetime | None = None
+    created_to: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AssetListEntry:
+    asset: StoredAsset
+    project_id: UUID | None = None
+    display_name: str | None = None
+    added_at: datetime | None = None
+
+
 class AssetError(Exception):
     """Stable, non-sensitive error; mapped to HTTP only in an API layer."""
 

@@ -10,7 +10,9 @@ from typing import Any, BinaryIO, Generic, Protocol, TypeVar
 from uuid import UUID
 
 from app.domain.catalog import ClassRecord, DomainRecord, ProjectRecord
-from app.domain.assets import AssetWriteResult, ImageFacts, StoredAsset, Thumbnail
+from app.domain.assets import (
+    AssetListEntry, AssetListQuery, AssetWriteResult, ImageFacts, StoredAsset, Thumbnail,
+)
 
 T = TypeVar("T")
 
@@ -77,6 +79,11 @@ class AssetRepository(Protocol):
     def create_linked_asset(
         self, project_id: UUID, facts: ImageFacts, source: BinaryIO,
         thumbnail: Thumbnail, *, display_name: str | None = None,
+    ) -> AssetWriteResult: ...
+    def list_assets(self, query: AssetListQuery) -> CatalogPage[AssetListEntry]: ...
+    def link_existing_asset(
+        self, project_id: UUID, asset_id: UUID, *,
+        display_name: str | None = None,
     ) -> AssetWriteResult: ...
     def read_original(self, asset_id: UUID) -> bytes: ...
     def read_thumbnail(self, asset_id: UUID, variant: str = "thumb") -> Thumbnail: ...

@@ -9,14 +9,16 @@ import hashlib
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
 from app.domain.assets import (
-    AssetError, AssetWriteResult, ImageFacts, StoredAsset, Thumbnail,
-    validate_original_filename,
+    AssetError, AssetListEntry, AssetListQuery, AssetWriteResult,
+    ImageFacts, StoredAsset, Thumbnail, validate_original_filename,
 )
+from app.domain.catalog import normalize_search
+from app.storage.contracts.repositories import CatalogPage
 from app.storage.sql import models
 
 
@@ -96,6 +98,7 @@ class SQLAssetRepository:
         conn.execute(insert(models.project_assets).values(
             project_id=str(project_id), asset_id=str(asset_id),
             display_name=display_name,
+            display_name_search=normalize_search(display_name) if display_name else None,
         ))
         return True
 
@@ -110,6 +113,7 @@ class SQLAssetRepository:
             conn.execute(insert(models.assets).values(
                 id=str(asset_id), sha256=facts.sha256,
                 original_filename=facts.original_filename,
+                filename_search=normalize_search(facts.original_filename),
                 mime_type=facts.mime_type, byte_size=facts.byte_size,
                 width=facts.width, height=facts.height,
                 channels=facts.channels, bit_depth=facts.bit_depth,
@@ -176,11 +180,8 @@ class SQLAssetRepository:
                     self._audit(conn, "link", asset_id)
                 return AssetWriteResult(asset_id, project_id, facts.sha256, False, linked)
 
-    def get_asset(self, asset_id: UUID) -> StoredAsset | None:
-        with self.engine.connect() as conn:
-            row = self._get_asset(conn, asset_id)
-        if row is None:
-            return None
+    @staticmethod
+    def _asset_from_row(row) -> StoredAsset:
         meta = row.image_metadata or {}
         facts = ImageFacts(
             original_filename=row.original_filename, sha256=row.sha256,
@@ -190,6 +191,130 @@ class SQLAssetRepository:
             source_mode=str(meta.get("source_mode", "")),
         )
         return StoredAsset(UUID(row.id), facts, row.created_at)
+
+    def get_asset(self, asset_id: UUID) -> StoredAsset | None:
+        with self.engine.connect() as conn:
+            row = self._get_asset(conn, asset_id)
+        return self._asset_from_row(row) if row is not None else None
+
+    def list_assets(self, query: AssetListQuery) -> CatalogPage[AssetListEntry]:
+        """Two metadata-only statements, or three with active project lookup.
+
+        No source/preview LargeBinary column appears in SELECT or COUNT.
+        The ID tie-break makes pages deterministic even at equal timestamps.
+        """
+        if not 1 <= query.limit <= 100 or query.offset < 0:
+            raise AssetError(422, "INVALID_PAGE", "limit/offset are out of range")
+        if query.q is not None and len(query.q) > 200:
+            raise AssetError(422, "INVALID_SEARCH", "Search is too long")
+        if query.mime_type is not None and query.mime_type not in {
+            "image/jpeg", "image/png", "image/tiff", "image/webp",
+        }:
+            raise AssetError(422, "INVALID_MIME_FILTER", "Unsupported MIME type")
+        if query.created_from is not None and query.created_to is not None:
+            try:
+                invalid_range = query.created_from > query.created_to
+            except TypeError as exc:
+                raise AssetError(
+                    422, "INVALID_DATE_RANGE", "Date bounds must use compatible timezones",
+                ) from exc
+            if invalid_range:
+                raise AssetError(422, "INVALID_DATE_RANGE", "Invalid date interval")
+
+        a = models.assets
+        pa = models.project_assets
+        allowed = {
+            "created_at": a.c.created_at, "original_filename": a.c.filename_search,
+            "byte_size": a.c.byte_size, "mime_type": a.c.mime_type,
+        }
+        if query.project_id is not None:
+            allowed["added_at"] = pa.c.added_at
+        desc = query.sort.startswith("-")
+        sort_key = query.sort[1:] if desc else query.sort
+        if sort_key not in allowed:
+            raise AssetError(422, "INVALID_SORT", "Unsupported asset sort field")
+        order = allowed[sort_key].desc() if desc else allowed[sort_key].asc()
+
+        relation = a.join(pa, a.c.id == pa.c.asset_id) if query.project_id else a
+        conditions = [a.c.deleted_at.is_(None)]
+        if query.project_id is not None:
+            conditions.append(pa.c.project_id == str(query.project_id))
+        if query.mime_type:
+            conditions.append(a.c.mime_type == query.mime_type)
+        if query.created_from is not None:
+            conditions.append(a.c.created_at >= query.created_from)
+        if query.created_to is not None:
+            conditions.append(a.c.created_at <= query.created_to)
+        if query.q:
+            key = normalize_search(query.q)
+            if key:
+                search = a.c.filename_search.contains(key, autoescape=True)
+                if query.project_id is not None:
+                    search = or_(
+                        search, pa.c.display_name_search.contains(key, autoescape=True),
+                    )
+                conditions.append(search)
+        extra = (
+            [pa.c.display_name, pa.c.added_at]
+            if query.project_id is not None else []
+        )
+        stmt = select(*a.c, *extra).select_from(relation).where(*conditions)
+        with self.engine.connect() as conn:
+            if query.project_id is not None:
+                self._ensure_project(conn, query.project_id)
+            total = int(conn.scalar(
+                select(func.count()).select_from(relation).where(*conditions)
+            ) or 0)
+            rows = conn.execute(
+                stmt.order_by(order, a.c.id.asc()).limit(query.limit).offset(query.offset)
+            ).all()
+        return CatalogPage(
+            items=[
+                AssetListEntry(
+                    asset=self._asset_from_row(row),
+                    project_id=query.project_id,
+                    display_name=row.display_name if query.project_id else None,
+                    added_at=row.added_at if query.project_id else None,
+                ) for row in rows
+            ],
+            total=total, limit=query.limit, offset=query.offset,
+        )
+
+    def link_existing_asset(
+        self, project_id: UUID, asset_id: UUID, *,
+        display_name: str | None = None,
+    ) -> AssetWriteResult:
+        """Add only the M:N link; never duplicate the binary or overwrite names."""
+        if display_name is not None:
+            display_name = validate_original_filename(display_name)
+        try:
+            with self.engine.begin() as conn:
+                self._ensure_project(conn, project_id)
+                row = self._get_asset(conn, asset_id)
+                if row is None:
+                    raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+                self._require_existing_payload(conn, asset_id)
+                linked = self._link(conn, project_id, asset_id, display_name)
+                if linked:
+                    self._audit(conn, "link", asset_id)
+                return AssetWriteResult(asset_id, project_id, row.sha256, False, linked)
+        except IntegrityError as exc:
+            if not self._is_dedup_conflict(exc):
+                raise
+            # Only a concurrent creation of this exact link may be idempotent.
+            with self.engine.connect() as conn:
+                self._ensure_project(conn, project_id)
+                row = self._get_asset(conn, asset_id)
+                if row is None:
+                    raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+                self._require_existing_payload(conn, asset_id)
+                exists = conn.scalar(select(models.project_assets.c.asset_id).where(
+                    models.project_assets.c.project_id == str(project_id),
+                    models.project_assets.c.asset_id == str(asset_id),
+                ))
+                if exists is None:
+                    raise exc
+                return AssetWriteResult(asset_id, project_id, row.sha256, False, False)
 
     def read_original(self, asset_id: UUID) -> bytes:
         with self.engine.connect() as conn:

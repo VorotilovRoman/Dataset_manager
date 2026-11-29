@@ -9,7 +9,7 @@ from typing import BinaryIO
 from uuid import UUID
 
 from app.core.config import Settings
-from app.domain.assets import AssetError, AssetWriteResult, StoredAsset, Thumbnail
+from app.domain.assets import AssetError, AssetListQuery, AssetWriteResult, StoredAsset, Thumbnail
 from app.imaging.inspection import prepare_image
 from app.imaging.thumbnail import make_thumbnail
 from app.storage.contracts.repositories import AssetRepository
@@ -48,6 +48,17 @@ class AssetService:
             raise AssetError(422, "INVALID_BATCH", "Invalid file sizes")
         if sum(byte_sizes) > self._settings.max_batch_bytes:
             raise AssetError(413, "BATCH_TOO_LARGE", "Batch exceeds configured size limit")
+
+    def list_assets(self, query: AssetListQuery):
+        return self._repository.list_assets(query)
+
+    def link_existing(
+        self, project_id: UUID, asset_id: UUID, *,
+        display_name: str | None = None,
+    ) -> AssetWriteResult:
+        return self._repository.link_existing_asset(
+            project_id, asset_id, display_name=display_name,
+        )
 
     def require_asset(self, asset_id: UUID) -> StoredAsset:
         entity = self._repository.get_asset(asset_id)

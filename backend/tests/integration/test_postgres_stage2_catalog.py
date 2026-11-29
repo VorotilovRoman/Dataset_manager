@@ -31,6 +31,7 @@ from app.storage.sql.catalog_repository import SQLCatalogRepository
 from app.storage.sql.models import audit_events, classes, domains, projects
 from tests.support.catalog_query_budget import assert_catalog_query_budget
 from app.storage.sql.asset_repository import SQLAssetRepository
+from app.domain.assets import AssetListQuery
 from app.imaging.inspection import prepare_image
 from app.imaging.thumbnail import make_thumbnail
 from app.storage.sql.models import assets, asset_blobs, asset_previews, project_assets
@@ -246,11 +247,11 @@ def test_postgres_upgrade_existing_0001_keeps_all_rows(pg_schema):
             "INSERT INTO classes (id,project_id,code,name,color_hex,kind,is_active) "
             "VALUES (:id,:project,'DEFECT','  ДЕФЕКТ  ','#AABBCC','object',true)"
         ), {"id": ids[2], "project": ids[1]})
-    storage.initialize()  # applies 0002, never edits the historical 0001
+    storage.initialize()  # upgrades through 0002 and additive 0003, without editing historical migrations
     with storage.engine.connect() as conn:
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0002_stage2_catalog"
+        ).scalar_one() == "0003_asset_search"
         for table, row_id, original, search in (
             (domains, ids[0], "  СВАРКА  ", "сварка"),
             (projects, ids[1], "  ПРОЕКТ  ", "проект"),
@@ -489,3 +490,36 @@ def test_postgres_stage3_atomic_asset_rollback(pg_schema, monkeypatch):
         assert conn.scalar(select(func.count()).select_from(asset_blobs)) == 0
         assert conn.scalar(select(func.count()).select_from(asset_previews)) == 0
         assert conn.scalar(select(func.count()).select_from(project_assets)) == 0
+
+
+def test_postgres_stage3_asset_metadata_listing_and_unicode_attach(pg_schema):
+    """New PostgreSQL 0003 fields: normalized search, project names and 2-query page."""
+    pg_schema.initialize()
+    catalog = SQLCatalogRepository(pg_schema.engine)
+    p1 = catalog.create_project(_project("stage3-pg-search-owner"))
+    p2 = catalog.create_project(_project("stage3-pg-search-target"))
+    repo = SQLAssetRepository(pg_schema.engine)
+    data = _stage3_png_bytes()
+    with prepare_image(BytesIO(data), "МОДУЛЬ.png") as prepared:
+        thumb = make_thumbnail(prepared)
+        first = repo.create_linked_asset(p1.id, prepared.facts, prepared.stream, thumb)
+    result = repo.link_existing_asset(
+        p2.id, first.asset_id, display_name="ПЛАТА.png",
+    )
+    assert result.link_created and not result.asset_created
+    assert repo.link_existing_asset(
+        p2.id, first.asset_id, display_name="Не заменять.png",
+    ).link_created is False
+    assert repo.list_assets(AssetListQuery(q="модуль")).total == 1
+    assert repo.list_assets(AssetListQuery(q="плата")).total == 0
+    page = repo.list_assets(AssetListQuery(project_id=p2.id, q="плата"))
+    assert page.total == 1 and len(page.items) == 1
+    assert page.items[0].display_name == "ПЛАТА.png"
+    assert repo.read_original(first.asset_id) == data
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(assets)) == 1
+        assert conn.scalar(select(func.count()).select_from(asset_blobs)) == 1
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
+        assert conn.exec_driver_sql(
+            "SELECT version_num FROM schema_migrations"
+        ).scalar_one() == "0003_asset_search"

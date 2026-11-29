@@ -1,4 +1,4 @@
-# API v1 — Domain/Project/Class Stage 2 и первый SQL Asset REST-срез Stage 3
+# API v1 — Stage 2 Domain/Project/Class, Stage 3 SQL Asset upload, batch and metadata catalogue
 
 **Base path:** `/api/v1` · JSON · Swagger UI `/docs` · `Authorization: Bearer <API_TOKEN>` на `/storage/*`.
 
@@ -60,6 +60,16 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 **Фактические файлы начального REST-среза:** `backend/app/api/v1/assets.py`, `schemas/assets.py`, `backend/app/services/assets_service.py`; интеграция через `app/main.py`, **7/7 Windows PASS** интеграционных HTTP-тестов `backend/tests/integration/test_asset_api.py` через `scripts/test_stage3_api.cmd`. Общий backend после этого коммита ожидает полный лог. Маршруты list/filter/link-known/PATCH и пакетная загрузка пока **не реализованы**. Подробный контракт и acceptance: [stage3_implementation_plan.md](stage3_implementation_plan.md).
 
 **Новый batch API (код в `stage3`, Windows acceptance ожидается):** `POST /projects/{project_id}/assets/batch`, `multipart/form-data` с повторяемым полем `files`. HTTP 200: `{project_id, total, success, failed, items:[{index,filename,status,asset?,asset_created,link_created,error?}]}`; статусы `created`, `linked`, `already_linked`, `error`. Превышение `max_batch_files` (по умолчанию 20) или `max_batch_bytes` (512 MiB) — общий HTTP 413 до записи Asset. Отдельные ошибки файлов входят в элементы, остальные файлы сохраняются. `UploadBodyLimitMiddleware` контролирует encoded body до парсинга и не доверяет `Content-Length`, используя файл-spool. Лимит дополнен `max_http_multipart_overhead_bytes` (1 MiB) для multipart boundaries/headers. **Пока тесты этого среза не подтверждены и реальный S3 Asset API отсутствует.**
+## Stage 3-E — Asset-каталог (SQL implementation; Windows tests PENDING)
+
+**GET** `/api/v1/assets` и `/api/v1/projects/{project_id}/assets` — оба используют `{items,total,limit,offset}`, где каждый элемент: `{asset, project_id, display_name, added_at}`; `asset` — прежний `AssetRead`, без бинарных данных. `GET /assets` дополнительно принимает опциональный `project_id`.
+
+**Фильтры/сортировка:** `limit` 1–100, `offset` неотрицателен, `q` Unicode casefold по оригиналу и (только внутри проекта) по `display_name`, `mime_type` из JPEG/PNG/TIFF/WebP, `created_from/created_to` ISO datetime, `sort` из `created_at` (default `-created_at`), `original_filename`, `byte_size`, `mime_type`, для проектного списка ещё `added_at`. Всегда применяется `id ASC` для равных ключей, `total` после фильтров до `limit/offset`. 422 при неверном поле sort/MIME/date, 404 при неизвестном/удалённом Project. SQL COUNT/SELECT не читают source/preview BLOB.
+
+**POST** `/api/v1/projects/{project_id}/assets/{asset_id}` с JSON `{"display_name":"optional.png"}` или `{}`: 201 для новой связи, 200 для существующей, 404 если Asset/Project неизвестен, 422 для некорректного имени; исходные bytes и SHA не меняются, другая связь остаётся неизменной. Для поддержки Unicode добавлена миграция `0003_asset_search` с backfill старой SQLite/PostgreSQL и двумя индексами. Исторические миграции не редактировались.
+
+**Статус:** код и тесты добавлены в `stage3`, но новые тесты ещё **NOT RUN** на Windows; S3 Asset API продолжает отвечать 503 до реализации S3 repository. Фильтры по `class_id`/`annotation_state` до Stage 4 отсутствуют и **не эмулируются**.
+
 ## Историческая детализация этапа 2 (до слияния с `master`)
 
 **Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed 2.4 и оба GUI (React 2.5, PySide6 2.6) приняты; финальная приёмка 2.7 не завершена.**

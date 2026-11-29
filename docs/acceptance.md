@@ -1,3 +1,17 @@
+## Stage 3-E — Asset SQL-каталог, добавочная миграция 0003 и API привязки (код добавлен, тесты PENDING)
+
+**Статус:** **NOT RUN на Windows для нового кода**. Последний подтверждённый результат относится к прежнему SHA `1039b6d`: **15 passed / 10.93 s** Asset API, общий backend **202 passed / 13 skipped / 31.48 s**, SQL Asset PostgreSQL17 ранее 2/2. Изменение схемы, глобальный поиск, страницы и attach требуют новых запусков, нельзя переносить на них старые PASS.
+
+**Реализация Stage 3-E:** добавлены `AssetListQuery`/`AssetListEntry` и новые методы `AssetRepository`. SQL-провайдер делает отдельные запросы COUNT и страницы **без BLOB**, плюс одну проверку существующего/неудалённого Project при проектном фильтре. Whitelist сортировки: `created_at`, `original_filename`, `byte_size`, `mime_type`, а `added_at` — только для Project. При равных значениях сортировка стабилизирована `assets.id ASC`. Доступны фильтры `q`, `project_id`, `mime_type`, `created_from`, `created_to`, `limit` 1–100 и `offset` >=0. Unicode casefold и экранирование SQL wildcard реализованы через нормализованные поля, не через Python-фильтрацию всей БД.
+
+**Миграция:** `0003_asset_search` добавляет `assets.filename_search` и `project_assets.display_name_search`, выполняет backfill **существующих** имен на SQLite/PostgreSQL и создаёт два индекса. Исторические `0001_initial` и `0002_stage2_catalog` НЕ меняются. Тест старой непустой SQLite `0002 → 0003` проверяет bytes, links, preview, original names и Unicode поиск. Ранее подтверждённые PG 2/2 выполнялись **до** этой миграции; новая PG-приёмка ожидается (3 targeted Stage3 теста).
+
+**HTTP:** `GET /api/v1/assets`, `GET /api/v1/projects/{project_id}/assets`, `POST /api/v1/projects/{project_id}/assets/{asset_id}` (привязка готового оригинала без копирования); вложенная выдача `{items:[{asset,project_id,display_name,added_at}],total,limit,offset}`. Указан `display_name` из связи, не переписывается исходное имя. API ограничен SQL-профилем; S3 Asset по-прежнему 503 без скрытого SQL fallback. Никаких fake-response.
+
+**Тесты/гейты:** `scripts/test_stage3_catalog.cmd` (9 API + 1 legacy-migration + 3 query budget = **13** тестов); `scripts/test_stage3_api.cmd` (старые 15 + 9 новых = **24** HTTP теста); `scripts/test_backend.cmd` (регрессия с новой схемой); `scripts/test_stage3_postgres.cmd` (теперь **3** Stage 3 PostgreSQL теста, включая Unicode search и attach). **Ожидаемые числа — не измеренные PASS.** Отдельная нагрузка 1000 реальных изображений, p95, 128MiB RSS и автономный S3 остаются до full Stage 3 acceptance. Открытые 2.8-C/D/E/F сохраняются.
+
+---
+
 ## Stage 3-B batch HTTP + ASGI body-size gate — ACCEPTED Windows (29.11.2026)
 
 **Проверенный код:** ветка `stage3` на коммите `1039b6d49a893bbb6580dea06100d93a3313e5b7`. **Подтверждённый Windows PowerShell-журнал** `Вставленный текст(20261129-210815).txt`: `scripts/test_stage3_api.cmd` — **15 passed / 10.93 s** (7 прежних Asset REST + 8 новых batch/body tests), `scripts/test_backend.cmd` — **202 passed / 13 skipped / 31.48 s**. Префлайт `[DEPENDENCIES PASS]` для AnyIO 4.16.0, httpx2 2.16.2, Pillow и python-multipart внутри `.venv`. У миграций реальной SQLite показаны `0001_initial → 0002_stage2_catalog`. **Нет ошибок/предупреждений pytest в предоставленном журнале.**
