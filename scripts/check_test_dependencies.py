@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-import os
 import re
 import sys
 import warnings
@@ -73,7 +72,7 @@ def check() -> int:
                 errors.append(f"Test imports failed: {exc}")
         for item in emitted:
             message = str(item.message)
-            if "CallSpec2" in message or "Using \`httpx\` with" in message:
+            if "CallSpec2" in message or ("Using " in message and "httpx" in message and "testclient" in message):
                 errors.append(f"Deprecated test dependency: {message}")
 
     if errors:
