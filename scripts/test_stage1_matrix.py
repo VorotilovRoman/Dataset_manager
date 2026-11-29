@@ -220,6 +220,25 @@ def verify_catalog_live(base_url: str, token: str, previous: dict | None = None)
     return previous
 
 
+def require_docker_engine() -> None:
+    """Compose version only tests the CLI; this checks the running Linux daemon."""
+    result = run(['docker', 'info', '--format', '{{.OSType}}'], check=False)
+    if result.returncode != 0:
+        raise RuntimeError(
+            'Docker Engine is unavailable. Start Docker Desktop, wait until the '
+            'engine is running, switch to Linux containers, and check: '
+            'docker info --format "{{.OSType}}". '
+            'On Windows also check docker context ls and wsl --status. '
+            'No isolated Compose resources have been created by this matrix.'
+        )
+    if result.stdout.strip().lower() != 'linux':
+        raise RuntimeError(
+            f'Docker Engine is in {result.stdout.strip() or "unknown"} container mode; '
+            'the acceptance matrix requires Linux containers. '
+            'In Docker Desktop switch to Linux containers.'
+        )
+
+
 def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int,
                      seed: bool = False) -> None:
     _, expected_mode, provider, _ = PROFILES[profile]
@@ -251,11 +270,15 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
         base = compose_base(project, env_file, profile)
         s3_fixture = None
         s3_catalog_fixture = None
+        started_compose_up = False
         try:
             print(f'[{profile}] isolated project {project} (no existing data/containers touched)', flush=True)
+            print(f'[{profile}] validate isolated Compose configuration...', flush=True)
             config_result = run(base + ['config', '--quiet'], env=env)
             if config_result.returncode != 0:
                 raise RuntimeError('Compose config invalid')
+            print(f'[{profile}] start isolated Compose services...', flush=True)
+            started_compose_up = True  # An interrupted "up" may create partial resources.
             started = run(base + ['up', '-d', '--build'], env=env)
             if started.returncode:
                 raise RuntimeError(started.stdout)
@@ -323,14 +346,33 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                     client.close()
                 except Exception:
                     pass
-            # This project name is generated for this invocation, and -v only removes ITS volumes.
-            result = run(base + ['down', '--volumes', '--remove-orphans'], env=env, check=False)
-            if result.returncode != 0:
-                print(f'[{profile}] WARNING: project cleanup failed; remove manually: {project}', file=sys.stderr)
-                if seed:
-                    raise RuntimeError(f'Stage 2.4 cleanup failed for disposable project {project}')
+            # Compose config validation cannot create a container or volume.
+            # Only attempt cleanup if Compose "up" was actually attempted.
+            if not started_compose_up:
+                print(f'[{profile}] Compose up was not attempted; no test containers/volumes '
+                      'created by this profile.', flush=True)
             else:
-                print(f'[{profile}] temporary containers + volumes removed; developer containers untouched', flush=True)
+                # This project name is unique to this run. Never clean all Docker resources.
+                original_error = sys.exc_info()[0] is not None
+                result = run(base + ['down', '--volumes', '--remove-orphans'], env=env, check=False)
+                if result.returncode != 0:
+                    print(f'[{profile}] WARNING: Docker cleanup could not be confirmed for '
+                          f'disposable project {project}. Once Docker Desktop is running, '
+                          'inspect its containers/volumes by compose project label and '
+                          'remove only this isolated project. Do not run docker volume prune.',
+                          file=sys.stderr, flush=True)
+                    if original_error:
+                        # Do not replace the original failure (e.g. Docker daemon unavailable)
+                        # with an unhelpful secondary cleanup exception.
+                        print(f'[{profile}] preserving original test/startup failure.',
+                              file=sys.stderr, flush=True)
+                    else:
+                        raise RuntimeError(
+                            f'Isolated Compose cleanup failed for disposable project {project}'
+                        )
+                else:
+                    print(f'[{profile}] temporary containers + volumes removed; '
+                          'developer containers untouched', flush=True)
 
 
 def main() -> int:
@@ -347,6 +389,8 @@ def main() -> int:
         if not shutil.which('docker'):
             raise RuntimeError('Docker CLI not found. Start Docker Desktop (or Docker Engine).')
         run(['docker', 'compose', 'version'])
+        require_docker_engine()
+        print('[preflight] Docker Linux Engine: READY', flush=True)
         if not args.skip_browser:
             if not (ROOT / 'frontend/node_modules/@playwright/test').is_dir():
                 raise RuntimeError('Install frontend: cd frontend; npm install; npx playwright install chromium')
