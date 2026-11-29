@@ -49,8 +49,8 @@ class FrontendRunConfigTests(unittest.TestCase):
             self.assertTrue(any("Frontend.run.xml: missing" in problem
                                 for problem in check_portability.audit(root)))
             changes = repair_run_configs.repair(root)
-            self.assertTrue(any("Restored portable .run/Frontend.run.xml" in change
-                                for change in changes))
+            expected_message = f"Restored portable {Path('.run') / 'Frontend.run.xml'}"
+            self.assertIn(expected_message, changes)
             path = root / ".run" / "Frontend.run.xml"
             self.assertTrue(path.is_file())
             self.assertEqual(check_portability.audit(root), [])
