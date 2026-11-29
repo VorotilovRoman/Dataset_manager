@@ -1,3 +1,19 @@
+## Stage 3: новый SQL-backed Asset REST — Windows acceptance ожидается
+
+После принятого SQL-среза Stage 3-C (SQLite 8/8 и реальная PostgreSQL 17 2/2, отдельный `test_stage3_postgres.cmd` создал и удалил контейнер) реализованы HTTP-маршруты для **одного файла** на выбранном SQL-профиле. **Их новых тестов ещё нет в пользовательских Windows-логах**. Они не создают или не удаляют рабочую базу: используется временный файл SQLite, а S3 fail-closed проверяется на in-memory S3 подмене.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_api.cmd
+.\scripts\test_backend.cmd
+```
+
+Ожидается **7 passed** для `test_asset_api.py` и увеличенный общий backend pytest. Проверяются one-file multipart, JSON-метаданные, оригинальные байты и SHA, WebP превью, дедупликация в двух проектах, unlink, 16-bit TIFF, ошибочные файлы, токен, ответы 404/413/415/422 и OpenAPI. Режим S3 Asset API должен отвечать **503**, не переводить данные в SQLite. Если ошибки — предоставить весь pytest trace, не объявлять PASS. Для повторной PG SQL приёмки: `scripts/test_stage3_postgres.cmd` (уже PASS 2/2 в текущем журнале).
+
+Не путать с полной Stage 3 матрицей: batch upload, запросы каталога, S3 blob/recovery, оба GUI, граничный лимит HTTP body и NFR-04 ещё открыты.
+
+---
 ## Stage 3-C — SQLite ACCEPTED, dedicated PostgreSQL pending (`stage3`, 29.11.2026)
 
 По предоставленному журналу `Вставленный текст(20261129-200525).txt`: `scripts/test_stage3_sql.cmd` **8/8 PASS (4.15 s)** с настоящими миграциями SQLite `0001 → 0002`; `scripts/test_backend.cmd` **182 passed / 13 skipped (22.34 s)**. Прямые 2 PG-теста не стартовали: контейнер не был запущен, соединение к `127.0.0.1:55432` истекло по таймауту (263.10 s); `docker stop` подтвердил отсутствие контейнера.

@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в ветке `stage3`. Изолированные Windows-тесты ImageInspector прошли; для 3-C подтверждены миграции и SQLite **8 passed / 4.15 s**, общий backend **182 passed / 13 skipped / 22.34 s**. Прямой PostgreSQL acceptance не состоялся из-за отсутствующего контейнера — `2 errors at setup`. Новый одноразовый PG runner добавлен, его Windows-проверка ожидается. REST, автономный S3 и оба GUI пока не реализованы.
+**Статус документа:** **IN PROGRESS** в ветке `stage3`. **Первый SQL-срез 3-C ACCEPTED Windows**: SQLite 8/8, backend 182 passed / 13 skipped, реальная PostgreSQL 17 2/2, временный контейнер удалён. **Следующий функциональный срез — AssetService и защищённый SQL Asset REST**, код и 7 новых API-тестов добавлены, Windows HTTP PASS ожидается. Полные 3-A/3-B, автономный S3, batch, gallery React/PySide6 и full Stage 3 acceptance остаются в работе.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -14,7 +14,7 @@
 
 **Windows-проверка 29.11.2026 — подтверждена для ImageInspector:** пользовательский журнал `Вставленный текст(20261129-192813).txt` подтверждает Pillow **12.3.0** внутри `.venv`, `No broken requirements found.` (дважды), `[DEPENDENCIES PASS]` с Pillow и python-multipart, `test_stage3_unit.cmd` **31 passed / 2.40 s** и `test_backend.cmd` **174 passed, 11 skipped / 17.48 s**. Прежний `ModuleNotFoundError: PIL` устранён. Это **локальная Windows-приёмка ImageInspector и окружения**, не завершение полного 3-A/3-B: ещё нужны batch/upload REST, ошибки HTTP и тесты SQL/S3. Полная SQLite/PostgreSQL/S3/Qt/React матрица Stage 3 ещё не выполнялась.
 
-**Следующее действие:** получить реальные 2/2 PostgreSQL acceptance в **новом одноразовом** контейнере через `scripts/test_stage3_postgres.cmd`, после чего разрабатывать сервис загрузки/REST и автономный S3; мигрированный SQLite уже подтвердил основной SQL Asset/Blob/Preview/ProjectAsset. Отсутствие PG-контейнера не считается ошибкой бизнес-логики.
+**Следующее действие:** принять новый HTTP-срез по `scripts/test_stage3_api.cmd` и полной регрессии backend. После этого расширить контракт upload batch/links/list и реализовать автономный S3 с тем же сервисом и контрактом. SQL 3-C тесты уже прошли на SQLite и PostgreSQL; следующий код не меняет миграции `0001/0002`.
 
 ---
 
@@ -34,13 +34,13 @@ git pull --ff-only origin stage3
 
 **Фактически получено 29.11.2026:** `No broken requirements found.`, `DEPENDENCIES PASS`, `31 passed` unit и `174 passed, 11 skipped` backend — по предоставленному журналу. Этот подпункт проверки окружения **закрыт по Windows**. Новый SQL 3-C и его миграционная/PG проверка добавлены позже и ещё **не проходили на пользовательской машине**. `master` не изменяется.
 
-### Stage 3-C — SQL-реализация (SQLite ACCEPTED Windows; PostgreSQL integration PENDING)
+### Stage 3-C — первый SQL-срез ACCEPTED Windows (SQLite + PostgreSQL 17)
 
 **Файлы:** `backend/app/storage/sql/asset_repository.py`, расширение `domain/assets.py`, provider-neutral `storage/contracts/repositories.py`; SQLite-migrated тесты `backend/tests/contract/test_sql_asset_repository.py`, специализированные PostgreSQL 17 тесты в существующем защищённом `test_postgres_stage2_catalog.py`. `scripts/test_stage3_sql.cmd` запускает SQLite с `PYTHONNOUSERSITE=1`.
 
 **Реализовано:** при создании одной записи проверяется активный Project, подтверждается SHA-256 исходных bytes, выполняется SQL-транзакция вставки глобального Asset, оригинального `LargeBinary`, WebP Preview, M:N связи и аудита. Повторное содержимое не создаёт новый Asset/Blob; повторная связь идемпотентна; другая Project-связь создаётся независимо. Отвязка удаляет **только связь**, оригинал доступен второму проекту. Чтение оригинала сверяет checksum/size; повреждённые/отсутствующие данные дают безопасную ошибку; preview хранится отдельно. Обрабатывается конкурентный конфликт уникальности SHA/ProjectAsset в транзакции. Старые Alembic `0001/0002` не меняются, файловый/S3 fallback отсутствует.
 
-**Фактические Windows-тесты 29.11.2026:** `test_stage3_sql.cmd`: **8 passed / 4.15 s**, реально Alembic `0001 → 0002`; `test_backend.cmd`: **182 passed / 13 skipped / 22.34 s**. Прямой `pytest -k postgres_stage3` завершился **2 errors at setup, 9 deselected / 263.10 s**, при соединении с `127.0.0.1:55432` — контейнера нет (`docker stop` → `No such container`). PG-код **не выполнялся**. Добавлен автоматический изолированный запуск с динамическим локальным портом и очисткой контейнера, а PG fixture теперь проверяет TCP доступность до SQLAlchemy и ограничивает connect timeout. Приёмка PG ещё открыта; 128 МиБ/RSS и конкуренция остаются будущими gate.
+**Фактические Windows-тесты 29.11.2026:** SQLite `test_stage3_sql.cmd` **8 passed / 4.15 s** с реальной Alembic `0001→0002`; полный backend до API **182 passed / 13 skipped / 22.34 s**; отдельный PostgreSQL runner `test_stage3_postgres.cmd` **2 passed, 9 deselected / 3.15 s** на настоящей временной PostgreSQL 17. Контейнер динамически создан, readiness PASS, удалён собственным скриптом; маркер `STAGE 3-C POSTGRESQL ASSET ACCEPTANCE PASSED`. **Первый SQL-контракт 3-C принят**. Ранее неудачная ручная попытка PG из-за остановленного контейнера остаётся только историей. **Ограничения:** большой BLOB/RSS и конкурентные race-load tests ещё открыты; это не вся полнота Stage 3-C по NFR.
 
 **Windows-команды после обновления ветки:**
 
@@ -51,8 +51,17 @@ git pull --ff-only origin stage3
 .\scripts\test_backend.cmd
 ```
 
-**Новая команда PostgreSQL:** `scripts/test_stage3_postgres.cmd` автоматически создаёт отдельный одноразовый `postgres:17-alpine` с временным паролем, случайным локальным портом, проверкой `pg_isready`, выполняет 2 real PG acceptance и уничтожает только созданный контейнер даже при ошибке. `--all-postgres` запускает все PG-тесты того же файла. Больше не задавать вручную URL и не обращаться к остановленному `idm-pg-acceptance-local`. Ожидается **2 passed, 9 deselected** и `STAGE 3-C POSTGRESQL ASSET ACCEPTANCE PASSED` — **ещё не подтверждено на Windows**. PG 3-C остаётся IN PROGRESS.
+**Команда PostgreSQL:** `scripts/test_stage3_postgres.cmd` — **PASS по Windows: 2 passed, 9 deselected / 3.15 s**, с однократным тестовым PG-контейнером и автоматической очисткой. Полный файл тестов можно повторить через `--all-postgres`, но он не требуется для принятия этого первого SQL-среза. PostgreSQL 17 работает без SQL/S3 гибридного режима.
 
+### Stage 3-B/C — первый защищённый REST-срез (код подготовлен; Windows API PASS ожидается)
+
+**Новая реализация:** `backend/app/services/assets_service.py` — приложение без SQL/HTTP-зависимостей, создаёт PreparedImage и WebP Preview, делегирует запись единому `AssetRepository`; `backend/app/api/v1/assets.py` — авторизованные REST-маршруты; `api/v1/schemas/assets.py` — строгие ответные Pydantic DTO. В `app/main.py` для SQL создаётся `SQLAssetRepository`, для S3 бинарный порт пока отсутствует и маршруты отвечают **503**. Сохранение атомарное в уже принятом SQL-адаптере; если транзакция не завершена — 201 не выдаётся.
+
+**Реализованная на этом шаге часть:** одиночный multipart `POST /projects/{project_id}/assets` с заголовком SHA, ответом Asset/created flags и 201 при новой связи или 200 при повторной; `GET /assets/{id}` карточка; `GET /assets/{id}/file` с исходным MIME/bytes/SHA; `GET /assets/{id}/thumbnail` с WebP; `DELETE /projects/{id}/assets/{asset_id}` только удаляет связь. Во всех маршрутах действует Bearer auth и согласованные JSON-ошибки с request_id. Исключается имитация поддержки S3 без AssetRepository.
+
+**Контрактные проверки:** `backend/tests/integration/test_asset_api.py` — **7 новых тестов** на реальной мигрированной SQLite (upload, повтор SHA, 2 проекта, unlink, byte-exact PNG/16bit TIFF, ошибки форматов, max-byte, invalid project, 401/404, OpenAPI, S3 fail-closed). Запуск: `scripts/test_stage3_api.cmd`, затем `scripts/test_backend.cmd`. **Новые тесты НЕ запускались на Windows после этой реализации**, ожидать результат прежде чем ставить PASS. Новые HTTP-тесты не подтверждают PostgreSQL HTTP и S3 upload.
+
+**Открыто до полного 3-B/3-C/3-D:** безопасный суммарный request-body лимит ДО multipart-декодирования, multi-file batch и частичные ошибки, расширенное API link/list/PATCH, защита от больших изображений и RAM-benchmark, полная S3-персистентность, REST parity трёх профилей и GUI. Эту реализацию нельзя объявлять `STAGE 3 FULL MATRIX PASSED`.
 ## 1. Цель, границы, требования и конечный результат
 
 **Цель:** пользователь в React и независимо в PySide6 создаёт/выбирает Project, загружает JPEG/PNG/TIFF/WebP (в том числе 16-битный TIFF), получает карточку/миниатюру, ищет изображения, привязывает один Asset к нескольким проектам, скачивает **байтово неизменный** оригинал и безопасно удаляет только связь. Всё работает по **единому REST v1** на SQLite, PostgreSQL 17 и автономном S3/SILO; данные сохраняются после перезапуска.

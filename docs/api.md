@@ -1,4 +1,4 @@
-# API v1 — фактические маршруты Stage 2 и запланированные Asset API Stage 3
+# API v1 — Domain/Project/Class Stage 2 и первый SQL Asset REST-срез Stage 3
 
 **Base path:** `/api/v1` · JSON · Swagger UI `/docs` · `Authorization: Bearer <API_TOKEN>` на `/storage/*`.
 
@@ -51,11 +51,13 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 Клиентам React/PySide6 запрещено обращаться к БД напрямую; сеть должна обрабатывать таймауты/статусы/JSON. Пример `notify-gateway` из лекции иллюстрирует разделение на модули, но не является архитектурой, которую нужно копировать в FastAPI.
 
-## Stage 3 — запланированный API для изображений (НЕ реализован)
+## Stage 3 — первый SQL Asset REST-срез реализован в ветке `stage3` (API-тесты ожидаются)
 
-Ресурсы FR-003/010–016: `POST /projects/{id}/assets` multipart (одиночная/пакетная загрузка), `POST/DELETE /projects/{id}/assets/{asset_id}` связь M:N без копии, `GET /projects/{id}/assets` проектный список, `GET /assets` глобальная галерея, `GET/PATCH /assets/{id}` карточка и изменяемые пользовательские метаданные, `GET /assets/{id}/file` подлинный оригинал и `GET /assets/{id}/thumbnail` превью. Бинарный upload/download не должен проходить через JSON response. Статусы, дедуп SHA-256, Idempotency/retry и ошибки фиксируются до разработки интерфейсов; DTO и OpenAPI должны отражать реальное поведение обоих backend.
+**Реализовано в коде, но ещё без Windows API PASS:** `POST /projects/{project_id}/assets` — один JPEG/PNG/TIFF/WebP файл `multipart/form-data` с полем `file`, опционально `display_name`; `201` если создана новая связь, `200` при повторе, `Location`/`X-Content-SHA256`. `GET /assets/{asset_id}` — технические метаданные; `GET /assets/{asset_id}/file` — подлинные bytes и исходный MIME; `GET /assets/{asset_id}/thumbnail` — отдельный WebP; `DELETE /projects/{project_id}/assets/{asset_id}` — 204, не удаляет оригинал. Для каждого запроса требуется Bearer. **SQL SQLite/PostgreSQL only; S3 AssetRepository пока отсутствует → 503**, а не скрытое SQL-хранилище. На данном срезе файл ограничивается сервисом после разбора multipart; request-level body лимит, batch и нагрузочная приёмка впереди.
 
-**Текущие реализационные файлы маршрутов ещё отсутствуют.** Подробные варианты контрактов и acceptance tests: [stage3_implementation_plan.md](stage3_implementation_plan.md). Не считать наличие SQL-таблиц `assets` или отключённой кнопки «Галерея» доказательством работающего API. Действующие маршруты Domain/Project/Class сохраняются без изменений.
+**Полный будущий контракт FR-003/010–016:**
+
+**Фактические файлы начального REST-среза:** `backend/app/api/v1/assets.py`, `schemas/assets.py`, `backend/app/services/assets_service.py`; интеграция через `app/main.py`, 7 новых HTTP-тестов `backend/tests/integration/test_asset_api.py`, запускаются `scripts/test_stage3_api.cmd` — **тесты ещё не подтверждены на Windows**. Дополнительные маршруты list/filter/link-known/PATCH и пакетная загрузка пока **не реализованы**. Подробный будущий контракт и acceptance: [stage3_implementation_plan.md](stage3_implementation_plan.md).
 
 ## Историческая детализация этапа 2 (до слияния с `master`)
 

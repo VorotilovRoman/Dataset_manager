@@ -1,0 +1,200 @@
+"""HTTP integration of Stage 3 Asset single-file SQL slice on migrated SQLite.
+
+This does NOT claim S3 asset functionality or multi-file batch support.
+"""
+from __future__ import annotations
+
+import hashlib
+from io import BytesIO
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.core.config import Settings
+from app.main import create_app
+
+TOKEN = "test-token-change-me-123"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+API = "/api/v1"
+
+
+def make_client(tmp_path, **overrides):
+    settings = Settings(
+        _env_file=None, storage_mode="sql",
+        database_url=f"sqlite:///{tmp_path / 'assets_http.sqlite3'}",
+        api_token=TOKEN, **overrides,
+    )
+    return TestClient(create_app(settings))
+
+
+def make_image(fmt="PNG", *, mode="RGB"):
+    with Image.new(mode, (12, 9), (30, 80, 110) if mode == "RGB" else 2048) as img, BytesIO() as target:
+        img.save(target, format=fmt)
+        return target.getvalue()
+
+
+def new_project(client, slug):
+    response = client.post(
+        f"{API}/projects", headers=AUTH,
+        json={"name": "Asset project", "slug": slug},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def upload(client, project_id, image: bytes, *, filename="test.png", mime="image/png",
+           display_name=None):
+    data = None if display_name is None else {"display_name": display_name}
+    return client.post(
+        f"{API}/projects/{project_id}/assets",
+        headers=AUTH,
+        files={"file": (filename, image, mime)},
+        data=data,
+    )
+
+
+def assert_error(response, status, code):
+    assert response.status_code == status, response.text
+    body = response.json()
+    assert body["error"]["code"] == code
+    assert isinstance(body["error"]["details"], dict)
+    assert body["request_id"] == response.headers["X-Request-ID"]
+
+
+def test_upload_original_preview_metadata_and_reuse_across_projects(tmp_path):
+    with make_client(tmp_path) as client:
+        p1, p2 = new_project(client, "assets-p1"), new_project(client, "assets-p2")
+        original = make_image()
+        checksum = hashlib.sha256(original).hexdigest()
+        first = upload(client, p1, original)
+        assert first.status_code == 201, first.text
+        info = first.json()
+        assert info["asset_created"] and info["link_created"]
+        assert info["asset"]["sha256"] == checksum
+        assert info["asset"]["mime_type"] == "image/png"
+        assert info["asset"]["byte_size"] == len(original)
+        assert info["asset"]["width"] == 12
+        assert info["asset"]["height"] == 9
+        assert info["asset"]["bit_depth"] == 8
+        asset_id = info["asset"]["id"]
+        assert first.headers["Location"] == f"{API}/assets/{asset_id}"
+        assert first.headers["X-Content-SHA256"] == checksum
+
+        metadata = client.get(f"{API}/assets/{asset_id}", headers=AUTH)
+        assert metadata.status_code == 200
+        assert metadata.json() == info["asset"]
+        raw = client.get(f"{API}/assets/{asset_id}/file", headers=AUTH)
+        assert raw.status_code == 200
+        assert raw.content == original
+        assert raw.headers["Content-Type"] == "image/png"
+        assert raw.headers["X-Content-SHA256"] == checksum
+        assert "attachment" in raw.headers["Content-Disposition"]
+        assert len(raw.content) == int(raw.headers["Content-Length"])
+        preview = client.get(f"{API}/assets/{asset_id}/thumbnail", headers=AUTH)
+        assert preview.status_code == 200
+        assert preview.headers["Content-Type"] == "image/webp"
+        with Image.open(BytesIO(preview.content)) as image:
+            assert image.format == "WEBP"
+
+        repeated = upload(client, p1, original)
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json()["asset_created"] is False
+        assert repeated.json()["link_created"] is False
+        other = upload(client, p2, original, display_name="second-project.png")
+        assert other.status_code == 201, other.text
+        assert other.json()["asset"]["id"] == asset_id
+        assert other.json()["asset_created"] is False
+        assert other.json()["link_created"] is True
+
+        assert client.delete(f"{API}/projects/{p1}/assets/{asset_id}", headers=AUTH).status_code == 204
+        assert client.get(f"{API}/assets/{asset_id}/file", headers=AUTH).content == original
+        assert_error(client.delete(f"{API}/projects/{p1}/assets/{asset_id}", headers=AUTH),
+                     404, "ASSET_LINK_NOT_FOUND")
+
+
+def test_invalid_content_extension_and_decode_fail_safely(tmp_path):
+    with make_client(tmp_path) as client:
+        project = new_project(client, "invalid-images")
+        image = make_image()
+        assert_error(upload(client, project, image, filename="false.jpg"),
+                     415, "FILE_EXTENSION_MISMATCH")
+        assert_error(upload(client, project, image, mime="image/jpeg"),
+                     415, "MIME_MISMATCH")
+        assert_error(upload(client, project, b"not-an-image"),
+                     422, "INVALID_IMAGE")
+        assert_error(upload(client, project, b""),
+                     422, "EMPTY_IMAGE")
+        assert_error(upload(client, project, image, filename="../traversal.png"),
+                     422, "INVALID_FILENAME")
+
+
+def test_upload_max_bytes_and_nonexistent_project(tmp_path):
+    data = make_image()
+    with make_client(tmp_path, max_upload_bytes=len(data) - 1) as client:
+        p = new_project(client, "small-limit")
+        assert_error(upload(client, p, data), 413, "IMAGE_TOO_LARGE")
+    with make_client(tmp_path) as client:
+        assert_error(upload(client, str(uuid4()), data), 404, "PROJECT_NOT_FOUND")
+
+
+def test_16_bit_tiff_is_downloaded_identically(tmp_path):
+    data = make_image("TIFF", mode="I;16")
+    with make_client(tmp_path) as client:
+        p = new_project(client, "tiff-original")
+        response = upload(client, p, data, filename="точный.tif", mime="image/tiff")
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["asset"]["bit_depth"] == 16
+        assert body["asset"]["frame_count"] == 1
+        raw = client.get(f"{API}/assets/{body['asset']['id']}/file", headers=AUTH)
+        assert raw.content == data
+        assert hashlib.sha256(raw.content).hexdigest() == body["asset"]["sha256"]
+        assert "filename*=UTF-8''" in raw.headers["Content-Disposition"]
+
+
+def test_protected_endpoints_and_missing_assets(tmp_path):
+    with make_client(tmp_path) as client:
+        p = new_project(client, "protected-assets")
+        image = make_image()
+        assert_error(client.post(
+            f"{API}/projects/{p}/assets",
+            files={"file": ("x.png", image, "image/png")},
+        ), 401, "HTTP_401")
+        asset_id = str(uuid4())
+        assert_error(client.get(f"{API}/assets/{asset_id}", headers=AUTH),
+                     404, "ASSET_NOT_FOUND")
+        assert_error(client.get(f"{API}/assets/{asset_id}/file", headers=AUTH),
+                     404, "ASSET_NOT_FOUND")
+        assert_error(client.get(f"{API}/assets/{asset_id}/thumbnail", headers=AUTH),
+                     404, "ASSET_NOT_FOUND")
+        assert_error(client.delete(f"{API}/projects/{p}/assets/{asset_id}", headers=AUTH),
+                     404, "ASSET_LINK_NOT_FOUND")
+        assert_error(client.get(f"{API}/assets/{asset_id}"), 401, "HTTP_401")
+
+
+def test_openapi_has_real_multipart_and_download_paths(tmp_path):
+    with make_client(tmp_path) as client:
+        paths = client.get("/openapi.json").json()["paths"]
+        upload_spec = paths["/api/v1/projects/{project_id}/assets"]["post"]
+        assert "multipart/form-data" in upload_spec["requestBody"]["content"]
+        assert "/api/v1/assets/{asset_id}/file" in paths
+        assert "/api/v1/assets/{asset_id}/thumbnail" in paths
+        assert "/api/v1/projects/{project_id}/assets/{asset_id}" in paths
+
+
+def test_s3_provider_fails_closed_without_binary_repository(monkeypatch):
+    from app import main as main_module
+    from app.storage.s3.backend import S3Backend
+    from tests.contract.test_s3_storage import MemoryS3Client, s3_settings
+
+    settings = s3_settings()
+    monkeypatch.setattr(
+        main_module, "make_storage_backend",
+        lambda _settings: S3Backend(settings, client=MemoryS3Client()),
+    )
+    with TestClient(create_app(settings)) as client:
+        project = new_project(client, "s3-no-binary")
+        response = upload(client, project, make_image())
+        assert_error(response, 503, "HTTP_503")
+        assert_error(client.get(f"{API}/assets/{uuid4()}", headers=AUTH), 503, "HTTP_503")

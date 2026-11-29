@@ -1,3 +1,14 @@
+## Stage 3-C SQL ACCEPTED (Windows, SQLite + PostgreSQL 17); Asset REST first slice awaiting tests — 29.11.2026
+
+**Подтверждено новым пользователем PowerShell-логом из ветки `stage3` (`6093dda` до следующих изменений API):** `scripts/test_stage3_postgres.cmd` выполнил dependency preflight PASS; создал **собственный** временный PostgreSQL 17 без named volume, привязанный только к localhost на динамическом порту, дождался готовности и применил Alembic `0001_initial → 0002_stage2_catalog`. Оба целевых теста прошли: **2 passed, 9 deselected / 3.15 s**. Контейнер остановлен собственным runner, напечатан `STAGE 3-C POSTGRESQL ASSET ACCEPTANCE PASSED`. Предыдущий `ConnectionTimeout` был только ошибкой запуска вручную без контейнера и не воспроизводится в этом прогоне.
+
+**Совокупные доказательства первого SQL-среза 3-C:** предыдущий Windows SQLite **8 passed / 4.15 s** на настоящих миграциях, общий backend **182 passed / 13 skipped / 22.34 s**, плюс реальный PostgreSQL 17 **2 passed / 9 deselected / 3.15 s** с безопасной очисткой. **SQL Asset/Blob/Preview/ProjectAsset — ACCEPTED на уровне существующих контрактов.** Нагрузочные 128 МиБ, конкурентные нагрузки и полная API/S3-матрица не проводились; весь Stage 3 не принимается.
+
+**Новый разрабатываемый HTTP-срез после этого журнала:** `AssetService` + `/api/v1/projects/{id}/assets` (один файл), `/api/v1/assets/{id}`, `/api/v1/assets/{id}/file`, `/api/v1/assets/{id}/thumbnail` и `DELETE /api/v1/projects/{id}/assets/{asset_id}`; только для SQL SQLite/PostgreSQL. S3 без AssetRepository **явно 503**, не переключается на SQL. Добавлены **7** SQLite/API/security/OpenAPI тестов, `scripts/test_stage3_api.cmd`. **Новые тесты и полная backend-регрессия после API-коммита ещё НЕ запускались на Windows.** Проектная пакетная загрузка, attach known asset, list/search, user metadata PATCH, S3 Asset API и GUI остаются открытыми.
+
+**Новый gate:** `scripts/test_stage3_api.cmd` → ожидается 7 passed; `scripts/test_backend.cmd` → без новых ошибок; опционально `scripts/test_stage3_postgres.cmd --all-postgres` для всей PG матрицы. Только фактические новые логи позволяют отметить HTTP-срез PASS. Не утверждать производственную безопасность upload из наличия `max_upload_bytes`: фреймворк обрабатывает multipart до сервисной проверки; отдельный лимит на request body, пакетные ограничения и нагрузочные тесты обязательны.
+
+---
 ## Stage 3-C: SQLite PASS; PostgreSQL SETUP ERROR (29.11.2026) — новый PG runner ожидает проверки
 
 **Фактический пользовательский журнал** `Вставленный текст(20261129-200525).txt`: Windows PowerShell 5.1, ветка `stage3`; `scripts/test_stage3_sql.cmd` — **8 passed / 4.15 s**, миграции SQLite Alembic `0001_initial` и `0002_stage2_catalog`; `scripts/test_backend.cmd` — **182 passed / 13 skipped / 22.34 s** и `[DEPENDENCIES PASS]`. **SQLite часть 3-C ACCEPTED по Windows**.
