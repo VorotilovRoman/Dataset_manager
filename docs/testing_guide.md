@@ -1,3 +1,19 @@
+## Stage 3-D — настоящий временный S3/SILO (MinIO-compatible), новый gate NOT RUN
+
+**Подтверждено на Windows до нового runner:** `scripts/test_stage3_s3.cmd` — 17 passed / 5.33 s; `scripts/test_stage3_api.cmd` — 27 passed / 16.75 s; `scripts/test_backend.cmd` — 232 passed / 14 skipped / 37.63 s. Эти тесты использовали `MemoryS3Client`, реальный SILO/MinIO ещё не проверялся.
+
+Для проверки **на настоящем pgsty/SILO** нужен запущенный Docker Desktop. Скрипт создаёт и удаляет **только новый** случайный контейнер без тома и использует динамический localhost-порт. Ни одна рабочая БД, Compose, bucket или контейнер не затрагиваются.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_minio.cmd
+.\scripts\test_backend.cmd
+```
+
+**Ожидаемые (ещё не полученные!) результаты:** safety unit runner **4 passed**, настоящие S3 boto3+FastAPI acceptance **3 passed**, полный backend ориентировочно **236 passed / 17 skipped** (3 live tests помечены skip для обычного прогона). Если Docker Desktop недоступен, команда вернёт ошибку, а не ложный PASS. Тесты принудительно запрещают endpoint вне loopback и требуют случайный `idm-stage3-minio-...` bucket. Паритет с PostgreSQL HTTP и full 3-profile acceptance, 1000 изображений/128MiB/RSS и реальные фазы сетевых отказов остаются отдельными задачами.
+
+---
 ## Stage 3-D — автономные S3 Asset-контракты и HTTP (НОВЫЙ код; Windows NOT RUN)
 
 Сначала синхронизировать `stage3`; Docker и рабочая база не требуются: тесты ниже используют `MemoryS3Client` и явно запрещают открывать SQL. **Это не полноценная приёмка реального S3/SILO**; её выполняем отдельным gate после исправления возможных ошибок этого набора.

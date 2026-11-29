@@ -76,6 +76,10 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 **Ограничения:** single-writer процесс на bucket/prefix, remote S3 multi-object операции **не ACID**; durable journal, post-write verification, 503 на неоднозначный результат, replay после рестарта. Возможны orphaned staging blobs, GC отложен. Существующая схема S3 v1 не меняется. **Новые тесты и real MinIO endpoint ещё не запускались на Windows.** Старые формулировки «S3 Asset API 503» ниже — исторический статус до этого S3-кода.
 
+## Stage 3-D — границы приёмки S3 Asset
+
+**Подтверждено Windows на `db4ee30`:** in-memory S3 Asset contract+HTTP 17/17 и Asset API 27/27, backend 232 passed / 14 skipped; S3 original+preview+UUID metadata, SHA dedup, journal recovery и 503 fail-closed работали в `MemoryS3Client`. Реальный S3/SILO/MinIO пока **NOT RUN**. В `scripts/test_stage3_minio.cmd` добавлен отдельный безопасный приёмочный сценарий с временным контейнером, случайным loopback портом и реальным boto3; требуется фактический Windows лог. S3 ACID multi-object не обещается, single writer остаётся ограничением.
+
 ## Историческая детализация этапа 2 (до слияния с `master`)
 
 **Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed 2.4 и оба GUI (React 2.5, PySide6 2.6) приняты; финальная приёмка 2.7 не завершена.**

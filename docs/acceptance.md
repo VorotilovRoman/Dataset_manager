@@ -1,3 +1,13 @@
+## Stage 3-D — S3 AssetRepository: Windows mock/HTTP ACCEPTED; реальный SILO/MinIO пока НЕ ПРОВЕРЕН (30.11.2026)
+
+**Принятый пользовательский результат на коммите `db4ee30c2ce10c26479a8d19452ace6159e171e9`** из `Вставленный текст(20261129-222745).txt`: `scripts/test_stage3_s3.cmd` — **17 passed / 5.33 s**, `scripts/test_stage3_api.cmd` — **27 passed / 16.75 s**, `scripts/test_backend.cmd` — **232 passed / 14 skipped / 37.63 s**. Префлайт `DEPENDENCIES PASS`, все тесты завершились без FAIL/ERROR. **Восьмиточечный injected fault/recovery**, immutable SHA original+preview, 16-bit TIFF, отсутствие SQL fallback, idempotent links, batch, fail-closed 503/restart, CORS/auth/body-size — подтверждены в MemoryS3Client и ASGI TestClient. **Это подтверждает кодовый S3-контракт, но НЕ физическую работу pgsty/SILO или MinIO.**
+
+**Новый проверочный блок (код подготовлен, НЕ запускался на Windows):** `scripts/test_stage3_minio.cmd` запускает 4 mocked unit tests безопасности runner, создаёт отдельный временный Docker-контейнер с образом `pgsty/silo:RELEASE.2026-11-12T00-00-00Z` из Compose, `--rm`, случайным именем/loopback-портом, без volume, с одноразовыми логином/паролем, выполняет `backend/tests/integration/test_real_minio_asset.py` (**3 live S3 boto3+HTTP tests**) и останавливает только свой контейнер. **Не запускает Compose и не использует рабочие bucket/SQLite/PostgreSQL.** Реальные сценарии: original PNG / 16-bit TIFF checksum, preview, dedup, search/attach, новый процесс API, точечный client-side injected failure после записи S3-журнала с восстановлением, обнаружение отсутствующего S3 blob. Тесты не доказывают произвольную сетевую недоступность, multi-writer безопасность или RAM-эффективность 128 МиБ.
+
+**Следующие Windows-гейты:** `scripts/test_stage3_minio.cmd` — **4 unit + 3 real MinIO expected**, и `scripts/test_backend.cmd` — ориентировочно **236 passed / 17 skipped** (3 новые MinIO проверки штатно skipped вне выделенного контейнера). До фактического запуска результат **NOT RUN**, нельзя объявлять полный Stage 3-D READY. После этих тестов требуется сравнить контракты SQLite/PostgreSQL/реальной S3, проверить нагрузку/несколько файлов и оба клиента. Задачи 2.8-C/D/E/F остаются в плане, GitHub Actions не проверяется.
+
+---
+
 ## Stage 3-D — автономный S3 AssetRepository (код подготовлен, тесты Windows ещё NOT RUN)
 
 **Последний подтверждённый baseline:** Stage 3-E на `ce3862e` — Windows каталог **13 passed**, Asset HTTP **24 passed**, backend **215 passed / 14 skipped**; отдельный PostgreSQL17 **3 passed**, девять тестов deselected, автоматическая очистка. Веточный коммит `066bfe2` только записал эти результаты в документацию. **Новый S3 Asset код не участвовал в указанных тестах**, его приёмка пока не заявлена.

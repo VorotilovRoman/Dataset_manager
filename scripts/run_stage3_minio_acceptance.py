@@ -1,0 +1,158 @@
+"""Real S3 Asset acceptance in a disposable pgsty/SILO (MinIO-compatible) Docker container.
+
+Never uses Compose, existing bucket, named volume, fixed port or credentials.
+Starts its own localhost-only container with an ephemeral identity, runs three
+real boto3+FastAPI tests, then stops ONLY the container it created.
+
+Docker Desktop must be running. A downloaded image is cached by Docker; this
+script never prunes Docker images or mutates other running services.
+"""
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+IMAGE = "pgsty/silo:RELEASE.2026-11-12T00-00-00Z"  # same image as infra/compose.yml
+TEST_FILE = "backend/tests/integration/test_real_minio_asset.py"
+READY_TIMEOUT_SECONDS = 120
+
+
+def _docker(docker: str, *args: str, timeout: int = 25) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [docker, *args], text=True, cwd=ROOT, capture_output=True,
+        check=False, timeout=timeout,
+    )
+
+
+def _ensure_docker(docker: str) -> None:
+    info = _docker(docker, "info", "--format", "{{.ServerVersion}}", timeout=15)
+    if info.returncode != 0:
+        raise RuntimeError("Docker Engine is unavailable. Start Docker Desktop.")
+
+
+def _port(docker: str, container_id: str) -> int:
+    result = _docker(docker, "port", container_id, "9000/tcp")
+    if result.returncode != 0:
+        raise RuntimeError("Cannot read disposable S3 host port")
+    for line in result.stdout.splitlines():
+        match = re.fullmatch(r"127\.0\.0\.1:(\d+)", line.strip())
+        if match:
+            number = int(match.group(1))
+            if 1 <= number <= 65535:
+                return number
+    raise RuntimeError("Refusing any S3 acceptance port not bound to 127.0.0.1")
+
+
+def _await_ready(docker: str, container_id: str, port: int) -> None:
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        alive = _docker(docker, "inspect", "-f", "{{.State.Running}}", container_id)
+        if alive.returncode or alive.stdout.strip() != "true":
+            raise RuntimeError("Disposable S3 server exited before readiness")
+        service = _docker(
+            docker, "exec", container_id, "silo", "healthcheck", "ready",
+            timeout=8,
+        )
+        if service.returncode == 0:
+            try:
+                with urlopen(
+                    f"http://127.0.0.1:{port}/minio/health/ready", timeout=3,
+                ) as response:
+                    if response.status == 200:
+                        return
+            except (URLError, OSError, TimeoutError):
+                pass
+        time.sleep(1)
+    raise RuntimeError("Disposable S3 server failed readiness in 120 seconds")
+
+
+def main() -> int:
+    docker = shutil.which("docker")
+    if not docker:
+        print("[STAGE3 MINIO FAIL] Docker CLI missing", file=sys.stderr)
+        return 1
+    name = "idm-stage3-minio-" + uuid4().hex[:12]
+    bucket = name
+    access = "idm3_" + secrets.token_hex(8)
+    secret = secrets.token_hex(24)
+    cid = None
+    status = 1
+    cleaned = True
+
+    try:
+        _ensure_docker(docker)
+        print(
+            "[STAGE3 MINIO] Starting isolated SILO/MinIO without volumes or fixed ports.",
+            flush=True,
+        )
+        result = _docker(
+            docker, "run", "--rm", "-d",
+            "--name", name, "--label", "idm.stage3.minio.acceptance=true",
+            "-e", "MINIO_ROOT_USER=" + access,
+            "-e", "MINIO_ROOT_PASSWORD=" + secret,
+            "-p", "127.0.0.1::9000",
+            IMAGE, "server", "/data", "--console-address", ":9001",
+            timeout=240,
+        )
+        if result.returncode:
+            raise RuntimeError(
+                "Cannot start disposable S3 image; verify Docker Desktop and disk space"
+            )
+        candidate = result.stdout.strip()
+        if not re.fullmatch(r"[0-9a-f]{12,64}", candidate):
+            raise RuntimeError("Docker returned an invalid container ID")
+        cid = candidate
+        port = _port(docker, cid)
+        _await_ready(docker, cid, port)
+        print(f"[STAGE3 MINIO] Ready at 127.0.0.1:{port}", flush=True)
+        env = os.environ.copy()
+        env.update({
+            "PYTHONNOUSERSITE": "1",
+            "IDM_STAGE3_MINIO_ACCEPTANCE": "1",
+            "IDM_STAGE3_MINIO_ENDPOINT": f"http://127.0.0.1:{port}",
+            "IDM_STAGE3_MINIO_BUCKET": bucket,
+            "IDM_STAGE3_MINIO_ACCESS": access,
+            "IDM_STAGE3_MINIO_SECRET": secret,
+        })
+        print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
+        status = subprocess.run(
+            [sys.executable, "-m", "pytest", TEST_FILE, "-v", "-s"],
+            env=env, cwd=ROOT, check=False,
+        ).returncode
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        # Do not print generated access/secret keys or Docker command.
+        print(f"[STAGE3 MINIO FAIL] {exc}", file=sys.stderr, flush=True)
+    finally:
+        if cid:
+            print("[STAGE3 MINIO] Stopping ONLY the disposable test server.", flush=True)
+            try:
+                stopped = _docker(docker, "stop", "--time", "5", cid, timeout=30)
+                if stopped.returncode:
+                    cleaned = False
+            except (OSError, subprocess.TimeoutExpired):
+                cleaned = False
+            if not cleaned:
+                print(
+                    f"[STAGE3 MINIO WARNING] Check cleanup: "
+                    f"docker ps -a --filter name={name}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    if status == 0 and cleaned:
+        print("STAGE 3-D REAL MINIO ASSET ACCEPTANCE PASSED", flush=True)
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

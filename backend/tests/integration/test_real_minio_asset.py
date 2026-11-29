@@ -1,0 +1,197 @@
+"""Stage 3-D S3/SILO acceptance against a disposable localhost MinIO.
+
+Only scripts/run_stage3_minio_acceptance.py opts this module in. The runner
+creates an isolated bucket inside its own --rm Docker container. NEVER point
+these tests at a permanent MinIO/S3 endpoint.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from io import BytesIO
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.core.config import Settings
+from app.main import create_app
+from tests.integration.test_asset_api import API, AUTH, assert_error, make_image, new_project, upload
+
+ENABLED = os.getenv("IDM_STAGE3_MINIO_ACCEPTANCE") == "1"
+pytestmark = pytest.mark.skipif(
+    not ENABLED, reason="Real S3 Asset acceptance requires disposable localhost MinIO runner",
+)
+
+
+@pytest.fixture
+def settings():
+    endpoint = os.getenv("IDM_STAGE3_MINIO_ENDPOINT", "")
+    bucket = os.getenv("IDM_STAGE3_MINIO_BUCKET", "")
+    access = os.getenv("IDM_STAGE3_MINIO_ACCESS", "")
+    secret = os.getenv("IDM_STAGE3_MINIO_SECRET", "")
+    target = urlsplit(endpoint)
+    if not (
+        target.scheme == "http"
+        and target.hostname == "127.0.0.1"
+        and target.port is not None
+        and target.path == ""
+        and target.query == ""
+        and target.fragment == ""
+        and target.username is None
+        and re.fullmatch(r"idm-stage3-minio-[0-9a-f]{12}", bucket)
+        and access.startswith("idm3_")
+        and len(secret) >= 20
+    ):
+        pytest.fail("Refusing non-disposable or non-loopback real S3 acceptance target")
+    return Settings(
+        _env_file=None, storage_mode="s3",
+        database_url="postgresql+psycopg://should-not-connect:invalid@127.0.0.1:1/forbidden",
+        local_docker_autostart=False, local_docker_autocreate=False,
+        s3_endpoint_url=endpoint, s3_bucket=bucket,
+        s3_access_key=access, s3_secret_key=secret,
+        s3_prefix="idm/stage3/" + uuid4().hex,
+        api_token="test-token-change-me-123",
+    )
+
+
+def _png():
+    return make_image()
+
+
+def _tiff():
+    with Image.new("I;16", (10, 7), 2048) as image, BytesIO() as target:
+        image.save(target, format="TIFF")
+        return target.getvalue()
+
+
+def test_real_minio_original_preview_cross_project_and_restart(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    # Prove that S3-only setup/read/write never touches SQL.
+    with monkeypatch.context() as patched:
+        patched.setattr(sql_module, "SQLBackend", lambda *_: (
+            _ for _ in ()).throw(AssertionError("MinIO Asset accessed SQL")))
+        source = _png()
+        deep = _tiff()
+        with TestClient(create_app(settings)) as client:
+            p1 = new_project(client, "live-minio-one")
+            p2 = new_project(client, "live-minio-two")
+            original = upload(client, p1, source, filename="МОДУЛЬ.png")
+            assert original.status_code == 201, original.text
+            aid = original.json()["asset"]["id"]
+            assert original.json()["asset"]["sha256"] == hashlib.sha256(source).hexdigest()
+            assert upload(client, p1, source, filename="duplicate.png").status_code == 200
+            linked = client.post(
+                f"{API}/projects/{p2}/assets/{aid}", headers=AUTH,
+                json={"display_name": "ПЛАТА.png"},
+            )
+            assert linked.status_code == 201, linked.text
+            assert client.post(
+                f"{API}/projects/{p2}/assets/{aid}", headers=AUTH, json={},
+            ).status_code == 200
+
+            batch = client.post(
+                f"{API}/projects/{p1}/assets/batch", headers=AUTH,
+                files=[
+                    ("files", ("duplicate.png", source, "image/png")),
+                    ("files", ("broken.png", b"invalid", "image/png")),
+                    ("files", ("16-bit.tif", deep, "image/tiff")),
+                ],
+            )
+            assert batch.status_code == 200, batch.text
+            body = batch.json()
+            assert (body["total"], body["success"], body["failed"]) == (3, 2, 1)
+            assert [entry["status"] for entry in body["items"]] == [
+                "already_linked", "error", "created",
+            ]
+            tid = body["items"][2]["asset"]["id"]
+            assert body["items"][2]["asset"]["bit_depth"] == 16
+            assert client.get(f"{API}/assets/{tid}/file", headers=AUTH).content == deep
+            assert client.get(f"{API}/assets", headers=AUTH).json()["total"] == 2
+            assert client.get(f"{API}/assets", headers=AUTH, params={"q": "модуль"}).json()["total"] == 1
+            project = client.get(
+                f"{API}/projects/{p2}/assets", headers=AUTH,
+                params={"q": "плата", "limit": 1},
+            )
+            assert project.status_code == 200 and project.json()["total"] == 1
+            assert project.json()["items"][0]["display_name"] == "ПЛАТА.png"
+            preview = client.get(f"{API}/assets/{aid}/thumbnail", headers=AUTH)
+            assert preview.status_code == 200
+            with Image.open(BytesIO(preview.content)) as img:
+                assert img.format == "WEBP"
+            prefix = settings.s3_prefix
+            response = client.app.state.storage.client.list_objects_v2(
+                Bucket=settings.s3_bucket, Prefix=prefix + "/blobs/assets/",
+            )
+            assert len(response.get("Contents", [])) == 2  # unique PNG + TIFF
+
+        # New FastAPI application plus a new actual boto3 client: reloads
+        # metadata, links and original blobs from the same S3 bucket.
+        with TestClient(create_app(settings)) as restarted:
+            assert restarted.get(f"{API}/assets/{aid}/file", headers=AUTH).content == source
+            assert restarted.get(f"{API}/assets/{tid}/file", headers=AUTH).content == deep
+            assert restarted.get(f"{API}/projects/{p2}/assets", headers=AUTH).json()["total"] == 1
+            assert restarted.delete(
+                f"{API}/projects/{p1}/assets/{aid}", headers=AUTH,
+            ).status_code == 204
+            assert restarted.get(f"{API}/projects/{p1}/assets", headers=AUTH).json()["total"] == 1
+            assert restarted.get(f"{API}/assets/{aid}/file", headers=AUTH).content == source
+            assert_error(restarted.get(f"{API}/assets/{uuid4()}", headers=AUTH),
+                         404, "ASSET_NOT_FOUND")
+
+
+def test_real_minio_link_failure_fails_closed_and_replays(settings, monkeypatch):
+    with TestClient(create_app(settings)) as client:
+        p = new_project(client, "real-minio-crash")
+        client_s3 = client.app.state.storage.client
+        original_put = client_s3.put_object
+        fired = {"failed": False}
+
+        def fail_once(**kwargs):
+            if "/records/asset_links/" in kwargs["Key"] and not fired["failed"]:
+                fired["failed"] = True
+                raise OSError("injected after real MinIO staged source and journal")
+            return original_put(**kwargs)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(client_s3, "put_object", fail_once)
+            failed = upload(client, p, _png())
+        assert fired["failed"]
+        assert_error(failed, 503, "ASSET_WRITE_UNCERTAIN")
+        assert_error(client.get(f"{API}/assets", headers=AUTH),
+                     503, "ASSET_RECOVERY_REQUIRED")
+        assert client.get(f"{API}/projects", headers=AUTH).status_code == 503
+
+    with TestClient(create_app(settings)) as recovered:
+        listing = recovered.get(f"{API}/assets", headers=AUTH)
+        assert listing.status_code == 200 and listing.json()["total"] == 1
+        asset_id = listing.json()["items"][0]["asset"]["id"]
+        assert recovered.get(f"{API}/assets/{asset_id}/file", headers=AUTH).content == _png()
+        pending = recovered.app.state.storage.client.list_objects_v2(
+            Bucket=settings.s3_bucket,
+            Prefix=settings.s3_prefix + "/system/assets/transactions/",
+        )
+        assert pending.get("Contents", []) == []
+
+
+def test_real_minio_integrity_detection_on_missing_original(settings):
+    original = _png()
+    with TestClient(create_app(settings)) as client:
+        project = new_project(client, "real-minio-integrity")
+        uploaded = upload(client, project, original)
+        assert uploaded.status_code == 201, uploaded.text
+        aid = uploaded.json()["asset"]["id"]
+        source_key = settings.s3_prefix + "/blobs/assets/" + hashlib.sha256(original).hexdigest()
+        s3 = client.app.state.storage.client
+        s3.delete_object(Bucket=settings.s3_bucket, Key=source_key)
+        assert_error(
+            client.get(f"{API}/assets/{aid}/file", headers=AUTH),
+            503, "ASSET_INTEGRITY_ERROR",
+        )
+        assert_error(
+            upload(client, project, original),
+            503, "ASSET_INTEGRITY_ERROR",
+        )

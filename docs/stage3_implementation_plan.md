@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. SQL 3-E ACCEPTED Windows по `ce3862e`: 13 catalog / 24 HTTP / backend 215 passed 14 skipped / real PostgreSQL17 3/3. **S3 3-D реализуется**: новый S3AssetRepository+shared process lock+durable intent+preview/links/metadata, in-memory fault/restart/REST tests добавлены, **Windows результат NOT RUN**; real MinIO, full parity, GUI/perf остаются открытыми.
+**Статус документа:** **IN PROGRESS** в `stage3`. 3-E SQL каталог ACCEPTED (13/24/215; PostgreSQL 3). 3-D S3 mock+HTTP **ACCEPTED Windows** на `db4ee30`: 17 S3, 27 HTTP, backend **232 passed / 14 skipped**. Реальный pgsty/SILO/MinIO ещё не тестировался; добавлены isolated Docker runner, 4 unit safety tests и 3 live boto3/HTTP tests, новый Windows gate NOT RUN. React/PySide6, 1000-image load, NFR и общая 3-provider матрица остаются открытыми.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -99,6 +99,23 @@ git pull --ff-only origin stage3
 **Гарантии/ограничения:** source sha подтверждается повторным потоковым чтением, S3 staging original/preview проверяется после записи и до видимости metadata; durable intent обеспечивает идемпотентное восстановление частичной записи метаданных/ссылки/аудита при рестарте. После неопределённого исхода операция и каталог fail-closed (503). Нет распределённой блокировки, **только один writer process per bucket/prefix**. Pre-journal отказ может оставить orphan binary object; удаление таких объектов пока не делать автоматически. Нельзя объявлять транзакции S3 ACID. Отсутствуют real MinIO tests/производительность больших uploads и GC.
 
 **Тестирование:** `scripts/test_stage3_s3.cmd` ожидает 17 tests, параметризованные 8 fault-injection failures/recovery и HTTP S3 parity на MemoryS3Client (это не реальная S3). `scripts/test_stage3_api.cmd` ожидает 27 tests (24 базовых + 3 новых HTTP S3). `scripts/test_backend.cmd` ожидает около 232 pass/14 skipped. **Ни один из этих новых запусков пока не получен от Windows.** При несовпадении выводов исследовать реальный traceback, не помечать 3-D ACCEPTED. После локального fake PASS — добавить настоящий изолированный MinIO/S3 bucket и проверить restore/read-after-write/fault recovery, а также parity с PostgreSQL/SQLite. Далее 3-F/3-G (React/PySide6), 3-H load+security, 3-I полная матрица.
+
+### Stage 3-D — реальный SILO/MinIO, изолированный приёмочный gate (код готов; Windows NOT RUN)
+
+**Baseline для сравнения:** S3 fake+HTTP 17/17 PASS, общий Asset API 27/27 PASS, backend 232 passed/14 skipped на `db4ee30`. **Это не живой Docker/S3.**
+
+**Новая реализация тестового окружения:** `scripts/run_stage3_minio_acceptance.py` стартует контейнер **только** с `pgsty/silo:RELEASE.2026-11-12T00-00-00Z`, `--rm -d`, без volume и Compose, случайный `127.0.0.1::9000`, временный root access/secret, случайный bucket `idm-stage3-minio-<uuid12>`. Ожидание `silo healthcheck ready` + HTTP `/minio/health/ready`; запуск только целевого pytest-файла в отдельном процессе; `docker stop` исключительно созданного CID через `finally`. Отсутствие Docker/неготовность сервера/падение pytest/неподтверждённая очистка => runner FAIL. Не удаляет рабочие контейнеры, БД, S3 bucket или образы; образ может быть загружен Docker при первом запуске.
+
+**Контракт в `backend/tests/integration/test_real_minio_asset.py`:** 3 теста с обязательной переменной-разрешением от runner и проверкой endpoint `http://127.0.0.1:<dynamic>`, bucket ID и одноразовых credentials. Проверяет реальные S3 API (`boto3`), multi-file batch с ошибкой, SHA dedup в одном проекте, cross-project link, 16-bit TIFF byte-exact, отдельный WebP, Unicode query, новый экземпляр API со свежим boto3 клиентом, прочность после unlink, 503 при точечно внедрённой ошибке client PUT после durable intent, reboot/replay, 503 на пропавший исходный объект. **Не** проверяет реальную сетевую потерю связи на разных фазах и 2+ writer в одном bucket/prefix, они остаются недопустимыми/открытыми.
+
+**Проверки Windows:** `scripts/test_stage3_minio.cmd` сперва запускает 4 unit-теста runner на mocked Docker, затем реальную S3 приёмку 3/3 в создаваемом Docker. После него `scripts/test_backend.cmd` для новой регрессии (ожидается примерно **236 passed / 17 skipped**, так как 3 live tests вне runner skipped). **Статус новых тестов — NOT RUN**, не заменять ожидаемые результаты фактическими. После подтверждения: provider parity SQL SQLite + PostgreSQL17 + настоящий S3, browser/desktop UI, perf/GC/NFR.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_minio.cmd
+.\scripts\test_backend.cmd
+```
 
 ## 1. Цель, границы, требования и конечный результат
 
