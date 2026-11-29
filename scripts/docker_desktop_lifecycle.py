@@ -225,7 +225,7 @@ def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
 def stop_desktop_if_owned(*, started_this_run: bool) -> bool:
     """Best-effort optional shutdown; never force-stop a shared Docker daemon."""
     if not started_this_run:
-        print("[docker] Engine was already running before tests; leaving it running.")
+        print("[docker] No verified CLI-managed Desktop startup; leaving Docker Desktop running.")
         return False
     if not _is_windows():
         raise DockerLifecycleError("Automatic shutdown is Windows-only.")
