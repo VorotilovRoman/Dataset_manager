@@ -223,7 +223,7 @@ def verify_catalog_live(base_url: str, token: str, previous: dict | None = None)
     return previous
 
 
-def require_docker_engine(*, auto_start: bool = False) -> bool:
+def require_docker_engine(*, auto_start: bool = False, docker_startup_timeout: int = 360) -> bool:
     """Check Linux daemon; optionally start a STOPPED Windows Docker Desktop.
 
     Returns True only when this test invocation started Docker Desktop.
@@ -237,7 +237,7 @@ def require_docker_engine(*, auto_start: bool = False) -> bool:
                 'Linux Engine is running; or use --start-docker to opt in to '
                 'automated startup. No isolated Compose resources have been created.'
             )
-        started = start_desktop_if_stopped()
+        started = start_desktop_if_stopped(wait_seconds=docker_startup_timeout)
         result = run(['docker', 'info', '--format', '{{.OSType}}'], check=False)
         if result.returncode:
             raise RuntimeError(
@@ -400,18 +400,25 @@ def main() -> int:
     p.add_argument('--timeout', type=int, default=120, help='Seconds to wait for each Compose stack')
     p.add_argument('--start-docker', action='store_true',
                    help='Windows only: start Docker Desktop if confirmed stopped; never restart an active engine')
+    p.add_argument('--docker-startup-timeout', type=int, default=360,
+                   help='Overall Linux Engine readiness wait after cold start (15–900 seconds; default 360)')
     p.add_argument('--stop-started-docker', action='store_true',
                    help='After tests, stop Desktop ONLY if this run started it and no containers remain running')
     args = p.parse_args()
     if args.stop_started_docker and not args.start_docker:
         p.error('--stop-started-docker requires --start-docker')
+    if not 15 <= args.docker_startup_timeout <= 900:
+        p.error('--docker-startup-timeout must be between 15 and 900 seconds')
     started_docker = False
     matrix_success = False
     try:
         if not shutil.which('docker'):
             raise RuntimeError('Docker CLI not found. Start Docker Desktop (or Docker Engine).')
         run(['docker', 'compose', 'version'])
-        started_docker = require_docker_engine(auto_start=args.start_docker)
+        started_docker = require_docker_engine(
+            auto_start=args.start_docker,
+            docker_startup_timeout=args.docker_startup_timeout,
+        )
         print('[preflight] Docker Linux Engine: READY' +
               (' (Desktop CLI startup; optional shutdown eligible)'
                if started_docker else ' (pre-existing or legacy GUI startup)'), flush=True)
@@ -437,13 +444,19 @@ def main() -> int:
         for profile in (PROFILES if args.profile == 'all' else (args.profile,)):
             exercise_profile(profile, browser=not args.skip_browser, desktop=not args.skip_desktop,
                              timeout=args.timeout, seed=args.with_seed)
+        full_matrix = (
+            args.profile == 'all' and not (
+                args.skip_unit or args.skip_browser or args.skip_desktop
+            )
+        )
         if args.with_seed:
-            print('STAGE 2.4 FULL SEED MATRIX PASSED' if not (args.skip_browser or args.skip_desktop)
-                  else 'STAGE 2.4 PARTIAL SEED MATRIX PASSED (GUI checks skipped)', flush=True)
+            print('STAGE 2.4 FULL SEED MATRIX PASSED' if full_matrix
+                  else 'STAGE 2.4 PARTIAL SEED MATRIX PASSED (one or more checks omitted)',
+                  flush=True)
             matrix_success = True
             return 0
-        print('STAGE 1 FULL MATRIX PASSED' if not (args.skip_browser or args.skip_desktop)
-              else 'STAGE 1 PARTIAL MATRIX PASSED (some E2E checks skipped)', flush=True)
+        print('STAGE 1 FULL MATRIX PASSED' if full_matrix
+              else 'STAGE 1 PARTIAL MATRIX PASSED (one or more checks omitted)', flush=True)
         matrix_success = True
         return 0
     except (OSError, RuntimeError, AssertionError, subprocess.CalledProcessError) as exc:
