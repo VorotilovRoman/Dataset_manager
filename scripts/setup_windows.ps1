@@ -63,6 +63,13 @@ try {
     & $python -m pip install -r (Join-Path $root 'frontend_2\requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw '[Setup] PySide6 dependencies failed.' }
 
+    # Fail fast on outdated or user-site packages. Requirements already mandate
+    # AnyIO >=4.15 and httpx2 >=2, but a reused .venv can retain stale imports.
+    & $python (Join-Path $root 'scripts\check_test_dependencies.py')
+    if ($LASTEXITCODE -ne 0) {
+        throw '[Setup] Test dependencies invalid. Run scripts\fix_test_dependencies.cmd.'
+    }
+
     if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
         throw '[Setup] npm.cmd not found. Install Node.js and reopen the terminal.'
     }

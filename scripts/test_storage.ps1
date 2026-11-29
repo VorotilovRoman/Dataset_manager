@@ -81,6 +81,8 @@ try {
     if (-not (Test-Path $python)) { throw 'Missing .venv. Run scripts\setup_windows.ps1 first.' }
     if (-not (Test-Path (Join-Path $root '.env'))) { throw 'Missing .env. Run scripts\setup_windows.ps1 first.' }
 
+    & $python (Join-Path $root 'scripts\check_test_dependencies.py')
+    Check-Exit 'Python test dependency preflight'
     Write-Host '[1/3] Python unit, contract and API tests...'
     & $python -m pytest (Join-Path $root 'backend\tests') -q
     Check-Exit 'Python tests'

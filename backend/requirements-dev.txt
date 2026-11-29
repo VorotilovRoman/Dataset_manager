@@ -1,8 +1,10 @@
 -r requirements.txt
 pytest>=8,<10
 httpx>=0.27,<1
-# Starlette 1.10+ TestClient uses httpx2 when installed (no httpx deprecation).
+# Starlette 1.10+ TestClient requires httpx2 to avoid legacy-httpx deprecation.
+# The executable test-dependency preflight verifies it resolves inside .venv.
 httpx2>=2,<3
 # AnyIO 4.15+ fixes pytest 9.2 CallSpec2 deprecation (4.13 was warning).
+# Reused Windows .venv may still import the older *user-site* AnyIO; repair explicitly.
 anyio>=4.15,<5
 ruff>=0.8,<1

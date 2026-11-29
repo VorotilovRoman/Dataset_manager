@@ -412,6 +412,10 @@ def main() -> int:
     started_docker = False
     matrix_success = False
     try:
+        if not args.skip_unit:
+            print('[preflight] Verify isolated AnyIO/httpx2 test dependencies...', flush=True)
+            preflight = run([sys.executable, str(ROOT / 'scripts/check_test_dependencies.py')])
+            print(preflight.stdout[-1600:], flush=True)
         if not shutil.which('docker'):
             raise RuntimeError('Docker CLI not found. Start Docker Desktop (or Docker Engine).')
         run(['docker', 'compose', 'version'])
