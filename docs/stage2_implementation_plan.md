@@ -327,3 +327,9 @@ scripts/seed.cmd                         # безопасный Windows wrapper
 ### Регрессия 2.7 — медленный холодный старт Docker Desktop (29.11.2026)
 
 Получен Windows-журнал полного успешного прогона на готовом Linux Engine: backend 137 passed, 8 skipped; PySide6 20/20; React/Playwright 9/9; SQLite/PostgreSQL/S3 3/3; seed, S3 persistence и очистка временных Compose volumes PASS. При предыдущем холодном старте было преждевременное прекращение ожидания после 15-секундного таймаута одиночного `docker info`. Добавлены повторные опросы до общего лимита 360 секунд (опция `--docker-startup-timeout`, 15–900), корректное различение FULL/PARTIAL независимо от Docker-флагов и unit-тесты. **Новые исправления ещё требуют Windows-прогона и зелёного CI**, итоговая приёмка 2.7 пока не зафиксирована.
+
+### 2.7 — итоговая Windows-матрица 29.11.2026: PASS, общий этап открыт
+
+Новый предоставленный журнал после исправлений cold-start timeout и маркеров FULL/PARTIAL: `scripts/test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600` — **140 backend passed / 8 skipped**, **23/23 Docker lifecycle/preflight tests**, **20/20 PySide6**, **9/9 React/Playwright**, **3/3 SQLite/PostgreSQL/S3**, `seed` и `S3 persistence` PASS, временные Compose-контейнеры и volumes удалены. Финальные маркеры — `STAGE 2.4 FULL SEED MATRIX PASSED` и `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`. [Подробный промежуточный протокол](acceptance.md).
+
+**Осталось до ACCEPTED 2.7:** успешный GitHub Actions на последнем коммите (для `b4e7058` [workflow](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/46264283146) остановился до запуска шагов), аудит итогового diff/секретов и ручная демонстрация React/PySide6. В этом успешном прогоне Engine уже был запущен — новый холодный старт с таймаутом 600 секунд ещё требует отдельной проверки только если входит в критерии эксплуатационного приёма. Не изменять `master` и статус всего этапа 2 до закрытия блокирующих условий.

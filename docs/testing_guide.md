@@ -451,3 +451,9 @@ docker ps
 Полный прогон с флагами `--start-docker`/ `--stop-started-docker`/ `--docker-startup-timeout` теперь корректно отмечается `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`, если проверены все три профиля и не пропущены unit/GUI-тесты. Однопрофильные и сокращённые проверки помечаются `PARTIAL`. Это **не меняет** состав проверок.
 
 **Подтверждённый Windows-прогон 29.11.2026 (до исправления):** первый холодный старт Docker Desktop прервался при одном `docker info` (15-секундный таймаут), повторный запуск при готовом Engine прошёл: backend **137 passed/8 skipped**, Qt **20/20**, React/Playwright **9/9**, SQLite/PostgreSQL/S3 **3/3**, seed и S3 persistence PASS, временные volumes очищены. В исходном `.cmd` итоговая строка ошибочно показывала `PROFILE CHECK PASSED` из-за флагов Docker; исправлено. CI последнего кода и холодный старт с повторными попытками требуют отдельной проверки.
+
+### Зафиксированный полный Windows PASS — 29.11.2026
+
+После обновления рабочей ветки пользователь выполнил `scripts/test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600`. При уже готовом Linux Engine: backend `140 passed, 8 skipped`, PySide6 `20/20`, Docker lifecycle/preflight unit `23 passed`, Playwright `9/9`, все три изолированных Compose-профиля `PASS`. На SQLite/PostgreSQL/S3 подтверждены живой Qt CRUD, REST, seed, restart, S3 persistence и удаление временных томов. Обе финальные строки `STAGE 2.4 FULL SEED MATRIX PASSED` и `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED` присутствуют. Повторять полный прогон из-за старой ошибки `PROFILE CHECK` не требуется: исправление маркера подтверждено.
+
+Запуск с `--start-docker` **не равен проверке холодного старта**, если Docker Linux Engine уже доступен. Проверку холодного старта и GitHub Actions следует учитывать отдельно. [Промежуточная приёмка 2.7](acceptance.md).

@@ -2,7 +2,7 @@
 
 **Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); **React CRUD 2.5 ПРИНЯТ 22.11.2026** (Windows 9/9 Playwright, Compose 3/3, GitHub Actions 4/4), **PySide6 CRUD 2.6 ПРИНЯТ 22.11.2026** (Windows Qt 20/20, Compose 3/3, GitHub Actions 4/4); финальная 2.7 впереди.  
 **Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
-**Состояние документации:** 22.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+**Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 [![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -213,3 +213,5 @@ scripts\test_stage2_seed.cmd
 
 
 **Холодный запуск Docker Desktop:** появление окна не означает готовность Linux Engine. Матрица повторяет `docker info` до общего лимита 360 секунд; если загрузка медленная, используйте `scripts\test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600`. Внутренний таймаут одного запроса больше не обрывает тесты. Флаги запуска Docker не превращают полный 3-профильный прогон в частичный. [Подробности](docs/testing_guide.md).
+
+**Промежуточный итог этапа 2.7 (29.11.2026):** полная Windows-матрица `test_stage2_catalog.cmd` пройдена: backend 140 passed / 8 skipped, PySide6 20/20, React/Playwright 9/9, SQLite/PostgreSQL/S3 3/3, seed/restart/S3 persistence и очистка временных volumes PASS. **Общий этап 2 ещё НЕ ПРИНЯТ:** GitHub Actions для коммита `b4e7058` завершился до выполнения тестовых шагов; требуется его диагностика, итоговый аудит и формальная приёмка 2.7. См. [протокол](docs/acceptance.md).
