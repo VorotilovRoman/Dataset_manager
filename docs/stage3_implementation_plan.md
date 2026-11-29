@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. 3-A/B/C/D/E REST приняты по Windows; четыре provider сценария 2+4+4 PASS, 29 Asset API, backend 238/19. **3-F React production build ACCEPTED Windows** на `668539b` (tsc-b, Vite 1585 modules/7.40s); новый isolated Pytest+Playwright runner реализован, **NOT RUN**, браузерная приёмка ещё открыта. PySide6 3-G, 1000 images/NFR 3-H, full matrix 3-I и 2.8-C/D/E/F открыты.
+**Статус документа:** **IN PROGRESS**. 3-A/B/C/D/E Asset API приняты. 3-F React TypeScript/Vite build PASS; браузерный тест **BLOCKED до Playwright**: 4 runner safety unit PASS, Python backend 242 passed / 19 skipped, временные SQLite migrations + Vite ready, затем TimeoutError в подготовке, не браузерная ошибка. Добавлено исправление retry/direct API+Vite attestation с расширенной диагностикой; 7 новых/текущих runner unit-тестов и Playwright **NOT RUN** после исправления. 3-G Qt, 3-H 1000/NFR, 3-I и 2.8-C/D/E/F открыты.
 **Дата актуализации:** 30.11.2026 · **Рабочая ветка:** `stage3` (от `master` @ `d15245b`) · **Подтверждено Windows:** SQL/S3 Asset REST с одинаковыми контрактами четырёх тестовых профилей. **Stage 3 целиком не принят**, пока не проверены оба GUI, нагрузки/NFR и 3-I.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -15,7 +15,7 @@
 | **3-C** SQL Asset SQLite/PostgreSQL | **ACCEPTED Windows** | Global SHA dedup, BLOB, preview, M:N links, migrations 0001→0003 |
 | **3-D** автономный S3 Asset | **ACCEPTED для проверенных контрактов** | Fake 8 fault points + настоящий SILO: restart/replay/503/integrity |
 | **3-E** Asset catalogue | **ACCEPTED Windows** | Unicode q, MIME, stable pages, 2/3 SELECT query budget, 4-provider REST parity |
-| **3-F** React gallery | **BUILD ACCEPTED Windows; browser E2E OPEN** | `tsc -b && vite build` PASS на `668539b`; isolated Pytest/Playwright ещё NOT RUN |
+| **3-F** React gallery | **BUILD PASS; browser runner BLOCKED → FIX PENDING** | Static Vite/tsc PASS; 4 runner unit PASS, backend 242/19 PASS; timeout до Playwright, retry fix NOT RUN |
 | **3-G** PySide6 gallery | **OPEN** | frontend_2 независим; новый интерфейс изображений ещё не реализован |
 | **3-H** NFR/perf/security | **PARTIAL / OPEN** | 1000+ реальных Asset, p95, 128MiB RSS, сеть и GC orphan S3 |
 | **3-I** финальная Windows матрица/приёмка | **OPEN** | полная триада SQL SQLite/PG/S3, оба GUI, эксплуатационная документация |
@@ -42,6 +42,24 @@ git pull --ff-only origin stage3
 ```
 
 **Ожидается, НЕ измерено:** четыре runner unit теста PASS, один E2E React gallery PASS, backend около **242 passed / 19 skipped**. Browser UI 3-F станет ACCEPTED по этому набору только после фактического Windows лога и независимого прогона Stage 2 React smoke (без мутации рабочего каталога).
+
+### Stage 3-F — исправление блокировки browser runner после Windows-лога (NOT RUN после правок)
+
+**Подтверждено:** `test_stage3_react_browser.cmd` — 4 unit passed, затем `TimeoutError: timed out` до Playwright; Vite 6.4.6 127.0.0.1:1117 ready и SQLite migrations 0001→0003. `test_backend.cmd` — **242 passed / 19 skipped**, полный лог без pytest failure. Unit PASSED не означает завершённую браузерную приёмку.
+
+**Причина, ограниченная данными:** в исходном скрипте `_verify_proxy` делал одиночный авторизованный вызов Vite proxy через `urlopen(timeout=2)`; его сетевой тайм-аут был fatal. Точный источник задержки (первый status-запрос backend или Vite proxy) не наблюдался в логе из-за отсутствия фазовых меток. Новый скрипт проверяет **direct protected backend status до Vite**, затем **protected Vite proxy status**; оба используют до 45 секунд ограниченных повторов с интервалом 0.5 с при временных проблемах соединения. Любая подтверждённая опасная конфигурация немедленно FAIL. Конфигурацию `.env` и рабочие порты/процессы runner не трогает.
+
+**Тестовые добавления:** 3 unit-теста к прежним 4 — transient timeout retry без пропуска attestation; fail-closed при nonempty/wrong backend и HTTP 401; отказ, если собственный Vite завершился. CMD больше не объявляет Chromium вероятной причиной при любой ошибке, вместо этого предлагает читать `phase=...`. **После нового кода результаты пока NOT RUN.**
+
+**Следующая проверка:**
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_react_browser.cmd
+.\scripts\test_backend.cmd
+```
+
+Ожидается 7 safety unit PASS, 1 Chromium Playwright PASS, backend ~245 passed / 19 skipped. При ошибке предоставить строки `phase=...`, указанный `last transient error` и хвосты backend/Vite. Не указывать E2E ACCEPTED до реального PASS.
 
 ## Архив промежуточных реализаций и Windows-проверок
 

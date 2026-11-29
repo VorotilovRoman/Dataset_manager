@@ -1,3 +1,15 @@
+## Stage 3-F — Windows isolated browser gate BLOCKED by proxy-read timeout; backend 242/19 ACCEPTED (30.11.2026)
+
+**Фактический лог от пользователя на `fb627a66812fc7226cef94440a89c479f89644f4`:** `scripts/test_stage3_react_browser.cmd`: `[DEPENDENCIES PASS]`; тесты безопасности runner **4 passed / 0.20 s**. Новый изолированный SQLite backend успешно выполнил Alembic **0001 → 0002 → 0003**, Vite 6.4.6 сообщил `ready in 910 ms` и локальный адрес **127.0.0.1:1117**. Затем Python runner завершился с **`[STAGE3 REACT E2E FAIL] TimeoutError: timed out`** — до запуска Chromium и самого Playwright-теста. Вывод «если Chromium отсутствует» в предыдущем CMD был общей подсказкой, **не диагнозом** этого сбоя. Временные backend и Vite скрипт остановил корректно. **Браузерный E2E НЕ ПРОШЁЛ И НЕ БЫЛ ЗАПУЩЕН.**
+
+**Фактическая общая регрессия из этого же лога:** `scripts/test_backend.cmd`: **242 passed, 19 skipped / 46.71 s**, `[DEPENDENCIES PASS]`. Это подтверждает только Python backend + прежние четыре unit safety проверки. React production `tsc -b && vite build` ранее **PASS** на `668539b`.
+
+**Исправление в следующем коммите — результат пока NOT RUN:** в `scripts/run_stage3_react_e2e.py` короткое `urlopen(timeout=2)` заменено на 5 с; одноразовая проверка Vite proxy заменена ограниченным ожиданием до 45 с для **только** временных `TimeoutError/URLError/OSError` и HTTP **502/503/504**. Перед запуском Vite дополнительно проверяется защищённый `/storage/status` непосредственно на собственном backend (тоже с ограниченными retry), потом через Vite. Чужое/непустое хранилище, неверные поля статуса, HTTP 401 и неожиданный ответ по-прежнему прекращают проверку **немедленно**. Вывод теперь помечает стадию: backend readiness → direct API status → Vite readiness → Vite proxy attestation → Chromium; нет ложных сообщений, что Chromium — причина тайм-аута. В unit-тесты добавлены три проверки retry, fail-closed и завершившегося процесса. CMD показывает подсказку установки Chromium только при соответствующем сообщении от Playwright. **Ни исправление, ни новый Playwright E2E не объявлять PASS до нового Windows-лога.**
+
+**Следующий Windows-гейт:** `scripts/test_stage3_react_browser.cmd` (ожидается **7 unit passed + 1 Playwright passed**) и `scripts/test_backend.cmd` (ожидается **~245 passed / 19 skipped**). Новые числа — прогноз, не факт. `master` не затрагивается; рабочие базы/Compose/S3 не используются. React 3-F UI IN PROGRESS; 3-G/3-H/3-I и 2.8-C/D/E/F открыты. GitHub Actions отключён, не проверять.
+
+---
+
 ## Stage 3-F — React production build ACCEPTED Windows; изолированный Playwright runner подготовлен, NOT RUN
 
 **Проверка из присланного пользователем PowerShell-журнала (30.11.2026) на SHA `668539b2271b3e5fe8c10cc659c9f5441660d116`:** `scripts/test_stage3_react.cmd` выполнил `tsc -b && vite build` успешно. **Vite 6.4.6**, 1585 modules transformed, **built in 7.40s**, `dist/index.html` 0.59 kB, CSS 17.55 kB, JS 279.26 kB (gzip 84.59 kB). Финальный маркер `STAGE 3-F REACT STATIC BUILD PASSED`; ошибок или предупреждений в логе нет. **TypeScript/build Stage 3-F ACCEPTED**, браузерный E2E по этому журналу НЕ запускался.

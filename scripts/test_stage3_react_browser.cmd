@@ -19,7 +19,7 @@ if errorlevel 1 exit /b 1
 echo [STAGE3 REACT E2E] Creating NEW temporary SQLite, backend, Vite and Chromium...
 ".venv\Scripts\python.exe" scripts\run_stage3_react_e2e.py
 if errorlevel 1 (
-  echo [STAGE3 REACT E2E FAIL] If Chromium is missing: cd frontend ^& npx playwright install chromium
+  echo [STAGE3 REACT E2E FAIL] Read phase-specific diagnostics above. If Playwright reports Chromium missing, run: cd frontend ^& npx playwright install chromium
   exit /b 1
 )
 echo STAGE 3-F REACT BROWSER GATE PASSED

@@ -60,7 +60,7 @@ def isolated_env(database: Path, token: str, api_port: int) -> dict[str, str]:
 def _read(url: str, token: str | None = None) -> tuple[int, bytes]:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     request = Request(url, headers=headers)
-    with urlopen(request, timeout=2) as response:
+    with urlopen(request, timeout=5) as response:
         return response.status, response.read(64 * 1024)
 
 
@@ -90,6 +90,52 @@ def _verify_proxy(url: str, token: str) -> None:
         data.get("blobs_count") != 0,
     )):
         raise RuntimeError("Vite is not connected to the empty disposable SQLite backend")
+
+
+def _wait_for_proxy(
+    url: str, token: str, *,
+    process: subprocess.Popen[bytes],
+    timeout_seconds: float = 45,
+    label: str = "Vite API proxy",
+) -> None:
+    """Allow slow Windows Vite cold-start without accepting a foreign backend.
+
+    Only transient transport failures and proxy 502/503/504 are retried.
+    Any successful response from a nonempty/wrong provider is rejected
+    immediately; HTTP 401 and other unexpected codes also fail closed.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    attempts = 0
+    last_error = "no response"
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"Isolated {label} exited before protected API status was ready "
+                f"(code {process.returncode})"
+            )
+        attempts += 1
+        try:
+            _verify_proxy(url, token)
+            print(
+                f"[STAGE3 REACT E2E] Verified isolated SQLite: {label} "
+                f"(attempt {attempts})", flush=True,
+            )
+            return
+        except HTTPError as exc:
+            if exc.code not in (502, 503, 504):
+                raise RuntimeError(
+                    f"Isolated {label} returned HTTP {exc.code}; "
+                    "refusing to run browser tests"
+                ) from exc
+            last_error = f"HTTP {exc.code}"
+        except (URLError, TimeoutError, OSError) as exc:
+            # Cold proxy startup can exceed an individual HTTP timeout.
+            last_error = type(exc).__name__
+        time.sleep(0.5)
+    raise RuntimeError(
+        f"Isolated {label} not ready after {attempts} attempts; "
+        f"last transient error: {last_error}"
+    )
 
 
 def _spawn(cmd: list[str], *, cwd: Path, env: dict[str, str], log: Path) -> subprocess.Popen[bytes]:
@@ -153,6 +199,7 @@ def main() -> int:
         backend_log, vite_log = temp / "backend.log", temp / "vite.log"
         passed = False
         cleaned = True
+        phase = "backend readiness"
 
         try:
             print("[STAGE3 REACT E2E] Starting temporary SQLite backend and Vite",
@@ -165,14 +212,26 @@ def main() -> int:
             )
             _ready(f"http://127.0.0.1:{api_port}/api/v1/health/ready",
                    process=api, name="backend")
+            print("[STAGE3 REACT E2E] Temporary backend ready", flush=True)
+            phase = "direct backend protected storage attestation"
+            _wait_for_proxy(
+                f"http://127.0.0.1:{api_port}", token,
+                process=api, label="backend", timeout_seconds=45,
+            )
 
+            phase = "Vite readiness"
             frontend = _spawn(
                 [node, str(vite), "--host", "127.0.0.1",
                  "--port", str(vite_port), "--strictPort"],
                 cwd=FRONTEND, env=env, log=vite_log,
             )
             _ready(base + "/", process=frontend, name="Vite")
-            _verify_proxy(base, token)
+            print("[STAGE3 REACT E2E] Temporary Vite ready", flush=True)
+            phase = "isolated SQLite API proxy attestation"
+            _wait_for_proxy(
+                base, token, process=frontend, label="Vite API proxy",
+                timeout_seconds=45,
+            )
             print("[STAGE3 REACT E2E] Isolated API proxy verified: empty SQLite, "
                   "new random port and token", flush=True)
             e2e_env = {
@@ -183,6 +242,7 @@ def main() -> int:
                 "IDM_E2E_CATALOG": "0",
                 "IDM_E2E_STAGE3_ISOLATED": "1",
             }
+            phase = "Chromium Playwright gallery test"
             print("[STAGE3 REACT E2E] Running real Chromium gallery test", flush=True)
             result = subprocess.run(
                 [node, str(playwright), "test", ASSET_SPEC, "--workers=1"],
@@ -191,7 +251,8 @@ def main() -> int:
             passed = result.returncode == 0
         except (OSError, RuntimeError, ValueError, HTTPError, URLError,
                 subprocess.TimeoutExpired) as exc:
-            print(f"[STAGE3 REACT E2E FAIL] {type(exc).__name__}: {str(exc).replace(token, '[REDACTED]')}",
+            print(f"[STAGE3 REACT E2E FAIL] phase={phase}: "
+                  f"{type(exc).__name__}: {str(exc).replace(token, '[REDACTED]')}",
                   file=sys.stderr, flush=True)
         finally:
             # Neither PID originates from a developer service, and we never

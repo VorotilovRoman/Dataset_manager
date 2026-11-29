@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 3.0 — Stage 3-F React TypeScript/Vite build **ACCEPTED Windows** на `668539b`: tsc -b PASS, Vite 6.4.6 built in 7.40s, 1585 modules, production JS 279.26 kB. Новый защищённый browser runner с disposable SQLite/API/Vite и четырьмя safety units готов, **NOT RUN**. 30.11.2026, `stage3`, `master` не менялся. REST 4-provider parity ранее принят: 29 HTTP, backend 238/19. PySide6, load/perf/NFR, 2.8-C/D/E/F остаются открыты.
+**Редакция:** 3.1 — Stage 3-F isolated browser runner BLOCKED на `fb627a6`: 4 safety unit PASS (0.20s), отдельная SQLite миграция 0001→0003 и Vite ready, но Python `TimeoutError` до запуска Chromium; браузерный E2E не проверен. Полный backend **242 passed / 19 skipped / 46.71s** ACCEPTED Windows. Исправлены one-shot/2s proxy readiness, добавлены защищённая direct API attestation, retry only transient, phase logs, 3 safety unit tests. Новые тесты **NOT RUN**. 30.11.2026; `stage3`, `master` без изменений; Qt, 1000 Asset/NFR и 2.8-C/D/E/F открыты.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** SQL/S3/real SILO Asset REST common parity ACCEPTED Windows: 2 SQLite/memory, 4 PG17, 4 real S3, 29 API, backend **238 passed / 19 skipped**. Stage 3-F React gallery build **PASS Windows**: `tsc -b && vite build`, 7.40s, 1585 modules; 4 unit + 1 browser Playwright E2E ещё NOT RUN. Новые `scripts/test_stage3_react_browser.cmd` и Python runner гарантируют временную пустую SQLite, random 127.0.0.1 ports, независимые backend/Vite, proxy attestation, адресную очистку процессов. Qt/3-H/3-I и 2.8-C/D/E/F открыты.
+**Рабочий прогресс в `stage3`:** Backend Asset REST для SQLite/PG17/S3 ACCEPTED; 3-F React production build ранее PASS. Актуальный Windows backend **242 passed / 19 skipped / 46.71s**. Browser runner: 4 safety unit PASS, новая SQLite мигрирована, Vite ready, но **TimeoutError на предбраузерной проверке**; Playwright NOT RUN. Кодовое исправление: timeout 5s, 45s retries только при временной транспортной ошибке/HTTP 502–504, direct backend и Vite proxy аттестация, чёткая стадия ошибки и новые unit-тесты; **Windows перепроверка PENDING**. 3-G Qt, 3-H perf/security, 3-I и 2.8-C/D/E/F остаются открыты.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 

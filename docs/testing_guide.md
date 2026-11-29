@@ -1,3 +1,20 @@
+## Stage 3-F — новый Windows-результат: backend PASS 242/19, browser runner TimeoutError (исправление ожидает прогона)
+
+На `fb627a6`: `test_stage3_react_browser.cmd` **4 unit passed / 0.20s**, SQLite 0001→0003 и Vite 6.4.6 готовы, но **`TimeoutError` до Chromium/Playwright**; тест UI не выполнен. `test_backend.cmd` — **242 passed / 19 skipped / 46.71s**. Общая подсказка «установить Chromium» из старого CMD не относится к наблюдённому сбою.
+
+Кодовый fix: повторяемое с контролируемым дедлайном подтверждение **прямого backend storage status**, затем **Vite proxy storage status**, только при временных ошибках соединения. Получение HTTP 401, чужого провайдера или непустой DB — без повторов, немедленный FAIL. Каждая стадия пишет имя; при тайм-ауте печатаются число попыток и последняя временная ошибка.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_react_browser.cmd
+.\scripts\test_backend.cmd
+```
+
+Ожидаемые, но ещё **NOT RUN**: семь safety-unit тестов и один реальный Chromium test; полная backend матрица ~245/19. Никакие сервисы, хранилища или порты существующего окружения не изменяются. GitHub Actions не проверять.
+
+---
+
 ## Stage 3-F — самостоятельный изолированный Playwright acceptance (Windows; новый код NOT RUN)
 
 **Последний подтверждённый UI результат:** `scripts/test_stage3_react.cmd` **PASS** на `668539b` (TypeScript `tsc -b`, Vite 6.4.6, 1585 transformed, production build 7.40s). Browser E2E ещё не был запущен.

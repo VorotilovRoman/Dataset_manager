@@ -100,3 +100,71 @@ def test_missing_node_fails_without_launching_or_touching_working_db(monkeypatch
     monkeypatch.setattr(runner.subprocess, "Popen", forbidden)
     monkeypatch.setattr(runner.subprocess, "run", forbidden)
     assert runner.main() == 1
+
+
+def test_proxy_wait_retries_transient_http_timeout_without_disabling_attestation(monkeypatch):
+    """Windows cold Vite->API proxy may exceed the first HTTP timeout."""
+    class Running:
+        returncode = None
+        def poll(self):
+            return None
+
+    calls = []
+    monkeypatch.setattr(runner.time, "sleep", lambda _: None)
+
+    def initially_slow(url, token):
+        calls.append((url, token))
+        if len(calls) < 3:
+            raise TimeoutError("cold proxy")
+        return None
+
+    monkeypatch.setattr(runner, "_verify_proxy", initially_slow)
+    runner._wait_for_proxy(
+        "http://127.0.0.1:40123", "unique-token",
+        process=Running(), timeout_seconds=5,
+    )
+    assert calls == [("http://127.0.0.1:40123", "unique-token")] * 3
+
+
+def test_proxy_wait_does_not_retry_wrong_storage_or_bad_auth(monkeypatch):
+    """A working but unsafe backend or wrong token must fail immediately."""
+    from urllib.error import HTTPError
+
+    class Running:
+        returncode = None
+        def poll(self):
+            return None
+
+    calls = []
+    monkeypatch.setattr(runner.time, "sleep", lambda _: None)
+
+    def unsafe(url, token):
+        calls.append(url)
+        raise RuntimeError("Vite is not connected to the empty disposable SQLite backend")
+
+    monkeypatch.setattr(runner, "_verify_proxy", unsafe)
+    with pytest.raises(RuntimeError, match="not connected to the empty disposable SQLite"):
+        runner._wait_for_proxy("http://127.0.0.1:40123", "token",
+                               process=Running(), timeout_seconds=1)
+    assert len(calls) == 1
+
+    def unauthorized(url, token):
+        raise HTTPError(url, 401, "Unauthorized", {}, None)
+
+    monkeypatch.setattr(runner, "_verify_proxy", unauthorized)
+    with pytest.raises(RuntimeError, match="HTTP 401"):
+        runner._wait_for_proxy("http://127.0.0.1:40123", "token",
+                               process=Running(), timeout_seconds=1)
+
+
+def test_proxy_wait_aborts_if_its_own_vite_process_has_exited(monkeypatch):
+    class Exited:
+        returncode = 1
+        def poll(self):
+            return 1
+
+    monkeypatch.setattr(runner, "_verify_proxy", lambda *_: (
+        _ for _ in ()).throw(AssertionError("must not reach proxy")))
+    with pytest.raises(RuntimeError, match="Isolated Vite API proxy exited"):
+        runner._wait_for_proxy("http://127.0.0.1:40123", "token",
+                               process=Exited(), timeout_seconds=1)
