@@ -5,11 +5,13 @@ started it, the user opted into shutdown, and no containers remain running.
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 
@@ -91,11 +93,85 @@ def _assert_local_desktop_context() -> None:
         )
 
 
-def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
-    """Return True only if THIS invocation started Docker Desktop.
+def _desktop_gui_running() -> bool:
+    """Detect active Windows Desktop processes before using legacy GUI launch.
 
-    Call only after an initial docker info proved the engine was unavailable.
-    Never change Windows/Linux engine selection or an already-starting Desktop.
+    tasklist is deliberately read-only; a localization-independent CSV process
+    name is used instead of searching for English tasklist messages.
+    """
+    try:
+        result = subprocess.run(
+            ["tasklist", "/FO", "CSV", "/NH"], check=False, capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DockerLifecycleError(
+            f"Cannot inspect existing Docker Desktop processes ({type(exc).__name__}); "
+            "refusing duplicate GUI launch."
+        ) from None
+    if result.returncode != 0 or not result.stdout.strip():
+        raise DockerLifecycleError(
+            "Windows tasklist did not return a process list; refusing duplicate GUI launch."
+        )
+    return any(
+        row and row[0].strip().lower() in ("docker desktop.exe", "com.docker.backend.exe")
+        for row in csv.reader(result.stdout.splitlines())
+    )
+
+
+def _desktop_executable() -> Path:
+    """Look in Docker's documented all-users/per-user Windows installations."""
+    candidates = []
+    if os.environ.get("ProgramFiles"):
+        candidates.append(
+            Path(os.environ["ProgramFiles"]) / "Docker" / "Docker" / "Docker Desktop.exe"
+        )
+    if os.environ.get("LOCALAPPDATA"):
+        candidates.append(
+            Path(os.environ["LOCALAPPDATA"]) / "Programs" /
+            "DockerDesktop" / "Docker Desktop.exe"
+        )
+    for path in candidates:
+        if path.is_file():
+            return path
+    raise DockerLifecycleError(
+        "Docker Desktop CLI status is unavailable and Docker Desktop.exe was not "
+        "found in the standard Windows installation paths. Start Desktop manually "
+        "or update Docker Desktop."
+    )
+
+
+def _start_desktop_gui() -> None:
+    """Older Docker Desktop releases: start GUI, never claim shutdown ownership."""
+    if _desktop_gui_running():
+        raise DockerLifecycleError(
+            "Docker Desktop GUI or backend is already running, but Linux Engine "
+            "is unavailable. Inspect Docker Desktop manually; refusing duplicate start."
+        )
+    executable = _desktop_executable()
+    flags = (getattr(subprocess, "DETACHED_PROCESS", 0) |
+             getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    try:
+        subprocess.Popen(
+            [str(executable)], cwd=str(executable.parent),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True, creationflags=flags,
+        )
+    except OSError as exc:
+        raise DockerLifecycleError(
+            f"Could not launch the installed Docker Desktop GUI ({type(exc).__name__})."
+        ) from None
+    print("[docker] Docker Desktop CLI status unavailable; launched installed "
+          "Docker Desktop.exe. Auto-shutdown is disabled for this legacy mode.",
+          flush=True)
+
+
+def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
+    """Return True ONLY for confirmed CLI ownership eligible for later shutdown.
+
+    Legacy GUI launch returns False so optional shutdown is never performed.
+    Call only after docker info proved Linux Engine unavailable. Never switch
+    engine selection or restart an already-running Desktop.
     """
     if not _is_windows():
         raise DockerLifecycleError(
@@ -103,28 +179,38 @@ def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
             "start your local Docker daemon manually on this platform."
         )
     _assert_local_desktop_context()
-    state = _desktop_status()
-    if state != "stopped":
-        raise DockerLifecycleError(
-            f"Docker Desktop reports {state}, but Linux Engine is unavailable. "
-            "Check Docker Desktop health and Linux container mode manually; "
-            "refusing to restart or switch an existing session."
-        )
-    print("[docker] Docker Desktop was stopped; starting it for this test run...", flush=True)
-    result = _command("desktop", "start", "--timeout", str(wait_seconds),
-                      timeout=wait_seconds + 15)
-    if result.returncode != 0:
-        raise DockerLifecycleError(
-            "Docker Desktop start failed. Open Docker Desktop and inspect "
-            "its diagnostics; an automatic stop will NOT be attempted."
-        )
+    cli_managed = True
+    try:
+        state = _desktop_status()
+    except DockerLifecycleError:
+        # Older installations may have Docker Compose but no "docker desktop"
+        # subcommand. Start the installed GUI only after verifying it is not
+        # already running, and NEVER stop it automatically afterwards.
+        cli_managed = False
+        _start_desktop_gui()
+    else:
+        if state != "stopped":
+            raise DockerLifecycleError(
+                f"Docker Desktop reports {state}, but Linux Engine is unavailable. "
+                "Check Docker Desktop health and Linux container mode manually; "
+                "refusing to restart or switch an existing session."
+            )
+        print("[docker] Docker Desktop was stopped; starting it for this test run...",
+              flush=True)
+        result = _command("desktop", "start", "--timeout", str(wait_seconds),
+                          timeout=wait_seconds + 15)
+        if result.returncode != 0:
+            raise DockerLifecycleError(
+                "Docker Desktop start failed. Open Docker Desktop and inspect "
+                "its diagnostics; an automatic stop will NOT be attempted."
+            )
     deadline = time.monotonic() + wait_seconds
     while time.monotonic() < deadline:
         ready = _command("info", "--format", "{{.OSType}}", timeout=15)
         if ready.returncode == 0:
             if ready.stdout.strip().lower() == "linux":
                 print("[docker] Docker Desktop Linux Engine ready.", flush=True)
-                return True
+                return cli_managed
             raise DockerLifecycleError(
                 "Docker Desktop started with Windows containers. Switch to "
                 "Linux containers manually; automatic shutdown is disabled."
