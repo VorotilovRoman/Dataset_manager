@@ -42,8 +42,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             catalog = S3CatalogRepository(backend)
             catalog.initialize()
             app.state.catalog = catalog
-            # S3 AssetRepository is not implemented yet; never route to SQL.
-            app.state.assets = None
+            # Asset and Catalog share the same single-process S3 writer lock.
+            # Both initialize and recover before serving HTTP requests.
+            from app.services.assets_service import AssetService
+            from app.storage.s3.asset_repository import S3AssetRepository
+            assets = S3AssetRepository(backend, catalog)
+            assets.initialize()
+            app.state.assets = AssetService(assets, current)
         logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:
             yield

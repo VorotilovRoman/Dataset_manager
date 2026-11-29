@@ -1,5 +1,12 @@
 # Архитектура и размещение модулей
 
+## Stage 3-D — автономный AssetRepository в S3 (текущий код, требуется Windows приёмка)
+
+В режиме `storage_mode=s3` FastAPI использует `S3Backend` и независимые `S3CatalogRepository` и `S3AssetRepository`. Оба компонента **разделяют один RLock в процессе**; другой экземпляр сервера для того же bucket/prefix как второй writer **не поддерживается**. Никакие SQLite или PostgreSQL для S3 Asset не открываются. Оригинал immutable SHA-keyed binary object, preview отдельный WEBP, metadata/link/audit JSON в том же bucket.
+
+В отличие от SQL ACID-транзакции, S3 использует **write-ahead intent для метаданных/ссылки/audit после staging проверенных binary объектов**. Сбой после intent → fail-closed до restart/replay, конфликт при recovery не переписывается безусловно. Сбой до intent оставляет невидимые для API orphan staged objects; garbage collection ещё не разработан. Публикация в RAM index происходит только после удаления intent, source/preview при чтении хэшируются. Новый код и его fake fault tests **не имеют Windows PASS; real MinIO отдельный обязательный gate**.
+
+
 ```text
 frontend (React/TS) ───┐
                        ├── REST /api/v1 ──> FastAPI routers

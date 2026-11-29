@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. Новый SQL Asset catalogue 3-E **ACCEPTED Windows** (13 catalog/SQL, 24 Asset HTTP, backend 215 passed / 14 skipped; PostgreSQL17 3 passed / 9 deselected) на `ce3862e`; Alembic 0003 и N+1 2/3 SELECT подтверждены. Следующий 3-D — автономный S3 AssetRepository + бинарные оригиналы/превью/связи, crash recovery и REST parity; новые тесты обязательны. S3 full, React/PySide6 и 1000-image/p95 остаются открыты.
+**Статус документа:** **IN PROGRESS** в `stage3`. SQL 3-E ACCEPTED Windows по `ce3862e`: 13 catalog / 24 HTTP / backend 215 passed 14 skipped / real PostgreSQL17 3/3. **S3 3-D реализуется**: новый S3AssetRepository+shared process lock+durable intent+preview/links/metadata, in-memory fault/restart/REST tests добавлены, **Windows результат NOT RUN**; real MinIO, full parity, GUI/perf остаются открытыми.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -89,6 +89,16 @@ git pull --ff-only origin stage3
 .\scripts\test_stage3_postgres.cmd
 ```
 Ожидается 13 специализированных catalog/SQLite SQL-тестов, 24 HTTP-теста, полный backend без регрессий и **3** dedicated PG tests. **Ни один из новых результатов пока не получен.** Не объявлять 3-E ACCEPTED без этих результатов; учесть, что 2.8-D GitHub Actions по-прежнему отложен.
+
+### Stage 3-D — автономный S3 original/preview/Asset-links (новый код, ещё NOT RUN)
+
+**Модули:** `storage/s3/asset_repository.py` (самостоятельный `AssetRepository`, RAM metadata index), общий `S3CatalogRepository._lock` для последовательной записи Catalog и Asset в одном процессе; `main.py` запускает `S3Backend.initialize → S3CatalogRepository.initialize → S3AssetRepository.initialize` и передаёт адаптер в существующий `AssetService`. Никакой SQL fallback и новых версий `system/schema.json`. Сохраняются существующие S3 Domain/Project/Class документы.
+
+**Ключи S3:** `blobs/assets/<sha256>` содержит неизменяемые исходные bytes, `blobs/previews/<asset_uuid>/thumb.webp` — WebP, `records/assets/<asset_uuid>.json` — технические метаданные и SHA, `records/asset_links/<project_uuid>/<asset_uuid>.json` — проектная связь с display_name и active/tombstone, `records/audit/<uuid>.json` — отдельные create/link/unlink события, `system/assets/transactions/<uuid>.json` — journal intent. `GET/list` не открывают blob во время получения страниц, но `read_original/read_thumbnail` проверяют контрольные суммы.
+
+**Гарантии/ограничения:** source sha подтверждается повторным потоковым чтением, S3 staging original/preview проверяется после записи и до видимости metadata; durable intent обеспечивает идемпотентное восстановление частичной записи метаданных/ссылки/аудита при рестарте. После неопределённого исхода операция и каталог fail-closed (503). Нет распределённой блокировки, **только один writer process per bucket/prefix**. Pre-journal отказ может оставить orphan binary object; удаление таких объектов пока не делать автоматически. Нельзя объявлять транзакции S3 ACID. Отсутствуют real MinIO tests/производительность больших uploads и GC.
+
+**Тестирование:** `scripts/test_stage3_s3.cmd` ожидает 17 tests, параметризованные 8 fault-injection failures/recovery и HTTP S3 parity на MemoryS3Client (это не реальная S3). `scripts/test_stage3_api.cmd` ожидает 27 tests (24 базовых + 3 новых HTTP S3). `scripts/test_backend.cmd` ожидает около 232 pass/14 skipped. **Ни один из этих новых запусков пока не получен от Windows.** При несовпадении выводов исследовать реальный traceback, не помечать 3-D ACCEPTED. После локального fake PASS — добавить настоящий изолированный MinIO/S3 bucket и проверить restore/read-after-write/fault recovery, а также parity с PostgreSQL/SQLite. Далее 3-F/3-G (React/PySide6), 3-H load+security, 3-I полная матрица.
 
 ## 1. Цель, границы, требования и конечный результат
 

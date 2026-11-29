@@ -1,3 +1,17 @@
+## Stage 3-D — автономный S3 AssetRepository (код подготовлен, тесты Windows ещё NOT RUN)
+
+**Последний подтверждённый baseline:** Stage 3-E на `ce3862e` — Windows каталог **13 passed**, Asset HTTP **24 passed**, backend **215 passed / 14 skipped**; отдельный PostgreSQL17 **3 passed**, девять тестов deselected, автоматическая очистка. Веточный коммит `066bfe2` только записал эти результаты в документацию. **Новый S3 Asset код не участвовал в указанных тестах**, его приёмка пока не заявлена.
+
+**Новая реализация:** `backend/app/storage/s3/asset_repository.py` реализует тот же `AssetRepository`-порт, что SQL: загрузка JPEG/PNG/TIFF/WebP, оригинальный SHA-256 и bytes, отдельный WebP, global dedup, Project M:N links и display_name, metadata-only списки/Unicode search/фильтры, detach без удаления общего оригинала. `main.py` подключает `AssetService(S3AssetRepository)` для режима `storage_mode=s3`; **SQLite/PostgreSQL при этом вообще не открываются**. Схема S3 bucket v1 остаётся совместимой. Новая реализация **ещё не принята** и требует тестирования.
+
+**Протокол целостности:** до публикации метаданных проверяются source SHA и сохранённые в S3 original/preview. Затем **durable intent → Asset JSON (при создании) → project link JSON → immutable audit events → удаление intent → публикация в RAM index**. При ошибке записи Asset и общий S3 Catalog блокируются (503 с `ASSET_WRITE_UNCERTAIN`/`ASSET_RECOVERY_REQUIRED`) до перезапуска/проверки journal; восстановление не переписывает конфликтующие документы. При отказе **до записи intent** возможны недоступные из API orphaned binary objects; их безопасная garbage collection **ещё не реализована**. S3 не обеспечивает ACID нескольких объектов, поддерживается строго **один process writer на bucket/prefix**, никакой distributed lock здесь не заявлен.
+
+**Проверки, ожидающие Windows:** `scripts/test_stage3_s3.cmd` — 14 параметризованных in-memory S3 contract тестов и 3 S3 HTTP теста (**17 expected**); `scripts/test_stage3_api.cmd` — прежние 24 плюс 3 новых S3 HTTP (**27 expected**); `scripts/test_backend.cmd` — полная регрессия, ожидаем около **232 passed / 14 skipped**. Предусмотрены 8 fault-injection точек (blob, preview, journal до/после записи, metadata, link, audit, journal delete), restart recovery, 16-bit TIFF без изменений, Unicode/dedup, link/unlink, SQL isolation и API auth/413. **Это только in-memory fake, НЕ реальный MinIO acceptance**; отдельно требуются изолированный S3/SILO Docker, сбои реальной сети, REST parity трёх профилей, нагрузка/128MiB и оба GUI.
+
+**Статус Stage 3-D:** **IN PROGRESS / NOT RUN Windows**. 2.8-C/D/E/F остаются открытыми. `master` не изменять.
+
+---
+
 ## Stage 3-E — SQL Asset-каталог и миграция 0003: ACCEPTED Windows (29.11.2026)
 
 **Проверяемая ветка/код:** `stage3`, функциональный коммит `ce3862eed9cd4b9a1194ea5235108e02340011fa`. Пользовательский журнал `Вставленный текст(20261129-213122).txt` подтверждает: `scripts/test_stage3_catalog.cmd` **13 passed / 14.70 s**, `scripts/test_stage3_api.cmd` **24 passed / 17.97 s**, общий `scripts/test_backend.cmd` **215 passed / 14 skipped / 45.09 s**. В каждом запуске `[DEPENDENCIES PASS]`. Миграции `0001_initial → 0002_stage2_catalog → 0003_asset_search` прошли на временной SQLite.

@@ -183,23 +183,42 @@ def test_openapi_has_real_multipart_and_download_paths(tmp_path):
         assert "/api/v1/projects/{project_id}/assets/{asset_id}" in paths
 
 
-def test_s3_provider_fails_closed_without_binary_repository(monkeypatch):
+def test_s3_provider_uses_real_autonomous_asset_repository(monkeypatch):
+    """S3 Asset endpoints never invoke SQL and persist actual original bytes."""
     from app import main as main_module
     from app.storage.s3.backend import S3Backend
     from tests.contract.test_s3_storage import MemoryS3Client, s3_settings
 
     settings = s3_settings()
+    fake = MemoryS3Client()
     monkeypatch.setattr(
         main_module, "make_storage_backend",
-        lambda _settings: S3Backend(settings, client=MemoryS3Client()),
+        lambda _settings: S3Backend(settings, client=fake),
     )
+    from app.storage.sql import backend as sql_module
+    monkeypatch.setattr(
+        sql_module, "SQLBackend",
+        lambda *_: (_ for _ in ()).throw(AssertionError("S3 accessed SQL")),
+    )
+    original = make_image()
     with TestClient(create_app(settings)) as client:
-        project = new_project(client, "s3-no-binary")
-        response = upload(client, project, make_image())
-        assert_error(response, 503, "HTTP_503")
-        assert_error(client.get(f"{API}/assets/{uuid4()}", headers=AUTH), 503, "HTTP_503")
-        assert_error(client.get(f"{API}/assets", headers=AUTH), 503, "HTTP_503")
-        assert_error(client.get(f"{API}/projects/{project}/assets", headers=AUTH), 503, "HTTP_503")
-        assert_error(client.post(
-            f"{API}/projects/{project}/assets/{uuid4()}", headers=AUTH, json={},
-        ), 503, "HTTP_503")
+        project = new_project(client, "s3-asset-live")
+        response = upload(client, project, original)
+        assert response.status_code == 201, response.text
+        asset_id = response.json()["asset"]["id"]
+        assert response.json()["asset_created"] is True
+        assert client.get(
+            f"{API}/assets/{asset_id}/file", headers=AUTH,
+        ).content == original
+        preview = client.get(f"{API}/assets/{asset_id}/thumbnail", headers=AUTH)
+        assert preview.status_code == 200 and preview.headers["Content-Type"] == "image/webp"
+        page = client.get(f"{API}/projects/{project}/assets", headers=AUTH)
+        assert page.status_code == 200 and page.json()["total"] == 1
+        assert client.delete(
+            f"{API}/projects/{project}/assets/{asset_id}", headers=AUTH,
+        ).status_code == 204
+        assert client.get(f"{API}/projects/{project}/assets", headers=AUTH).json()["total"] == 0
+        assert client.get(f"{API}/assets/{asset_id}/file", headers=AUTH).content == original
+        assert_error(client.get(f"{API}/assets/{uuid4()}", headers=AUTH), 404, "ASSET_NOT_FOUND")
+    assert any("/blobs/assets/" in key for key in fake.objects)
+    assert any("/blobs/previews/" in key for key in fake.objects)

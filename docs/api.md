@@ -1,4 +1,4 @@
-# API v1 — Stage 2 Domain/Project/Class, Stage 3 SQL Asset upload, batch and metadata catalogue
+# API v1 — Stage 2 Domain/Project/Class и Stage 3 Asset API (SQL accepted, S3 implementation pending tests)
 
 **Base path:** `/api/v1` · JSON · Swagger UI `/docs` · `Authorization: Bearer <API_TOKEN>` на `/storage/*`.
 
@@ -69,6 +69,12 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 **POST** `/api/v1/projects/{project_id}/assets/{asset_id}` с JSON `{"display_name":"optional.png"}` или `{}`: 201 для новой связи, 200 для существующей, 404 если Asset/Project неизвестен, 422 для некорректного имени; исходные bytes и SHA не меняются, другая связь остаётся неизменной. Для поддержки Unicode добавлена миграция `0003_asset_search` с backfill старой SQLite/PostgreSQL и двумя индексами. Исторические миграции не редактировались.
 
 **Статус:** код и тесты добавлены в `stage3`, но новые тесты ещё **NOT RUN** на Windows; S3 Asset API продолжает отвечать 503 до реализации S3 repository. Фильтры по `class_id`/`annotation_state` до Stage 4 отсутствуют и **не эмулируются**.
+
+## Stage 3-D — автономный S3 Asset API (код подготовлен, Windows NOT RUN)
+
+На выбранном `storage_mode=s3` теперь создаётся отдельный S3 AssetRepository. **Те же** `/api/v1/projects/{id}/assets`, `/assets/batch`, `/assets`, `/projects/{id}/assets`, `/assets/{asset_id}/file`, `/assets/{asset_id}/thumbnail`, `POST /projects/{id}/assets/{asset_id}`, `DELETE /projects/{id}/assets/{asset_id}` используют единый `AssetService`. Исходный файл и превью в независимых S3 blobs; метаданные и M:N связи в S3 JSON; нет SQL engine.
+
+**Ограничения:** single-writer процесс на bucket/prefix, remote S3 multi-object операции **не ACID**; durable journal, post-write verification, 503 на неоднозначный результат, replay после рестарта. Возможны orphaned staging blobs, GC отложен. Существующая схема S3 v1 не меняется. **Новые тесты и real MinIO endpoint ещё не запускались на Windows.** Старые формулировки «S3 Asset API 503» ниже — исторический статус до этого S3-кода.
 
 ## Историческая детализация этапа 2 (до слияния с `master`)
 

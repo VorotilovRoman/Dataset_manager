@@ -1,3 +1,19 @@
+## Stage 3-D — автономные S3 Asset-контракты и HTTP (НОВЫЙ код; Windows NOT RUN)
+
+Сначала синхронизировать `stage3`; Docker и рабочая база не требуются: тесты ниже используют `MemoryS3Client` и явно запрещают открывать SQL. **Это не полноценная приёмка реального S3/SILO**; её выполняем отдельным gate после исправления возможных ошибок этого набора.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_s3.cmd
+.\scripts\test_stage3_api.cmd
+.\scripts\test_backend.cmd
+```
+
+**Ожидания, ещё не фактический PASS:** `test_stage3_s3.cmd`: **17 tests** (14 fake S3 contracts с 8 fault-injection cases + 3 S3 HTTP); `test_stage3_api.cmd`: **27 tests** (24 SQL+3 S3 HTTP), `test_backend.cmd`: ориентировочно **232 passed / 14 skipped**. Важно получить фактический traceback любого FAIL/ERROR, **не запускать тестовые S3 сценарии на рабочем bucket**. Реальная MinIO acceptance, S3 fault recovery в контейнере и сравнение трёх профилей запланированы отдельно. Прежний Windows baseline: 215 passed / 14 skipped, PG17 3/3 (до нового S3-кода).
+
+---
+
 ## Stage 3-E — SQL Asset catalogue & additive Alembic 0003 (ACCEPTED Windows: 13/24/215, PostgreSQL 3)
 
 **Не меняйте рабочую БД вручную.** Команды ниже используют мигрированную временную SQLite и новый одноразовый PostgreSQL17 с автоматической очисткой. Последний подтверждённый Windows baseline до 3-E — **15 API passed, 202 backend passed / 13 skipped**; для новых функций это не доказательство PASS.

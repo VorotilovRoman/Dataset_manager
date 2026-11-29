@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 2.5 — Stage 3-E SQL Asset catalogue **ACCEPTED Windows**: SQLite/HTTP 13/13 и 24/24, backend 215 passed/14 skipped, PostgreSQL17 3/3; все миграции 0001→0003 успешны, SELECT query budget 2/3 на 1/20/100 Asset. 29.11.2026 · ветка `stage3`, `master` не менялся. Следующая цель: автономный S3 AssetRepository/recovery/parity. Задачи 2.8-C/D/E/F остаются открыты, GitHub Actions Issue №3 отложен.
+**Редакция:** 2.6 — Stage 3-D autonomous S3 Asset **code prepared, Windows NOT RUN** · 29–30.11.2026 · ветка `stage3`, `master` без изменений. Предыдущая Stage 3-E ACCEPTED Windows: каталог 13/13, API 24/24, backend 215 passed/14 skipped, реальная PostgreSQL17 3/3. Новый S3 AssetRepository с durable journal, immutable original/preview, M:N links, recovery и тестами fake+REST создан; реальные MinIO/3-profile parity ещё открыты. Задачи 2.8-C/D/E/F и CI Issue №3 не закрыты.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** ImageInspector, SQL Asset, upload/ASGI, batch, global/project Asset catalogue и аддитивная миграция 0003 — **ACCEPTED по Windows**. Из журнала `20261129-213122`: catalog SQLite 13 passed, Asset REST 24 passed, полный backend **215 passed / 14 skipped**, PostgreSQL17 **3 passed** (9 deselected); SQL budget 2/3 SELECT для global/project при 1/20/100 Asset. Следующий Stage 3-D: независимый S3 Asset, immutable binary/preview, recovery journal, API-parity; **ещё не подтверждён**. S3, React/PySide6, 1000-image/large-file gate и 2.8-C/D/E/F сохраняются.
+**Рабочий прогресс в `stage3`:** SQL Image/Asset batch, HTTP gate, global/project catalogue и Alembic 0003 **ACCEPTED Windows**: 13 catalog, 24 HTTP, backend 215 passed / 14 skipped, PostgreSQL17 3/3 (на `ce3862e`). Новый Stage 3-D: автономный S3 AssetRepository **разработан, без Windows PASS**. Код использует S3 JSON metadata, immutable object original/preview, shared S3 Catalog lock, durable intent/recovery; тесты fake+HTTP появились. Будущий gate — реальная S3/SILO/MinIO и REST parity, затем React/PySide6 и perf 1000 assets. 2.8-C/D/E/F остаются открытыми.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 
