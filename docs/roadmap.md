@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 1.8 (реализация Stage 3 начата в отдельной ветке `stage3`; `master` не изменяется) · **Дата:** 29.11.2026 · **ветка:** `master`. Stage 1/2 и 2.8-A/B приняты по Windows. Stage 3 — **PLAN ONLY**, нормативный [детальный план 3-A…3-I](stage3_implementation_plan.md). Открыты 2.8-C (locks), 2.8-D (CI, Issue № 3), 2.8-E (согласование/public Git/LMS), 2.8-F (CD для 10/10) и дополнительные проверки SQL constraints по необходимости.
+**Редакция:** 1.8 (реализация Stage 3 начата в отдельной ветке `stage3`; `master` не изменяется) · **Дата:** 29.11.2026 · **ветка:** `master`. Stage 1/2 и 2.8-A/B приняты по Windows. Stage 3 — **IN PROGRESS в `stage3`; SQL 3-C ожидает Windows acceptance**, нормативный [детальный план 3-A…3-I](stage3_implementation_plan.md). Открыты 2.8-C (locks), 2.8-D (CI, Issue № 3), 2.8-E (согласование/public Git/LMS), 2.8-F (CD для 10/10) и дополнительные проверки SQL constraints по необходимости.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** 3-A/3-B IN PROGRESS — ImageFacts/AssetError, декодирование, SHA-256, ограниченное чтение, WebP preview, 31/31 unit при прямом запуске (Pillow из user-site); изолированный `test_backend.cmd` FAIL — в `.venv` отсутствует PIL. Добавлен локальный import-preflight и `test_stage3_unit.cmd`, повтор ожидается; REST/persistence SQL/S3/GUI и полная Windows acceptance ещё не готовы. Никакого Stage 3 PASS до проверок трёх профилей.
+**Рабочий прогресс в `stage3`:** 3-A/3-B ImageInspector и окружение **Windows PASS** после изоляции Pillow: 31/31 unit, backend 174 passed / 11 skipped, без `PIL` ImportError. 3-C **IN PROGRESS**: атомарный SQL Asset/Blob/Preview/ProjectAsset с global SHA-256 dedup и audit, SQLite/PG тесты добавлены, Windows/PG acceptance ещё ожидается. REST, автономный S3, GUI и FULL Stage 3 matrix не готовы. Никакого Stage 3 PASS до проверок трёх профилей.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 

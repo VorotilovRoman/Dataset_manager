@@ -1,3 +1,12 @@
+## Stage 3 (`stage3`) — ImageInspector Windows PASS; SQL Asset repository pending acceptance (29.11.2026)
+
+**Подтверждено пользовательским Windows PowerShell-журналом `Вставленный текст(20261129-192813).txt`:** ветка `stage3`, установка Pillow **12.3.0** в локальную `.venv`, `No broken requirements found.` два раза, dependency preflight с локальными AnyIO 4.16.0/httpx2 2.16.2/Pillow/python-multipart, **31 passed (2.40 s)** на `scripts/test_stage3_unit.cmd` и **174 passed / 11 skipped (17.48 s)** на общем backend `scripts/test_backend.cmd`. Прежняя ошибка `No module named PIL` устранена. Результат — **PASS для валидации изображений и изоляции пакетов**, а не Stage 3 FULL PASS; новые интерфейсы загрузки и 3-provider API отсутствуют.
+
+**Новый код Stage 3-C:** SQLAssetRepository хранит Asset, оригинальный BLOB, preview, M:N и audit в существующей SQL-БД, обрабатывает повторную загрузку SHA, unlink и integrity ошибки без удаления общего оригинала. Добавлены `test_sql_asset_repository.py` (мigrated SQLite) и два PostgreSQL acceptance-теста (изолированная PG17), а также `scripts/test_stage3_sql.cmd`. В локальной разработческой SQLAlchemy/SQLite smoke-схеме **7/7 passed**, но это **не** PostgreSQL PASS и не полная Windows миграция. Новые тесты **NOT RUN на Windows после данного коммита**, поэтому 3-C остаётся IN PROGRESS. Старые миграции не редактировались.
+
+**Для приёмки Stage 3-C:** `scripts/test_stage3_sql.cmd` → ожидаем 8 SQLite contract tests; `scripts/test_backend.cmd` → новые тесты без ошибок; отдельная временная PostgreSQL 17 (`IDM_TEST_POSTGRES_URL`, `IDM_STAGE2_PG_ACCEPTANCE=1`) → `pytest backend/tests/integration/test_postgres_stage2_catalog.py -k postgres_stage3 -v -s` → ожидаем **2 passed**. Итоговый Stage 3 PASS требует дополнительно S3, REST и два GUI; GitHub Actions и 2.8-C/D/E/F всё ещё открыты.
+
+---
 ## Этап 2.8-B — CLOSED / ACCEPTED (Windows, SQLite + PostgreSQL 17; 29.11.2026)
 
 **Статус: PASS — подтверждено предоставленным PowerShell-журналом.** После обновления `master` тестовая реализация Stage 2.8-B выполнена на мигрированных SQLite и отдельной одноразовой PostgreSQL 17. Весь backend: **143 passed / 11 skipped** за **18.38 s** (в обычном режиме три новых PG-теста ожидаемо пропускаются). Прямой SQLite: **3/3 passed** за **2.30 s**; прямой PostgreSQL: **3/3 passed**, **6 deselected** по `-k` за **4.68 s**. `6 deselected` — остальные тесты того же файла, а не ошибки. `pip`/dependency preflight также сообщил PASS; Stage 1/2 Compose-матрицы в этом конкретном журнале повторно не запускались.

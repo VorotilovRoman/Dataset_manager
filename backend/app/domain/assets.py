@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +33,24 @@ class Thumbnail:
     height: int
     mime_type: str = "image/webp"
     variant: str = "thumb"
+
+
+@dataclass(frozen=True, slots=True)
+class AssetWriteResult:
+    """Persistence outcome; repeat requests expose dedup and link idempotency."""
+
+    asset_id: UUID
+    project_id: UUID
+    sha256: str
+    asset_created: bool
+    link_created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class StoredAsset:
+    id: UUID
+    facts: ImageFacts
+    created_at: datetime
 
 
 class AssetError(Exception):

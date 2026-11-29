@@ -1,3 +1,29 @@
+## Stage 3-C — мигрированный SQLite + изолированная PostgreSQL acceptance (ветка `stage3`)
+
+После подтверждённых Windows ImageInspector unit (31 passed) и backend (174 passed/11 skipped) следующий этап проверяет **новые** SQL-операции Asset/Blob/Preview/ProjectAsset. Код Stage 3-C не касается рабочей БД и использует только временную SQLite или случайную схему одноразовой PostgreSQL.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_sql.cmd
+.\scripts\test_backend.cmd
+```
+
+SQLite contract — 8 тестов: global SHA dedup, два проекта/один blob, byte-for-byte, PNG и 16-bit TIFF preview, атомарный audit rollback, проверки нарушений, soft-delete/отсутствующий Project и отсутствие лишнего удаления. Тест запускает **настоящий Alembic upgrade**, а не `create_all`.
+
+PostgreSQL — отдельный временный контейнер с пользователем `idm_ci` и базой `idm_stage1_ci`. Только если уверены, что это именно одноразовый тестовый контейнер:
+
+```powershell
+$env:IDM_TEST_POSTGRES_URL = 'postgresql+psycopg://idm_ci:<test-password>@127.0.0.1:55432/idm_stage1_ci'
+$env:IDM_STAGE2_PG_ACCEPTANCE = '1'
+.\.venv\Scripts\python.exe -m pytest backend/tests/integration/test_postgres_stage2_catalog.py -k postgres_stage3 -v -s
+Remove-Item Env:IDM_TEST_POSTGRES_URL
+Remove-Item Env:IDM_STAGE2_PG_ACCEPTANCE
+```
+
+Ожидается **2 passed**, остальные тесты выбранного файла будут `deselected`; не считать это ошибкой. Контейнер остановить командой `docker stop idm-pg-acceptance-local` только если он создан пользователем по прежнему сценарию с `--rm`. Не использовать пользовательскую `idm-postgres`. Все результаты Stage 3-C **ожидаются**, текущий журнал касается только 3-A/3-B.
+
+---
 ## Stage 3 (ветка `stage3`): изолированная проверка Pillow и python-multipart
 
 До подключения Asset REST необходимо удостовериться, что новые зависимости находятся **в `.venv`**. На Windows был воспроизведён ложный `31 passed` при прямом pytest с Pillow из `AppData/LocalCache/local-packages`, тогда как `test_backend.cmd` завершился `ModuleNotFoundError: PIL`. Теперь `check_test_dependencies.py` проверяет локальность `PIL` и `python_multipart` так же, как AnyIO/httpx2.

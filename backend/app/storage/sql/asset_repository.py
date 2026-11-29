@@ -1,0 +1,232 @@
+"""Stage 3-C: atomic SQL Asset, original blob, preview and Project link.
+
+SQLAlchemy Core works with SQLite and PostgreSQL. The same database owns
+metadata and binary data: no filesystem, S3 or HTTP dependencies.
+"""
+from __future__ import annotations
+
+import hashlib
+from typing import BinaryIO
+from uuid import UUID, uuid4
+
+from sqlalchemy import delete, insert, select
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import IntegrityError
+
+from app.domain.assets import (
+    AssetError, AssetWriteResult, ImageFacts, StoredAsset, Thumbnail,
+    validate_original_filename,
+)
+from app.storage.sql import models
+
+
+class SQLAssetRepository:
+    """One SQL transaction per upload; global SHA dedup and per-project M:N links.
+
+    The original input has passed ImageInspector, but is rehashed before write
+    to reject mutation between validation and persistence. LargeBinary values
+    materialize in memory: the 128 MiB RSS requirement remains an open test.
+    """
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    @staticmethod
+    def _audit(conn: Connection, action: str, entity_id: UUID) -> None:
+        conn.execute(insert(models.audit_events).values(
+            id=str(uuid4()), actor="api-token", action=action,
+            entity_type="asset", entity_id=str(entity_id), details={},
+        ))
+
+    @staticmethod
+    def _is_dedup_conflict(exc: IntegrityError) -> bool:
+        """Retry only the two known uniqueness races, not arbitrary FK errors."""
+        name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        if name in {"assets_sha256_key", "project_assets_pkey"}:
+            return True
+        detail = str(exc.orig).lower()
+        return (
+            "unique constraint failed: assets.sha256" in detail
+            or "unique constraint failed: project_assets.project_id, project_assets.asset_id" in detail
+        )
+
+    @staticmethod
+    def _ensure_project(conn: Connection, project_id: UUID) -> None:
+        exists = conn.scalar(select(models.projects.c.id).where(
+            models.projects.c.id == str(project_id),
+            models.projects.c.deleted_at.is_(None),
+        ))
+        if exists is None:
+            raise AssetError(404, "PROJECT_NOT_FOUND", "Active project not found")
+
+    @staticmethod
+    def _find_sha(conn: Connection, sha: str):
+        return conn.execute(select(models.assets).where(
+            models.assets.c.sha256 == sha,
+            models.assets.c.deleted_at.is_(None),
+        )).first()
+
+    @staticmethod
+    def _get_asset(conn: Connection, asset_id: UUID):
+        return conn.execute(select(models.assets).where(
+            models.assets.c.id == str(asset_id),
+            models.assets.c.deleted_at.is_(None),
+        )).first()
+
+    @staticmethod
+    def _require_existing_payload(conn: Connection, asset_id: UUID) -> None:
+        if conn.scalar(select(models.asset_blobs.c.asset_id).where(
+                models.asset_blobs.c.asset_id == str(asset_id))) is None:
+            raise AssetError(503, "ASSET_INTEGRITY_ERROR", "Original blob missing")
+        if conn.scalar(select(models.asset_previews.c.id).where(
+                models.asset_previews.c.asset_id == str(asset_id),
+                models.asset_previews.c.variant == "thumb",
+        )) is None:
+            raise AssetError(503, "PREVIEW_UNAVAILABLE", "Thumbnail is missing")
+
+    @staticmethod
+    def _link(conn: Connection, project_id: UUID, asset_id: UUID,
+              display_name: str | None) -> bool:
+        prior = conn.scalar(select(models.project_assets.c.asset_id).where(
+            models.project_assets.c.project_id == str(project_id),
+            models.project_assets.c.asset_id == str(asset_id),
+        ))
+        if prior is not None:
+            return False
+        conn.execute(insert(models.project_assets).values(
+            project_id=str(project_id), asset_id=str(asset_id),
+            display_name=display_name,
+        ))
+        return True
+
+    def _save(self, conn: Connection, project_id: UUID,
+              facts: ImageFacts, original: bytes, thumbnail: Thumbnail,
+              display_name: str | None) -> AssetWriteResult:
+        self._ensure_project(conn, project_id)
+        row = self._find_sha(conn, facts.sha256)
+        created = row is None
+        if created:
+            asset_id = uuid4()
+            conn.execute(insert(models.assets).values(
+                id=str(asset_id), sha256=facts.sha256,
+                original_filename=facts.original_filename,
+                mime_type=facts.mime_type, byte_size=facts.byte_size,
+                width=facts.width, height=facts.height,
+                channels=facts.channels, bit_depth=facts.bit_depth,
+                image_metadata={"frame_count": facts.frame_count,
+                                "source_mode": facts.source_mode},
+            ))
+            conn.execute(insert(models.asset_blobs).values(
+                asset_id=str(asset_id), data=original, sha256=facts.sha256,
+            ))
+            conn.execute(insert(models.asset_previews).values(
+                id=str(uuid4()), asset_id=str(asset_id),
+                variant=thumbnail.variant, mime_type=thumbnail.mime_type,
+                width=thumbnail.width, height=thumbnail.height,
+                data=thumbnail.data,
+            ))
+            self._audit(conn, "create", asset_id)
+        else:
+            asset_id = UUID(row.id)
+            self._require_existing_payload(conn, asset_id)
+        linked = self._link(conn, project_id, asset_id, display_name)
+        if linked:
+            self._audit(conn, "link", asset_id)
+        return AssetWriteResult(asset_id, project_id, facts.sha256, created, linked)
+
+    def create_linked_asset(self, project_id: UUID, facts: ImageFacts,
+                            source: BinaryIO, thumbnail: Thumbnail, *,
+                            display_name: str | None = None) -> AssetWriteResult:
+        """Commit source+metadata+preview+link before returning success.
+
+        Source is borrowed and rewound, never closed. The entire operation is
+        independent of S3 and never modifies the source bytes.
+        """
+        validate_original_filename(facts.original_filename)
+        if display_name is not None:
+            display_name = validate_original_filename(display_name)
+        if not thumbnail.data or thumbnail.width <= 0 or thumbnail.height <= 0:
+            raise ValueError("Thumbnail must be nonempty with positive dimensions")
+        source.seek(0)
+        try:
+            original = source.read()
+        finally:
+            source.seek(0)
+        if len(original) != facts.byte_size or hashlib.sha256(original).hexdigest() != facts.sha256:
+            raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
+
+        try:
+            with self.engine.begin() as conn:
+                return self._save(conn, project_id, facts, original, thumbnail, display_name)
+        except IntegrityError as exc:
+            if not self._is_dedup_conflict(exc):
+                raise
+            # On a concurrent SHA/link uniqueness race, retry by reading the
+            # committed winner using a fresh transaction. Do not conceal
+            # unrelated constraint failures.
+            with self.engine.begin() as conn:
+                row = self._find_sha(conn, facts.sha256)
+                if row is None:
+                    raise exc
+                self._ensure_project(conn, project_id)
+                asset_id = UUID(row.id)
+                self._require_existing_payload(conn, asset_id)
+                linked = self._link(conn, project_id, asset_id, display_name)
+                if linked:
+                    self._audit(conn, "link", asset_id)
+                return AssetWriteResult(asset_id, project_id, facts.sha256, False, linked)
+
+    def get_asset(self, asset_id: UUID) -> StoredAsset | None:
+        with self.engine.connect() as conn:
+            row = self._get_asset(conn, asset_id)
+        if row is None:
+            return None
+        meta = row.image_metadata or {}
+        facts = ImageFacts(
+            original_filename=row.original_filename, sha256=row.sha256,
+            byte_size=row.byte_size, mime_type=row.mime_type,
+            width=row.width, height=row.height, channels=row.channels,
+            bit_depth=row.bit_depth, frame_count=int(meta.get("frame_count", 1)),
+            source_mode=str(meta.get("source_mode", "")),
+        )
+        return StoredAsset(UUID(row.id), facts, row.created_at)
+
+    def read_original(self, asset_id: UUID) -> bytes:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(
+                models.assets.c.sha256, models.assets.c.byte_size,
+                models.asset_blobs.c.data, models.asset_blobs.c.sha256.label("blob_sha"),
+            ).outerjoin(models.asset_blobs,
+                models.assets.c.id == models.asset_blobs.c.asset_id,
+            ).where(models.assets.c.id == str(asset_id),
+                    models.assets.c.deleted_at.is_(None))).first()
+        if row is None:
+            raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+        if (row.data is None or len(row.data) != row.byte_size
+                or row.blob_sha != row.sha256
+                or hashlib.sha256(row.data).hexdigest() != row.sha256):
+            raise AssetError(503, "ASSET_INTEGRITY_ERROR", "Original blob is missing or corrupt")
+        return bytes(row.data)
+
+    def read_thumbnail(self, asset_id: UUID, variant: str = "thumb") -> Thumbnail:
+        with self.engine.connect() as conn:
+            if self._get_asset(conn, asset_id) is None:
+                raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+            row = conn.execute(select(models.asset_previews).where(
+                models.asset_previews.c.asset_id == str(asset_id),
+                models.asset_previews.c.variant == variant,
+            )).first()
+        if row is None:
+            raise AssetError(503, "PREVIEW_UNAVAILABLE", "Thumbnail is missing")
+        return Thumbnail(bytes(row.data), row.width, row.height, row.mime_type, row.variant)
+
+    def unlink_asset(self, project_id: UUID, asset_id: UUID) -> None:
+        """Unlink only one project; do not delete shared source or metadata."""
+        with self.engine.begin() as conn:
+            changed = conn.execute(delete(models.project_assets).where(
+                models.project_assets.c.project_id == str(project_id),
+                models.project_assets.c.asset_id == str(asset_id),
+            ))
+            if changed.rowcount != 1:
+                raise AssetError(404, "ASSET_LINK_NOT_FOUND", "Project-Asset link not found")
+            self._audit(conn, "unlink", asset_id)

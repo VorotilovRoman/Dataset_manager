@@ -29,6 +29,12 @@ from app.storage.sql.backend import SQLBackend
 from app.storage.sql.catalog_repository import SQLCatalogRepository
 from app.storage.sql.models import audit_events, classes, domains, projects
 from tests.support.catalog_query_budget import assert_catalog_query_budget
+from app.storage.sql.asset_repository import SQLAssetRepository
+from app.imaging.inspection import prepare_image
+from app.imaging.thumbnail import make_thumbnail
+from app.storage.sql.models import assets, asset_blobs, asset_previews, project_assets
+from io import BytesIO
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 DB_URL = os.getenv("IDM_TEST_POSTGRES_URL", "")
@@ -407,3 +413,67 @@ def test_postgres_catalog_pagination_uses_bounded_queries(pg_schema, size):
     """
     pg_schema.initialize()
     assert_catalog_query_budget(pg_schema.engine, size)
+
+
+def _stage3_png_bytes() -> bytes:
+    with Image.new("RGB", (11, 7), (20, 70, 120)) as image, BytesIO() as buffer:
+        image.save(buffer, "PNG")
+        return buffer.getvalue()
+
+
+def _stage3_persist(repo, project_id, data: bytes):
+    with prepare_image(BytesIO(data), "part.png") as source:
+        thumbnail = make_thumbnail(source)
+        return repo.create_linked_asset(project_id, source.facts, source.stream, thumbnail)
+
+
+def test_postgres_stage3_asset_dedup_and_project_unlink(pg_schema):
+    """Dedicated PG 17: SQL BLOB + preview + SHA, two projects, one global asset."""
+    pg_schema.initialize()
+    catalog = SQLCatalogRepository(pg_schema.engine)
+    first = catalog.create_project(_project("stage3-assets-1"))
+    second = catalog.create_project(_project("stage3-assets-2"))
+    repo = SQLAssetRepository(pg_schema.engine)
+    data = _stage3_png_bytes()
+
+    a = _stage3_persist(repo, first.id, data)
+    again = _stage3_persist(repo, first.id, data)
+    b = _stage3_persist(repo, second.id, data)
+    assert a.asset_id == again.asset_id == b.asset_id
+    assert (a.asset_created, a.link_created) == (True, True)
+    assert (again.asset_created, again.link_created) == (False, False)
+    assert (b.asset_created, b.link_created) == (False, True)
+    assert repo.read_original(a.asset_id) == data
+    assert repo.get_asset(a.asset_id).facts.sha256 == a.sha256
+    with Image.open(BytesIO(repo.read_thumbnail(a.asset_id).data)) as preview:
+        assert preview.format == "WEBP"
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(assets)) == 1
+        assert conn.scalar(select(func.count()).select_from(asset_blobs)) == 1
+        assert conn.scalar(select(func.count()).select_from(asset_previews)) == 1
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
+    repo.unlink_asset(first.id, a.asset_id)
+    assert repo.read_original(a.asset_id) == data
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 1
+
+
+def test_postgres_stage3_atomic_asset_rollback(pg_schema, monkeypatch):
+    """Failure in audit must rollback new metadata, binary and preview."""
+    pg_schema.initialize()
+    project = SQLCatalogRepository(pg_schema.engine).create_project(
+        _project("stage3-rollback")
+    )
+    repo = SQLAssetRepository(pg_schema.engine)
+
+    def fail_audit(*args):
+        raise RuntimeError("test-only stage3 audit failure")
+
+    monkeypatch.setattr(repo, "_audit", fail_audit)
+    with pytest.raises(RuntimeError, match="audit failure"):
+        _stage3_persist(repo, project.id, _stage3_png_bytes())
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(assets)) == 0
+        assert conn.scalar(select(func.count()).select_from(asset_blobs)) == 0
+        assert conn.scalar(select(func.count()).select_from(asset_previews)) == 0
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 0

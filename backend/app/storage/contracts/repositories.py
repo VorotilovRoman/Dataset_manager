@@ -10,6 +10,7 @@ from typing import Any, BinaryIO, Generic, Protocol, TypeVar
 from uuid import UUID
 
 from app.domain.catalog import ClassRecord, DomainRecord, ProjectRecord
+from app.domain.assets import AssetWriteResult, ImageFacts, StoredAsset, Thumbnail
 
 T = TypeVar("T")
 
@@ -70,7 +71,16 @@ class CatalogRepository(Protocol):
 
 
 class AssetRepository(Protocol):
-    def get_asset(self, asset_id: UUID) -> dict[str, Any] | None: ...
+    """Provider-independent SQL/S3 contract for immutable originals and links."""
+
+    def get_asset(self, asset_id: UUID) -> StoredAsset | None: ...
+    def create_linked_asset(
+        self, project_id: UUID, facts: ImageFacts, source: BinaryIO,
+        thumbnail: Thumbnail, *, display_name: str | None = None,
+    ) -> AssetWriteResult: ...
+    def read_original(self, asset_id: UUID) -> bytes: ...
+    def read_thumbnail(self, asset_id: UUID, variant: str = "thumb") -> Thumbnail: ...
+    def unlink_asset(self, project_id: UUID, asset_id: UUID) -> None: ...
 
 
 class BinaryStore(Protocol):
