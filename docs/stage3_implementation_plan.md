@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. 3-E SQL каталог ACCEPTED (13/24/215; PostgreSQL 3). 3-D S3 mock+HTTP **ACCEPTED Windows** на `db4ee30`: 17 S3, 27 HTTP, backend **232 passed / 14 skipped**. Реальный pgsty/SILO/MinIO ещё не тестировался; добавлены isolated Docker runner, 4 unit safety tests и 3 live boto3/HTTP tests, новый Windows gate NOT RUN. React/PySide6, 1000-image load, NFR и общая 3-provider матрица остаются открытыми.
+**Статус документа:** **IN PROGRESS** в `stage3`. SQL 3-E и S3 3-D приняты по Windows; реальный S3/SILO **4 unit + 3 live tests PASS**, backend **236 passed / 17 skipped** на `f065944`, безопасный disposable Docker cleaned. Новый этап единообразной Asset REST матрицы SQLite/MemoryS3/PG17/real SILO готов в тестах, **Windows NOT RUN**. Далее React/PySide6, NFR 1000/128MiB, full Stage3 acceptance; 2.8-C/D/E/F открыты.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -114,6 +114,22 @@ git pull --ff-only origin stage3
 git switch stage3
 git pull --ff-only origin stage3
 .\scripts\test_stage3_minio.cmd
+.\scripts\test_backend.cmd
+```
+
+### Stage 3-D/E — один Asset REST контракт на SQLite, PG17, S3 fake и real SILO (код готов, Windows NOT RUN)
+
+**Подтверждённая отправная точка:** ранее 3-E SQL каталог 13/24/215 и PG17 3 PASS; S3 mock 17, Asset API 27, backend 232/14 PASS; **настоящий SILO** 4 safety-unit + 3 live boto3 tests PASS; общий backend 236 passed / 17 skipped. Следующий набор тестов ни в одном из этих прогонов не участвовал.
+
+**Общий сценарий:** `backend/tests/support/asset_rest_parity.py::exercise_asset_rest_parity` без условий по провайдеру выполняет один и тот же Asset REST-скрипт: создание 2 проектов, одиночная загрузка PNG, глобальная SHA-дедупликация, batch с валидными и невалидными изображениями, 16bit TIFF byte-for-byte, WebP preview, повторный attach из проекта в проект без копирования источника, Unicode `q` по исходному и проектному имени, MIME filters, детерминированная сортировка/offset/limit, 401/404/415/422 с единым JSON-контрактом, unlink только связи, сохранение оригинала. Дополнительный тест `test_asset_rest_parity.py` запускает его на временной мигрированной SQLite и MemoryS3Client. PostgreSQL17 запускает тот же сценарий в `test_postgres_stage2_catalog.py` внутри одноразового контейнера + уникальной schema; real SILO — в `test_real_minio_asset.py` внутри одноразового bucket + новой среды. Везде одинаковая логика утверждений; UUID/date различаются и не сравниваются буквально.
+
+**Runner:** `scripts/test_stage3_parity.cmd` объединяет 2 локальных теста, `scripts/test_stage3_postgres.cmd` (ожидается **4 passed/9 deselected**) и `scripts/test_stage3_minio.cmd` (4 unit + **4 real S3 passed**). Ни один из runners не трогает рабочие Compose, volumes, bucket, SQLite/Postgres; авария любого этапа не печатает общий маркер PASS. После parity запустить `scripts/test_stage3_api.cmd` (ожидается **29 passed**) и `scripts/test_backend.cmd` (ожидается примерно **238 passed / 19 skipped**, потому что PG/SILO outside opt-in пропускаются). **NOT RUN до нового пользовательского журнала.**
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_parity.cmd
+.\scripts\test_stage3_api.cmd
 .\scripts\test_backend.cmd
 ```
 

@@ -195,3 +195,17 @@ def test_real_minio_integrity_detection_on_missing_original(settings):
             upload(client, project, original),
             503, "ASSET_INTEGRITY_ERROR",
         )
+
+
+def test_real_minio_stage3_asset_rest_parity(settings, monkeypatch):
+    """Exact same REST contract as migrated SQLite, real PostgreSQL and fake S3."""
+    from app.storage.sql import backend as sql_module
+    from tests.support.asset_rest_parity import exercise_asset_rest_parity
+
+    with monkeypatch.context() as isolated:
+        isolated.setattr(
+            sql_module, "SQLBackend",
+            lambda *_: (_ for _ in ()).throw(AssertionError("MinIO accessed SQL")),
+        )
+        with TestClient(create_app(settings)) as client:
+            exercise_asset_rest_parity(client)

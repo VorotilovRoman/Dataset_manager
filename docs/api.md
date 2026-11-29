@@ -80,6 +80,10 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 **Подтверждено Windows на `db4ee30`:** in-memory S3 Asset contract+HTTP 17/17 и Asset API 27/27, backend 232 passed / 14 skipped; S3 original+preview+UUID metadata, SHA dedup, journal recovery и 503 fail-closed работали в `MemoryS3Client`. Реальный S3/SILO/MinIO пока **NOT RUN**. В `scripts/test_stage3_minio.cmd` добавлен отдельный безопасный приёмочный сценарий с временным контейнером, случайным loopback портом и реальным boto3; требуется фактический Windows лог. S3 ACID multi-object не обещается, single writer остаётся ограничением.
 
+## Stage 3 — единый REST-паритет Asset четырёх изолированных профилей (проверка ожидается)
+
+Новый общий тест `tests/support/asset_rest_parity.py` выполняет одинаковые запросы и проверки для SQLite, MemoryS3, PostgreSQL17 и настоящего S3/SILO. Набор контрактов: single upload/batch, repeat SHA, project attach/unlink, metadata, original bytes+SHA, WebP, PNG/16-bit TIFF, Unicode/project-name filter, MIME, stable pagination, 401/404/415/422. Тесты не изменяют поведение API и используют только случайные временные хранилища. **Новый parity gate ещё NOT RUN на Windows**. Отдельно ранее подтверждены real MinIO 3/3 и полный backend 236 passed/17 skipped.
+
 ## Историческая детализация этапа 2 (до слияния с `master`)
 
 **Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed 2.4 и оба GUI (React 2.5, PySide6 2.6) приняты; финальная приёмка 2.7 не завершена.**

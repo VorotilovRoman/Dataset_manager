@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 2.7 — Stage 3-D S3 Asset contract **ACCEPTED Windows**: 17 mock S3, 27 Asset REST, backend 232 passed/14 skipped на `db4ee30` (30.11.2026). Реальный SILO/MinIO **ещё НЕ ПРОВЕРЕН**: добавлен автономный disposable Docker runner + 3 real boto3 HTTP acceptance tests и 4 mocked unit tests runner безопасности. Далее реальные S3 результаты, SQL/S3 parity, нагрузка и React/PySide6. Ветка `stage3`; `master` не затронут. 2.8-C/D/E/F и CI Issue №3 остаются открыты, GitHub Actions не запускается.
+**Редакция:** 2.8 — реальные S3/SILO Asset тесты ACCEPTED Windows: 4 runner unit + 3 real S3, backend 236 passed/17 skipped на `f065944`; документально подтверждены восстановление после сбоя и byte-exact PNG/TIFF. Следующий срез — общий Asset REST parity SQLite/PostgreSQL17/S3 Memory/SILO, код и безопасные runners готовы, **NOT RUN**. Дата 30.11.2026, работа в `stage3`, `master` без изменений. React/PySide6, NFR 1000/128MiB, GC и Stage 2.8-C/D/E/F остаются открыты. GitHub Actions не проверять.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** SQL 3-E ACCEPTED: catalog 13, Asset API 24, backend 215/14, PostgreSQL17 3. S3 3-D контракт **ACCEPTED Windows**: MemoryS3Client + ASGI 17 passed, Asset HTTP 27 passed, backend **232 passed / 14 skipped**, на `db4ee30`; 8 simulated fault/restart cases, no-SQL. Код отдельного disposable pgsty/SILO/MinIO runner и 3 live HTTP tests **готов, результат NOT RUN**. До полного 3-D: живой S3, эксплуатационный fault recovery, безошибочный full SQL/S3 parity и нагрузка. GUI и 2.8-C/D/E/F открыты.
+**Рабочий прогресс в `stage3`:** 3-E SQL и 3-D mock S3 ранее приняты; **3-D real S3/SILO ACCEPTED Windows**: 4 unit, 3 live boto3 tests, backend **236 passed / 17 skipped / 42.89s**, временный S3 server остановлен (файл 20261129-223913). Новые общие 4-provider Asset REST parity tests подготовлены (2 SQLite/S3 fake, 1 PG17, 1 real SILO), Windows результаты **NOT RUN**; цель — проверить одинаковые успешные и негативные HTTP контракты. После них React/PySide6, performance 1000 объектов, S3 safety/GC и полный 3-I. 2.8-C/D/E/F открыты.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 

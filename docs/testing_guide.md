@@ -1,3 +1,19 @@
+## Stage 3 — общий четырёхпрофильный Asset REST parity (новые тесты NOT RUN)
+
+Реальный SILO/MinIO **ACCEPTED Windows на предыдущем коде**: 4 mocked unit + 3 живых boto3/HTTP теста, тестовый контейнер остановлен; общий backend 236 passed / 17 skipped. Новый parity набор вызывает **один** Python helper без различий логики для временной SQLite, MemoryS3Client, реальной PostgreSQL17 и реального SILO (обе последние через ранее созданные изолированные Docker-runners).
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_parity.cmd
+.\scripts\test_stage3_api.cmd
+.\scripts\test_backend.cmd
+```
+
+Ожидается 2 local SQLite/S3 parity PASS, выделенный PostgreSQL runner **4 Stage3 passed**, S3 runner **4 safety-unit + 4 real S3 tests**, затем **29 Asset API passed**, и полный backend ориентировочно **238 passed / 19 skipped** (2 новых настоящих PG/SILO теста штатно skipped вне временных Docker). Следует приложить полный pytest trace при ошибке; ожидаемые числа не означают фактическую приёмку. **Docker Desktop нужен лишь для двух disposable runners**, стабильные порты и рабочие БД/Compose не задействуются. GitHub Actions отключён, не запускать.
+
+---
+
 ## Stage 3-D — настоящий временный S3/SILO (MinIO-compatible), новый gate NOT RUN
 
 **Подтверждено на Windows до нового runner:** `scripts/test_stage3_s3.cmd` — 17 passed / 5.33 s; `scripts/test_stage3_api.cmd` — 27 passed / 16.75 s; `scripts/test_backend.cmd` — 232 passed / 14 skipped / 37.63 s. Эти тесты использовали `MemoryS3Client`, реальный SILO/MinIO ещё не проверялся.

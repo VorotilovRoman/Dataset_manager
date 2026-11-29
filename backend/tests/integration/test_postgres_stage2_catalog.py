@@ -523,3 +523,18 @@ def test_postgres_stage3_asset_metadata_listing_and_unicode_attach(pg_schema):
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
         ).scalar_one() == "0003_asset_search"
+
+
+def test_postgres_stage3_asset_rest_parity(pg_schema):
+    """Same Asset HTTP scenario as SQLite/S3, against real isolated PostgreSQL."""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.support.asset_rest_parity import exercise_asset_rest_parity
+
+    settings = Settings(
+        _env_file=None, storage_mode="sql", auto_migrate=True,
+        database_url=pg_schema.database_url,
+        api_token="test-token-change-me-123",
+    )
+    with TestClient(create_app(settings)) as client:
+        exercise_asset_rest_parity(client)
