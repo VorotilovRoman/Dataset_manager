@@ -436,3 +436,18 @@ docker ps
 ```
 
 Подробнее: [local_services.md](local_services.md) и официальная [Docker Desktop CLI](https://docs.docker.com/desktop/features/desktop-cli/). Режимы управления Desktop добавлены после приёмки 2.6 и проверяются в 2.7.
+
+
+### Медленный холодный запуск Docker Desktop (Windows)
+
+После автоматического открытия `Docker Desktop.exe` WSL2/Linux Engine иногда начинает отвечать значительно позже появления окна. В матрице `scripts/test_stage1_matrix.py` теперь задан **общий предел ожидания Engine 360 секунд** (раньше 180) и повторные `docker info` каждые несколько секунд. Таймаут одного 15-секундного `docker info` не обрывает весь запуск: выводится прогресс, запрос повторяется до общего дедлайна.
+
+```powershell
+.\scripts\test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600
+```
+
+Допустимый диапазон `--docker-startup-timeout`: **15–900 секунд**. При недостижении готовности скрипт завершится ошибкой, а Docker Desktop **останется работающим для диагностики**. Если после этого Engine уже доступен, можно просто повторить матрицу без остановки/повторного старта Docker.
+
+Полный прогон с флагами `--start-docker`/ `--stop-started-docker`/ `--docker-startup-timeout` теперь корректно отмечается `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`, если проверены все три профиля и не пропущены unit/GUI-тесты. Однопрофильные и сокращённые проверки помечаются `PARTIAL`. Это **не меняет** состав проверок.
+
+**Подтверждённый Windows-прогон 29.11.2026 (до исправления):** первый холодный старт Docker Desktop прервался при одном `docker info` (15-секундный таймаут), повторный запуск при готовом Engine прошёл: backend **137 passed/8 skipped**, Qt **20/20**, React/Playwright **9/9**, SQLite/PostgreSQL/S3 **3/3**, seed и S3 persistence PASS, временные volumes очищены. В исходном `.cmd` итоговая строка ошибочно показывала `PROFILE CHECK PASSED` из-за флагов Docker; исправлено. CI последнего кода и холодный старт с повторными попытками требуют отдельной проверки.

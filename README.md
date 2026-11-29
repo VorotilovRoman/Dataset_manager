@@ -210,3 +210,6 @@ scripts\test_stage2_seed.cmd
 ### Docker Desktop при запуске тестовой матрицы
 
 По умолчанию `scripts\test_stage2_catalog.cmd` не изменяет состояние Docker Desktop и требует уже работающий Linux Engine. На Windows можно явно разрешить запуск остановленного Desktop: `scripts\test_stage2_catalog.cmd --start-docker`. Дополнительный `--stop-started-docker` останавливает Desktop только после успешной матрицы, если его запуск выполнен и подтверждён через Docker Desktop CLI и нет работающих контейнеров. Для установок без Desktop CLI добавлен резервный запуск `Docker Desktop.exe`; после такого запуска Docker **остаётся работающим** независимо от флага остановки. Заранее запущенный Docker также не выключается. Это управление **только движком**, а не сброс баз или volumes. [Подробности и ограничения](docs/testing_guide.md).
+
+
+**Холодный запуск Docker Desktop:** появление окна не означает готовность Linux Engine. Матрица повторяет `docker info` до общего лимита 360 секунд; если загрузка медленная, используйте `scripts\test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600`. Внутренний таймаут одного запроса больше не обрывает тесты. Флаги запуска Docker не превращают полный 3-профильный прогон в частичный. [Подробности](docs/testing_guide.md).
