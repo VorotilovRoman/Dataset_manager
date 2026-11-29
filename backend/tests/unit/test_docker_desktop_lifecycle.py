@@ -166,3 +166,60 @@ def test_failed_matrix_does_not_stop_desktop_for_diagnosis():
          ]):
         assert matrix.main() == 1
     shutdown.assert_not_called()
+
+
+
+def test_legacy_cli_missing_uses_installed_gui_and_disables_autostop():
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status",
+                      side_effect=lifecycle.DockerLifecycleError("CLI unavailable")), \
+         patch.object(lifecycle, "_desktop_gui_running", return_value=False), \
+         patch.object(lifecycle, "_desktop_executable",
+                      return_value=Path("C:/Program Files/Docker/Docker/Docker Desktop.exe")), \
+         patch.object(lifecycle.subprocess, "Popen") as launch, \
+         patch.object(lifecycle, "_command", return_value=result(0, "linux\\n")):
+        # False means GUI-launched Desktop is never eligible for automatic stop.
+        assert lifecycle.start_desktop_if_stopped(wait_seconds=15) is False
+    launch.assert_called_once()
+    assert launch.call_args.args[0][-1].endswith("Docker Desktop.exe")
+
+
+def test_legacy_cli_missing_with_desktop_process_refuses_duplicate_launch():
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status",
+                      side_effect=lifecycle.DockerLifecycleError("CLI unavailable")), \
+         patch.object(lifecycle, "_desktop_gui_running", return_value=True), \
+         patch.object(lifecycle.subprocess, "Popen") as launch:
+        with pytest.raises(lifecycle.DockerLifecycleError, match="already running"):
+            lifecycle.start_desktop_if_stopped()
+    launch.assert_not_called()
+
+
+def test_gui_launch_refuses_when_process_listing_is_unavailable():
+    with patch.object(lifecycle.subprocess, "run",
+                      return_value=SimpleNamespace(returncode=1, stdout="")):
+        with pytest.raises(lifecycle.DockerLifecycleError, match="tasklist"):
+            lifecycle._desktop_gui_running()
+
+
+def test_gui_launch_recognizes_docker_desktop_tasklist_csv():
+    report = ('"explorer.exe","1","Console","1","15,000 K"\\n'
+              '"Docker Desktop.exe","234","Console","1","180,000 K"\\n')
+    with patch.object(lifecycle.subprocess, "run",
+                      return_value=SimpleNamespace(returncode=0, stdout=report)):
+        assert lifecycle._desktop_gui_running()
+    with patch.object(lifecycle.subprocess, "run",
+                      return_value=SimpleNamespace(returncode=0, stdout='"explorer.exe","1"\\n')):
+        assert not lifecycle._desktop_gui_running()
+
+
+def test_gui_not_found_refuses_without_starting_process():
+    with patch.dict(lifecycle.os.environ, {"ProgramFiles": "C:/NonexistentDocker",
+                                           "LOCALAPPDATA": "C:/NonexistentDocker"}), \
+         patch.object(Path, "is_file", return_value=False), \
+         patch.object(lifecycle.subprocess, "Popen") as launch:
+        with pytest.raises(lifecycle.DockerLifecycleError, match="not found"):
+            lifecycle._desktop_executable()
+        launch.assert_not_called()
