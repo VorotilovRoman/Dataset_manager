@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0.."
+set "PYTHONNOUSERSITE=1"
 if not exist ".venv\Scripts\python.exe" (
     echo No .venv found. Run scripts\setup_windows.ps1 first.
     exit /b 1

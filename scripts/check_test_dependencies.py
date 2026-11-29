@@ -5,12 +5,17 @@ No pip writes or changes to global/user site packages are performed.
 from __future__ import annotations
 
 import importlib
+import os
 import importlib.util
 import re
+import subprocess
 import sys
 import warnings
 from importlib import metadata
 from pathlib import Path
+
+# Test and application packages must be imported from this .venv.
+LOCAL_IMPORTS = ("pytest", "fastapi", "pydantic", "pygments", "sqlalchemy", "alembic", "boto3")
 
 REQUIREMENTS = {
     "anyio": ((4, 15), (5, 0)),
@@ -62,6 +67,22 @@ def check() -> int:
         else:
             print(f"[DEPENDENCIES] {name}=={version} (local: {path})")
 
+    for name in LOCAL_IMPORTS:
+        local, path = module_in_venv(name)
+        if not local:
+            errors.append(f"{name} missing from local .venv (resolved: {path})")
+
+    # Report broken transitive dependencies (click, markupsafe, packaging etc.).
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "pip", "check"],
+            capture_output=True, text=True, check=False, timeout=60,
+        )
+        if result.returncode:
+            errors.append("pip check failed: " + (result.stdout + result.stderr).strip()[-2500:])
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        errors.append(f"pip check could not run: {exc}")
+
     if not errors:
         with warnings.catch_warnings(record=True) as emitted:
             warnings.simplefilter("always")
@@ -87,5 +108,19 @@ def check() -> int:
     return 0
 
 
+def main() -> int:
+    # User-site isolation requires an interpreter restart, not just env changes.
+    # A direct PyCharm/PowerShell invocation is checked like all .cmd wrappers.
+    if os.environ.get("PYTHONNOUSERSITE") != "1":
+        env = os.environ.copy()
+        env["PYTHONNOUSERSITE"] = "1"
+        print("[DEPENDENCIES] Checking with PYTHONNOUSERSITE=1", flush=True)
+        return subprocess.run(
+            [sys.executable, str(Path(__file__).resolve())],
+            env=env, check=False,
+        ).returncode
+    return check()
+
+
 if __name__ == "__main__":
-    raise SystemExit(check())
+    raise SystemExit(main())

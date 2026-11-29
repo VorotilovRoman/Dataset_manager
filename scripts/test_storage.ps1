@@ -10,6 +10,8 @@ $frontendUrl = 'http://127.0.0.1:5173/'
 $frontendProcess = $null
 $startedFrontend = $false
 $passed = $false
+$previousNoUserSite = [Environment]::GetEnvironmentVariable('PYTHONNOUSERSITE', 'Process')
+$env:PYTHONNOUSERSITE = '1'
 
 function Check-Exit([string]$Description) {
     if ($LASTEXITCODE -ne 0) { throw "$Description FAILED (exit code $LASTEXITCODE)" }
@@ -144,6 +146,7 @@ try {
             [Console]::Error.WriteLine("Warning: could not stop test-started Vite PID $($frontendProcess.Id): $($_.Exception.Message)")
         } finally { $frontendProcess.Dispose() }
     }
+    [Environment]::SetEnvironmentVariable('PYTHONNOUSERSITE', $previousNoUserSite, 'Process')
 }
 if ($passed) {
     if ($SkipBrowser) {

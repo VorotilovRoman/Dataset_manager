@@ -16,6 +16,8 @@ function Test-LocalVenv {
     }
 }
 
+$previousNoUserSite = [Environment]::GetEnvironmentVariable('PYTHONNOUSERSITE', 'Process')
+$env:PYTHONNOUSERSITE = '1'
 Push-Location $root
 try {
     if (-not (Test-Path (Join-Path $root '.env'))) {
@@ -96,5 +98,6 @@ try {
     Write-Host '[Setup] Use scripts\fix_portability.cmd for future PyCharm run-config repairs.'
     Write-Host '[Setup] Keep local .env and storage profiles on this PC; do not commit them.'
 } finally {
+    [Environment]::SetEnvironmentVariable('PYTHONNOUSERSITE', $previousNoUserSite, 'Process')
     Pop-Location
 }

@@ -1,14 +1,15 @@
 @echo off
-setlocal
+setlocal EnableExtensions
 cd /d "%~dp0.."
 if not exist ".venv\Scripts\python.exe" (
   echo Missing local .venv. Run scripts\setup_windows.ps1 first.
   exit /b 1
 )
+rem Isolate pip and pytest from per-user site-packages. Never modify global packages.
 set "PYTHONNOUSERSITE=1"
-rem Reinstall only the affected test packages into the local .venv.
-rem Do not uninstall/modify global or Windows Store user-site packages.
-".venv\Scripts\python.exe" -m pip install --upgrade --force-reinstall "anyio>=4.15,<5" "httpx2>=2,<3"
+echo [Repair] Restore the COMPLETE backend and desktop dependency set in local .venv.
+rem Do not force-reinstall two packages alone: this leaves required deps missing.
+".venv\Scripts\python.exe" -m pip install -r backend\requirements-dev.txt -r frontend_2\requirements.txt
 if errorlevel 1 exit /b 1
 ".venv\Scripts\python.exe" -m pip check
 if errorlevel 1 exit /b 1
