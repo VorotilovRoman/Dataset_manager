@@ -406,6 +406,7 @@ def main() -> int:
     if args.stop_started_docker and not args.start_docker:
         p.error('--stop-started-docker requires --start-docker')
     started_docker = False
+    matrix_success = False
     try:
         if not shutil.which('docker'):
             raise RuntimeError('Docker CLI not found. Start Docker Desktop (or Docker Engine).')
@@ -438,20 +439,27 @@ def main() -> int:
         if args.with_seed:
             print('STAGE 2.4 FULL SEED MATRIX PASSED' if not (args.skip_browser or args.skip_desktop)
                   else 'STAGE 2.4 PARTIAL SEED MATRIX PASSED (GUI checks skipped)', flush=True)
+            matrix_success = True
             return 0
         print('STAGE 1 FULL MATRIX PASSED' if not (args.skip_browser or args.skip_desktop)
               else 'STAGE 1 PARTIAL MATRIX PASSED (some E2E checks skipped)', flush=True)
+        matrix_success = True
         return 0
     except (OSError, RuntimeError, AssertionError, subprocess.CalledProcessError) as exc:
         print(f'STAGE 1 MATRIX FAILED: {exc}', file=sys.stderr)
         return 1
     finally:
         if args.stop_started_docker:
-            try:
-                stop_desktop_if_owned(started_this_run=started_docker)
-            except DockerLifecycleError as exc:
-                # Shutdown is optional; never hide a real test result.
-                print(f'[docker] WARNING: {exc}', file=sys.stderr, flush=True)
+            if not matrix_success:
+                print('[docker] Matrix failed or did not finish; leaving Docker Desktop '
+                      'running for diagnosis. No automatic shutdown attempted.',
+                      file=sys.stderr, flush=True)
+            else:
+                try:
+                    stop_desktop_if_owned(started_this_run=started_docker)
+                except DockerLifecycleError as exc:
+                    # Shutdown is optional; never hide a real test result.
+                    print(f'[docker] WARNING: {exc}', file=sys.stderr, flush=True)
 
 
 if __name__ == '__main__':
