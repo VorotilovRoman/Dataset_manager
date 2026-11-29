@@ -25,6 +25,35 @@
 
 **Ключевая разница:** `test_frontend_2.cmd` использует тестовый HTTP-сервер и не доказывает работу PySide6 с PostgreSQL/S3. Исторический `test_stage1_matrix.cmd` вызывает `verify_desktop_gui.py` для диагностики, а `test_stage2_catalog.cmd` дополнительно выполняет **живой Qt CRUD** через `verify_desktop_catalog.py` на каждом временном хранилище.
 
+## Stage 2.8-B — автоматический контроль N+1 и стабильной пагинации
+
+Измеряется **число фактически выполненных SQL statements**, перехваченных событием SQLAlchemy `before_cursor_execute`. Проверка на размерах **1, 20, 100** и странице до 100 записей обнаруживает поэлементные обращения (N+1). Нормативные бюджеты: **Domain 2**, **Project 2**, **Class 3** (`SELECT project` + `COUNT` + page). Проверяются архив, soft-delete, нормализованный поиск, `total`, offset и deterministic ordering даже при совпадающих датах.
+
+### SQLite — безопасный локальный запуск (создаёт только временные файлы pytest)
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest backend/tests/contract/test_sql_catalog_query_budget.py -v -s
+```
+
+Ожидается **3 passed** и диагностические строки `[SQL QUERY BUDGET PASS] sqlite: rows=1/20/100`. Ошибка счётчика должна содержать реальный SQL — не требуется тайминг/скриншот.
+
+### PostgreSQL 17 — только выделенная одноразовая тестовая БД
+
+**Нельзя** указывать активный пользовательский `idm-postgres`: тест намеренно откажется от любого имени БД, кроме `idm_stage1_ci`, и пользователя, кроме `idm_ci`, а каждый параметризованный случай создаёт и удаляет отдельную схему `idm_stage2_<uuid>`. Сначала запустите одноразовый PostgreSQL 17 по [сценарию отдельной PG acceptance](testing_guide.md); убедитесь, что контейнер новый и БД пустая. **Не выполняйте `docker compose down -v` над рабочим проектом.**
+
+```powershell
+$env:IDM_TEST_POSTGRES_URL = 'postgresql+psycopg://idm_ci:<пароль_тестового_контейнера>@127.0.0.1:55432/idm_stage1_ci'
+$env:IDM_STAGE2_PG_ACCEPTANCE = '1'
+.\.venv\Scripts\python.exe -m pytest backend/tests/integration/test_postgres_stage2_catalog.py -k pagination_uses_bounded_queries -v -s
+Remove-Item Env:IDM_TEST_POSTGRES_URL
+Remove-Item Env:IDM_STAGE2_PG_ACCEPTANCE
+```
+
+Подставьте временный пароль, созданный при запуске **только тестового контейнера**, не сохраняйте его в Git/логе. Ожидается **3 passed** и диагностические строки `[SQL QUERY BUDGET PASS] postgresql: rows=1/20/100`. **3 skipped** в обычном backend pytest без активного PG acceptance — нормальное ожидаемое поведение, но не доказательство PostgreSQL. Текущий GitHub Actions workflow уже запускает этот PG-файл под `IDM_STAGE2_PG_ACCEPTANCE=1`, когда он будет восстановлен.
+
+**Приёмка:** 2.8-B закрывается только после двух журналов (SQLite и реальная PostgreSQL), а не по наличию тестов в коде. Ниже приведены исторические и общие проверки.
+
+---
 ## 2. Простейшие проверки без Docker и живого backend
 
 ### Обязательное исправление двух предупреждений среды (новый `master`)

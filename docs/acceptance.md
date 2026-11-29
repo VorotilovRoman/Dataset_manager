@@ -1,3 +1,12 @@
+## Этап 2.8-B — SQL query-budget / N+1 (изменения внесены; запуск ожидается)
+
+**Статус:** тестовая реализация подготовлена в `master`, **нового журнала запуска пока нет**. Stage 2.8-B нельзя помечать ACCEPTED по одному факту наличия тестов. Ранее принятые Stage 1/2 и 2.8-A не меняются.
+
+**Реализация:** `backend/tests/support/catalog_query_budget.py` использует `sqlalchemy.event.listen(..., 'before_cursor_execute', ...)` только вокруг вызова списков и всегда снимает обработчик в `finally`; fixture создаёт 1, 20, 100 записей Domain/Project/Class в собственной SQL БД. `test_sql_catalog_query_budget.py` — SQLite с настоящими Alembic-миграциями; `test_postgres_stage2_catalog.py` — PG на существующей одноразовой схеме с защитой по user/database/localhost. Проверяются `limit` 1/20/100, `offset` 0/20, полнота `total`, порядок по `id` при одинаковом `created_at`, archived/soft-delete, фильтрация. Бюджет: Domain **2**, Project **2**, Class **3** SQL-оператора независимо от размера выборки. Изменений исходных репозиториев, моделей или миграций нет.
+
+**Для закрытия:** записать реальные результаты SQLite: `.\.venv\Scripts\python.exe -m pytest backend/tests/contract/test_sql_catalog_query_budget.py -v -s`; PostgreSQL: `.\.venv\Scripts\python.exe -m pytest backend/tests/integration/test_postgres_stage2_catalog.py -k pagination_uses_bounded_queries -v -s` с `IDM_TEST_POSTGRES_URL` и `IDM_STAGE2_PG_ACCEPTANCE=1`, подключёнными **только к одноразовой тестовой PostgreSQL 17**. В обычном backend pytest PG-тесты будут SKIPPED — это не PostgreSQL PASS. После установки нового кода повторить `test_backend.cmd`; затем при необходимости полные Stage 1/2 матрицы. Обновить численные PASS по логу; GitHub Actions остаётся отложенным в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3).
+
+---
 ## Текущая локальная приёмка зависимостей и Stage 1/2 — PASS (29.11.2026)
 
 **Подтверждено новым пользовательским Windows/PowerShell-журналом после коммита [`59a8548`](https://github.com/VorotilovRoman/Dataset_manager/commit/59a8548d7bfb34f413476ae4c5b3fa6661526851).** Перед испытаниями выполнено `git switch master`, `git pull --ff-only origin master` (`Already up to date`); сам `git rev-parse HEAD` в журнале отсутствует. На тот момент кодовая часть `master` включала исправления вплоть до `59a8548`, а документационная версия — `a69e7d5` (по состоянию удалённой ветки). **Это локальная автоматическая приёмка, не CI PASS.**

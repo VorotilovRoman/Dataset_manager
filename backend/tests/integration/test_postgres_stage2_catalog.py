@@ -28,6 +28,7 @@ from app.storage.contracts.repositories import CatalogListQuery
 from app.storage.sql.backend import SQLBackend
 from app.storage.sql.catalog_repository import SQLCatalogRepository
 from app.storage.sql.models import audit_events, classes, domains, projects
+from tests.support.catalog_query_budget import assert_catalog_query_budget
 
 ROOT = Path(__file__).resolve().parents[2]
 DB_URL = os.getenv("IDM_TEST_POSTGRES_URL", "")
@@ -396,3 +397,13 @@ def test_postgres_seed_dry_run_idempotent_and_preserves_user_data(pg_schema):
     assert apply_seed(reopened, repeat) == {"domains": 0, "projects": 0, "classes": 0}
     assert reopened.get_domain(user.id).name == user.name
     assert reopened.list_projects(CatalogListQuery()).total == 4
+
+@pytest.mark.parametrize("size", [1, 20, 100])
+def test_postgres_catalog_pagination_uses_bounded_queries(pg_schema, size):
+    """Stage 2.8-B N+1 regression on a disposable PostgreSQL 17 schema.
+
+    Uses the same SQL statement counter and fixtures as the SQLite contract.
+    The existing safety gate refuses non-CI PostgreSQL URLs.
+    """
+    pg_schema.initialize()
+    assert_catalog_query_budget(pg_schema.engine, size)

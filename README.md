@@ -2,7 +2,7 @@
 
 **Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS И ОБЪЕДИНЁН С `master`.** [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) закрыт со слиянием; коммит [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a). Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Итоговая Windows-матрица: backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, Compose **3/3**. **GitHub Actions на итоговой версии этапа 2 не подтверждён как PASS**; восстановление и проверка отложены в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Это не готовность к релизу/сдаче.
 
-**Готовность к сдаче курса:** этапы 1/2 реализованы; помимо первоначального Windows PASS на `c088404`, **после исправлений зависимостей `59a8548` обе полные матрицы Stage 1 и 2 и отдельный backend повторно прошли локально на Windows** с полноценным `pip check`, без прежних предупреждений AnyIO/Starlette. **2.8-A CLOSED**. **Учебные блокеры:** итоговый CI GitHub Actions не подтверждён, CD для 10/10 отсутствует, тема и публичная публикация требуют подтверждения, инструментальный N+1 тест ещё нужен. Подробности: [course_requirements.md](docs/course_requirements.md).
+**Готовность к сдаче курса:** этапы 1/2 реализованы; помимо первоначального Windows PASS на `c088404`, **после исправлений зависимостей `59a8548` обе полные матрицы Stage 1 и 2 и отдельный backend повторно прошли локально на Windows** с полноценным `pip check`, без прежних предупреждений AnyIO/Starlette. **2.8-A CLOSED**. **Учебные блокеры:** итоговый CI GitHub Actions не подтверждён, CD для 10/10 отсутствует, тема и публичная публикация требуют подтверждения, инструментальный N+1 тест добавлен, но результаты SQLite и выделенной PostgreSQL ещё необходимо подтвердить. Подробности: [course_requirements.md](docs/course_requirements.md).
 
 **Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
@@ -43,7 +43,7 @@ Dataset_manager/
 | Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
 | Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ✅ **2.0–2.7 ACCEPTED (Windows), MERGED** — [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2), [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a); итоговый GitHub Actions **отложен** ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)) |
 | Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Расширение собственного MVP; не является формально обязательным пунктом выданной учебной работы |
-| Этап 2.8 | Обязательные текущие исправления и доказательства Stage 1/2 | ✅ **2.8-A** dependency repair + Windows-regression PASS; 🔄 тест N+1, воспроизводимые locks, CI и сдача ещё открыты |
+| Этап 2.8 | Обязательные текущие исправления и доказательства Stage 1/2 | ✅ **2.8-A** dependency repair + Windows-regression PASS; 🔄 N+1 тест добавлен (ожидается Windows/PG PASS), воспроизводимые locks, CI и сдача ещё открыты |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
 

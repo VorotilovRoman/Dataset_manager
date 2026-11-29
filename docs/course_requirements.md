@@ -13,7 +13,7 @@
 | 2б | NOT NULL / UNIQUE / FK / CHECK и прикладные инварианты | ✅ для Stage 2 | SQLAlchemy Core + миграции; реальные PostgreSQL проверки ограничений и rollback. Новые модели Stage 3 проверять отдельно |
 | 2в | Исторические версионные миграции, чистый разворот одной командой, без squash | ✅ | `0001_initial` → `0002_stage2_catalog`, Alembic `upgrade head`; прямые тесты чистой PG и обновления заполненной `0001` |
 | 2г | ≥2 действующих индекса помимо PK, обоснование в README | ✅ | `ix_projects_domain_active_created`, `ix_classes_project_active_code`; реальные запросы/EXPLAIN в тесте `test_postgres_catalog_indexes_and_explain`; README обновлён |
-| 2д | Списки с пагинацией, без N+1 | ◐ | Domain/Project/Class реализуют `limit/offset/total`, SQL строит count+page без per-row lookups. **Актуальный P0:** инструментальный тест числа SQL-запросов на объёме 1/20/100 |
+| 2д | Списки с пагинацией, без N+1 | ◐, тесты готовы | Реализованы `limit/offset/total`; добавлен реальный SQLAlchemy `before_cursor_execute` счётчик для Domain/Project/Class. Проверяются 1/20/100 записей, limit 1/20/100, offset 0/20, stable ID tie-break, soft-delete/архив. Бюджет **2/2/3 SQL**. **Текущий статус: код тестов добавлен в `master`, Windows SQLite и прямой PG acceptance ещё требуется запустить; PASS не заявлен.** |
 | 2е | Атомарность многозаписных операций, описание исключений | ✅ для Stage 2 | SQL `engine.begin()` для записи+audit; S3 журнал/компенсация без заявления многодокументного ACID, необходимо сохранить объяснение в README |
 | 2ж | Seed script/command | ✅ | CLI dry-run/apply 3/10/30, идемпотентность, audit, 3/3 живых профиля |
 | 2з | README «Хранилище и модель данных» (5–10 строк), целостность и NoSQL | ✅ | 10 кратких пунктов о связях, PostgreSQL/S3 и ограничениях; активные индексы описаны |
@@ -35,7 +35,7 @@
 - [x] Обновить формальную матрицу требований и связать 2+ **работающих** индекса с реальными SQL-запросами и EXPLAIN (это изменение документации).
 - [x] Добавить в `master` `scripts/fix_test_dependencies.cmd` и `scripts/check_test_dependencies.py`: AnyIO ≥4.15 и httpx2 ≥2 **именно внутри `.venv`**, защита от пользовательского site-packages; добавить preflight к основным тестам.
 - [x] **2.8-A закрыт по Windows:** полный `fix_test_dependencies.cmd` → `pip check` PASS → `DEPENDENCIES PASS` → отдельный backend 140/8 → Stage 1 FULL MATRIX PASS → Stage 2 FULL MATRIX PASS. Журнал 29.11.2026 после `59a8548`, подробности в [acceptance.md](acceptance.md).
-- [ ] Инструментально доказать ограниченное/постоянное число SQL-запросов для списков каталога при росте числа строк (N+1).
+- [ ] **2.8-B: код тестов готов, результаты ожидаются.** `backend/tests/contract/test_sql_catalog_query_budget.py` — 3 параметризованных SQLite-теста; `backend/tests/integration/test_postgres_stage2_catalog.py` — 3 PG-теста с отдельной временной схемой. Счётчик SQLAlchemy (`tests/support/catalog_query_budget.py`) проверяет 2 SQL для Domain/Project, 3 для Class, размеры 1/20/100, сортировку и страницы. Для закрытия нужны PASS SQLite и **реальной выделенной** PostgreSQL; условный skip в обычном pytest не является доказательством.
 - [ ] При необходимости усилить автоматические тесты схемы/ограничений текущих объектов, не меняя принятых миграций.
 - [ ] Сформировать проверяемую политику lock/constraints для Python/Node CI; проверить воспроизводимость на новом окружении.
 - [ ] Восстановить и подтвердить GitHub Actions на итоговом master (Issue № 3; отложено владельцем — не отмечать PASS заранее).
