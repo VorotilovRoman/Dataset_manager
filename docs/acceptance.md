@@ -1,3 +1,36 @@
+## Повторная локальная приёмка Stage 1 + Stage 2 в `master` — 29.11.2026
+
+**Проверенная ревизия:** `c0884047fac3abf556093a92f3d93ec3619c74fb` (`master`, после merge PR № 2 и документационного исправления). Git `master` совпадает с `origin/master`; перед и после испытаний рабочая директория чистая. **Результат: локальная автоматизированная регрессия Stage 1 и Stage 2 — PASS; GitHub Actions не проверен этим прогоном.**
+
+**Доказательства:** предоставлены два пользовательских Windows-журнала: протокол консоли с командами и выводом проверок; PowerShell transcript `data/runtime/verification/master-stage1-stage2-20261129-174812.log` (29.11.2026, 17:48–18:05 по времени тестового ПК). Второй файл фиксирует команды и коды завершения; подробный stdout тестов сохранён в первом. Журналы хранятся локально, не включаются в Git из-за сведений об окружении и тестовых реквизитов.
+
+| Проверка на `master` | Результат Windows 29.11.2026 |
+|---|---|
+| Версия / Git | `c0884047`; `git status --short` пуст |
+| Переносимость PyCharm / launcher | `PORTABILITY PASS` |
+| Ruff `--select E4,E7,E9,F` | `All checks passed!` |
+| Аудит Git-истории | `AUDIT PASS`: 492 проверенных текстовых blob, известных шаблонов секретов/приватных файлов не найдено |
+| Backend pytest (обычный и внутри двух матриц) | **140 passed / 8 skipped / 2 warnings** |
+| PySide6 mock/GUI | **20/20 PASS** (автономно и внутри матриц) |
+| React `npm run build` | TypeScript и Vite production build — PASS |
+| Stage 1: `test_stage1_matrix.cmd --start-docker --docker-startup-timeout 600` | **`STAGE 1 FULL MATRIX PASSED`**, SQLite/PostgreSQL/S3 3/3 |
+| Stage 1: React E2E | **9/9 Playwright** (по 3 на профиль), живой PySide6 storage GUI 3/3 |
+| Stage 2: `test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600` | **`STAGE 2.4 FULL SEED MATRIX PASSED`** и **`STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`**, SQLite/PostgreSQL/S3 3/3 |
+| Stage 2: React E2E / PySide6 CRUD | **9/9 Playwright** и живой PySide6 каталог CRUD **3/3**; Domain/Project/Class, HTTP 409/412, ETag/If-Match, пагинация, архив/soft-delete |
+| Stage 2: seed / перезапуск | Все 3 профиля: `dry-run`, `3/10/30 apply`, идемпотентность, аудит, конфликты, REST, перезапуск — PASS |
+| S3 persistence | В обеих матрицах объект и Domain/Project/Class пережили пересоздание backend — PASS |
+| Отдельная чистая PostgreSQL 17 | `test_postgres_initial_migration.py`: **1/1 PASS** |
+| Отдельная PostgreSQL Stage 2.1 | `test_postgres_stage2_catalog.py`: **6/6 PASS** (CRUD, rollback, upgrade `0001→0002`, конкуренция, EXPLAIN/индексы, seed) |
+| REST parity с включённой PostgreSQL | `test_catalog_rest_parity.py`: **5/5 PASS** (SQLite 2, S3 2, PostgreSQL 1). Итого **8** дополнительных PostgreSQL-тестов из 12 |
+| Очистка | После каждой матрицы удалены временные Compose-контейнеры и volumes; одноразовая PostgreSQL остановлена/удалена; в списках Docker остались только существовавшие служебные/рабочие ресурсы |
+| Завершение и SHA | Код завершения Stage 1 и Stage 2 — `0`; итоговый Git SHA не изменён |
+
+**Зафиксированные неблокирующие предупреждения:** `PytestRemovedIn10Warning` из AnyIO 4.13.0, загружаемого из пользовательского каталога Python **вне** `.venv`; `StarletteDeprecationWarning` по `fastapi.testclient`/`httpx`; сообщения Qt offscreen `This plugin does not support propagateSizeHints()`. Не было `FAILED`/ошибок тестов; рекомендуется отдельно проверить изоляцию и версии зависимостей, не скрывать предупреждения фильтрами.
+
+**Границы проверки:** при запуске Docker Linux Engine уже был готов — холодный старт Desktop не проверялся; ручной визуальный smoke React/PySide6 данным журналом не подтверждается. **GitHub Actions на этом SHA не подтверждён как PASS и остаётся открытым в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)**. Это локальная Windows-приёмка, не выпуск релиза и не закрытие обязательного CI.
+
+---
+
 ## После слияния PR № 2 — Stage 2 MERGED / ACCEPTED (Windows)
 
 **Состояние на 29.11.2026:** [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) объединён с `master` коммитом [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a) (Squash and merge; 80 изменённых файлов). Git tree последнего коммита `feature/stage2-catalog-crud` и коммита слияния совпадают: `67214dcf1ae0bedebea1f6ae890a51b1a15208fa`. Таким образом, содержимое исходной ветки перенесено в `master` без расхождения по Git tree на момент слияния.
