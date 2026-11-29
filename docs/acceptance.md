@@ -1,3 +1,14 @@
+## Stage 3-C: SQLite PASS; PostgreSQL SETUP ERROR (29.11.2026) — новый PG runner ожидает проверки
+
+**Фактический пользовательский журнал** `Вставленный текст(20261129-200525).txt`: Windows PowerShell 5.1, ветка `stage3`; `scripts/test_stage3_sql.cmd` — **8 passed / 4.15 s**, миграции SQLite Alembic `0001_initial` и `0002_stage2_catalog`; `scripts/test_backend.cmd` — **182 passed / 13 skipped / 22.34 s** и `[DEPENDENCIES PASS]`. **SQLite часть 3-C ACCEPTED по Windows**.
+
+**PostgreSQL не был протестирован:** `pytest ... -k postgres_stage3` собрал 11 тестов, 9 deselected, **2 errors at setup / 263.10 s** (не FAIL бизнес-проверок), соединение к `127.0.0.1:55432` истекло по таймауту. `docker stop idm-pg-acceptance-local` возвратил `No such container`. Поскольку контейнер ранее был остановлен с `--rm` и не создан повторно, фактическая PostgreSQL не была доступна. **Нельзя объявлять PG 3-C PASS и нельзя утверждать дефект PostgreSQL репозитория на основании этой ошибки**.
+
+**Новая реализация ветки `stage3`:** `scripts/test_stage3_postgres.cmd` + `run_stage3_postgres_acceptance.py` автоматически запускают *новый* одноразовый PostgreSQL 17 с random name, password и localhost-портом, ждут `pg_isready`, запускают 2 PG acceptance, останавливают только свой контейнер в `finally`. Тестовая PG-фикстура проверяет доступность хоста (2 сек) и `connect_timeout=5`, предотвращая многоминутный `ConnectionTimeout` при прямом pytest. Unit tests runner используют mocked Docker, никакие реальные базы ими не затрагиваются. **Новый PG runner ещё не запускался на Windows**, статусы 3-C: SQLite PASS / PostgreSQL PENDING / Stage 3 FULL не готов.
+
+**Новая команда для проверки:** после `git pull --ff-only origin stage3`, запустить Docker Desktop и выполнить `scripts/test_stage3_postgres.cmd`; требуется реальный вывод **2 passed / 9 deselected** и `STAGE 3-C POSTGRESQL ASSET ACCEPTANCE PASSED`. Никакой пароль, тестовый DSN или полный traceback в репозиторий не добавлялись. CI 2.8-D по-прежнему отложен.
+
+---
 ## Stage 3 (`stage3`) — ImageInspector Windows PASS; SQL Asset repository pending acceptance (29.11.2026)
 
 **Подтверждено пользовательским Windows PowerShell-журналом `Вставленный текст(20261129-192813).txt`:** ветка `stage3`, установка Pillow **12.3.0** в локальную `.venv`, `No broken requirements found.` два раза, dependency preflight с локальными AnyIO 4.16.0/httpx2 2.16.2/Pillow/python-multipart, **31 passed (2.40 s)** на `scripts/test_stage3_unit.cmd` и **174 passed / 11 skipped (17.48 s)** на общем backend `scripts/test_backend.cmd`. Прежняя ошибка `No module named PIL` устранена. Результат — **PASS для валидации изображений и изоляции пакетов**, а не Stage 3 FULL PASS; новые интерфейсы загрузки и 3-provider API отсутствуют.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,12 +60,23 @@ def pg_schema():
         and url.username == "idm_ci"
     ):
         pytest.fail("Refusing non-CI PostgreSQL address/database/user")
+    # Fail in seconds if the temporary PostgreSQL container is absent.
+    # psycopg's default connection timeout can otherwise exceed 4 minutes.
+    try:
+        with socket.create_connection((url.host, url.port or 5432), timeout=2):
+            pass
+    except OSError:
+        pytest.fail(
+            "Disposable PostgreSQL is not reachable on the configured localhost port. "
+            "Use scripts/test_stage3_postgres.cmd to start an isolated container.",
+            pytrace=False,
+        )
     schema = "idm_stage2_" + uuid4().hex
-    admin = create_engine(url)
+    admin = create_engine(url, connect_args={"connect_timeout": 5})
     with admin.begin() as conn:
         conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
     # Every connection, including the ones Alembic opens, uses this search path.
-    scoped = url.update_query_dict({"options": f"-csearch_path={schema}"})
+    scoped = url.update_query_dict({"options": f"-csearch_path={schema}", "connect_timeout": "5"})
     storage = SQLBackend(Settings(
         _env_file=None, storage_mode="sql", auto_migrate=True,
         database_url=scoped.render_as_string(hide_password=False),

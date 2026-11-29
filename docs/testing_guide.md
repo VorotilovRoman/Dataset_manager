@@ -1,27 +1,20 @@
-## Stage 3-C — мигрированный SQLite + изолированная PostgreSQL acceptance (ветка `stage3`)
+## Stage 3-C — SQLite ACCEPTED, dedicated PostgreSQL pending (`stage3`, 29.11.2026)
 
-После подтверждённых Windows ImageInspector unit (31 passed) и backend (174 passed/11 skipped) следующий этап проверяет **новые** SQL-операции Asset/Blob/Preview/ProjectAsset. Код Stage 3-C не касается рабочей БД и использует только временную SQLite или случайную схему одноразовой PostgreSQL.
+По предоставленному журналу `Вставленный текст(20261129-200525).txt`: `scripts/test_stage3_sql.cmd` **8/8 PASS (4.15 s)** с настоящими миграциями SQLite `0001 → 0002`; `scripts/test_backend.cmd` **182 passed / 13 skipped (22.34 s)**. Прямые 2 PG-теста не стартовали: контейнер не был запущен, соединение к `127.0.0.1:55432` истекло по таймауту (263.10 s); `docker stop` подтвердил отсутствие контейнера.
+
+**Рекомендованный запуск PostgreSQL после `git pull`** (Docker Desktop должен быть запущен):
 
 ```powershell
 git switch stage3
 git pull --ff-only origin stage3
-.\scripts\test_stage3_sql.cmd
-.\scripts\test_backend.cmd
+.\scripts\test_stage3_postgres.cmd
 ```
 
-SQLite contract — 8 тестов: global SHA dedup, два проекта/один blob, byte-for-byte, PNG и 16-bit TIFF preview, атомарный audit rollback, проверки нарушений, soft-delete/отсутствующий Project и отсутствие лишнего удаления. Тест запускает **настоящий Alembic upgrade**, а не `create_all`.
+Скрипт сам проверяет Docker, создаёт **новый** тестовый контейнер `postgres:17-alpine` с random name, password и host port **только на 127.0.0.1**, ожидает `pg_isready`, тестирует real PG 17 и останавливает лишь созданный им контейнер в `finally`. Без `.env`-изменений, ручного задания test URL/password, `docker compose down` и вмешательства в рабочую `idm-postgres`. Ошибки Docker/readiness не подменяются статусом PASS. В случае повреждённого Docker Engine пользователь должен запустить Docker Desktop; скрипт не меняет чужие контейнеры/volumes.
 
-PostgreSQL — отдельный временный контейнер с пользователем `idm_ci` и базой `idm_stage1_ci`. Только если уверены, что это именно одноразовый тестовый контейнер:
+Ожидается **2 passed / 9 deselected** и конечный маркер `STAGE 3-C POSTGRESQL ASSET ACCEPTANCE PASSED`. Для всех dedicated PG тестов того же файла — `scripts/test_stage3_postgres.cmd --all-postgres`. Новый PG runner имеет unit-тесты с mocked Docker; их фактический Windows PASS ещё не получен. При прямом pytest PG-фикстура теперь проверяет порт за 2 сек и ограничивает соединение 5 сек, вместо прежнего многоминутного таймаута.
 
-```powershell
-$env:IDM_TEST_POSTGRES_URL = 'postgresql+psycopg://idm_ci:<test-password>@127.0.0.1:55432/idm_stage1_ci'
-$env:IDM_STAGE2_PG_ACCEPTANCE = '1'
-.\.venv\Scripts\python.exe -m pytest backend/tests/integration/test_postgres_stage2_catalog.py -k postgres_stage3 -v -s
-Remove-Item Env:IDM_TEST_POSTGRES_URL
-Remove-Item Env:IDM_STAGE2_PG_ACCEPTANCE
-```
-
-Ожидается **2 passed**, остальные тесты выбранного файла будут `deselected`; не считать это ошибкой. Контейнер остановить командой `docker stop idm-pg-acceptance-local` только если он создан пользователем по прежнему сценарию с `--rm`. Не использовать пользовательскую `idm-postgres`. Все результаты Stage 3-C **ожидаются**, текущий журнал касается только 3-A/3-B.
+**Критерий:** SQLite 3-C локально принят; для полного SQL 3-C необходимо подтвердить реальный PostgreSQL PASS. Трёхпрофильная Stage 3 FULL MATRIX, S3/REST/UI ещё впереди.
 
 ---
 ## Stage 3 (ветка `stage3`): изолированная проверка Pillow и python-multipart

@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в рабочей ветке `stage3`. Подэтапы 3-A/3-B: проверка форматов, потоковый SHA-256 и отдельное WebP-превью подтверждены изолированными Windows unit-тестами; 3-C: начата SQLAlchemy Core-персистентность Asset/Blob/Preview/ProjectAsset с новыми контрактными тестами. REST и автономный S3 ещё не реализованы. Подэтапы названы `3-A…3-I`, чтобы не смешивать их с **самостоятельным этапом 3.5** учебного CI/CD и сдачи.  
+**Статус документа:** **IN PROGRESS** в ветке `stage3`. Изолированные Windows-тесты ImageInspector прошли; для 3-C подтверждены миграции и SQLite **8 passed / 4.15 s**, общий backend **182 passed / 13 skipped / 22.34 s**. Прямой PostgreSQL acceptance не состоялся из-за отсутствующего контейнера — `2 errors at setup`. Новый одноразовый PG runner добавлен, его Windows-проверка ожидается. REST, автономный S3 и оба GUI пока не реализованы.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -14,7 +14,7 @@
 
 **Windows-проверка 29.11.2026 — подтверждена для ImageInspector:** пользовательский журнал `Вставленный текст(20261129-192813).txt` подтверждает Pillow **12.3.0** внутри `.venv`, `No broken requirements found.` (дважды), `[DEPENDENCIES PASS]` с Pillow и python-multipart, `test_stage3_unit.cmd` **31 passed / 2.40 s** и `test_backend.cmd` **174 passed, 11 skipped / 17.48 s**. Прежний `ModuleNotFoundError: PIL` устранён. Это **локальная Windows-приёмка ImageInspector и окружения**, не завершение полного 3-A/3-B: ещё нужны batch/upload REST, ошибки HTTP и тесты SQL/S3. Полная SQLite/PostgreSQL/S3/Qt/React матрица Stage 3 ещё не выполнялась.
 
-**Следующее действие:** в 3-C создан начальный `SQLAssetRepository`, использующий существующие таблицы `assets/asset_blobs/asset_previews/project_assets`; следующий gate — реальные Windows SQLite-мigration и отдельный PostgreSQL acceptance. Затем реализовать AssetService + REST multipart с атомарной/read-after-write записью, далее полноценный автономный S3. Фиктивный HTTP 201 без оригинала запрещён.
+**Следующее действие:** получить реальные 2/2 PostgreSQL acceptance в **новом одноразовом** контейнере через `scripts/test_stage3_postgres.cmd`, после чего разрабатывать сервис загрузки/REST и автономный S3; мигрированный SQLite уже подтвердил основной SQL Asset/Blob/Preview/ProjectAsset. Отсутствие PG-контейнера не считается ошибкой бизнес-логики.
 
 ---
 
@@ -34,13 +34,13 @@ git pull --ff-only origin stage3
 
 **Фактически получено 29.11.2026:** `No broken requirements found.`, `DEPENDENCIES PASS`, `31 passed` unit и `174 passed, 11 skipped` backend — по предоставленному журналу. Этот подпункт проверки окружения **закрыт по Windows**. Новый SQL 3-C и его миграционная/PG проверка добавлены позже и ещё **не проходили на пользовательской машине**. `master` не изменяется.
 
-### Stage 3-C — первый SQL-срез (код готов, Windows acceptance ожидается)
+### Stage 3-C — SQL-реализация (SQLite ACCEPTED Windows; PostgreSQL integration PENDING)
 
 **Файлы:** `backend/app/storage/sql/asset_repository.py`, расширение `domain/assets.py`, provider-neutral `storage/contracts/repositories.py`; SQLite-migrated тесты `backend/tests/contract/test_sql_asset_repository.py`, специализированные PostgreSQL 17 тесты в существующем защищённом `test_postgres_stage2_catalog.py`. `scripts/test_stage3_sql.cmd` запускает SQLite с `PYTHONNOUSERSITE=1`.
 
 **Реализовано:** при создании одной записи проверяется активный Project, подтверждается SHA-256 исходных bytes, выполняется SQL-транзакция вставки глобального Asset, оригинального `LargeBinary`, WebP Preview, M:N связи и аудита. Повторное содержимое не создаёт новый Asset/Blob; повторная связь идемпотентна; другая Project-связь создаётся независимо. Отвязка удаляет **только связь**, оригинал доступен второму проекту. Чтение оригинала сверяет checksum/size; повреждённые/отсутствующие данные дают безопасную ошибку; preview хранится отдельно. Обрабатывается конкурентный конфликт уникальности SHA/ProjectAsset в транзакции. Старые Alembic `0001/0002` не меняются, файловый/S3 fallback отсутствует.
 
-**Проверки:** семь изолированных локальных SQLAlchemy/SQLite smoke-тестов прошли на тестовой схеме (`7 passed`), **не с настоящими Alembic-миграциями**. В репозитории добавлены расширенные тесты с реальной миграцией SQLite и 2 защищённых PostgreSQL acceptance; **их Windows/PG PASS ещё не подтверждён**. Нельзя считать 3-C закрытым до такого лога. 128 МиБ в `LargeBinary` может потребовать большой памяти — RSS измеряется до общей приёмки.
+**Фактические Windows-тесты 29.11.2026:** `test_stage3_sql.cmd`: **8 passed / 4.15 s**, реально Alembic `0001 → 0002`; `test_backend.cmd`: **182 passed / 13 skipped / 22.34 s**. Прямой `pytest -k postgres_stage3` завершился **2 errors at setup, 9 deselected / 263.10 s**, при соединении с `127.0.0.1:55432` — контейнера нет (`docker stop` → `No such container`). PG-код **не выполнялся**. Добавлен автоматический изолированный запуск с динамическим локальным портом и очисткой контейнера, а PG fixture теперь проверяет TCP доступность до SQLAlchemy и ограничивает connect timeout. Приёмка PG ещё открыта; 128 МиБ/RSS и конкуренция остаются будущими gate.
 
 **Windows-команды после обновления ветки:**
 
@@ -51,7 +51,7 @@ git pull --ff-only origin stage3
 .\scripts\test_backend.cmd
 ```
 
-Для PostgreSQL использовать **только** одноразовую `idm_stage1_ci`/`idm_ci` на 127.0.0.1 с `IDM_STAGE2_PG_ACCEPTANCE=1`, затем запустить `pytest backend/tests/integration/test_postgres_stage2_catalog.py -k postgres_stage3 -v -s`. **Ожидается 2 passed**; пропущенные PG-тесты в обычном backend pytest — не PG PASS. Оригинал 16-bit TIFF, транзакционные откаты, контроль количества blob/preview и отсутствие удаления глобального оригинала входят в SQLite/PG tests. В плане 3-C остаётся **IN PROGRESS**.
+**Новая команда PostgreSQL:** `scripts/test_stage3_postgres.cmd` автоматически создаёт отдельный одноразовый `postgres:17-alpine` с временным паролем, случайным локальным портом, проверкой `pg_isready`, выполняет 2 real PG acceptance и уничтожает только созданный контейнер даже при ошибке. `--all-postgres` запускает все PG-тесты того же файла. Больше не задавать вручную URL и не обращаться к остановленному `idm-pg-acceptance-local`. Ожидается **2 passed, 9 deselected** и `STAGE 3-C POSTGRESQL ASSET ACCEPTANCE PASSED` — **ещё не подтверждено на Windows**. PG 3-C остаётся IN PROGRESS.
 
 ## 1. Цель, границы, требования и конечный результат
 
