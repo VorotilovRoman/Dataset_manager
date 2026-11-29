@@ -13,6 +13,10 @@ import time
 from typing import Any
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 class DockerLifecycleError(RuntimeError):
     """Startup/shutdown refused without changing unrelated Docker resources."""
 
@@ -90,7 +94,7 @@ def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
     Call only after an initial docker info proved the engine was unavailable.
     Never change Windows/Linux engine selection or an already-starting Desktop.
     """
-    if os.name != "nt":
+    if not _is_windows():
         raise DockerLifecycleError(
             "Automatic Docker Desktop start is supported only on Windows; "
             "start your local Docker daemon manually on this platform."
@@ -134,7 +138,7 @@ def stop_desktop_if_owned(*, started_this_run: bool) -> bool:
     if not started_this_run:
         print("[docker] Engine was already running before tests; leaving it running.")
         return False
-    if os.name != "nt":
+    if not _is_windows():
         raise DockerLifecycleError("Automatic shutdown is Windows-only.")
     _assert_local_desktop_context()
     if _desktop_status() != "running":
