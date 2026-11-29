@@ -31,3 +31,32 @@ class AssetUploadResponse(BaseModel):
     project_id: UUID
     asset_created: bool
     link_created: bool
+
+class BatchFileError(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    message: str
+    status: int
+
+
+class BatchUploadItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    index: int = Field(ge=0)
+    filename: str
+    status: str
+    asset: AssetRead | None = None
+    asset_created: bool = False
+    link_created: bool = False
+    error: BatchFileError | None = None
+
+
+class BatchUploadResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: UUID
+    total: int = Field(ge=0)
+    success: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    items: list[BatchUploadItem]

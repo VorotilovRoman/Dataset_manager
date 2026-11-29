@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=128 * 1024 * 1024, ge=1, le=512 * 1024 * 1024)
     max_batch_bytes: int = Field(default=512 * 1024 * 1024, ge=1, le=2 * 1024 * 1024 * 1024)
     max_batch_files: int = Field(default=20, ge=1, le=100)
+    # Permitted encoded multipart headers/boundaries on top of actual image bytes.
+    max_http_multipart_overhead_bytes: int = Field(default=1024 * 1024, ge=1024, le=8 * 1024 * 1024)
     max_image_pixels: int = Field(default=80_000_000, ge=1, le=200_000_000)
     max_image_frames: int = Field(default=32, ge=1, le=256)
     thumbnail_max_edge: int = Field(default=320, ge=32, le=2048)

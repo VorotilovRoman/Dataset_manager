@@ -1,3 +1,18 @@
+## Stage 3-B: batch upload и HTTP-body gate — новые тесты ожидают Windows
+
+Предыдущий single-file SQL Asset REST **принят по журналу**: 7/7 интеграционных тестов, полный backend 193 passed / 13 skipped (23.06s). Следующий код `stage3` добавляет ASGI pre-multipart размерный фильтр и `POST /api/v1/projects/{id}/assets/batch`. **Его тесты после этого изменения не выполнялись на Windows**.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\.venv\Scripts\python.exe -m pytest backend/tests/integration/test_asset_batch_api.py -v -s
+.\scripts\test_stage3_api.cmd
+.\scripts\test_backend.cmd
+```
+
+Для нового файла ожидается **8 passed**; обновлённый `test_stage3_api.cmd` запускает **оба HTTP-файла** (ожидается **15 passed**). Статус до фактического вывода — NOT RUN. Проверяются mixed success/failure, дедупликация, 16-bit TIFF, ограничения file count/batch byte sum до записи в SQL и ограничение ASGI тела до вызова парсера даже без Content-Length. После прогона сообщить итог `test_backend.cmd`, включая число skipped. PostgreSQL SQL 3-C 2/2 и SQLite 3-C 8/8 ранее подтверждены, но **PostgreSQL batch HTTP и S3 Asset всё ещё не проверены**.
+
+---
 ## Stage 3: SQL-backed Asset REST — 7/7 Windows PASS, полный backend после него не подтверждён
 
 После принятого SQL-среза Stage 3-C (SQLite 8/8, PostgreSQL 17 2/2) пользователь выполнил `scripts/test_stage3_api.cmd`: **7 passed / 15.31s** на мигрированной SQLite с `DEPENDENCIES PASS`. Затем запущен `scripts/test_backend.cmd`, но его итоговый вывод не приложен — **общий backend на текущем API SHA не подтверждён**. Новый SQL API предназначен только для одного файла; отрицательный S3 тест подтверждает лишь 503 при отсутствии реализации бинарного S3 порта.

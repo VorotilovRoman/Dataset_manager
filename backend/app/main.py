@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.api.v1.system import router as system_router
 from app.api.v1.catalog import router as catalog_router
 from app.api.v1.assets import router as assets_router
+from app.api.upload_body_limit import UploadBodyLimitMiddleware
 from app.domain.catalog import CatalogError
 from app.domain.assets import AssetError
 from app.core.config import Settings, get_settings
@@ -51,6 +52,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api = FastAPI(title=current.app_name, version="0.1.0", lifespan=lifespan)
     api.state.settings = current
+    # ASGI receive gate runs before multipart/form-data is parsed; its spool
+    # stays temporary. Multipart header overhead is limited separately.
+    api.add_middleware(
+        UploadBodyLimitMiddleware,
+        single_limit=current.max_upload_bytes + current.max_http_multipart_overhead_bytes,
+        batch_limit=current.max_batch_bytes + current.max_http_multipart_overhead_bytes,
+    )
     api.add_middleware(
         CORSMiddleware,
         allow_origins=current.cors_origins,

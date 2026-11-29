@@ -9,5 +9,5 @@ rem Stage 3 SQL-backed single-image REST slice; NOT the full 3-provider matrix.
 set "PYTHONNOUSERSITE=1"
 ".venv\Scripts\python.exe" scripts\check_test_dependencies.py
 if errorlevel 1 exit /b 1
-".venv\Scripts\python.exe" -m pytest backend\tests\integration\test_asset_api.py -v -s
+".venv\Scripts\python.exe" -m pytest backend\tests\integration\test_asset_api.py backend\tests\integration\test_asset_batch_api.py -v -s
 exit /b %ERRORLEVEL%

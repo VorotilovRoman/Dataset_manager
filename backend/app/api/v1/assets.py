@@ -11,10 +11,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 
-from app.api.v1.schemas.assets import AssetRead, AssetUploadResponse
+from app.api.v1.schemas.assets import (
+    AssetRead, AssetUploadResponse, BatchFileError, BatchUploadItem, BatchUploadResponse,
+)
 from app.api.v1.schemas.catalog import CatalogErrorResponse
 from app.core.security import require_api_token
-from app.domain.assets import StoredAsset
+from app.domain.assets import AssetError, StoredAsset
 from app.services.assets_service import AssetService
 
 
@@ -72,6 +74,57 @@ def upload_asset(
         project_id=project_id,
         asset_created=outcome.asset_created,
         link_created=outcome.link_created,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/assets/batch",
+    response_model=BatchUploadResponse,
+    summary="Upload multiple images independently (SQL slice)",
+)
+def upload_assets_batch(
+    project_id: UUID,
+    files: list[UploadFile] = File(...),
+    service: AssetService = Depends(get_asset_service),
+):
+    # Starlette has already spooled the multipart fields, but the ASGI
+    # upload-body middleware bounded the entire request before parsing.
+    # Validate the sum and count before any Asset DB writes.
+    sizes = []
+    for uploaded in files:
+        if uploaded.size is not None:
+            sizes.append(uploaded.size)
+        else:
+            uploaded.file.seek(0, 2)
+            sizes.append(uploaded.file.tell())
+            uploaded.file.seek(0)
+    service.validate_batch(len(files), sizes)
+
+    items: list[BatchUploadItem] = []
+    for index, uploaded in enumerate(files):
+        name = uploaded.filename or ""
+        try:
+            outcome = service.upload(
+                project_id, uploaded.file, name, uploaded.content_type,
+            )
+            asset = service.require_asset(outcome.asset_id)
+            state = (
+                "created" if outcome.asset_created else
+                "linked" if outcome.link_created else "already_linked"
+            )
+            items.append(BatchUploadItem(
+                index=index, filename=name, status=state, asset=_read_model(asset),
+                asset_created=outcome.asset_created, link_created=outcome.link_created,
+            ))
+        except AssetError as exc:
+            items.append(BatchUploadItem(
+                index=index, filename=name, status="error",
+                error=BatchFileError(code=exc.code, message=exc.message, status=exc.status),
+            ))
+    failures = sum(item.error is not None for item in items)
+    return BatchUploadResponse(
+        project_id=project_id, total=len(items),
+        success=len(items)-failures, failed=failures, items=items,
     )
 
 

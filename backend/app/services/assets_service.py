@@ -38,6 +38,17 @@ class AssetService:
                 display_name=display_name,
             )
 
+    def validate_batch(self, count: int, byte_sizes: list[int]) -> None:
+        """Bound file count and total *actual* bytes before persisting a file."""
+        if count < 1:
+            raise AssetError(422, "EMPTY_BATCH", "At least one image is required")
+        if count > self._settings.max_batch_files:
+            raise AssetError(413, "BATCH_FILE_LIMIT", "Too many files in one batch")
+        if len(byte_sizes) != count or any(x < 0 for x in byte_sizes):
+            raise AssetError(422, "INVALID_BATCH", "Invalid file sizes")
+        if sum(byte_sizes) > self._settings.max_batch_bytes:
+            raise AssetError(413, "BATCH_TOO_LARGE", "Batch exceeds configured size limit")
+
     def require_asset(self, asset_id: UUID) -> StoredAsset:
         entity = self._repository.get_asset(asset_id)
         if entity is None:
