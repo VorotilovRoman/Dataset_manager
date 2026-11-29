@@ -1,0 +1,153 @@
+"""Unit-only Docker Desktop lifecycle contract. Never starts a real daemon."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+import docker_desktop_lifecycle as lifecycle  # noqa: E402
+import test_stage1_matrix as matrix  # noqa: E402
+
+
+def result(code: int = 0, output: str = "") -> SimpleNamespace:
+    return SimpleNamespace(returncode=code, stdout=output)
+
+
+def test_status_json_accepts_known_states_only():
+    with patch.object(lifecycle, "_command", return_value=result(0, '{"status":"stopped"}')):
+        assert lifecycle._desktop_status() == "stopped"
+    with patch.object(lifecycle, "_command", return_value=result(0, '{"state":"running"}')):
+        assert lifecycle._desktop_status() == "running"
+    with patch.object(lifecycle, "_command", return_value=result(0, '{"state":"unknown"}')):
+        with pytest.raises(lifecycle.DockerLifecycleError, match="Cannot determine"):
+            lifecycle._desktop_status()
+
+
+def test_remote_context_override_is_rejected():
+    with patch.dict(lifecycle.os.environ, {"DOCKER_HOST": "tcp://example.invalid:2375"}):
+        with pytest.raises(lifecycle.DockerLifecycleError, match="explicit host/context"):
+            lifecycle._assert_local_desktop_context()
+
+
+def test_start_only_when_desktop_is_certainly_stopped():
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status", return_value="running"), \
+         patch.object(lifecycle, "_command") as command:
+        with pytest.raises(lifecycle.DockerLifecycleError, match="reports running"):
+            lifecycle.start_desktop_if_stopped()
+        command.assert_not_called()
+
+
+def test_start_owned_desktop_waits_for_linux_engine():
+    calls = []
+
+    def call(*args, **_):
+        calls.append(args)
+        if args[:2] == ("desktop", "start"):
+            return result()
+        if args[:1] == ("info",):
+            return result(0, "linux\n")
+        raise AssertionError(args)
+
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status", return_value="stopped"), \
+         patch.object(lifecycle, "_command", side_effect=call):
+        assert lifecycle.start_desktop_if_stopped()
+    assert any(x[:2] == ("desktop", "start") for x in calls)
+    assert any(x[:1] == ("info",) for x in calls)
+
+
+def test_start_windows_containers_is_rejected_without_shutdown():
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status", return_value="stopped"), \
+         patch.object(lifecycle, "_command", side_effect=[result(), result(0, "windows\n")]):
+        with pytest.raises(lifecycle.DockerLifecycleError, match="Windows containers"):
+            lifecycle.start_desktop_if_stopped()
+
+
+def test_preexisting_engine_is_never_stopped():
+    with patch.object(lifecycle, "_command") as command:
+        assert lifecycle.stop_desktop_if_owned(started_this_run=False) is False
+        command.assert_not_called()
+
+
+def test_running_unrelated_container_prevents_desktop_stop():
+    called = []
+
+    def call(*args, **_):
+        called.append(args)
+        if args[:1] == ("info",):
+            return result(0, "linux")
+        if args[:1] == ("ps",):
+            return result(0, "other-project-container-id\n")
+        raise AssertionError(args)
+
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status", return_value="running"), \
+         patch.object(lifecycle, "_command", side_effect=call):
+        with pytest.raises(lifecycle.DockerLifecycleError, match="running containers"):
+            lifecycle.stop_desktop_if_owned(started_this_run=True)
+    assert not any(x[:2] == ("desktop", "stop") for x in called)
+
+
+def test_owned_idle_engine_can_stop_without_force():
+    called = []
+
+    def call(*args, **_):
+        called.append(args)
+        if args[:1] == ("info",):
+            return result(0, "linux")
+        if args[:1] == ("ps",):
+            return result(0, "")
+        if args[:2] == ("desktop", "stop"):
+            return result()
+        raise AssertionError(args)
+
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status", return_value="running"), \
+         patch.object(lifecycle, "_command", side_effect=call):
+        assert lifecycle.stop_desktop_if_owned(started_this_run=True)
+    assert ("desktop", "stop", "--timeout", "45") in called
+    assert not any("--force" in x for x in called)
+
+
+def test_matrix_start_stop_flags_propagate_to_lifecycle():
+    with patch.object(matrix.shutil, "which", return_value="docker"), \
+         patch.object(matrix, "run", return_value=result(0, "Docker Compose")), \
+         patch.object(matrix, "require_docker_engine", return_value=True) as startup, \
+         patch.object(matrix, "exercise_profile") as profile, \
+         patch.object(matrix, "stop_desktop_if_owned") as shutdown, \
+         patch.object(sys, "argv", [
+             "test_stage1_matrix.py", "--profile", "sqlite", "--skip-unit",
+             "--skip-browser", "--skip-desktop", "--start-docker",
+             "--stop-started-docker",
+         ]):
+        assert matrix.main() == 0
+    startup.assert_called_once_with(auto_start=True)
+    shutdown.assert_called_once_with(started_this_run=True)
+    profile.assert_called_once()
+
+
+def test_preexisting_running_engine_is_left_alone_even_if_stop_flag_set():
+    with patch.object(matrix.shutil, "which", return_value="docker"), \
+         patch.object(matrix, "run", return_value=result(0, "Docker Compose")), \
+         patch.object(matrix, "require_docker_engine", return_value=False), \
+         patch.object(matrix, "exercise_profile"), \
+         patch.object(matrix, "stop_desktop_if_owned") as shutdown, \
+         patch.object(sys, "argv", [
+             "test_stage1_matrix.py", "--profile", "sqlite", "--skip-unit",
+             "--skip-browser", "--skip-desktop", "--start-docker",
+             "--stop-started-docker",
+         ]):
+        assert matrix.main() == 0
+    shutdown.assert_called_once_with(started_this_run=False)
