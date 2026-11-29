@@ -1,12 +1,12 @@
 # Image Dataset Manager
 
-**Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS** в ветке `feature/stage2-catalog-crud`. Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Windows backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, три Compose-профиля **3/3**. **GitHub Actions не пройден на финальном коде**, по решению владельца проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); `master` ещё не изменён, PR № 2 готовится к review.
+**Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS И ОБЪЕДИНЁН С `master`.** [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) закрыт со слиянием; коммит [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a). Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Итоговая Windows-матрица: backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, Compose **3/3**. **GitHub Actions на итоговой версии этапа 2 не подтверждён как PASS**; восстановление и проверка отложены в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Это не готовность к релизу/сдаче.
 
 **Готовность к сдаче курса:** предметный CRUD этапа 2 реализован; учебная сдача ещё не подтверждена из-за отложенного CI, дальнейшего функционала и CD/других требований курса.
 
 **Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
-[![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
+[![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
 **Image Dataset Manager** — приложение для управления датасетами изображений. В одном проекте находятся сервер и два независимых клиента:
 
@@ -31,22 +31,22 @@ Dataset_manager/
 | SQL / PostgreSQL | В PostgreSQL (в том числе бинарные данные) | PostgreSQL |
 | S3 / SILO | Объекты S3 и JSON-метаданные | S3-совместимое хранилище; **SQL не требуется** |
 
-В рабочей ветке завершён **Domain/Project/Class CRUD в обоих клиентах**. **Загрузка пользовательских изображений, галерея, разметка и экспорт** — следующие этапы; наличие таблиц не означает реализацию этих функций. **Переключение хранилища не переносит данные между ними.**
+В `master` реализован **Domain/Project/Class CRUD в обоих клиентах**. **Загрузка пользовательских изображений, галерея, разметка и экспорт** — следующие этапы; наличие таблиц не означает реализацию этих функций. **Переключение хранилища не переносит данные между ними.**
 
 ## Дорожная карта и требования итоговой работы
 
 **Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. **Детальный план этапа 2:** [docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md) (контракт, DTO, миграции, SQL/S3, seed, два GUI, проверки). Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
 
-| Рубеж | Что означает | Статус на 22.11.2026 (feature-ветка, если не оговорено иное) |
+| Рубеж | Что означает | Статус на 29.11.2026 (`master`, если не оговорено иное) |
 |---|---|---|
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
 | Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
-| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Приняты 2.0–2.6 (SQL, S3, REST, seed и оба GUI, Windows+CI PASS); итоговая приёмка 2.7 впереди |
+| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ✅ **2.0–2.7 ACCEPTED (Windows), MERGED** — [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2), [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a); итоговый GitHub Actions **отложен** ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)) |
 | Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Ещё не реализовано |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
 
-**Не путать** зелёный CI с завершением итоговой работы: REST CRUD/пагинация Domain/Project/Class и безопасный seed уже приняты в feature-ветке; React CRUD 2.5 и PySide6 CRUD 2.6 приняты в feature-ветке; загрузка изображений, итоговая приёмка и релиз ещё впереди. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
+**Не путать** успешные CI отдельных предыдущих подэтапов с подтверждением CI итоговой версии: предметный CRUD/пагинация Domain/Project/Class, seed, React CRUD и PySide6 CRUD приняты по Windows и находятся в `master`. **Загрузка изображений, итоговая учебная сдача и релиз ещё впереди.** CI финального этапа 2 отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); CD не настроен, репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
 
 ## Хранилище и модель данных
 
@@ -162,12 +162,12 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 ## CI/CD и сдача
 
-`Stage 1 - SQL, S3, React and PySide6` запускается при `push`, `pull_request` и вручную: устанавливает Python/Node, проверяет переносимость, выполняет unit/desktop, React build и Docker Compose матрицу SQLite/PostgreSQL/S3. По состоянию на merge-коммит `cbafa69` завершился **Success (4/4)**. Ruff (`E4,E7,E9,F`), проверка Git-истории и тест чистой PostgreSQL уже входят в CI. **CD ещё не реализован**, а предметные CRUD/seed/E2E входят в этап 2; этап 3.5 добавит автоматическую публикацию релиза/деплой и окончательную учебную приёмку. После каждого изменения новый запуск проверяется отдельно. Перед публикацией Git-репозитория необходимо исключить секреты также из истории коммитов.
+Workflow `Stage 1 - SQL, S3, React and PySide6` предусмотрен для `push`, `pull_request` и ручного запуска; включает проверки Python/Node, Ruff, аудит Git-истории и Docker Compose-матрицу. **Исторический результат этапа 1.1:** на коммите `cbafa69` получено **4/4 SUCCESS**. **Итоговый Stage 2:** Windows-приёмка PASS и PR № 2 объединён с `master`, но GitHub Actions **не был успешно подтверждён** на финальном коде; обязательная повторная проверка отслеживается в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). **CD ещё не реализован**; этап 3.5 предусматривает автоматическую публикацию и окончательную учебную приёмку. Перед публикацией репозитория необходимо исключить секреты также из истории коммитов.
 
 
 ### Этап 2.4 — демонстрационный каталог (ACCEPTED 22.11.2026)
 
-Безопасный seed с предпросмотром и повторным применением реализуется в рабочей ветке. Подробные команды и эксплуатационные ограничения: [docs/seed.md](docs/seed.md). Пример из Windows (активный профиль SQLite):
+Безопасный seed с предпросмотром и повторным применением реализован в `master`. Подробные команды и эксплуатационные ограничения: [docs/seed.md](docs/seed.md). Пример из Windows (активный профиль SQLite):
 
 ```cmd
 scripts\seed.cmd --namespace stage2-demo --projects 10 --dry-run
@@ -183,17 +183,17 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 scripts\test_stage2_seed.cmd
 ```
 
-Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Приёмка 2.4 подтверждена 22.11.2026:** [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). На момент приёмки 2.4 следующим был подэтап 2.5; **сейчас 2.5 и 2.6 уже приняты, впереди 2.7**. `master` до полного этапа 2 не меняем.
+Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Приёмка 2.4 подтверждена 22.11.2026:** [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Это исторический протокол приёмки 2.4; полный этап 2 впоследствии принят по Windows и объединён с `master`.
 
 
 ### Этап 2.5 — React CRUD (ACCEPTED 22.11.2026)
 
-В навигации React доступен предметный каталог Domain/Project/Class: формы создания/изменения, подтверждение удаления/архивирования, серверные поиск/фильтры/пагинация, безопасный конфликт `If-Match` / 412. Приёмка по реальному Windows-прогону `scripts\test_stage2_seed.cmd`: backend 105 passed / 8 skipped, Qt 12/12 (инфраструктура), Playwright 9/9 и Compose 3/3 для SQLite, PostgreSQL 17 и S3/SILO, seed регрессия PASS. [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). На дату этой приёмки следующим был 2.6; **сейчас PySide6 CRUD 2.6 уже принят, весь этап 2 и PR в `master` ещё не приняты до 2.7**.
+В навигации React доступен предметный каталог Domain/Project/Class: формы создания/изменения, подтверждение удаления/архивирования, серверные поиск/фильтры/пагинация, безопасный конфликт `If-Match` / 412. Приёмка по реальному Windows-прогону `scripts\test_stage2_seed.cmd`: backend 105 passed / 8 skipped, Qt 12/12 (инфраструктура), Playwright 9/9 и Compose 3/3 для SQLite, PostgreSQL 17 и S3/SILO, seed регрессия PASS. [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). Это историческая приёмка 2.5; позднее 2.6–2.7 приняты по Windows, а PR № 2 объединён с `master`.
 
 
 ### Этап 2.6 — PySide6 CRUD (ACCEPTED 22.11.2026)
 
-Независимый `frontend_2` содержит страницы Domain/Project/Class, формы, связи, сортировку/поиск, серверную пагинацию, подтверждение удаления/архивации. Все запросы идут через `ApiClient` и QThread к общему REST API. Windows `scripts\\test_stage2_catalog.cmd`: backend 105 passed / 8 skipped, PySide6 20/20, Compose SQLite/PostgreSQL 17/S3 3/3, Playwright 9/9 и живой Qt CRUD 3/3, seed и перезапуск PASS, временные Docker volumes очищены. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это приёмка только 2.6; следующий подэтап — 2.7 итоговая приёмка и проверка PR в `master`.
+Независимый `frontend_2` содержит страницы Domain/Project/Class, формы, связи, сортировку/поиск, серверную пагинацию, подтверждение удаления/архивации. Все запросы идут через `ApiClient` и QThread к общему REST API. Windows `scripts\\test_stage2_catalog.cmd`: backend 105 passed / 8 skipped, PySide6 20/20, Compose SQLite/PostgreSQL 17/S3 3/3, Playwright 9/9 и живой Qt CRUD 3/3, seed и перезапуск PASS, временные Docker volumes очищены. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это историческая приёмка только 2.6; итоговая Windows-приёмка 2.7 и слияние PR № 2 выполнены 29.11.2026.
 
 
 ### PyCharm — запуск React/Vite без npm-плагина

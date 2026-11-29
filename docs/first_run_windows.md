@@ -3,7 +3,7 @@
 > **Учебная сдача и дорожная карта:** установка хранилищ по этому руководству завершает только инфраструктуру. Для REST CRUD, seed, индексов и CI/CD см. [roadmap.md](roadmap.md), [course_requirements.md](course_requirements.md). На 18.11.2026 Stage 1 CI прошёл (`015a166`); старые PENDING ниже — исторические записи. Постоянные базы создают `switch_*.cmd`, не `test_stage1_matrix.cmd`.
 
 
-**Редакция:** 29.11.2026 · **Код проекта:** `master` — этап 1.1; рабочая ветка `feature/stage2-catalog-crud` — этап 2.0–2.7 принят по Windows; GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3), PR № 2 готов к review.
+**Редакция:** 29.11.2026 · **Код проекта:** `master` — **этап 2.0–2.7 ACCEPTED (Windows), MERGED** через [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) (`a6642fd`). GitHub Actions для итогового Stage 2 остаётся отложенным в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); это не CI PASS и не подтверждение учебного релиза.
 
 **Кому предназначено:** разработчику, который впервые клонирует проект в PyCharm на новом ПК или переносит исходники в другую папку.
 
@@ -105,106 +105,7 @@ cd ..
 | **Frontend (Vite)** (раздел **Python**) | **`.run/Frontend.run.xml`** | `scripts/run_frontend.py` → npm/Vite |
 | Frontend 2 (PySide6) | `.run/Frontend_2_PySide6.run.xml` | `frontend_2/run.py` |
 
-Все XML используют `$PROJECT_DIR# Установка и первый запуск Image Dataset Manager на Windows
-
-> **Учебная сдача и дорожная карта:** установка хранилищ по этому руководству завершает только инфраструктуру. Для REST CRUD, seed, индексов и CI/CD см. [roadmap.md](roadmap.md), [course_requirements.md](course_requirements.md). На 18.11.2026 Stage 1 CI прошёл (`015a166`); старые PENDING ниже — исторические записи. Постоянные базы создают `switch_*.cmd`, не `test_stage1_matrix.cmd`.
-
-
-**Редакция:** 29.11.2026 · **Код проекта:** `master` — этап 1.1; рабочая ветка `feature/stage2-catalog-crud` — этап 2.0–2.7 принят по Windows; GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3), PR № 2 готов к review.
-
-**Кому предназначено:** разработчику, который впервые клонирует проект в PyCharm на новом ПК или переносит исходники в другую папку.
-
-Это инструкция для **локальной разработки**. Backend — Python/FastAPI, основной интерфейс — React/TypeScript/Vite, дополнительный настольный интерфейс — Python/PySide6. Все три работают в **одном проекте PyCharm**. Оба frontend обращаются к общему REST API; доступа к БД напрямую у них нет.
-
-## 1. Что требуется установить
-
-| Компонент | Для чего | Когда обязателен |
-|---|---|---|
-| Windows 10/11 + PowerShell 5.1+ | Исполнение `.cmd` / `.ps1` | Для приведённых команд |
-| Python **3.12** (поддерживается кодом 3.11+) | FastAPI и PySide6 | Всегда |
-| Node.js + npm (**Node 20.19+ или 22.12+**) | React/Vite/Playwright | Для React и всех E2E-тестов |
-| PyCharm | Редактирование и конфигурации запуска | Рекомендуется |
-| Docker Desktop, режим Linux Containers | PostgreSQL, S3/SILO и изолированная матрица | Для соответствующих проверок; **не нужен для SQLite** |
-| Git | Клонирование и публикация | Если проект берётся из репозитория |
-
-Проверить доступность необходимых инструментов в **новом PowerShell**:
-
-```powershell
-py -3.12 --version
-node --version
-npm --version
-docker --version
-docker compose version
-```
-
-Команды Docker можно пропустить при работе только с SQLite. Для Docker-тестов запустите **Docker Desktop** и убедитесь, что `docker info` не выдаёт ошибку соединения с Docker Engine. Если `py` не находится, проверьте установку Python Launcher; установщик проекта также пробует команду `python`.
-
-> Во всех командах ниже терминал должен находиться **в корне проекта** — там, где расположены `backend/`, `frontend/`, `frontend_2/`, `scripts/` и `.env.example`. Примеры **не содержат фиксированного пути** вида `C:\Users\...`.
-
-## 2. Получить проект на новом компьютере
-
-Вариант A — клонировать исходный код:
-
-```powershell
-git clone <адрес-вашего-репозитория> Dataset_manager
-cd Dataset_manager
-```
-
-Замените `<адрес-вашего-репозитория>` реальным URL своего репозитория. Вариант B — скопировать **только исходники** или распаковать архив. Откройте корневой каталог через **PyCharm → File → Open**.
-
-**Не переносить между ПК:** `.venv/`, `.idea/`, `node_modules/`, `.env`, `data/`, `config/storage-profiles.local.json`, Docker volumes. Эти папки и файлы зависят от конкретного ПК или содержат секреты/данные. Общие `.run/`, `scripts/`, `backend/`, `frontend/`, `frontend_2/` копируются.
-
-## 3. Первичная установка одной командой
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
-```
-
-Этот установщик:
-
-1. Если нет `.env`, копирует `.env.example` в `.env` (существующий `.env` **не затирает**).
-2. Проверяет `.venv`; при отсутствии создаёт его, при явной неисправности сохраняет старую папку как `.venv.invalid-<дата>` и создаёт новую.
-3. Исправляет конфликтующие XML-конфигурации PyCharm, создавая резервные копии в `data/runtime/run-config-backups/`.
-4. Устанавливает Python-зависимости backend (включая pytest), PySide6 и npm-зависимости React.
-5. Загружает Chromium для Playwright.
-6. Проверяет переносимость `.run` и общих скриптов.
-
-Ориентиры успешного завершения:
-
-```text
-[Run configs] Already portable; no changes needed.
-[PORTABILITY PASS] Shared PyCharm configs and launch scripts have no developer-specific paths.
-[Setup] Complete. Use this project interpreter in PyCharm:
-        <ваша папка проекта>\.venv\Scripts\python.exe
-```
-
-Точные версии пакетов и количество установленных зависимостей могут различаться. Предупреждение `npm warn allow-scripts ... esbuild` само по себе не означает провал установки, но при последующей ошибке Vite проверьте разрешённость install-скрипта esbuild.
-
-Для установки **без Chromium** (например, при медленном соединении):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1 -SkipChromium
-```
-
-Тогда **полные браузерные тесты не готовы**. Для их включения позднее:
-
-```powershell
-cd frontend
-npx playwright install chromium
-cd ..
-```
-
-> Если глобальный `python` в терминале ссылается на несуществующий интерпретатор, используйте **локальный**: `.\.venv\Scripts\python.exe`. Для проектных скриптов глобальная команда `python` не требуется.
-
-## 4. Выбрать интерпретатор PyCharm
-
-Откройте **File → Settings → Project → Python Interpreter**. Выберите *Existing interpreter*:
-
-```text
-<корень проекта>\.venv\Scripts\python.exe
-```
-
-, а интерпретатор выбирается настройкой проекта. React запускается как стандартная **Python Run Configuration**, без npm-плагина. Старый тип `js.build_tools.npm` мог отображаться как `Unknown`. Если папка `.run` не видна, включите показ скрытых файлов. [Инструкция по переносимости](portability.md).
+Все XML используют `$PROJECT_DIR$`, а интерпретатор выбирается настройкой проекта. React запускается как стандартная **Python Run Configuration**, без npm-плагина. Старый тип `js.build_tools.npm` мог отображаться как `Unknown`. Если папка `.run` не видна, включите показ скрытых файлов. [Инструкция по переносимости](portability.md).
 
 При появлении красного крестика у конфигураций выполните:
 
@@ -365,10 +266,10 @@ Swagger / документация API: **http://127.0.0.1:8000/docs**.
 
 - Для ежедневной работы: `switch_<нужный_режим>.cmd` → запустить нужный frontend.
 - Для быстрой регрессии: `test_storage.cmd`.
-- Перед итоговой приёмкой 2.7: `test_stage2_catalog.cmd` + проверить GitHub Actions и [план этапа 2](stage2_implementation_plan.md).
+- Для повторной регрессии уже принятого по Windows этапа 2: `test_stage2_catalog.cmd` + [план этапа 2](stage2_implementation_plan.md). GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) и отдельно потребует проверки.
 - Для переноса на другой ПК: клонировать исходники, выполнить **свой** `setup_windows.ps1`, задать **свой** `.env` и `.venv`.
 
-**Актуальный статус feature-ветки:** подэтапы 2.0–2.6 приняты по Windows и CI; 2.7 и слияние PR № 2 ещё не выполнены. Исторические результаты этапа 1 сохранены, но не заменяют проверку текущей версии через `scripts/test_stage2_catalog.cmd`. [Протоколы приёмки](acceptance.md).
+**Актуальный статус `master`:** этапы 2.0–2.7 приняты по Windows, PR № 2 объединён 29.11.2026 (`a6642fd`). Исторические CI-проверки отдельных подэтапов не заменяют будущую проверку финального Stage 2 в GitHub Actions ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)). Для повторной локальной матрицы используйте `scripts/test_stage2_catalog.cmd`. [Протоколы приёмки](acceptance.md).
 
 ## 11. Общая проверка хранилища перед стартом (preflight)
 

@@ -1,21 +1,31 @@
+## После слияния PR № 2 — Stage 2 MERGED / ACCEPTED (Windows)
+
+**Состояние на 29.11.2026:** [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) объединён с `master` коммитом [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a) (Squash and merge; 80 изменённых файлов). Git tree последнего коммита `feature/stage2-catalog-crud` и коммита слияния совпадают: `67214dcf1ae0bedebea1f6ae890a51b1a15208fa`. Таким образом, содержимое исходной ветки перенесено в `master` без расхождения по Git tree на момент слияния.
+
+**Решение по приёмке:** этапы 2.0–2.7 **ACCEPTED по Windows** (backend 140 passed / 8 skipped, PySide6 20/20, Playwright 9/9, SQLite/PostgreSQL/S3 Compose 3/3). **CI финального Stage 2 не подтверждён как PASS**, повторная проверка и восстановление GitHub Actions остаются открытыми в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Слияние не означает CI PASS, выпуск релиза или выполнение всех учебных критериев.
+
+**Исторические протоколы ниже** содержат состояния, действовавшие до решения об отсрочке CI и до слияния PR. При разночтении текущим является это дополнение.
+
+---
+
 ## Этап 2.7 — ACCEPTED (29.11.2026; Windows, с переносом CI)
 
-**Решение владельца проекта:** принять 2.7 по полной Windows-матрице; проверку GitHub Actions **явно отложить на следующие этапы**. Это ограниченная проектная приёмка, **не CI PASS и не готовность к учебной сдаче/релизу**. Отложенная обязательная задача: [Issue № 3 — восстановить CI](https://github.com/VorotilovRoman/Dataset_manager/issues/3). PR № 2 подготавливается к review/merge, но `master` остаётся без изменений до отдельного merge.
+**Решение владельца проекта:** принять 2.7 по полной Windows-матрице; проверку GitHub Actions **явно отложить на следующие этапы**. Это ограниченная проектная приёмка, **не CI PASS и не готовность к учебной сдаче/релизу**. Отложенная обязательная задача: [Issue № 3 — восстановить CI](https://github.com/VorotilovRoman/Dataset_manager/issues/3). PR № 2 впоследствии объединён с `master` (см. итоговое дополнение выше).
 
 **Доказательства приёмки (журнал Windows, 29.11.2026):** `scripts/test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600`; backend **140 passed / 8 expected skipped**, PySide6 **20/20**, Playwright **9/9**, живые CRUD React/PySide6 и REST на **SQLite/PostgreSQL/S3 3/3**, seed dry-run/apply/repeat, `409/412`, S3 persistence после пересоздания API, удаление временных Compose контейнеров и volumes — PASS. Контрольные маркеры: `STAGE 2.4 FULL SEED MATRIX PASSED` и `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`. Отдельно Docker lifecycle/preflight unit — **23 passed**. Постоянные базы/volumes не удалялись.
 
-**Проверка изменений перед PR:** сравнение `master...feature/stage2-catalog-crud` показывает только ожидаемые каталоги backend, frontend, frontend_2, migrations, scripts, docs и workflow; новая Alembic `0002`, старый `0001` в перечне изменений отсутствует; файлы `.env`, локальные профили, базы, volumes и секреты не добавлены в список изменённых файлов. GitHub сообщает `mergeable=true`, `behind_by=0` на момент подготовки. Это **ревизия состава diff**, не замена инструментального аудита истории или ручного UI smoke.
+**Историческая проверка изменений перед PR (до слияния):** сравнение `master...feature/stage2-catalog-crud` показывает только ожидаемые каталоги backend, frontend, frontend_2, migrations, scripts, docs и workflow; новая Alembic `0002`, старый `0001` в перечне изменений отсутствует; файлы `.env`, локальные профили, базы, volumes и секреты не добавлены в список изменённых файлов. GitHub сообщает `mergeable=true`, `behind_by=0` на момент подготовки. Это **ревизия состава diff**, не замена инструментального аудита истории или ручного UI smoke.
 
 **Принятые исключения / открытые обязательства:**
 - **CI не запускался успешно на заключительном коммите:** последний известный [неуспешный workflow](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/46264283146) завершился до тестовых шагов. Восстановление и полная CI-матрица перенесены в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) следующего этапа/до релизной публикации. Обязательное требование курса о CI этим решением не выполнено.
 - В успешном Windows-прогоне Linux Engine уже был готов; отдельный холодный запуск Docker Desktop с новым ожиданием и ручной визуальный UI smoke не подтверждены данным журналом. Зафиксированы как дополнительные проверки следующего этапа, без утверждения об их прохождении.
-- Слияние PR № 2 и CI на merge-коммите — **отдельные операции**, не входящие в данную фиксацию. Если защита ветки требует зелёные проверки, не обходить её неявно; решение о правилах слияния принимает владелец.
+- Слияние PR № 2 позднее выполнено отдельно и подтверждено выше. GitHub Actions на итоговом `master` остаётся отдельным незакрытым обязательством в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3).
 
-**Итог:** `STAGE 2.7 ACCEPTED — WINDOWS`, **Stage 2.0–2.7 принят в рабочей ветке с документированной отсрочкой CI**, PR № 2 можно представить к review. **Не утверждать `CI SUCCESS` или `merged`.**
+**Итог:** `STAGE 2.7 ACCEPTED — WINDOWS`; все подэтапы **2.0–2.7 приняты по Windows**, [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) **MERGED** в `master`. **Не утверждать `CI SUCCESS`** для итогового Stage 2; проверка остаётся отложенной в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3).
 
 ---
 
-## Этап 2.7 — история решения до согласованного переноса CI (29.11.2026)
+## Исторический протокол: решение до согласованного переноса CI (29.11.2026; более не действует)
 
 **Результат Windows:** предоставлен полный журнал запуска `scripts/test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600` на Windows PowerShell 5.1 / Python 3.12.10. Установлено: тесты жизненного цикла Docker Desktop **23 passed / 1 warning**; общий backend **140 passed / 8 expected skipped**; PySide6 unit/Qt **20/20**; Playwright React **9/9** (3 для SQLite, 3 для PostgreSQL, 3 для S3/SILO); реальный PySide6 GUI + предметный Domain/Project/Class CRUD **3/3**, включая stale `412`, защищённое удаление Domain `409`, архивирование Class, soft-delete Project, `QThread` и единый REST API. **SQLite, PostgreSQL 17, S3/SILO — 3/3 PASS**; `dry-run`, seed `3/10/30`, повтор без дублей, аудит, защита чужих данных, REST и restart — **3/3 PASS**; S3-объект и Domain/Project/Class пережили пересоздание API-контейнера. Все три временных Compose-проекта и volumes удалены; постоянные окружения не затронуты. Контрольные строки: `STAGE 2.4 FULL SEED MATRIX PASSED`, `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`. Предупреждения AnyIO/Starlette и `propagateSizeHints` не привели к провалу.
 
