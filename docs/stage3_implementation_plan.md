@@ -1,0 +1,321 @@
+# Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
+
+**Статус документа:** нормативный план реализации; **реализация Stage 3 не начата**. Подэтапы названы `3-A…3-I`, чтобы не смешивать их с **самостоятельным этапом 3.5** учебного CI/CD и сдачи.  
+**Дата:** 29.11.2026 · **Рабочая ветка:** `master` · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
+**Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
+
+> **Важно:** план не является доказательством реализации. Подэтап помечать `ACCEPTED` только после кода, автоматических тестов, реального Windows-прогона на `master`, записи SHA и результатов в `acceptance.md`. Не закрывать CI/CD и другие пункты 2.8 автоматически в связи с началом Stage 3.
+
+## 1. Цель, границы, требования и конечный результат
+
+**Цель:** пользователь в React и независимо в PySide6 создаёт/выбирает Project, загружает JPEG/PNG/TIFF/WebP (в том числе 16-битный TIFF), получает карточку/миниатюру, ищет изображения, привязывает один Asset к нескольким проектам, скачивает **байтово неизменный** оригинал и безопасно удаляет только связь. Всё работает по **единому REST v1** на SQLite, PostgreSQL 17 и автономном S3/SILO; данные сохраняются после перезапуска.
+
+**Результат Stage 3:** работающий, проверенный на трёх хранилищах Asset API, просмотр/галерея в обоих GUI, доказательства SHA-256/дедупликации/целостности, корректные ошибки, поиск и пагинация на ≥1000 **действительно загруженных, доступных** изображениях, независимая обработка неудач в пачке и измеренная производительность. Минимальные 20+ разнообразных примеров включают PNG, JPEG, WebP, TIFF и 16-bit TIFF. Статус «есть таблица/кнопка» не считается выполнением.
+
+**Граница:** формальная полнота FR-014 по фильтрам класса/состояния аннотаций станет достижимой только после Stage 4. На Stage 3 обязательны фильтры по проекту, имени, MIME и дате; §class_id§ и §annotation_state§ честно обозначать как отложенные, с OpenAPI/422 либо однозначным поддерживаемым пустым режимом. Не делать в Stage 3 рисование bbox, image multi-label, ревизии разметки, split/dataset-version, YOLO-экспорт, полноценный SQL↔S3 transfer, многопроцессную запись в S3. Это Stage 4–6. Однако нельзя принимать решения, которые лишают будущие ревизии и опубликованные DatasetVersion ссылочной целостности. **Учебные пункты 2.8 и релиз 3.5 остаются отдельным треком.**
+
+### 1.1. Трассировка требований
+
+| ТЗ | Обязательный результат Stage 3 | Приёмочное доказательство |
+|---|---|---|
+| FR-003 | Привязка существующего Asset к Project без копии, отвязка без повреждения других связей | SQL/S3 test: 2 проекта → 1 оригинал → удалить 1 связь → второй проект и blob живы |
+| FR-010 | Один/несколько файлов, проверка фактического формата, частичные ошибки | Реальный multipart, 20+ видов/кейсов, batch mixed-success |
+| FR-011 | Исходные bytes не меняются; SHA, width, height, channels, bit depth, MIME | Оригинал download ≡ upload byte-for-byte и SHA |
+| FR-012 | SHA-256 уникален глобально; повторная загрузка не создаёт второй оригинал | Повторы в одном/разных проектах, гонки SQL, S3 single-writer |
+| FR-013 | Отдельная миниатюра; 16-bit нормализуется **только в копии просмотра** | 16-bit roundtrip bytes и независимый thumbnail |
+| FR-014 | Каталог/галерея с фильтрацией, стабильной сортировкой, `total/limit/offset` | 1000 объектов, «без повторов/пропусков» и фиксированные SQL budgets |
+| FR-015 | Карточка/полноразмерный просмотр, zoom/pan, принадлежности, download | React Playwright + живой Qt GUI, оригинал идентичен |
+| FR-016 | Сверка ссылок/записей с оригиналами и диагностика отсутствующих объектов | Integrity-read/check на SQL/S3, broken/missing/orphan в тестах |
+| UC-02/03/08/11 | Создание и загрузка / поиск / переиспользование / восстановление после сбоя | Сквозные e2e и инъекция отказа |
+| NFR-04/05 | 1000 изображений, p95 ≤ 2 с для первой страницы из 50 после прогрева; файл по умолчанию ≤128 МиБ | Условия и замеры отдельно в `reports`, не подменять хронометраж временем pytest |
+| NFR-06/07 | Проверка токена, валидатор формата, лимиты, request_id, без секретов | Негативные API/security тесты и redacted логи |
+
+## 2. Аудит исходной базы и неизменяемые архитектурные решения
+
+### 2.1. Что уже существует (не считать готовой функцией)
+
+- В `backend/app/storage/sql/models.py` и исторической `0001_initial` присутствуют `assets`, `asset_blobs`, `asset_previews`, `project_assets`; индекс `ix_assets_created_at`. Бизнес REST загрузки и бинарное хранилище **не реализованы**. Схему нельзя создавать повторно только ради Stage 3.
+- `backend/app/storage/contracts/repositories.py` содержит **заготовки** `AssetRepository` (`get_asset`) и `BinaryStore` (`put/open`), но не полный API, операции связи, превью или транзакционные гарантии.
+- `SQLBackend` содержит Engine/Alembic и диагностические probe-бинарные операции; **probe ≠ Asset API**.
+- `S3Backend` умеет probe-объекты, а `S3CatalogRepository` реализует Domain/Project/Class с RAM-индексом, durable-intent journal и single-writer; **Asset, связи, previews пока отсутствуют**. Stage 3 должен переиспользовать согласованный write/recovery механизм, а не вводить несовместимый второй writer.
+- `backend/app/api/v1/catalog.py` обслуживает 15 маршрутов предметного каталога, `app/main.py` создаёт хранилище в lifespan. Asset service/API следует добавить отдельными модулями и интегрировать через существующую фабрику/DI, без SQL в router.
+- `frontend/src/app/App.tsx` содержит отключённый пункт «Галерея», `frontend_2/app/ui/main_window.py` — аналог. Клиенты работают через REST; `frontend_2/app/api/client.py` сейчас ориентирован на JSON-ответы с ограничением чтения, поэтому **бинарное скачивание/загрузку выполнить отдельными потоковыми методами**.
+- Принятые `0001_initial` и `0002_stage2_catalog` запрещено редактировать, сливать или пересоздавать.
+
+### 2.2. Архитектурная схема Stage 3
+
+`React / PySide6 → /api/v1/assets + /projects/{id}/assets → AssetService / ImageInspector / ThumbnailService → AssetRepository + BinaryStore + ProjectAssetRepository → SQL | S3`.
+
+- DTO, правила dedup, metadata parsing, ошибки и политики ссылки находятся в `domain`/`services`/`imaging`; там **нет** SQLAlchemy, boto3, Qt, React.
+- Поставщики SQL/S3 реализуют один и тот же функциональный контракт; сервис не обнаруживает тип хранилища через `if storage == ...`.
+- Все постоянные бинарные данные и метаданные в SQL-профиле хранятся **только** в выбранной SQLite/PostgreSQL (`LargeBinary`/`BYTEA`), в S3-профиле — **только** в bucket (`blobs/sha256`, `records/assets`, `records/project_assets`, `previews`). SQL+S3 hybrid запрещён.
+- В S3 допустим **один пишущий процесс** на bucket/prefix, с документированным журналом, восстановлением RAM-индекса и ограничениями многоключевой атомарности. Не заявлять ACID для S3.
+- Исходный файл и рассчитанный SHA — глобально неизменяемые свойства Asset. `project_assets.display_name` — **контекст конкретного проекта**: одинаковый оригинал может показываться под разными именами. Изменение display name не должно менять `original_filename` и SHA.
+- Отвязка проекта не равна физическому удалению оригинала. Для будущих опубликованных версий не допускать разрушительного `DELETE` глобального Asset. Garbage collection только отдельной, безопасной процедурой этапа 6 после проверки всех ссылок.
+- Поддержка S3 равнозначна SQL в API; выключенный MinIO не должен автоматически переводить систему в SQL-профиль или создавать скрытую SQL-БД.
+
+### 2.3. Миграции и схема
+
+1. Инвентаризировать реальные constraints/defaults/индексы исторической `0001` и `0002` в SQLite/PostgreSQL; проверить nullable/unique/FK. Не использовать `create_all` как замену Alembic.
+2. Для `PATCH /assets/{id}` следует определить **разрешённые изменяемые пользовательские поля** и optimistic concurrency. Технические `sha256`, размеры, depth, original filename и bytes изменять нельзя. **Плановое решение:** отдельные пользовательские metadata/description и `revision` с `ETag`/`If-Match`; если текущей схеме полей не хватает, **новая** `0003_asset_metadata` с backfill из существующих Asset, без изменения `0001/0002`.
+3. Если дополнительных полей/индексов не потребуется, **не создавать фиктивную миграцию `0003`** только ради номера. Каждую новую constraint/index сопроводить реально используемым SQL-запросом и `EXPLAIN`.
+4. Уникальность `assets.sha256` и PK пары `project_assets(project_id, asset_id)` обеспечивают SQL dedup/link; конкурентная гонка должна ловиться `IntegrityError` и приводить к повторному чтению существующего Asset, а не в 500/дубликаты.
+5. Проверять два пути: миграция **чистой** PostgreSQL и upgrade **непустой 0002** с Domain/Project/Class; запись и связанный audit атомарны в `engine.begin()`. На SQLite — также включённые FK, rollback, новый и исторический каталог без потерь.
+
+## 3. Контракт API v1 — утвердить до реализации GUI
+
+**База:** `/api/v1`, bearer token, UUID, Unicode, UTC, JSON snake_case. Все существующие Domain/Project/Class маршруты и коды ошибок остаются совместимыми. В колонке «Состояние» все маршруты ниже — **запланированы**, не реализованы.
+
+| Метод и маршрут | Контракт и результат | Плановая реализация |
+|---|---|---|
+| `POST /projects/{project_id}/assets` | `multipart/form-data`: `file` или `files`; возвращает Asset/link/duplicate info. Для одного нового link 201+Location, для уже существующей связи повторного запроса 200; **batch** 200 с `items[]` и status/error по каждому | 3-B–3-D |
+| `POST /projects/{project_id}/assets/{asset_id}` | Привязать известный Asset, 201 при новой связи; 200 при существующей, 404 если project/asset не найден | 3-D |
+| `DELETE /projects/{project_id}/assets/{asset_id}` | Отвязать, 204 при успехе; повторное удаление — согласованно 404; исходный blob не удалять | 3-D |
+| `GET /assets` | `{items,total,limit,offset}`; `limit` 1–100, `offset` ≥0, `sort` whitelist + `id` tie-break, `project_id`/`q`/`mime_type`/`created_at`/`class_id`/`annotation_state` | 3.4 (см. временно отложенные фильтры) |
+| `GET /assets/{asset_id}` | Immutable технические поля + разрешённые пользовательские метаданные, проектные принадлежности; 200/404, ETag revision | 3-E |
+| `PATCH /assets/{asset_id}` | Только разрешённые user-fields, обязательный `If-Match`: 200+новый ETag, 428 если отсутствует, 412 stale, 422 invalid; никогда не меняет оригинал | 3-E |
+| `GET /assets/{asset_id}/file` | Подлинный байтовый оригинал, `Content-Type`, `Content-Length` (если известно), checksum ETag или `X-Content-SHA256`, безопасный `Content-Disposition`; 200/404/503 | 3-C, 3-E |
+| `GET /assets/{asset_id}/thumbnail` | Детерминированная preview (например WebP), безопасный тип/кеширование, 200/404/503; отсутствие превью не означает потерю оригинала | 3.2–3-E |
+| `GET /projects/{project_id}/assets` | Проектный список с project-specific `display_name`, same page contract; **дополнительная согласованная проекция**, не заменяет глобальный `GET /assets` | 3-E |
+| `POST /admin/integrity-check` / `GET /jobs/{id}` | Минимальная диагностическая проверка metadata→blob→link/preview и доступный результат, работа через Job API при долгом проходе | 3.6; полноценный GC и перенос отложены до Stage 6 |
+
+**Уточнение совместимости:** список фильтров `class_id` и `annotation_state` предусмотрен FR-014, но соответствующие данные появятся в Stage 4. На Stage 3 **не эмулировать** работу фильтра без реализованных связей: либо корректно документированный пустой/«unassigned» режим, либо честная `422 UNSUPPORTED_FILTER` до включения Stage 4; окончательный вариант фиксируется контрактным тестом и OpenAPI до открытия GUI. `q` ищет имена/метаданные, `project_id` применяется к связям.
+
+**Идемпотентность:** фиксируем повторный upload через `sha256` и уникальную Project↔Asset связь: повтор тех же bytes в том же Project не создаёт ни blob, ни второй link; в другом Project создаёт только новую связь. Для неопределённого исхода S3-клиент сначала читает ресурс/список, а не вслепую дублирует запись. `Idempotency-Key` можно поддержать дополнительно, но он **не заменяет** SHA-256. Контракт повторов и статусов 200/201/409 должен быть одинаковым у SQL и S3 и зафиксирован тестами до React/PySide6.
+
+**Batch:** запрос с несколькими файлами не должен завершаться целиком из-за одного битого изображения; HTTP 200 с `items[{filename, status, asset_id?, reused?, error?}]` и счётчиками `success/failed`. Для одного файла — классический 201/200/4xx. Размер общей пачки и количество файлов **предварительно** ограничить (предложение: 20 файлов, 512 МиБ суммарно); параметризовать, тестировать, не считывать тело без ограничения. Если подходящий async Job действительно необходим для больших пакетных операций, `202 + job_id` внедрять как отдельный проверяемый подэтап; не объявлять фоновую обработку реализованной без worker/lifecycle.
+
+**Ошибки:** 400 malformed multipart, 401 no auth, 404 project/asset/link, 409 business/dedup conflict, 412/428 revision, 413 per-file/request size, 415 неразрешённый/подменённый формат, 422 metadata/dimensions, 500 unexpected without secret leak, 503 backend/recovery; `request_id` и безопасный `error.code` во всех JSON-ошибках. OpenAPI с multipart и бинарными ответами, CORS, авторизация и тесты обязательны.
+
+## 4. Данные, поток загрузки и отказоустойчивость
+
+### 4.1. Единый upload pipeline
+
+1. HTTP auth/проект/лимиты → безопасная декодировка `multipart` с контролем фактических bytes (не доверять `Content-Length`, названию и MIME от клиента).
+2. По мере чтения чанков считать SHA-256 и фактический размер. Для повторного чтения/валидации использовать временный **непостоянный** spool; чистить его при всех вариантах выхода, включая cancellation.
+3. Проверить магические сигнатуры, фактическое декодирование Pillow, размер/frames, pixel count/decompression bomb, допустимые MIME. Неверная суффикс/фактический MIME — явный отказ; никакого shell-вызова по имени файла и path traversal.
+4. Создать canonical `AssetMetadata`: `sha256`, `byte_size`, `mime_type`, `width/height`, `channels`, `bit_depth`, `image_metadata` (без секретов/произвольных опасных EXIF) и id UUIDv4. Формат оригинала и технические поля неизменяемы.
+5. Проверить существующий SHA → при совпадении использовать глобальный Asset и не заменять оригинальный файл. Новая проектная связь создаётся независимо от повторной загрузки. Дополнительно проверять физическую целостность при чтении/диагностике.
+6. Для нового оригинала записать canonical bytes, метаданные и ссылку через атомарный/восстанавливаемый протокол (`SQL` vs `S3` ниже); успех HTTP **только** после готовности для чтения.
+7. Сформировать отдельно preview из декодированной копии; отказ preview должен быть либо безопасной ошибкой с откатом до публикации, либо явно задокументированным состоянием «preview pending», восстанавливаемым повтором (решение/тест обязательны до принятия 3.2).
+8. Сформировать единый результат `created/reused/already_linked` с явным destination и checksum; журнал без исходных bytes, токенов, реальных паролей или путей из пользовательского окружения.
+
+### 4.2. Форматы, 16-bit и превью
+
+- **Принимаются:** JPEG/JPG, PNG, TIFF/TIF, WebP по **фактическому формату**, а не расширению. Пакет с неверным форматом отказать на уровне одного элемента.
+- **Технические метаданные:** width/height >0, channels, bit-depth определять по режиму/кодеку, не выводить 8 бит по виду preview; при TIFF с несколькими frames сохранить исходные bytes и зафиксировать `frame_count`, для preview использовать первый кадр с явной подписью. Нельзя тихо отбрасывать страницы исходного TIFF.
+- **16-bit TIFF/PNG:** байтовый исходник не менять; для thumbnail рассчитывать отдельную визуальную 8-bit нормализацию (с документированным алгоритмом и тестом для постоянного/почти постоянного снимка, чтобы не было деления на ноль). Нельзя в процессе превью перезаписывать source или его SHA.
+- **Цвет:** сохранить информацию о режиме/ориентации; EXIF orientation может применяться **только** к preview для корректного UI с указанием факта преобразования. ICC/EXIF не должны попадать в HTML без экранирования.
+- **Миниатюра:** детерминированный вариант `thumb.webp` (например 320 px по длинной стороне без upscaling), сохранённый независимо от оригинала; не генерировать thumbnail каждый раз при каждом GET. Требования кеширования, rotation, background прозрачности и небезопасного metadata фиксировать тестами.
+- **Ограничения:** default max file **128 МиБ**, защитный max decoded pixels и число frames настраиваемы; тесты file-size edge, decompression bomb, truncated image, invalid dimensions, MIME spoofing. Размер decoded image не определяется только bytes файла.
+- **Потоковость:** SHA и входное чтение — чанками. В SQL `LargeBinary` драйвер может материализовать целый binary-value в памяти при INSERT/SELECT: **не обещать O(1) RAM** на этом пути. Измерить peak RSS при 128 МиБ и использовать bounded spool/специальный DB streaming лишь если текущая схема/драйвер не проходит acceptance. SQL source-of-truth остаётся SQL, не temp disk.
+- **Массовые операции:** CPU-bound decode/preview не выполнять долгой синхронной работой в event-loop; разделить I/O и worker/thread, ограничить одновременную обработку и гарантировать отмену/cleanup.
+
+### 4.3. Целостность, дедупликация и отказы
+
+| Ситуация | SQL | Автономный S3 |
+|---|---|---|
+| Новый SHA | В одной транзакции предметные записи/связь/audit, binary в SQL | Blob по sha256 immutable → asset JSON → link JSON/audit, durable intent и восстановление |
+| Повторный SHA | UNIQUE `assets.sha256`; при гонке повторно прочитать выигравшую строку | RAM-index SHA + single-writer lock + проверка существующего object и checksum |
+| Повторная связь | PK пары; не добавлять вторую запись | Canonical ключ по Project/Asset; безопасный idempotent повтор |
+| Сбой после blob, до link | SQL rollback без видимых частичных записей | Не публиковать link, пометить orphan/pending, recovery/diagnostics |
+| Отказ в середине batch | Независимые транзакции успешных элементов; ошибка одного не отменяет остальные | Независимые intent/commit единицы, dirty/recovery при неопределённом состоянии |
+| Рестарт backend | Все данные читаются из той же SQL | RAM-index пересобирается из JSON, проверяет связность и незавершённые intents |
+| Удаление project link | Удалить только связку и audit; blob в общем каталоге | Удалить только JSON-связь; глобальные asset/blob сохранять |
+| Missing/corrupt original | 503/structured error, integrity report | 503/structured error, recovery/verification без переключения на SQL |
+
+**Обязательно:** S3 fault-injection после каждой фазы записи (blob/asset/link/preview/audit/restart), сеть недоступна, JSON испорчен, index stale; endpoint не должен выдавать 201, если успешный read-after-write не обеспечен. Существующий Stage 2 journal нельзя ломать; сохранить Stage 2 S3 tests. Атомарность S3 ограничена протоколом, не SQL ACID.
+
+## 5. Детальный порядок реализации — подэтапы 3-A…3-I (этап 3.5 курса — отдельный)
+
+| Код | Подэтап | Предпосылка / результат | Выходной gate |
+|---|---|---|---|
+| **3-A** | Аудит, контракт, fixtures | Схема, DTO, полная таблица ошибок, 20+ файлов, design decisions/лимиты | Architecture + contract tests design одобрены |
+| **3-B** | Domain/Services + upload | ImageInspector, SHA/size parser, batch error handling, safe temp cleanup, API multipart | Unit/HTTP negative tests PASS на SQLite |
+| **3-C** | BinaryStore SQL, metadata, previews | SQLite/PostgreSQL source-of-truth BLOB, thumbnails, download, immutable SHA | Byte-for-byte, 16bit, migration, rollback SQL tests PASS |
+| **3-D** | S3 Asset/link + dedup/recovery | S3 original/records/RAM index/write intent, M:N and cross-profile parity | S3 fault tests, restart, 3 providers parity PASS |
+| **3-E** | Каталог и поисковые API | GET list/card, filters, stable sort and pages, 1000-row/asset test, indexes/EXPLAIN | Query-count & API contract PASS |
+| **3-F** | React-галерея | Upload progress/errors, thumbnails, filters, modal/card zoom-pan, download | Browser Playwright live API across 3 stores PASS |
+| **3-G** | PySide6-галерея + integrity | UI upload/view, binary ApiClient, QThread, safe diagnostics | Qt offscreen + live Qt API across 3 stores PASS |
+| **3-H** | Performance/security/reliability | p95 2 s/50, RSS, corrupt files, S3 injected faults, auth limits, 1000 assets | Measured evidence and recovery PASS |
+| **3-I** | Итоговая Windows acceptance и docs | 3 provider full matrix, old Stage 1/2 regression, docs/OpenAPI/README | `STAGE 3 FULL MATRIX PASSED`, logs + SHA + Docker cleanup |
+
+### 3-A — уточнение контрактов, архитектуры и тестовых данных
+
+**Задачи:** инвентаризация `0001/0002`, DTO, ACL bearer, статусы batch/idempotency, MIME matrix, поле `revision`/ETag, политика пользовательских метаданных, orphan/preview recovery, интерфейсы `AssetRepository`/`BinaryStore`/`ProjectAssetRepository`, factory/backend lifetime, идентичность SQL/S3. Реестр поддерживаемых фильтров зафиксировать в `docs/api.md` до GUI. Задать тестовые значения configurable limits и определить, чем измеряется p95.
+
+**Тестовые материалы:** каталог fixture generator (не копировать картинки пользователей в Git); не менее 20 разных **валидных изображений** по форматам/modes и некорректные: truncated JPEG, spoofed MIME, random bytes, 0-byte, bomb-size header, duplicates, unicode/опасные имена, 16-bit near-black/constant TIFF, EXIF rotation, TIFF с несколькими frames. В тестах создавать содержимое в `tmp_path` или disposable bucket с предсказуемым SHA. Для проверки «реальных» файлов — отделённый лицензированный/пользовательский набор, не включать приватные изображения в Git.
+
+**Выход:** Markdown архитектуры, контракты DTO и таблица решений, тест-матрица без предположений «пройдено».
+
+### 3-B — безопасная загрузка и бизнес-сервис
+
+**Предложенные модули:** `backend/app/domain/assets.py`, `backend/app/services/assets_service.py`, `backend/app/imaging/inspection.py`, `backend/app/api/v1/assets.py`, `backend/app/api/v1/schemas/assets.py`, новые методы `storage/contracts`. Добавить Pillow + `python-multipart` в версионированные dependencies (учесть незавершённый 2.8-C lock/constraints). Config: `max_upload_bytes=128MiB`, batch count/aggregate, decoded pixels, timeout; не записывать чувствительные данные в лог.
+
+**Тесты:** upload one/batch, SHA computed over original bytes, chunk boundaries 0/1/limit/limit+1, unsupported/corrupt, auth 401, unsafe filename traversal, duplicate detection, mixed batch retains successes, no temp leaks on throw/cancel; service tests с fake-port без SQL/S3; OpenAPI `multipart` и 400/413/415/422.
+
+**Приёмка:** единый validation result, стабильная семантика повторной загрузки, все ошибки корректны и безопасны; никаких реальных PII/credential fixtures.
+
+### 3-C — SQL binary + технические метаданные и превью
+
+**Модули:** `storage/sql/asset_repository.py`, `storage/sql/binary_store.py`, `imaging/thumbnail.py`, возможно `0003_asset_metadata.py` только если нужен реальный additive DDL. Использовать уже существующие `assets`/`asset_blobs`/`asset_previews`/`project_assets`. Превью хранится в SQL, не файловой папке; download всегда возвращает оригинальные bytes.
+
+**Тесты:** новые SQLite и PostgreSQL миграции (clean/upgrade existing `0002`; backfill; historical snapshots unmodified), FK/UNIQUE/rollback, binary byte-equivalence for all image modes, concurrent same-SHA upload (один Asset/blob), metadata immutability/ETag 412, orphan impossibility after failed transaction, RAM probe 128MiB, restart. SQL каталог не должен читать большие BLOB при page list.
+
+**Приёмка:** SQL-профиль полностью автономен без S3, 16-bit TIFF не меняется, связка и binary — согласованы.
+
+### 3-D — автономный S3 и проектные связи
+
+**Модули:** `storage/s3/asset_repository.py` + binary/preview adaptors, общая journal/integrity/rebuild логика без второго независимого writer/другой модели восстановления. S3 object keys из ТЗ: `blobs/sha256/ab/<sha256>`, `previews/<asset_id>/thumb.webp`, `records/assets/<uuid>.json`, `records/project_assets/<project_id>/<asset_id>.json`. UUID/link/revision/source bytes совместимы с SQL API.
+
+**Тесты:** уронить запись на каждом шаге до/после публикации link, повтор upload после restart, восстановление SHA index, валидность JSON schema, один writer с thread race, S3 body/stream close, read after restart, отсутствующий blob/preview и запрет работы при `CATALOG_RECOVERY_REQUIRED`. Проверка `no PostgreSQL / no SQLite` при активном S3; не объявлять cross-process safety.
+
+**Приёмка:** SQL/S3 parity по API и ошибкам с одним URL, у S3 нет скрытой SQL-зависимости и нет потерянных/дублирующих оригиналов.
+
+### 3-E — каталог, поиск, фильтры и 1000 объектов
+
+**Реализация:** `GET /assets` и `GET /projects/{id}/assets`, карточка, метаданные/принадлежность, частичная выборка только metadata/preview URL. Определить допустимые `sort` (например created_at/name/size и `-`) и устойчивый tie-break по ID. `total` после фильтров до limit/offset. Поиск `q` по нормализованным display names/filenames, MIME, проекту, дате; классы/annotation-state — только при готовности Stage 4 или явно документированная неготовность.
+
+**SQL:** фильтр по Project↔Asset через `JOIN`/`EXISTS` с защитой от повторяющихся строк; count отдельным агрегатом, page запросом без BLOB; разом получить нужные project/preview данные, не делать N+1. Использовать индекс `ix_assets_created_at` под реально реализованную сортировку; проверить `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` для PostgreSQL 17, при необходимости новая миграция индекса, без лишних дубликатов.
+
+**S3:** восстановленный RAM индекс, фильтрация/порядок/offset без `list_objects_v2` на каждом запросе, обновление index после commit; тест 1000 активов, restart index rebuild, поиск и стабильная page parity.
+
+**Тесты:** набор **1000 действительно записанных Asset** (не 1000 фальшивых metadata rows), duplicate SHA, 2 проекта, 50/100 page, total, offset boundary, same timestamp ties, filter interactions, no repeated/omitted IDs, no BLOB read during list. SQLAlchemy event-counter на 1/20/100/1000: запросы остаются **ограниченными** на page и зависят от конечного числа JOIN/batch, не от N; конкретный бюджет закрепить после первой измеренной реализации. S3 проверять количество обращений к bucket и скорость rebuild, не сравнивать SQL statement count с S3.
+
+**Приёмка:** поведение списков/поиска идентично для SQLite/PostgreSQL/S3; не утверждать p95 по синтетическому unit-тесту.
+
+### 3-F — React
+
+**Файлы:** `frontend/src/features/assets/*`, `frontend/src/shared/api/assets.ts`, `frontend/src/shared/types/assets.ts`, `frontend/src/app/App.tsx`. Отключённый пункт «Галерея» сделать рабочим **только** после проходящего API contract.
+
+**UI-сценарии:** выбор Project → dropzone/выбор файлов → прогресс, размер, счётчики dedup/failed → каталог с filters/sort/limit → карточка → zoom/pan (с правильным fit и reset) → download immutable original → привязать Asset к другому проекту/отвязать. Не выводить оригинальные bytes в JSON и не подгружать 1000 originals ради карточек. Сохранять filter/page при возврате. Отменять fetch при размонтировании, освобождать ObjectURL, не сохранять API_TOKEN постоянно.
+
+**Тесты:** component/unit для состояния ошибок, mock REST contract, Playwright **живой** FastAPI на SQLite/PostgreSQL/S3 с загрузкой, 16-bit preview, 409/412, плохим файлом, повторным SHA, search/pagination. Проверка исключения токена/файла из URL и консольных логов.
+
+**Приёмка:** UC-02/03/08 выполняются из браузера без Swagger, desktop не обязателен на этом шаге.
+
+### 3-G — PySide6 и проверка целостности
+
+**Файлы:** `frontend_2/app/api/client.py` (добавить методы binary/multipart, **не** читать двоичные файлы через ограниченный JSON reader), `frontend_2/app/ui/assets_page.py`, отдельный viewer/thumbnail widget и интеграция в `main_window.py`. Использовать существующий Qt стиль и QThread; IO/decode не блокирует GUI.
+
+**UI:** выбор Project, multi-select upload, прогресс/отмена, список ошибок, thumbnails/просмотр с fit/zoom/pan, download в явно выбранный путь, включение asset в другой проект, unlink, фильтры/пагинация, выбор исходного/preview, показ bit-depth. Кнопки отдельных операций, без «сделать всё».
+
+**Integrity:** минимальный неблокирующий диагностический проход по Asset→blob, sha256, links, previews, orphan count. **Не удалять автоматически** orphan: очистка и полный канонический перенос относятся к Stage 6. Для долгих проверок нужен `202`/`job_id`, сохранённый job/result или чётко ограниченный синхронный маршрут с тестом таймаута.
+
+**Тесты:** offscreen Qt UI/unit, fake server, живой PySide6 REST CRUD upload/preview/download на трёх хранилищах; битые bytes, закрытие окна во время запроса, QThread lifecycle, отмена и таймаут, корректный файл на диске и сравнение SHA.
+
+**Приёмка:** пользователь проходит полный Stage 3 workflow в независимом PySide6 без SQL/S3 SDK в клиенте.
+
+### 3-H — производительность, защита, аварии
+
+**Нагрузка:** 1000 Asset с оригиналами по **1–10 МиБ** на тестовом профиле, 4 vCPU/8 ГБ RAM/SSD/локальный MinIO, состояние после прогрева RAM index. Сформировать load generator с настраиваемым числом/размером и seed для детерминизма; не складывать гигабайты в Git, не копировать пользовательский набор в коммит. Сравнивать SQL SQLite/PostgreSQL и S3 отдельно, но по одной спецификации HTTP/результата.
+
+**Цель NFR-04:** GET первой страницы **50** объектов **p95 ≤2 секунды** после прогрева. Записать число прогонов, p50/p95/max, CPU/RSS, размер БД/бакета, provider, OS/hardware, SHA и сырые машинно-читаемые данные **только по явному флагу** (не создавать CSV по умолчанию). Отсутствие чтения original BLOB из каталога подтвердить счётчиками SQL и логами S3. Измерить upload 128 МиБ отдельно; p95 относится к page query, не к upload/download.
+
+**Безопасность:** unauthorized 401, неверный/отсутствующий MIME, fake PNG, zip-bomb/over-sized decoded image, path traversal, malicious filename, markdown/HTML injection metadata, excessive body/file count/size, 404 чужой link, 412/428 stale metadata, timeouts/cancel. Токены, пароли и локальные абсолютные пути не должны попадать в log/repo.
+
+**Fault injection:** падение worker во время SHA spool, повреждённая preview, прерванный S3 put, перезапуск между asset/link/audit, недоступность MinIO, конкурентный SQL dedup. После успеха — read-after-write, после ошибки — нет опубликованной повреждённой связи, повтор безопасен. Весь старый каталог Stage 2 должен работать.
+
+**Приёмка:** конкретные метрики, FAIL если NFR не достигнута; не подменять измерение словами «быстро» или PASS без load logs.
+
+### 3-I — итоговая регрессия Stage 1–3 и протокол
+
+**Новые планируемые скрипты** (пока отсутствуют): `scripts/test_stage3_assets.cmd` + `scripts/stage3_assets_matrix.py`. Использовать стиль существующих `test_stage1_matrix.py`/`test_stage2_catalog.cmd`: изолированные Compose проекты SQLite/PostgreSQL/S3 на случайных localhost-портах, случайные временные учётные данные, ни одной правки пользовательской `.env`, никогда не останавливать чужие контейнеры/volumes.
+
+**Обязательный прогон:** Python unit/contract, SQLite и **настоящая** PostgreSQL 17, S3 fault/restart, миграции clean + upgrade existing, frontend TypeScript build + Playwright, PySide6 tests + живой Qt, REST parity 3/3, ≥20 образцов, 1000 assets + p95, leak/security, Stage 1/2 regression. Скрипт может иметь `--profile` или `--skip-*` для диагностики, но **PARTIAL** никогда не печатает FULL PASS.
+
+**Критерии маркеров** (появятся только в реализованном скрипте, не сейчас):
+
+~~~text
+STAGE 3 BACKEND ASSET CONTRACTS PASSED
+STAGE 3 SQLITE ASSETS PASSED
+STAGE 3 POSTGRESQL ASSETS PASSED
+STAGE 3 S3 ASSETS PASSED
+STAGE 3 REACT ASSET E2E PASSED
+STAGE 3 PYSIDE6 ASSET E2E PASSED
+STAGE 3 PERFORMANCE AND INTEGRITY PASSED
+STAGE 3 FULL MATRIX PASSED
+~~~
+
+**Протокол в `docs/acceptance.md`:** full `git rev-parse HEAD`, ветка, ОС/Python/Node/Docker, версии зависимостей, проверенные миграции, фактическое количество PASSED/SKIPPED/FAILED, список профилей, HTTP/GUI success, число файлов/объектов, SHA сравнения, p95 с машиной и конфигурацией, предупреждения, fault/restart, очистка Compose, known limitations. Если нет прямого PG или S3 провайдера, нельзя объявлять full Stage 3. **GitHub Actions Issue №3** остаётся самостоятельной задачей и никогда не подменяется локальной Windows матрицей.
+
+## 6. Сводная обязательная матрица тестов и ожидаемых результатов
+
+| ID | Группа | Данные/проверка | Ожидаемый результат | Провайдер |
+|---|---|---|---|---|
+| ST3-U01 | Инспектор | JPEG/PNG/WebP/TIFF, 16-bit, dimensions/channels | Метаданные корректны, SHA по bytes неизменен | pure unit |
+| ST3-U02 | Validation | corrupted, random, oversized 128MiB+1, forged MIME, bomb pixels | 4xx соответствующего типа, без link/остатков spool | pure + API |
+| ST3-U03 | Preview | 8-bit RGB/RGBA, 16-bit constant/high dynamic range, orientation | thumbnail декодируется, source bitwise identical | pure + 3 |
+| ST3-U04 | Batch | 10 valid, 1 corrupt, 1 duplicate | valid доступны, error изолирована, нет duplicate blob | 3 |
+| ST3-SQL01 | Storage | 1 original + 2 project links, unlink | один SHA, один blob, второй link остаётся | SQLite/PG |
+| ST3-SQL02 | Transactions | failure after blob/metadata/audit, FK/unique | rollback, нет ложного 201, повтор безопасен | SQLite/PG |
+| ST3-SQL03 | Migration | clean `head`, existing `0002`+data, backfill | no data loss, indexes/constraints valid | SQLite/PG |
+| ST3-SQL04 | Dedup race | parallel same SHA across 2 projects | один global Asset/blob, обе связи, нет 500 | PG |
+| ST3-SQL05 | Query count | 1/20/100/1000, page sizes 1/20/50/100 | bounded SQL, stable order, no BLOB read | SQLite/PG |
+| ST3-SQL06 | EXPLAIN | real `GET /assets` filter/order | index applicable, plan recorded, no forced plan claim | PG |
+| ST3-S3-01 | Recovery | interrupt blob/asset/link/preview/audit | repair/rebuild, no published broken link | real MinIO |
+| ST3-S3-02 | Restart | backend recreation + rebuild RAM index | UUID, SHA, links, previews and pages restored | real MinIO |
+| ST3-S3-03 | Independence | sql connection intentionally unavailable | full S3 Asset API works without SQL | real MinIO |
+| ST3-API01 | HTTP parity | same image, payload/response, status/errors | functional identity across 3 profiles | 3 |
+| ST3-API02 | Security | auth, size, filename, malformed, stale revision | expected 401/404/409/412/413/415/422/428, sanitized body | 3 |
+| ST3-API03 | Pagination | 1000 real assets, filters, ties, offsets, total | no duplicates/lost rows, correct total | 3 |
+| ST3-REACT | Browser E2E | project→multi upload→gallery→card→download→unlink | user can complete without Swagger | 3 |
+| ST3-QT | Live PySide6 | same sequence, threads, progress, cancel | UI responsive, bytes equal, no resource leak | 3 |
+| ST3-PERF | NFR-04 | 1000 objects 1–10 MiB, warm page 50 | **p95 ≤2 s** on specified profile, logs with hardware | 3 |
+| ST3-INT | Integrity | missing blob, corrupt preview, orphan | deterministic diagnostic, no unsafe deletion | 3 |
+| ST3-REG | Regression | Stage 1/2 accepted scenarios | no failed old contracts; new tests counted separately | 3 |
+
+**Ожидаемые значения** — acceptance thresholds, **не фактически полученные измерения**. Не придумывать число passed для нового этапа до запуска; skip PostgreSQL по env flag и локальный mock не заменяют реальную PostgreSQL или S3.
+
+## 7. Карта файлов и минимальные границы ответственности
+
+| Зона | Файлы (план; могут уточняться при реализации) | Обязанность |
+|---|---|---|
+| Domain | `backend/app/domain/assets.py` | Asset/Link DTO, ошибки и инварианты |
+| Application | `backend/app/services/assets_service.py` | Dedup, idempotency, связывание Project/Asset, транзакционная единица |
+| Images | `backend/app/imaging/inspection.py`, `thumbnail.py` | Декодер, SHA/metadata, безопасная preview; никакого REST/SQL |
+| Contracts | `backend/app/storage/contracts/repositories.py` | Расширить AssetRepository/BinaryStore, контракт ссылок и paging |
+| SQL | `backend/app/storage/sql/asset_repository.py`, `binary_store.py` | SQLAlchemy Core, BLOB, FK, audit, indexes |
+| S3 | `backend/app/storage/s3/asset_repository.py`, `binary_store.py` | S3 records/blobs/previews, RAM index, journal recovery |
+| REST | `backend/app/api/v1/assets.py`, `schemas/assets.py` | Auth, multipart, JSON, streamed binary, status/OpenAPI |
+| React | `frontend/src/features/assets/*`, `shared/api/assets.ts` | Gallery, upload progress, viewer, search/filters, download |
+| PySide6 | `frontend_2/app/ui/assets_page.py`, `app/api/client.py` | Отдельный desktop workflow, binary client + QThread |
+| Migrations | `backend/migrations/versions/0003_*.py` **только при необходимости** | Additive schema; 0001/0002 freeze |
+| Tests | `backend/tests/unit/test_image_*.py`, `contract/test_asset_*.py`, `integration/test_asset_*.py`; `frontend/e2e/*`; `frontend_2/tests/*` | SQLite/PG/S3/API/GUI |
+| Orchestrator | `scripts/test_stage3_assets.cmd`, `scripts/stage3_assets_matrix.py` | Reproducible isolated FULL/PARTIAL acceptance |
+
+**Не создавать большие монолитные `app.py`/`utils.py`; код распределять по ролям.** При этом небольшие общие методы не копировать в 3 разных адаптера: общий контракт и сервис — один, реализации хранилищ отдельные.
+
+## 8. Гейты приёмки и порядок коммитов в `master`
+
+1. **План согласован и опубликован:** этот документ, ссылки roadmap/README/API/TЗ; статус «PLAN ONLY».
+2. **3-A** договорены DTO, ограничения, повторная загрузка, API response schema и тестовый corpus.
+3. **3-B–3-E** каждый функциональный slice включает unit + contract + 3-provider tests; не переходить к GUI пока REST parity не готов.
+4. **3-F** React получает функциональные e2e и ручной smoke; **3-G** PySide6 то же, без прямых SDK.
+5. **3-H** фактический измеренный NFR, сбои/безопасность; все найденные ошибки исправляются до FULL.
+6. **3-I** запуск независимой Windows 3-provider матрицы, полный отчёт `acceptance.md`, проверка `git diff --check` и истории, очистка только тестовых Compose-томов. Stage 3 получает `ACCEPTED` **только после** этих доказательств.
+7. CI 2.8-D остаётся отложенным Issue №3, но локальный PASS Stage 3 **не** помечает CI зелёным. 2.8-C/E/F остаются открыты, если не закрыты отдельными работами.
+
+**Межэтапная совместимость:** любые изменения публичного API/SQL/формата S3 сопровождаются обратной совместимостью для существующих Domain/Project/Class, миграциями, эксплуатационным протоколом и тестом upgrade. Все операции безопасны для рабочих данных. В `master` — атомарные коммиты по функциональному slice, без переписывания истории.
+
+## 9. Незакрытые задачи Stage 2.8 (не блокируют начало планирования Stage 3)
+
+| Трек | Статус на дату плана | До какого момента обязателен |
+|---|---|---|
+| **2.8-A:** исправление AnyIO/httpx2, изоляция `.venv` | ✅ ACCEPTED Windows | Регрессия при изменении dependencies |
+| **2.8-B:** SQL N+1 на Domain/Project/Class | ✅ ACCEPTED Windows, SQLite/PG 1/20/100 | Дополнить отдельной проверкой Asset в 3-E |
+| **2.8-C:** reproducible Python/Node versions, lock/constraints | ☐ Открыто (P1); при введении Pillow/python-multipart поддерживать замороженные зависимости и проверять чистый venv | До воспроизводимого учебного релиза/CI |
+| **2.8-D:** итоговый GitHub Actions push/PR, PG migration, lint, tests | ☐ Отложено по [Issue №3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); CI PASS не подтверждён | Обязательный gate учебной оценки 9+ |
+| **2.8-E:** согласование собственной темы, публичный Git после audit, LMS | ☐ Внешние действия владельца; не выполнять автоматически | До сдачи преподавателю |
+| **2.8-F:** автоматический CD release/deploy после CI | ☐ Открыто | Для учебной оценки 10 |
+| Дополнительные тесты исторических SQL constraints | ☐ По необходимости, без переписывания 0001/0002 | При обнаруженном пробеле или изменении схемы |
+
+**Приоритет:** Stage 3 можно разрабатывать параллельно с 2.8-C/E/F, но **не подменять их** функциями датасет-менеджера. В документации требования итогового задания имеют приоритет, лекции дают принципы (слои, REST, SQLAlchemy, миграции), а не повод упрощать архитектуру.
+
+## 10. Правила завершения и формат отчёта
+
+Каждому подэтапу необходима строка `ACTUAL: PASS / FAIL / SKIP / NOT RUN`, commit SHA, тест-команды, environment, реальные expected/actual и подтверждение безопасной очистки. Не использовать заголовки `PASS`, если не было запуска. Ошибки не скрывать и не игнорировать «до следующего этапа» при нарушении целостности. Перед тестами/разработкой не удалять пользовательский bucket, DB или Docker volume. Если тесту нужны 1000 изображений, генерация должна происходить в **одноразовом** хранилище с контролем диска и времени.
+
+**Финальное решение Stage 3:** `ACCEPTED (Windows, 3 profiles)` возможно только когда реализованы FR-003/010–016, оба GUI, bytes fidelity, binary SQL/S3, restart/fault, 1000 assets, p95 на заданной конфигурации и полная матрица; отсутствие одного ключевого пункта → `PARTIAL` с явно указанными блокерами.
+
+**Источники:** [ТЗ](TZ_Image_Dataset_Manager_v1.0.md), [дорожная карта](roadmap.md), [курсовые критерии](course_requirements.md), [структура/лекции](lecture_alignment.md), [протокол прошлых этапов](acceptance.md), [руководство тестирования](testing_guide.md).

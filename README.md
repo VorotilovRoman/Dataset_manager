@@ -4,7 +4,7 @@
 
 **Готовность к сдаче курса:** этапы 1/2 реализованы; помимо первоначального Windows PASS на `c088404`, **после исправлений зависимостей `59a8548` обе полные матрицы Stage 1 и 2 и отдельный backend повторно прошли локально на Windows** с полноценным `pip check`, без прежних предупреждений AnyIO/Starlette. **2.8-A CLOSED**. **Учебные блокеры:** итоговый CI GitHub Actions не подтверждён, CD для 10/10 отсутствует, тема и публичная публикация требуют подтверждения, инструментальная проверка N+1 **подтверждена**: SQLite 3/3 и реальная одноразовая PostgreSQL 17 3/3, на 1/20/100 записях Domain/Project/Class выполняют 2/2/3 SQL запроса на страницу. Подробности: [course_requirements.md](docs/course_requirements.md).
 
-**Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+**Состояние документации:** 29.11.2026 · подробный [план Stage 3](docs/stage3_implementation_plan.md) (3-A…3-I, **PLAN ONLY**, тесты/критерии/3 профиля), [план Stage 2](docs/stage2_implementation_plan.md) и ТЗ · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 [![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -35,14 +35,14 @@ Dataset_manager/
 
 ## Дорожная карта и требования итоговой работы
 
-**Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. **Детальный план этапа 2:** [docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md) (контракт, DTO, миграции, SQL/S3, seed, два GUI, проверки). Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
+**Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. **Детальный план этапа 2:** [docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md) (принятый каталог). **Детальный план этапа 3:** [docs/stage3_implementation_plan.md](docs/stage3_implementation_plan.md) (3-A…3-I: API, изображения, SQL/S3, оба GUI, безопасность, нагрузка, критерии PASS; пока без кода). Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
 
 | Рубеж | Что означает | Статус на 29.11.2026 (`master`, если не оговорено иное) |
 |---|---|---|
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
 | Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
 | Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ✅ **2.0–2.7 ACCEPTED (Windows), MERGED** — [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2), [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a); итоговый GitHub Actions **отложен** ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)) |
-| Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Расширение собственного MVP; не является формально обязательным пунктом выданной учебной работы |
+| Этап 3 | Загрузка и каталог изображений, SHA-256, отдельные превью, React/PySide6, 1 000 Asset, SQLite/PostgreSQL/S3 | 📋 **PLAN ONLY** — [подробный план 3-A…3-I](docs/stage3_implementation_plan.md); код/тесты Stage 3 ещё не реализованы |
 | Этап 2.8 | Обязательные текущие исправления и доказательства Stage 1/2 | ✅ **2.8-A** dependency repair + Windows-regression PASS; ✅ **2.8-B** SQLite + PostgreSQL 17 N+1 PASS; 🔄 2.8-C locks/constraints, CI и учебная сдача ещё открыты |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
