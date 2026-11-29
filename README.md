@@ -1,7 +1,7 @@
 # Image Dataset Manager
 
-**Этап разработки:** 1.1 ПРИНЯТ (`cbafa69`); этап 2 В РАЗРАБОТКЕ в `feature/stage2-catalog-crud`: **подэтап 2.1 (SQLite + PostgreSQL) принят** — SQL CRUD, миграция `0002`, конкурентность, rollback и EXPLAIN проверены; **подэтап 2.2 (S3/SILO) принят 20.11.2026** — REST, ревизии, журнал восстановления и сохранность после перезапуска подтверждены Windows и CI; **подэтап 2.3 REST-паритет принят 21.11.2026** (SQLite/PostgreSQL/S3; Windows 94 passed / 7 skipped, Compose 3/3, CI 4/4); **подэтап 2.4 безопасный seed принят 22.11.2026** (Windows backend 105/8, 12 Qt, Compose и Playwright 3/3, GitHub Actions 4/4); **React CRUD 2.5 ПРИНЯТ 22.11.2026** (Windows 9/9 Playwright, Compose 3/3, GitHub Actions 4/4), **PySide6 CRUD 2.6 ПРИНЯТ 22.11.2026** (Windows Qt 20/20, Compose 3/3, GitHub Actions 4/4); финальная 2.7 впереди.  
-**Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
+**Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS** в ветке `feature/stage2-catalog-crud`. Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Windows backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, три Compose-профиля **3/3**. **GitHub Actions не пройден на финальном коде**, по решению владельца проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); `master` ещё не изменён, PR № 2 готовится к review.  
+**Готовность к сдаче курса:** предметный CRUD этапа 2 реализован; учебная сдача ещё не подтверждена из-за отложенного CI, дальнейшего функционала и CD/других требований курса.  
 **Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 [![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
@@ -29,7 +29,7 @@ Dataset_manager/
 | SQL / PostgreSQL | В PostgreSQL (в том числе бинарные данные) | PostgreSQL |
 | S3 / SILO | Объекты S3 и JSON-метаданные | S3-совместимое хранилище; **SQL не требуется** |
 
-В первой версии есть диагностика хранилищ и заготовка предметной модели. **CRUD проектов, загрузка пользовательских изображений, галерея, разметка и экспорт** относятся к следующим этапам; наличие таблиц/каталогов не означает, что эти функции уже реализованы. **Переключение хранилища не переносит данные между ними.**
+В рабочей ветке завершён **Domain/Project/Class CRUD в обоих клиентах**. **Загрузка пользовательских изображений, галерея, разметка и экспорт** — следующие этапы; наличие таблиц не означает реализацию этих функций. **Переключение хранилища не переносит данные между ними.**
 
 ## Дорожная карта и требования итоговой работы
 
@@ -214,4 +214,4 @@ scripts\test_stage2_seed.cmd
 
 **Холодный запуск Docker Desktop:** появление окна не означает готовность Linux Engine. Матрица повторяет `docker info` до общего лимита 360 секунд; если загрузка медленная, используйте `scripts\test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600`. Внутренний таймаут одного запроса больше не обрывает тесты. Флаги запуска Docker не превращают полный 3-профильный прогон в частичный. [Подробности](docs/testing_guide.md).
 
-**Промежуточный итог этапа 2.7 (29.11.2026):** полная Windows-матрица `test_stage2_catalog.cmd` пройдена: backend 140 passed / 8 skipped, PySide6 20/20, React/Playwright 9/9, SQLite/PostgreSQL/S3 3/3, seed/restart/S3 persistence и очистка временных volumes PASS. **Общий этап 2 ещё НЕ ПРИНЯТ:** GitHub Actions для коммита `b4e7058` завершился до выполнения тестовых шагов; требуется его диагностика, итоговый аудит и формальная приёмка 2.7. См. [протокол](docs/acceptance.md).
+**Финальная приёмка этапа 2.7 (29.11.2026):** по решению владельца **ACCEPTED по Windows** (backend 140/8, Qt 20/20, React 9/9, Compose 3/3, seed/S3 persistence/очистка PASS). GitHub Actions для `b4e7058` завершился до выполнения тестовых шагов; проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) следующего этапа. Это не CI PASS и не релизная приёмка; [протокол](docs/acceptance.md).

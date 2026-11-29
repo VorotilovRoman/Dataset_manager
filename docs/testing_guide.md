@@ -1,3 +1,5 @@
+> **Статус 29.11.2026:** Stage 2.7 **ACCEPTED по Windows**, GitHub Actions перенесён по решению владельца в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Полный Windows-прогон `140 passed / 8 skipped`, Qt `20/20`, Playwright `9/9`, Compose `3/3`, seed/restart/S3 persistence PASS. CI не пройден и не заявляется PASS. Исторические инструкции ниже сохраняются.
+
 # Проверка работоспособности Image Dataset Manager — подробное руководство
 
 > **Актуальность 22.11.2026:** далее сохранена история тестов этапа 1, но в текущей feature-ветке предметные REST/seed/React/PySide6 CRUD (2.0–2.6) уже реализованы и приняты по Windows и CI. Следующий подэтап 2.7, PR № 2 Draft; `master` не изменён. Текущая полная матрица: `scripts/test_stage2_catalog.cmd`. [Протокол](acceptance.md).

@@ -1,6 +1,6 @@
 # Этап 2 — подробный план реализации предметного каталога (Domain / Project / Class)
 
-**Статус (22.11.2026): ЭТАП 2 В РАЗРАБОТКЕ.** Подэтапы **2.0–2.6 ПРИНЯТЫ** в `feature/stage2-catalog-crud`: REST-контракт Domain/Project/Class и безопасный seed проверены на реальных SQLite, PostgreSQL 17 и S3/SILO (Windows PASS, CI 4/4). React CRUD (2.5) принят по Windows и CI; PySide6 CRUD (2.6) принят по Windows и GitHub Actions; итоговая приёмка (2.7) не выполнена.  
+**Статус (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ В РАБОЧЕЙ ВЕТКЕ по Windows-матрице.** Полный автоматический прогон 29.11.2026: backend 140 passed / 8 skipped, Qt 20/20, React E2E 9/9, SQLite/PostgreSQL/S3 3/3, seed и S3 persistence PASS. **GitHub Actions для финального коммита не прошёл и по решению владельца перенесён в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) следующих этапов**; это не принятие CI и не отмена учебного CI-требования. PR № 2 подготовлен к review; слияние в `master` отдельно.  
 **Базовая версия:** `master`, merge-коммит `cbafa69` (этап 1.1 принят).  
 **Рабочая ветка:** `feature/stage2-catalog-crud`; никаких изменений в `master` до итоговой проверки.  
 **Родительские документы:** [актуальное ТЗ](TZ_Image_Dataset_Manager_v1.0.md), [дорожная карта](roadmap.md), [API](api.md), [учебные требования](course_requirements.md).
@@ -16,9 +16,9 @@
 | 2.4 | ✅ ACCEPTED 22.11.2026: безопасный CLI seed, `dry-run` / `--apply`, проверка провайдера, сохранность чужих данных, идемпотентность | Windows `test_stage2_seed.cmd`: backend 105/8, Qt 12, Compose 3/3, Playwright 3/3, seed 3/10/30 во всех профилях; [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471) |
 | 2.5 | ✅ ACCEPTED 22.11.2026: React Domain/Project/Class CRUD, фильтры, серверная пагинация, формы, ETag-конфликты | Windows: 9/9 Playwright в трёх Docker-профилях, backend 105/8, Qt 12; [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179) |
 | 2.6 | ✅ ACCEPTED 22.11.2026: PySide6 Domain/Project/Class CRUD, формы, фильтры, пагинация, QThread, revision/If-Match и защита 409/412 | Windows: backend 105/8, Qt 20/20, React E2E 9/9, Compose и живой Qt CRUD 3/3; [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072) |
-| 2.7 | ⏳ Финальная приёмка не проводилась | Полная SQL/S3/GUI-матрица и PR |
+| 2.7 | ✅ **ACCEPTED по Windows 29.11.2026**, CI перенесён по решению владельца | Backend 140/8, Qt 20/20, React E2E 9/9, Compose SQLite/PG/S3 3/3, seed/ETag/restart PASS; [отложенный CI](https://github.com/VorotilovRoman/Dataset_manager/issues/3) |
 
-**Граница:** предметный REST-каталог и безопасный seed подтверждены тестами (2.0–2.4), но весь этап 2 и слияние в `master` не завершены: осталась только итоговая приёмка (2.7); PR № 2 пока Draft.
+**Граница:** подэтапы **2.0–2.7 приняты в feature-ветке по Windows**, а не в `master`. GitHub Actions **не пройден** на финальном коде; проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). PR № 2 подготовлен к review, фактический merge ещё не выполнен.
 
 ### Протокол приёмки подэтапа 2.6 — 22.11.2026
 
@@ -242,7 +242,7 @@ scripts/seed.cmd                         # безопасный Windows wrapper
 | **2.4 Seed и эксплуатация** | `python -m app.cli seed`, `scripts/seed.cmd`, namespace и `--dry-run`, идемпотентность и защита пользовательских данных. | Повторный seed без дублей; независимая проверка после рестарта |
 | **2.5 React** | Страницы областей/проектов/классов, формы, фильтры/пагинация, создание/изменение/удаление, обработка конфликта. | Playwright E2E — бизнес-сценарий без Swagger на всех режимах |
 | **2.6 PySide6** | Те же действия через общий `ApiClient`; фоновые запросы, кнопки/таблицы, отсутствие зависаний. | Qt fake API tests + live GUI тест с реальным backend в трёх режимах |
-| **2.7 Контроль и релизная документация** | CI: Ruff, чистая PostgreSQL, ограничения/rollback, contract SQL/S3, React/Qt E2E; README и статус ТЗ. | Все зелёные job на ветке, Windows-матрица, готовый PR в `master` |
+| **2.7 Контроль и документация — ACCEPTED (Windows)** | Полная Windows-матрица, README/ТЗ, ревизия PR; GitHub Actions перенесён на следующий этап по решению владельца | Windows PASS и PR готов к review; обязательная будущая CI-проверка ведётся в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) |
 
 После каждой итерации: код + unit/integration tests + обновление нужной спецификации; не заменять тест ручной демонстрацией. Допускаются отдельные малые commits внутри одной feature-ветки. В `master` не сливать частичную несовместимую реализацию.
 
@@ -296,7 +296,8 @@ scripts/seed.cmd                         # безопасный Windows wrapper
 - [ ] Пагинация/фильтры/сортировка реальны, `total` корректен, N+1 отсутствует; минимум два индекса привязаны к реализованным запросам.
 - [ ] Seed безопасен, повторяем, доступен из Python CLI и Windows wrapper.
 - [ ] React и PySide6 реализуют самостоятельные действия над проектами и классами; есть E2E на трёх профилях.
-- [ ] Полная локальная матрица и новые CI jobs зелёные на итоговом коммите PR; не допускаются пропуски обязательных PostgreSQL/S3-проверок.
+- [x] Полная локальная Windows-матрица SQLite/PostgreSQL/S3 и оба GUI PASS (29.11.2026).
+- [ ] **CI GitHub Actions перенесён** по решению владельца в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); зелёных заданий на финальном коммите нет, требование курса сохраняется.
 - [ ] README, `docs/api.md`, `docs/course_requirements.md`, архитектура и roadmap отражают **фактический** статус и шаги запуска; отсутствуют секреты.
 
 ## 10. Риски и решения до начала кодирования
@@ -311,7 +312,7 @@ scripts/seed.cmd                         # безопасный Windows wrapper
 | Новый UI сломает диагностику этапа 1 | Новые страницы/роутеры добавлять, старые endpoints сохранять; полная регрессия |
 | Ошибки seed повредят рабочие данные | Отдельное namespace, `dry-run`, явный `--apply`, запрет destructive-команд |
 
-**Правило ветки:** все изменения этапа 2 — только в `feature/stage2-catalog-crud`. После полного PASS и просмотра diff создать/завершить PR → `master`; проверить CI merge-коммита, затем подписать этап 2 принят. До этого статус — «в разработке», а не «реализовано».
+**Решение от 29.11.2026 заменяет исходное требование итогового CI для локальной приёмки 2.7:** Stage 2.0–2.7 принят в feature-ветке по Windows, PR № 2 подготовлен к review, `master` не менялся. CI и его проверка после будущего слияния отложены и контролируются через [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). При этом статус образовательного релиза/CI остаётся незакрытым, нельзя утверждать CI PASS.
 
 
 ### Локальные инструменты перед финальной приёмкой 2.7
@@ -333,3 +334,8 @@ scripts/seed.cmd                         # безопасный Windows wrapper
 Новый предоставленный журнал после исправлений cold-start timeout и маркеров FULL/PARTIAL: `scripts/test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600` — **140 backend passed / 8 skipped**, **23/23 Docker lifecycle/preflight tests**, **20/20 PySide6**, **9/9 React/Playwright**, **3/3 SQLite/PostgreSQL/S3**, `seed` и `S3 persistence` PASS, временные Compose-контейнеры и volumes удалены. Финальные маркеры — `STAGE 2.4 FULL SEED MATRIX PASSED` и `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`. [Подробный промежуточный протокол](acceptance.md).
 
 **Осталось до ACCEPTED 2.7:** успешный GitHub Actions на последнем коммите (для `b4e7058` [workflow](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/46264283146) остановился до запуска шагов), аудит итогового diff/секретов и ручная демонстрация React/PySide6. В этом успешном прогоне Engine уже был запущен — новый холодный старт с таймаутом 600 секунд ещё требует отдельной проверки только если входит в критерии эксплуатационного приёма. Не изменять `master` и статус всего этапа 2 до закрытия блокирующих условий.
+
+
+### Окончательное решение по 2.7 (29.11.2026)
+
+**ACCEPTED по Windows** по прямому решению владельца; согласована отсрочка CI в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Сохранены все результаты автоматической матрицы, ограничения S3 one-writer и не-ACID, а также необходимость отдельного merge PR № 2. [Протокол](acceptance.md). Исторические пометки `не принято` выше относятся к состоянию на дату соответствующего подэтапа и не отменяют текущего решения.

@@ -1,3 +1,5 @@
+> **Актуальное дополнение 29.11.2026:** в `feature/stage2-catalog-crud` принят весь этап 2.0–2.7 **по полной Windows-матрице**; REST-каталог Domain/Project/Class, безопасный seed, оба GUI, SQL/S3 проверены. Проверка GitHub Actions **не прошла и по решению владельца перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)** следующих этапов. Это не выполнение учебного CI-требования и не слияние PR № 2 с `master`; см. [протокол](acceptance.md).
+
 # ТЕХНИЧЕСКОЕ ЗАДАНИЕ
 ## Image Dataset Manager — менеджер датасетов изображений
 
