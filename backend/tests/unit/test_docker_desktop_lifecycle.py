@@ -151,3 +151,18 @@ def test_preexisting_running_engine_is_left_alone_even_if_stop_flag_set():
          ]):
         assert matrix.main() == 0
     shutdown.assert_called_once_with(started_this_run=False)
+
+
+def test_failed_matrix_does_not_stop_desktop_for_diagnosis():
+    with patch.object(matrix.shutil, "which", return_value="docker"), \
+         patch.object(matrix, "run", return_value=result(0, "Docker Compose")), \
+         patch.object(matrix, "require_docker_engine", return_value=True), \
+         patch.object(matrix, "exercise_profile", side_effect=RuntimeError("test failed")), \
+         patch.object(matrix, "stop_desktop_if_owned") as shutdown, \
+         patch.object(sys, "argv", [
+             "test_stage1_matrix.py", "--profile", "sqlite", "--skip-unit",
+             "--skip-browser", "--skip-desktop", "--start-docker",
+             "--stop-started-docker",
+         ]):
+        assert matrix.main() == 1
+    shutdown.assert_not_called()
