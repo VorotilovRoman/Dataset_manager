@@ -172,6 +172,66 @@ def _tail(log: Path, token: str) -> None:
         pass
 
 
+def _cleanup_isolated_directory(
+    directory: Path, *, attempts: int = 12, delay_seconds: float = 0.75,
+) -> bool:
+    """Remove only our TemporaryDirectory, retrying transient Windows locks.
+
+    SQLite and antivirus/file indexers can release a file handle slightly after
+    uvicorn exits. Never report the full runner PASS if cleanup is incomplete.
+    """
+    tmp_root = Path(tempfile.gettempdir()).resolve()
+    if (directory.parent != tmp_root
+            or not directory.name.startswith("idm-stage3-react-e2e-")):
+        raise ValueError("Refusing cleanup outside our isolated test directory")
+    if attempts < 1:
+        raise ValueError("attempts must be positive")
+    for attempt in range(1, attempts + 1):
+        try:
+            shutil.rmtree(directory)
+            if attempt > 1:
+                print(
+                    f"[STAGE3 REACT E2E] Temporary file lock released "
+                    f"(cleanup attempt {attempt})", flush=True,
+                )
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError as exc:
+            # Windows WinError 32 (sharing violation), 5 (access denied),
+            # and portable EACCES/EPERM are retried; other failures fail fast.
+            import errno
+            transient = (
+                isinstance(exc, PermissionError)
+                or getattr(exc, "winerror", None) in (5, 32)
+                or exc.errno in (errno.EACCES, errno.EPERM)
+            )
+            if not transient:
+                print(
+                    f"[STAGE3 REACT E2E FAIL] Temporary cleanup error: "
+                    f"{type(exc).__name__}: {exc}", file=sys.stderr,
+                    flush=True,
+                )
+                return False
+            if attempt < attempts:
+                print(
+                    f"[STAGE3 REACT E2E] Temporary SQLite/file still locked; "
+                    f"cleanup retry {attempt}/{attempts}", flush=True,
+                )
+                time.sleep(delay_seconds)
+            else:
+                print(
+                    f"[STAGE3 REACT E2E FAIL] Temporary SQLite/file remains "
+                    f"locked after {attempts} attempts: {directory}. "
+                    f"Delete this test-only directory when Windows releases it. "
+                    f"Last error: {type(exc).__name__} (WinError "
+                    f"{getattr(exc, 'winerror', None)})",
+                    file=sys.stderr, flush=True,
+                )
+                return False
+    return False
+
+
 def main() -> int:
     node = shutil.which("node.exe" if sys.platform == "win32" else "node")
     if not node:
@@ -184,7 +244,7 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
-    with tempfile.TemporaryDirectory(prefix="idm-stage3-react-e2e-") as directory:
+    with tempfile.TemporaryDirectory(prefix="idm-stage3-react-e2e-", ignore_cleanup_errors=True) as directory:
         temp = Path(directory).resolve()
         database = temp / "assets-test.sqlite3"
         token = "idm-stage3-" + secrets.token_urlsafe(24)
@@ -259,17 +319,23 @@ def main() -> int:
             # enumerate/kill unrelated processes or touch fixed ports.
             frontend_clean = _stop(frontend)
             backend_clean = _stop(api)
-            cleaned = frontend_clean and backend_clean
             if not passed:
                 _tail(backend_log, token)
                 _tail(vite_log, token)
-            if not cleaned:
-                print("[STAGE3 REACT E2E FAIL] Could not confirm test process cleanup; "
-                      "the temporary SQLite directory may remain locked.",
-                      file=sys.stderr, flush=True)
-            else:
+            if frontend_clean and backend_clean:
                 print("[STAGE3 REACT E2E] Temporary backend and Vite stopped",
                       flush=True)
+                # Do this *after* the server processes exit. Windows can
+                # temporarily hold sqlite3 handles during/after shutdown.
+                files_clean = _cleanup_isolated_directory(temp)
+            else:
+                files_clean = False
+                print(
+                    "[STAGE3 REACT E2E FAIL] Child process cleanup not confirmed; "
+                    "keeping test files for safe manual inspection.",
+                    file=sys.stderr, flush=True,
+                )
+            cleaned = frontend_clean and backend_clean and files_clean
 
     if passed and cleaned:
         print("STAGE 3-F REACT ISOLATED BROWSER ACCEPTANCE PASSED", flush=True)

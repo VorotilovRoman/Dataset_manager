@@ -1,3 +1,16 @@
+## Stage 3-F — Chromium 1 PASS, Windows Temp SQLite cleanup WinError32 (patch NOT RUN)
+
+На cb5a4a1 подтверждены 7 unit PASS/0.38s, Chromium Playwright 1 PASS/9.2s, backend 245 passed/19 skipped/40.04s. Временные backend/Vite были остановлены, но удаление SQLite внутри TemporaryDirectory вызвало WinError 32: общий CMD FAILED. Установка Chromium **не требуется**. Новый runner повторяет удаление только собственной test-only папки до 12 раз и не сообщает полный PASS при неудаче.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_react_browser.cmd
+.\scripts\test_backend.cmd
+```
+Новый код **NOT RUN**, ожидается 10 unit + 1 Chromium, backend около 248/19. При постоянном lock будет указан только путь своей папки для последующей ручной очистки; рабочие БД/контейнеры не используются. GitHub Actions отключён.
+
+---
 ## Stage 3-F — новый Windows-результат: backend PASS 242/19, browser runner TimeoutError (исправление ожидает прогона)
 
 На `fb627a6`: `test_stage3_react_browser.cmd` **4 unit passed / 0.20s**, SQLite 0001→0003 и Vite 6.4.6 готовы, но **`TimeoutError` до Chromium/Playwright**; тест UI не выполнен. `test_backend.cmd` — **242 passed / 19 skipped / 46.71s**. Общая подсказка «установить Chromium» из старого CMD не относится к наблюдённому сбою.

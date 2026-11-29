@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS**. 3-A/B/C/D/E Asset API приняты. 3-F React TypeScript/Vite build PASS; браузерный тест **BLOCKED до Playwright**: 4 runner safety unit PASS, Python backend 242 passed / 19 skipped, временные SQLite migrations + Vite ready, затем TimeoutError в подготовке, не браузерная ошибка. Добавлено исправление retry/direct API+Vite attestation с расширенной диагностикой; 7 новых/текущих runner unit-тестов и Playwright **NOT RUN** после исправления. 3-G Qt, 3-H 1000/NFR, 3-I и 2.8-C/D/E/F открыты.
+**Статус документа:** IN PROGRESS. Stage 3-A/B/C/D/E backend accepted. Stage 3-F React build PASS, Chromium Playwright **1 passed**, runner unit **7 passed**, backend **245 passed / 19 skipped** на cb5a4a1, но финальный browser gate FAIL из-за WinError32 удаления test-only SQLite. Введён post-process cleanup retry (до 12 попыток) и 3 unit-теста, новый Windows результат NOT RUN. Qt 3-G, NFR 3-H, 3-I и 2.8-C/D/E/F открыты.
 **Дата актуализации:** 30.11.2026 · **Рабочая ветка:** `stage3` (от `master` @ `d15245b`) · **Подтверждено Windows:** SQL/S3 Asset REST с одинаковыми контрактами четырёх тестовых профилей. **Stage 3 целиком не принят**, пока не проверены оба GUI, нагрузки/NFR и 3-I.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -15,7 +15,7 @@
 | **3-C** SQL Asset SQLite/PostgreSQL | **ACCEPTED Windows** | Global SHA dedup, BLOB, preview, M:N links, migrations 0001→0003 |
 | **3-D** автономный S3 Asset | **ACCEPTED для проверенных контрактов** | Fake 8 fault points + настоящий SILO: restart/replay/503/integrity |
 | **3-E** Asset catalogue | **ACCEPTED Windows** | Unicode q, MIME, stable pages, 2/3 SELECT query budget, 4-provider REST parity |
-| **3-F** React gallery | **BUILD PASS; browser runner BLOCKED → FIX PENDING** | Static Vite/tsc PASS; 4 runner unit PASS, backend 242/19 PASS; timeout до Playwright, retry fix NOT RUN |
+| **3-F** React gallery | **Build+Chromium UI PASS; cleanup fix PENDING** | 7 runner unit/1 Chromium PASS; backend 245/19; gate FAIL WinError32 SQLite cleanup; retry patch NOT RUN |
 | **3-G** PySide6 gallery | **OPEN** | frontend_2 независим; новый интерфейс изображений ещё не реализован |
 | **3-H** NFR/perf/security | **PARTIAL / OPEN** | 1000+ реальных Asset, p95, 128MiB RSS, сеть и GC orphan S3 |
 | **3-I** финальная Windows матрица/приёмка | **OPEN** | полная триада SQL SQLite/PG/S3, оба GUI, эксплуатационная документация |
@@ -60,6 +60,21 @@ git pull --ff-only origin stage3
 ```
 
 Ожидается 7 safety unit PASS, 1 Chromium Playwright PASS, backend ~245 passed / 19 skipped. При ошибке предоставить строки `phase=...`, указанный `last transient error` и хвосты backend/Vite. Не указывать E2E ACCEPTED до реального PASS.
+
+### Stage 3-F — браузерный тест прошёл, удаление временной SQLite не прошло (patch NOT RUN)
+
+На cb5a4a1 подтверждено 7 safety-unit PASS, 1 Chromium Playwright PASS / 9.2s, backend 245 passed/19 skipped / 40.04s. Прямой backend status и Vite proxy проверены; Playwright протестировал upload, WebP, download, search, batch. Но WinError 32 в TemporaryDirectory exit после остановки серверов сделал итоговый CMD неуспешным. Источник файловой блокировки по логу не идентифицирован.
+
+Патч: только после остановки обоих процессов очистка test-only папки в системном Temp выполняется с 12 ограниченными retry для временных Windows locks. Неудача очистки выдаёт явный код 1; неожиданные директории удалять запрещено. Три новых unit-теста на transient/permanent lock и безопасность пути. Новый код ещё не проверен Windows.
+
+Команды:
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_react_browser.cmd
+.\scripts\test_backend.cmd
+```
+Ожидаем 10 unit + 1 Playwright, backend около 248 passed/19 skipped. Пока это не фактическая приёмка.
 
 ## Архив промежуточных реализаций и Windows-проверок
 

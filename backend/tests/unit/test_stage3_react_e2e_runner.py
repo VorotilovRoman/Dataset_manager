@@ -168,3 +168,74 @@ def test_proxy_wait_aborts_if_its_own_vite_process_has_exited(monkeypatch):
     with pytest.raises(RuntimeError, match="Isolated Vite API proxy exited"):
         runner._wait_for_proxy("http://127.0.0.1:40123", "token",
                                process=Exited(), timeout_seconds=1)
+
+
+def test_cleanup_retries_windows_sqlite_sharing_violation(monkeypatch):
+    import shutil
+    import tempfile
+
+    with tempfile.TemporaryDirectory(
+        prefix="idm-stage3-react-e2e-", ignore_cleanup_errors=True,
+    ) as dirname:
+        folder = Path(dirname)
+        (folder / "assets-test.sqlite3").write_bytes(b"temporary database")
+        real_remove = shutil.rmtree
+        sleeps = []
+        attempts = []
+
+        def initially_locked(path, *args, **kwargs):
+            attempts.append(path)
+            if len(attempts) < 3:
+                raise PermissionError(13, "Windows file temporarily locked")
+            return real_remove(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runner.shutil, "rmtree", initially_locked)
+            patch.setattr(runner.time, "sleep", lambda seconds: sleeps.append(seconds))
+            assert runner._cleanup_isolated_directory(
+                folder, attempts=4, delay_seconds=0.01,
+            )
+
+        assert len(attempts) == 3
+        assert sleeps == [0.01, 0.01]
+        assert not folder.exists()
+
+
+def test_cleanup_reports_persistent_windows_file_lock_without_false_pass(monkeypatch):
+    import tempfile
+
+    with tempfile.TemporaryDirectory(
+        prefix="idm-stage3-react-e2e-", ignore_cleanup_errors=True,
+    ) as dirname:
+        folder = Path(dirname)
+        (folder / "assets-test.sqlite3").write_bytes(b"temporary database")
+        attempts = []
+
+        def always_locked(path, *args, **kwargs):
+            attempts.append(path)
+            raise PermissionError(13, "Windows file locked by another process")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runner.shutil, "rmtree", always_locked)
+            patch.setattr(runner.time, "sleep", lambda seconds: None)
+            assert not runner._cleanup_isolated_directory(
+                folder, attempts=3, delay_seconds=0,
+            )
+        assert folder.exists()
+        assert len(attempts) == 3
+        # The outer tempfile context still owns this test directory and
+        # cleans it up after the simulated lock is removed.
+
+
+def test_cleanup_refuses_unrelated_directory_without_deleting_it(monkeypatch, tmp_path):
+    folder = tmp_path / "developer-project-data"
+    folder.mkdir()
+    (folder / "assets-test.sqlite3").write_bytes(b"do-not-remove")
+
+    def forbidden_remove(*args, **kwargs):
+        raise AssertionError("must never touch unrelated developer files")
+
+    monkeypatch.setattr(runner.shutil, "rmtree", forbidden_remove)
+    with pytest.raises(ValueError, match="Refusing cleanup outside"):
+        runner._cleanup_isolated_directory(folder, attempts=2)
+    assert (folder / "assets-test.sqlite3").read_bytes() == b"do-not-remove"

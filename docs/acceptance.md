@@ -1,3 +1,15 @@
+## Stage 3-F — Windows Chromium Playwright PASS, cleanup SQLite WinError32: исправление NOT RUN (30.11.2026)
+
+**Реальный Windows-журнал для SHA cb5a4a1:** зависимости PASS, **7 unit-тестов runner PASS / 0.38 с**, миграции временной SQLite 0001→0002→0003, проверка защищённого backend и Vite proxy PASS с первой попытки, **Chromium Playwright 1 passed / 9.2 с**. Browser проверил upload PNG, защищённое WebP-превью, поиск, масштабирование, batch partial errors и byte-exact скачивание оригинала. Временные backend и Vite остановлены. Затем штатное удаление SQLite в собственной папке Temp завершилось **PermissionError [WinError 32]**. Поэтому весь browser CMD вернул ошибку и финального маркера PASS нет; причина блокировки файла из лога однозначно не установлена.
+
+Отдельная полная регрессия backend: **245 passed / 19 skipped / 40.04 с**. Статическая TypeScript/Vite сборка прошла ранее. Функциональный Playwright PASS подтверждён, **общий браузерный gate пока НЕ принят из-за очистки**.
+
+**Новый патч (ещё NOT RUN Windows):** после остановки только собственных backend/Vite runner повторяет удаление только собственной папки с префиксом idm-stage3-react-e2e- в системном Temp (до **12 попыток** при WinError32/5/PermissionError); постоянная блокировка ведёт к явному FAIL и диагностике test-only пути, не к ложному PASS. Дополнены 3 unit-теста: transient lock затем удаление; постоянный lock и FAIL; отказ удалять чужую папку. Итоговый код 0 выдаётся только если Playwright PASS, созданные процессы остановлены и временная папка удалена.
+
+**Ожидаемый следующий Windows результат, ещё не полученный:** 10 runner unit + 1 Chromium и полный backend около 248 passed / 19 skipped. Qt 3-G, нагрузка 3-H, финальная 3-I и 2.8-C/D/E/F открыты. GitHub Actions отключён.
+
+---
+
 ## Stage 3-F — Windows isolated browser gate BLOCKED by proxy-read timeout; backend 242/19 ACCEPTED (30.11.2026)
 
 **Фактический лог от пользователя на `fb627a66812fc7226cef94440a89c479f89644f4`:** `scripts/test_stage3_react_browser.cmd`: `[DEPENDENCIES PASS]`; тесты безопасности runner **4 passed / 0.20 s**. Новый изолированный SQLite backend успешно выполнил Alembic **0001 → 0002 → 0003**, Vite 6.4.6 сообщил `ready in 910 ms` и локальный адрес **127.0.0.1:1117**. Затем Python runner завершился с **`[STAGE3 REACT E2E FAIL] TimeoutError: timed out`** — до запуска Chromium и самого Playwright-теста. Вывод «если Chromium отсутствует» в предыдущем CMD был общей подсказкой, **не диагнозом** этого сбоя. Временные backend и Vite скрипт остановил корректно. **Браузерный E2E НЕ ПРОШЁЛ И НЕ БЫЛ ЗАПУЩЕН.**
