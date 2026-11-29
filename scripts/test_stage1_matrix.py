@@ -28,6 +28,9 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 from verify_stack import VerificationError, verify  # noqa: E402
+from docker_desktop_lifecycle import (  # noqa: E402
+    DockerLifecycleError, start_desktop_if_stopped, stop_desktop_if_owned,
+)
 
 PROFILES = {
     'sqlite': ('sql-sqlite', 'sql', 'sqlite', {'backend-sqlite', 'frontend-sqlite'}),
@@ -220,23 +223,34 @@ def verify_catalog_live(base_url: str, token: str, previous: dict | None = None)
     return previous
 
 
-def require_docker_engine() -> None:
-    """Compose version only tests the CLI; this checks the running Linux daemon."""
+def require_docker_engine(*, auto_start: bool = False) -> bool:
+    """Check Linux daemon; optionally start a STOPPED Windows Docker Desktop.
+
+    Returns True only when this test invocation started Docker Desktop.
+    """
     result = run(['docker', 'info', '--format', '{{.OSType}}'], check=False)
+    started = False
     if result.returncode != 0:
-        raise RuntimeError(
-            'Docker Engine is unavailable. Start Docker Desktop, wait until the '
-            'engine is running, switch to Linux containers, and check: '
-            'docker info --format "{{.OSType}}". '
-            'On Windows also check docker context ls and wsl --status. '
-            'No isolated Compose resources have been created by this matrix.'
-        )
+        if not auto_start:
+            raise RuntimeError(
+                'Docker Engine is unavailable. Start Docker Desktop, wait until '
+                'Linux Engine is running; or use --start-docker to opt in to '
+                'automated startup. No isolated Compose resources have been created.'
+            )
+        started = start_desktop_if_stopped()
+        result = run(['docker', 'info', '--format', '{{.OSType}}'], check=False)
+        if result.returncode:
+            raise RuntimeError(
+                'Docker Desktop was launched, but Linux Engine is still not '
+                'available. Desktop was left running for diagnosis.'
+            )
     if result.stdout.strip().lower() != 'linux':
         raise RuntimeError(
             f'Docker Engine is in {result.stdout.strip() or "unknown"} container mode; '
             'the acceptance matrix requires Linux containers. '
             'In Docker Desktop switch to Linux containers.'
         )
+    return started
 
 
 def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int,
@@ -384,13 +398,21 @@ def main() -> int:
     p.add_argument('--skip-browser', action='store_true', help='Skip browser (not full acceptance)')
     p.add_argument('--skip-desktop', action='store_true', help='Skip PySide6 GUI (not full acceptance)')
     p.add_argument('--timeout', type=int, default=120, help='Seconds to wait for each Compose stack')
+    p.add_argument('--start-docker', action='store_true',
+                   help='Windows only: start Docker Desktop if confirmed stopped; never restart an active engine')
+    p.add_argument('--stop-started-docker', action='store_true',
+                   help='After tests, stop Desktop ONLY if this run started it and no containers remain running')
     args = p.parse_args()
+    if args.stop_started_docker and not args.start_docker:
+        p.error('--stop-started-docker requires --start-docker')
+    started_docker = False
     try:
         if not shutil.which('docker'):
             raise RuntimeError('Docker CLI not found. Start Docker Desktop (or Docker Engine).')
         run(['docker', 'compose', 'version'])
-        require_docker_engine()
-        print('[preflight] Docker Linux Engine: READY', flush=True)
+        started_docker = require_docker_engine(auto_start=args.start_docker)
+        print('[preflight] Docker Linux Engine: READY' +
+              (' (started by this run)' if started_docker else ' (already running)'), flush=True)
         if not args.skip_browser:
             if not (ROOT / 'frontend/node_modules/@playwright/test').is_dir():
                 raise RuntimeError('Install frontend: cd frontend; npm install; npx playwright install chromium')
@@ -423,6 +445,13 @@ def main() -> int:
     except (OSError, RuntimeError, AssertionError, subprocess.CalledProcessError) as exc:
         print(f'STAGE 1 MATRIX FAILED: {exc}', file=sys.stderr)
         return 1
+    finally:
+        if args.stop_started_docker:
+            try:
+                stop_desktop_if_owned(started_this_run=started_docker)
+            except DockerLifecycleError as exc:
+                # Shutdown is optional; never hide a real test result.
+                print(f'[docker] WARNING: {exc}', file=sys.stderr, flush=True)
 
 
 if __name__ == '__main__':
