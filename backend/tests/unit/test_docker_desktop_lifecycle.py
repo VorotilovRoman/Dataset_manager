@@ -178,7 +178,7 @@ def test_legacy_cli_missing_uses_installed_gui_and_disables_autostop():
          patch.object(lifecycle, "_desktop_executable",
                       return_value=Path("C:/Program Files/Docker/Docker/Docker Desktop.exe")), \
          patch.object(lifecycle.subprocess, "Popen") as launch, \
-         patch.object(lifecycle, "_command", return_value=result(0, "linux\\n")):
+         patch.object(lifecycle, "_command", return_value=result(0, "linux\n")):
         # False means GUI-launched Desktop is never eligible for automatic stop.
         assert lifecycle.start_desktop_if_stopped(wait_seconds=15) is False
     launch.assert_called_once()
@@ -205,13 +205,13 @@ def test_gui_launch_refuses_when_process_listing_is_unavailable():
 
 
 def test_gui_launch_recognizes_docker_desktop_tasklist_csv():
-    report = ('"explorer.exe","1","Console","1","15,000 K"\\n'
-              '"Docker Desktop.exe","234","Console","1","180,000 K"\\n')
+    report = ('"explorer.exe","1","Console","1","15,000 K"\n'
+              '"Docker Desktop.exe","234","Console","1","180,000 K"\n')
     with patch.object(lifecycle.subprocess, "run",
                       return_value=SimpleNamespace(returncode=0, stdout=report)):
         assert lifecycle._desktop_gui_running()
     with patch.object(lifecycle.subprocess, "run",
-                      return_value=SimpleNamespace(returncode=0, stdout='"explorer.exe","1"\\n')):
+                      return_value=SimpleNamespace(returncode=0, stdout='"explorer.exe","1"\n')):
         assert not lifecycle._desktop_gui_running()
 
 
