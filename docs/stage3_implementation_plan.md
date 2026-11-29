@@ -12,11 +12,27 @@
 
 **3-B — IN PROGRESS:** `imaging/inspection.py` читает BinaryIO ограниченными чанками, вычисляет SHA-256 исходных байтов, использует закрываемый SpooledTemporaryFile, проверяет MIME, extension, декодируемость, размеры и frame-count. `imaging/thumbnail.py` создаёт отдельное WebP-превью; нормализация 16-bit относится только к display-копии. HTTP multipart, batch processing, постоянное SQL/S3 хранение и оба GUI ещё отсутствуют.
 
-**Тесты:** в изолированной среде разработки выполнены **24 passed** для `test_image_inspection.py` (JPEG/PNG/TIFF/WebP, 16-bit TIFF, multipage TIFF, повреждённые файлы, MIME mismatch, byte/decode limits, неизменный SHA). Новый `test_image_settings.py` добавлен, но полный Windows backend/Qt/Compose прогон этой ветки ещё не предоставлен. Локальные unit PASS не являются Stage 3 acceptance.
+**Тесты и обнаруженная ошибка окружения (Windows, 29.11.2026):** по пользовательскому логу **31 passed** (24 image inspection + 7 settings) при прямом запуске `pytest`, **но это НЕ изолированный PASS**: Pillow 12.1.1 загружался из Windows user-site, а `test_backend.cmd` c `PYTHONNOUSERSITE=1` завершился `ModuleNotFoundError: No module named PIL` при collection. Ошибка относится к окружению и не подтверждает дефект декодера. В ветке добавлена проверка локальных импортов `PIL` и `python_multipart`, а также `scripts/test_stage3_unit.cmd` с изоляцией. **До нового лога с 31 passed в изолированной `.venv` и общим backend PASS статус 3-A/3-B остаётся IN PROGRESS.** Полная SQLite/PostgreSQL/S3/Qt/React матрица Stage 3 ещё не выполнялась.
 
 **Следующее действие:** реализовать настоящий AssetRepository + BinaryStore и REST multipart c атомарным/read-after-write сохранением до публикации маршрута. Фиктивный ответ HTTP 201 без реального оригинала недопустим.
 
 ---
+
+### Windows — восстановление `.venv` и повтор unit-проверок (обязательно перед Stage 3-C)
+
+В присланном логе команда установки `pip install -r backend/requirements-dev.txt` без `PYTHONNOUSERSITE=1` сочла Pillow установленным в пользовательском каталоге. Поэтому прямой `pytest` увидел Pillow, а защищённый `test_backend.cmd` его не обнаружил. В `stage3` preflight дополнен проверкой расположения `PIL` и `python_multipart` **внутри `.venv`** и не допускает ложный `DEPENDENCIES PASS`.
+
+```powershell
+git fetch origin
+git switch stage3             # ветка уже есть; --track не применять
+git pull --ff-only origin stage3
+.\scripts\fix_test_dependencies.cmd
+.\.venv\Scripts\python.exe -m pip check
+.\scripts\test_stage3_unit.cmd
+.\scripts\test_backend.cmd
+```
+
+Приёмочный вывод: `No broken requirements found.`, `DEPENDENCIES PASS` с локальным Pillow/python-multipart, `31 passed` unit и backend pytest без `ModuleNotFoundError: PIL`. **Пока пользователь не предоставил повторный журнал после исправления, указанные проверки не считаются выполненными.** Временные SQL/S3-ресурсы здесь не нужны, `master` не изменяется.
 
 ## 1. Цель, границы, требования и конечный результат
 

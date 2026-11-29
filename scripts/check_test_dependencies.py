@@ -1,4 +1,4 @@
-"""Preflight: verify AnyIO and httpx2 are up-to-date in the project's own venv.
+"""Preflight: verify all required test/runtime imports live in project .venv.
 
 No pip writes or changes to global/user site packages are performed.
 """
@@ -15,7 +15,10 @@ from importlib import metadata
 from pathlib import Path
 
 # Test and application packages must be imported from this .venv.
-LOCAL_IMPORTS = ("pytest", "fastapi", "pydantic", "pygments", "sqlalchemy", "alembic", "boto3")
+LOCAL_IMPORTS = (
+    "pytest", "fastapi", "pydantic", "pygments", "sqlalchemy", "alembic",
+    "boto3", "PIL", "python_multipart",  # Stage 3 runtime imports
+)
 
 REQUIREMENTS = {
     "anyio": ((4, 15), (5, 0)),
@@ -104,6 +107,7 @@ def check() -> int:
         )
         return 1
     print("[DEPENDENCIES PASS] AnyIO >=4.15 and httpx2 >=2 are local; "
+          "Pillow and python-multipart are local; "
           "deprecated TestClient/pytest plugin imports are absent.")
     return 0
 

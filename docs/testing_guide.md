@@ -1,3 +1,18 @@
+## Stage 3 (ветка `stage3`): изолированная проверка Pillow и python-multipart
+
+До подключения Asset REST необходимо удостовериться, что новые зависимости находятся **в `.venv`**. На Windows был воспроизведён ложный `31 passed` при прямом pytest с Pillow из `AppData/LocalCache/local-packages`, тогда как `test_backend.cmd` завершился `ModuleNotFoundError: PIL`. Теперь `check_test_dependencies.py` проверяет локальность `PIL` и `python_multipart` так же, как AnyIO/httpx2.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\fix_test_dependencies.cmd
+.\scripts\test_stage3_unit.cmd
+.\scripts\test_backend.cmd
+```
+
+`fix_test_dependencies.cmd` принудительно отключает пользовательские site-packages и доустанавливает весь заявленный набор из backend/desktop requirements; он не трогает глобальный Python. `test_stage3_unit.cmd` также отключает user-site до запуска pytest. **Планируемые** результаты: `DEPENDENCIES PASS`, `31 passed` и общий backend PASS; проверку нельзя считать завершённой до фактического Windows-лога.
+
+---
 > **Статус 29.11.2026:** Stage 2.7 **ACCEPTED по Windows**, GitHub Actions перенесён по решению владельца в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Полный Windows-прогон `140 passed / 8 skipped`, Qt `20/20`, Playwright `9/9`, Compose `3/3`, seed/restart/S3 persistence PASS. CI не пройден и не заявляется PASS. Исторические инструкции ниже сохраняются.
 
 # Проверка работоспособности Image Dataset Manager — подробное руководство

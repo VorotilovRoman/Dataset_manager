@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** 3-A/3-B IN PROGRESS — ImageFacts/AssetError, декодирование, SHA-256, ограниченное чтение, WebP preview, 24/24 локальных unit tests; REST/persistence SQL/S3/GUI и полная Windows acceptance ещё не готовы. Никакого Stage 3 PASS до проверок трёх профилей.
+**Рабочий прогресс в `stage3`:** 3-A/3-B IN PROGRESS — ImageFacts/AssetError, декодирование, SHA-256, ограниченное чтение, WebP preview, 31/31 unit при прямом запуске (Pillow из user-site); изолированный `test_backend.cmd` FAIL — в `.venv` отсутствует PIL. Добавлен локальный import-preflight и `test_stage3_unit.cmd`, повтор ожидается; REST/persistence SQL/S3/GUI и полная Windows acceptance ещё не готовы. Никакого Stage 3 PASS до проверок трёх профилей.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 
