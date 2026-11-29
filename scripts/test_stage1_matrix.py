@@ -413,7 +413,8 @@ def main() -> int:
         run(['docker', 'compose', 'version'])
         started_docker = require_docker_engine(auto_start=args.start_docker)
         print('[preflight] Docker Linux Engine: READY' +
-              (' (started by this run)' if started_docker else ' (already running)'), flush=True)
+              (' (Desktop CLI startup; optional shutdown eligible)'
+               if started_docker else ' (pre-existing or legacy GUI startup)'), flush=True)
         if not args.skip_browser:
             if not (ROOT / 'frontend/node_modules/@playwright/test').is_dir():
                 raise RuntimeError('Install frontend: cd frontend; npm install; npx playwright install chromium')
