@@ -1,4 +1,4 @@
-## Stage 3-B: batch upload и HTTP-body gate — новые тесты ожидают Windows
+## Stage 3-B: batch upload и HTTP-body gate — ACCEPTED Windows (15/15, backend 202/13)
 
 Предыдущий single-file SQL Asset REST **принят по журналу**: 7/7 интеграционных тестов, полный backend 193 passed / 13 skipped (23.06s). Следующий код `stage3` добавляет ASGI pre-multipart размерный фильтр и `POST /api/v1/projects/{id}/assets/batch`. **Его тесты после этого изменения не выполнялись на Windows**.
 

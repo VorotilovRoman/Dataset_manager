@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 2.2 — SQL Asset REST Windows ACCEPTED (7/7, backend 193 passed / 13 skipped) · 29.11.2026 · рабочая ветка `stage3`, `master` не менялся. Следующий срез **IN PROGRESS**: ASGI pre-multipart body-size gate и batch upload с частичными ошибками, тесты добавлены, Windows прогон ещё ожидается. Невыполнены S3 Asset parity, каталоги, оба GUI, 2.8-C/D/E/F; CI Issue № 3 отложен.
+**Редакция:** 2.3 — Batch/ASGI pre-multipart gate **ACCEPTED Windows** (15 passed; общий backend 202 passed / 13 skipped) · 29.11.2026 · ветка `stage3`, `master` без изменений. Следующий срез: глобальный/проектный каталог Asset, нормализованный поиск, attach существующего Asset и SQL pagination; S3 Asset/React/PySide6/full Stage 3 матрица впереди. 2.8-C/D/E/F остаются открыты, CI Issue №3 отложен.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** ImageInspector и SQL 3-C SQLite/PG приняты; одиночный SQL Asset REST **7/7 PASS**, полный backend на этом коде **193 passed / 13 skipped / 23.06 s**. После указанного лога добавлены ASGI gate до multipart parser и пакетный SQL upload (`files`, 20 файлов, суммарный лимит, статус каждого, независимые ошибки). Новые тесты ожидают Windows. S3 Asset всё ещё 503, list/search, 2 GUI и FULL Stage 3 acceptance не выполнены. Незакрытые 2.8-C/D/E/F сохранены.
+**Рабочий прогресс в `stage3`:** ImageInspector 31/31, SQL Asset SQLite 8/8 и PG 2/2, SQL REST 7/7, batch+ASGI body-limit **15/15 PASS** на Windows, актуальный backend **202 passed / 13 skipped / 31.48 s** (SHA `1039b6d`). Далее 3-E: SQL Asset pages/search/attach с новым аддитивным Alembic `0003`; до тестов новой миграции статус нового функционального среза NOT RUN. S3 Asset, оба GUI, load 1000 и full Stage 3 matrix открыты. 2.8-C/D/E/F не удалены.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 

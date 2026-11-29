@@ -1,3 +1,13 @@
+## Stage 3-B batch HTTP + ASGI body-size gate — ACCEPTED Windows (29.11.2026)
+
+**Проверенный код:** ветка `stage3` на коммите `1039b6d49a893bbb6580dea06100d93a3313e5b7`. **Подтверждённый Windows PowerShell-журнал** `Вставленный текст(20261129-210815).txt`: `scripts/test_stage3_api.cmd` — **15 passed / 10.93 s** (7 прежних Asset REST + 8 новых batch/body tests), `scripts/test_backend.cmd` — **202 passed / 13 skipped / 31.48 s**. Префлайт `[DEPENDENCIES PASS]` для AnyIO 4.16.0, httpx2 2.16.2, Pillow и python-multipart внутри `.venv`. У миграций реальной SQLite показаны `0001_initial → 0002_stage2_catalog`. **Нет ошибок/предупреждений pytest в предоставленном журнале.**
+
+**Подтверждено в текущем наборе:** смешанный batch (созданные, ошибочные и повторные файлы), 16-bit TIFF byte-exact, дедуп и проектные связи, отказ при `max_batch_files` и суммарном `max_batch_bytes` без частичной записи, ранний HTTP `413 REQUEST_TOO_LARGE`, прямые ASGI-тесты с чанками **без Content-Length**, отклонение превышенного заявленного размера и корректный replay body. **3-B batch/HTTP-limit первый срез ACCEPTED по Windows; весь Stage 3 НЕ ACCEPTED.**
+
+**Ограничения:** фактическая память/CPU при 128 MiB, конкурентные загрузки, некорректная multipart metadata, реальная PostgreSQL HTTP batch parity и S3 Asset upload ещё не проверены; открыты S3 Asset repository, глобальный и проектный Asset-каталог, 1000 объектов, React/PySide6 и 2.8-C/D/E/F. Следующая функциональность в новых коммитах требует собственных тестов и логов; число **202 passed/13 skipped** не распространять автоматически на последующие изменения.
+
+---
+
 ## Stage 3 — SQL Asset REST Windows ACCEPTED; следующий batch/ASGI security slice НЕ протестирован
 
 **Фактический результат предоставленного PowerShell-журнала (проверялся код до нового batch/guard коммита):** `scripts/test_stage3_api.cmd` — **7 passed / 15.31 s**, `[DEPENDENCIES PASS]`; `scripts/test_backend.cmd` — **193 passed / 13 skipped / 23.06 s**, `[DEPENDENCIES PASS]`. Никаких новых pytest FAIL/ERROR/текстовых предупреждений в данном выводе нет. SQLite прошла Alembic `0001_initial → 0002_stage2_catalog`. **Принят первый SQL Asset REST-срез (одиночный POST, metadata, оригинал, preview, unlink).** Ранее отдельно приняты SQL Asset SQLite 8/8 и PostgreSQL 17 2/2.

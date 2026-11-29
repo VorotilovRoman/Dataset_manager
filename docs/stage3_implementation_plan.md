@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. Первый SQL REST single-file ACCEPTED Windows: 7/7 API и **193 passed / 13 skipped** общий backend (23.06s). SQL Asset SQLite 8/8, PostgreSQL 17 2/2 приняты. **Следующий срез в коде, без подтверждённого Windows PASS:** предварительный ASGI HTTP-body лимит и batch POST с независимыми результатами, тесты добавлены. S3 Asset, list/search, React/PySide6 и FULL matrix ещё не реализованы.
+**Статус документа:** **IN PROGRESS** в `stage3`. Подтверждено Windows: batch+ASGI body-limit **15 passed / 10.93s**, общий backend **202 passed / 13 skipped / 31.48s** на `1039b6d`. Первый SQL Asset 3-C ранее принят SQLite 8/8 + PostgreSQL17 2/2. Следующий срез 3-E — глобальная/проектная выдача, поиск, пагинация, прикрепление уже известного Asset с миграцией `0003`. Новый код, миграция и их тесты будут иметь отдельную приёмку. S3 Asset, React/PySide6 и full Stage 3 acceptance ещё впереди.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
