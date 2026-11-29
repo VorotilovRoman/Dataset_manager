@@ -1,3 +1,26 @@
+## Текущая локальная приёмка зависимостей и Stage 1/2 — PASS (29.11.2026)
+
+**Подтверждено новым пользовательским Windows/PowerShell-журналом после коммита [`59a8548`](https://github.com/VorotilovRoman/Dataset_manager/commit/59a8548d7bfb34f413476ae4c5b3fa6661526851).** Перед испытаниями выполнено `git switch master`, `git pull --ff-only origin master` (`Already up to date`); сам `git rev-parse HEAD` в журнале отсутствует. На тот момент кодовая часть `master` включала исправления вплоть до `59a8548`, а документационная версия — `a69e7d5` (по состоянию удалённой ветки). **Это локальная автоматическая приёмка, не CI PASS.**
+
+| Проверка | Фактический результат нового журнала |
+|---|---|
+| `scripts/fix_test_dependencies.cmd` | Полный набор backend/PySide6-зависимостей восстановлен в `.venv`, включая `pydantic`, `pygments`, `packaging`, `click`, `urllib3` и др. |
+| `python -m pip check` | **`No broken requirements found.`**, подтверждено дважды |
+| Изоляция test dependencies | **`[DEPENDENCIES PASS]`**; AnyIO `4.16.0`, httpx2 `2.16.2`, пути внутри `.venv` |
+| Отдельный `scripts/test_backend.cmd` | **140 passed / 8 skipped** без прежних предупреждений |
+| `scripts/test_stage1_matrix.cmd --start-docker --docker-startup-timeout 600` | **`STAGE 1 FULL MATRIX PASSED`**, SQLite/PostgreSQL/S3 по 1 PASS, React/Playwright **9/9**, PySide6 **20/20**, backend **140/8** |
+| `scripts/test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600` | **`STAGE 2.4 FULL SEED MATRIX PASSED`** и **`STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`**, три профиля, Playwright **9/9**, PySide6 **20/20**, backend **140/8**, живой Qt CRUD **3/3**, seed и S3 persistence PASS |
+| Предупреждения `PytestRemovedIn10Warning` / `StarletteDeprecationWarning` | **0 в представленном выводе** |
+| Qt offscreen | `This plugin does not support propagateSizeHints()` — **21 неблокирующее сообщение**, UI-тесты завершились PASS |
+| Изоляция Compose | В каждом профиле подтверждено удаление **своих** временных контейнеров/volumes; рабочие окружения не затронуты |
+
+**Решение:** задача **2.8-A — CLOSED / ACCEPTED (Windows)**. Причина предыдущей ошибки `No module named 'pygments'` устранена полным восстановлением зависимостей с `pip check` и проверкой локального импорта; не требуется повторять обе полные матрицы для этого исправления. Обязательные отдельные работы остаются: инструментальный тест N+1, точная воспроизводимость dependency lock/constraints, финальный GitHub Actions (отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)), CD, публичная публикация и согласование темы. **Текущий лог не содержит отдельного повтора PostgreSQL acceptance (8 PG-тестов), cold boot Docker Desktop, ручного GUI smoke, Ruff или проверки Git-истории**; их предыдущие протоколы сохраняются и не приписываются новому запуску.
+
+**Свидетельство:** загруженный в чат лог `Вставленный текст(20261129-175103).txt`, 531 строка; не включать локальные пути и журналы окружения в Git без предварительной очистки конфиденциальной информации.
+
+---
+
+## История предыдущего частичного восстановления `.venv` (не текущий статус)
 > **Повторный локальный прогон после исправления AnyIO/httpx2, 29.11.2026 — частичное подтверждение.** Из пользовательского PowerShell-журнала: Stage 1 и Stage 2 на SQLite, PostgreSQL, S3 завершились полными PASS, backend 140 passed / 8 skipped, Qt 20/20, Playwright 9/9 в каждой матрице; прежние `PytestRemovedIn10Warning` и `StarletteDeprecationWarning` не появились, изолированные Compose-ресурсы очищены. **Однако:** команда `fix_test_dependencies.cmd` установила лишь AnyIO 4.16.0 и httpx2 2.16.2 и завершила `pip check` ошибкой из-за отсутствующих зависимостей FastAPI/pytest; `test_backend.cmd` затем завершился `[DEPENDENCIES FAIL] No module named 'pygments'`. Положительная матрица могла использовать зависимости из пользовательского site-packages, поэтому изоляция `.venv` **не подтверждена**.
 
 > **Исправление в `master`:** коммит [`59a8548`](https://github.com/VorotilovRoman/Dataset_manager/commit/59a8548d7bfb34f413476ae4c5b3fa6661526851) заменил частичную принудительную переустановку на установку **полного** `backend/requirements-dev.txt` и `frontend_2/requirements.txt`, ввёл `pip check`, проверку локальных импортов и `PYTHONNOUSERSITE=1` в Windows-запускателях. **Новый полный изолированный локальный прогон после коммита пока не предоставлен.** Повторить `fix_test_dependencies.cmd`, `test_backend.cmd`, обе матрицы, затем обновить данную запись. GitHub Actions всё ещё отложен в Issue № 3.
