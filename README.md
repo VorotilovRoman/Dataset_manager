@@ -1,7 +1,9 @@
 # Image Dataset Manager
 
-**Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS** в ветке `feature/stage2-catalog-crud`. Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Windows backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, три Compose-профиля **3/3**. **GitHub Actions не пройден на финальном коде**, по решению владельца проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); `master` ещё не изменён, PR № 2 готовится к review.  
-**Готовность к сдаче курса:** предметный CRUD этапа 2 реализован; учебная сдача ещё не подтверждена из-за отложенного CI, дальнейшего функционала и CD/других требований курса.  
+**Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS** в ветке `feature/stage2-catalog-crud`. Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Windows backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, три Compose-профиля **3/3**. **GitHub Actions не пройден на финальном коде**, по решению владельца проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); `master` ещё не изменён, PR № 2 готовится к review.
+
+**Готовность к сдаче курса:** предметный CRUD этапа 2 реализован; учебная сдача ещё не подтверждена из-за отложенного CI, дальнейшего функционала и CD/других требований курса.
+
 **Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 [![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)

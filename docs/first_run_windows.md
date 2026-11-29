@@ -3,7 +3,8 @@
 > **Учебная сдача и дорожная карта:** установка хранилищ по этому руководству завершает только инфраструктуру. Для REST CRUD, seed, индексов и CI/CD см. [roadmap.md](roadmap.md), [course_requirements.md](course_requirements.md). На 18.11.2026 Stage 1 CI прошёл (`015a166`); старые PENDING ниже — исторические записи. Постоянные базы создают `switch_*.cmd`, не `test_stage1_matrix.cmd`.
 
 
-**Редакция:** 22.11.2026 · **Код проекта:** `master` — этап 1.1; рабочая ветка `feature/stage2-catalog-crud` — приняты 2.0–2.6, этап 2.7 ещё не выполнен  
+**Редакция:** 29.11.2026 · **Код проекта:** `master` — этап 1.1; рабочая ветка `feature/stage2-catalog-crud` — этап 2.0–2.7 принят по Windows; GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3), PR № 2 готов к review.
+
 **Кому предназначено:** разработчику, который впервые клонирует проект в PyCharm на новом ПК или переносит исходники в другую папку.
 
 Это инструкция для **локальной разработки**. Backend — Python/FastAPI, основной интерфейс — React/TypeScript/Vite, дополнительный настольный интерфейс — Python/PySide6. Все три работают в **одном проекте PyCharm**. Оба frontend обращаются к общему REST API; доступа к БД напрямую у них нет.
@@ -109,7 +110,8 @@ cd ..
 > **Учебная сдача и дорожная карта:** установка хранилищ по этому руководству завершает только инфраструктуру. Для REST CRUD, seed, индексов и CI/CD см. [roadmap.md](roadmap.md), [course_requirements.md](course_requirements.md). На 18.11.2026 Stage 1 CI прошёл (`015a166`); старые PENDING ниже — исторические записи. Постоянные базы создают `switch_*.cmd`, не `test_stage1_matrix.cmd`.
 
 
-**Редакция:** 22.11.2026 · **Код проекта:** `master` — этап 1.1; рабочая ветка `feature/stage2-catalog-crud` — приняты 2.0–2.6, этап 2.7 ещё не выполнен  
+**Редакция:** 29.11.2026 · **Код проекта:** `master` — этап 1.1; рабочая ветка `feature/stage2-catalog-crud` — этап 2.0–2.7 принят по Windows; GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3), PR № 2 готов к review.
+
 **Кому предназначено:** разработчику, который впервые клонирует проект в PyCharm на новом ПК или переносит исходники в другую папку.
 
 Это инструкция для **локальной разработки**. Backend — Python/FastAPI, основной интерфейс — React/TypeScript/Vite, дополнительный настольный интерфейс — Python/PySide6. Все три работают в **одном проекте PyCharm**. Оба frontend обращаются к общему REST API; доступа к БД напрямую у них нет.

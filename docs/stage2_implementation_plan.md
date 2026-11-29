@@ -1,8 +1,11 @@
 # Этап 2 — подробный план реализации предметного каталога (Domain / Project / Class)
 
-**Статус (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ В РАБОЧЕЙ ВЕТКЕ по Windows-матрице.** Полный автоматический прогон 29.11.2026: backend 140 passed / 8 skipped, Qt 20/20, React E2E 9/9, SQLite/PostgreSQL/S3 3/3, seed и S3 persistence PASS. **GitHub Actions для финального коммита не прошёл и по решению владельца перенесён в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) следующих этапов**; это не принятие CI и не отмена учебного CI-требования. PR № 2 подготовлен к review; слияние в `master` отдельно.  
-**Базовая версия:** `master`, merge-коммит `cbafa69` (этап 1.1 принят).  
-**Рабочая ветка:** `feature/stage2-catalog-crud`; никаких изменений в `master` до итоговой проверки.  
+**Статус (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ В РАБОЧЕЙ ВЕТКЕ по Windows-матрице.** Полный автоматический прогон 29.11.2026: backend 140 passed / 8 skipped, Qt 20/20, React E2E 9/9, SQLite/PostgreSQL/S3 3/3, seed и S3 persistence PASS. **GitHub Actions для финального коммита не прошёл и по решению владельца перенесён в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) следующих этапов**; это не принятие CI и не отмена учебного CI-требования. PR № 2 подготовлен к review; слияние в `master` отдельно.
+
+**Базовая версия:** `master`, merge-коммит `cbafa69` (этап 1.1 принят).
+
+**Рабочая ветка:** `feature/stage2-catalog-crud`; PR № 2 подготовлен к слиянию, `master` до отдельного merge не изменялся.
+
 **Родительские документы:** [актуальное ТЗ](TZ_Image_Dataset_Manager_v1.0.md), [дорожная карта](roadmap.md), [API](api.md), [учебные требования](course_requirements.md).
 
 ## Промежуточный протокол реализации (обновлён 22.11.2026)
