@@ -96,3 +96,28 @@ PyCharm: остановите соответствующую Run/Debug конф�
 ## 5. Тема и QColorDialog в PySide6
 
 Оформление `frontend_2/app/ui/theme.py` — пользовательский QSS, использующий фиксированные цвета, отступы и стили виджетов для визуального сходства с React. Это не системная палитра Windows. Но выбор цвета класса выполнен стандартным Qt `QColorDialog.getColor()` в `frontend_2/app/ui/catalog_page.py`: отдельной самописной палитры цветов нет. Глобальный QSS может визуально влиять на Qt-виджеты, включая цветовой диалог. Штатный диалог QColorDialog сохранён.
+
+
+## 6. Автозапуск Docker Desktop только для тестовой матрицы
+
+Официальная утилита Docker Desktop поддерживает `docker desktop status`, `docker desktop start` и `docker desktop stop` (Windows). Для матрицы реализованы отдельные **необязательные** параметры:
+
+```powershell
+.\scripts\test_stage2_catalog.cmd --start-docker
+.\scripts\test_stage2_catalog.cmd --start-docker --stop-started-docker
+```
+
+Первый вариант запускает Docker Desktop, **только если он достоверно остановлен**, и оставляет его работать после испытаний. Второй пытается выключить его после завершения, **только если этот тест его запускал**, Linux Engine активен и в Docker больше нет работающих контейнеров. Запущенный до проверки Docker Desktop никогда не выключается тестовым сценарием.
+
+Флаги запрещены для дистанционного Docker host, нестандартного контекста и Windows container mode. При невозможности безопасно завершить Docker Desktop скрипт пишет предупреждение и оставляет его работающим. Никакой `taskkill`, `Stop-Process -Force`, `docker volume prune` или `wsl --shutdown` для этого не применяется.
+
+Если `docker compose version` выполняется, а `docker info` сообщает ошибку `dockerDesktopLinuxEngine`, это означает, что доступен CLI, **но не Engine**. Новая проверка запускается до модификации тестовых ресурсов и сообщает эту причину. Для ручной диагностики используйте:
+
+```powershell
+docker desktop status
+docker context show
+docker info --format '{{.OSType}}'
+docker ps
+```
+
+Документация команд: https://docs.docker.com/desktop/features/desktop-cli/

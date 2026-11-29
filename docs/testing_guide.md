@@ -401,3 +401,38 @@ docker stop idm-minio               # остановить только свой
 Проверяются реальный REST CRUD, seed dry-run/apply/audit, React/Playwright, PySide6 Qt CRUD и ошибки 409/412 на отдельных SQLite/PostgreSQL/S3 Compose-хранилищах. Исторические результаты приёмки 2.6: backend 105 passed / 8 skipped, Qt 20/20, Playwright 9/9, Compose 3/3 — это не неизменяемые требования к будущим коммитам. [Протоколы](acceptance.md).
 
 Диагностику постоянных сервисов и dry-run возможной очистки баз см. в [local_services.md](local_services.md). Не выполняйте `reset_local_storage --apply` ради тестовой матрицы: она сама очищает собственные временные ресурсы.
+
+
+## Управляемый запуск Docker Desktop в Windows-матрице
+
+Обычный `test_stage2_catalog.cmd` **не запускает и не останавливает Docker Engine**: он только проверяет его готовность. Если до теста Docker Desktop остановлен, можно явно разрешить запуск:
+
+```powershell
+.\scripts\test_stage2_catalog.cmd --start-docker
+```
+
+Для запуска и **условной остановки** после матрицы:
+
+```powershell
+.\scripts\test_stage2_catalog.cmd --start-docker --stop-started-docker
+```
+
+Эти флаги передаются в `test_stage1_matrix.py`, поэтому одинаково применимы к `test_stage2_seed.cmd` и `test_stage1_matrix.cmd`.
+
+- Требуется локальный **Windows Docker Desktop** с CLI `docker desktop start/status/stop` и Linux containers. Команда `docker compose version` сама по себе не подтверждает работу Engine.
+- Если Engine уже работал, он используется **без перезапуска** и не выключается после проверки, даже с `--stop-started-docker`.
+- Скрипт запускает только точно установленный как **stopped** Docker Desktop; при состоянии `starting`, `running` без Linux Engine, неподдерживаемом CLI, удалённом контексте или Windows containers прекращает работу и не пытается переключать режим.
+- `--stop-started-docker` разрешён **только вместе с** `--start-docker`. Остановка выполняется без `--force` и только при отсутствии работающих контейнеров после очистки тестовых Compose-проектов.
+- Если остались чужие контейнеры, тестовая очистка не удалась либо состояние движка не удаётся проверить, Docker Desktop остаётся работать для диагностики. Ни постоянные volumes, ни контейнеры других проектов не удаляются.
+- Ошибка автоматической остановки выводится предупреждением и не маскирует результат тестов. При ошибке автоматического **запуска** Docker может остаться открытым: проверяйте его состояние вручную.
+
+Команды предварительной диагностики:
+
+```powershell
+docker desktop status
+docker context show
+docker info --format '{{.OSType}}'
+docker ps
+```
+
+Подробнее: [local_services.md](local_services.md) и официальная [Docker Desktop CLI](https://docs.docker.com/desktop/features/desktop-cli/). Режимы управления Desktop добавлены после приёмки 2.6 и проверяются в 2.7.

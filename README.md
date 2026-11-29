@@ -205,3 +205,8 @@ scripts\test_stage2_seed.cmd
 
 
 **Актуальные инструкции:** [три XML PyCharm](docs/portability.md), [первый запуск React/Vite](docs/first_run_windows.md), [порты, перезапуск и безопасная очистка](docs/local_services.md), [проверки React/PySide6 CRUD на трёх хранилищах](docs/testing_guide.md). Исторические протоколы сохраняют статусы на даты своих испытаний и не заменяют текущий план.
+
+
+### Docker Desktop при запуске тестовой матрицы
+
+По умолчанию `scripts\test_stage2_catalog.cmd` не изменяет состояние Docker Desktop и требует уже работающий Linux Engine. На Windows можно явно разрешить запуск остановленного Desktop: `scripts\test_stage2_catalog.cmd --start-docker`. Дополнительный `--stop-started-docker` останавливает Desktop только если матрица запустила его сама и после тестов нет работающих контейнеров; заранее запущенный Docker не выключается. Это управление **только движком**, а не сброс баз или volumes. [Подробности и ограничения](docs/testing_guide.md).
