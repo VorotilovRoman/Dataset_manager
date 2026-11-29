@@ -23,15 +23,23 @@ class DockerLifecycleError(RuntimeError):
     """Startup/shutdown refused without changing unrelated Docker resources."""
 
 
+class DockerCommandTimeout(DockerLifecycleError):
+    """A slow CLI probe may be retried during a bounded Docker cold start."""
+
+
 def _command(*arguments: str, timeout: float = 20.0) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             ["docker", *arguments], check=False, capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=timeout,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired:
+        raise DockerCommandTimeout(
+            f"Docker CLI probe timed out after {timeout:g}s while waiting for Engine"
+        ) from None
+    except OSError as exc:
         raise DockerLifecycleError(
-            f"Docker CLI unavailable or timed out ({type(exc).__name__})"
+            f"Docker CLI unavailable ({type(exc).__name__})"
         ) from None
 
 
@@ -166,7 +174,7 @@ def _start_desktop_gui() -> None:
           flush=True)
 
 
-def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
+def start_desktop_if_stopped(*, wait_seconds: int = 360) -> bool:
     """Return True ONLY for confirmed CLI ownership eligible for later shutdown.
 
     Legacy GUI launch returns False so optional shutdown is never performed.
@@ -178,6 +186,8 @@ def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
             "Automatic Docker Desktop start is supported only on Windows; "
             "start your local Docker daemon manually on this platform."
         )
+    if not 30 <= wait_seconds <= 900:
+        raise ValueError("Docker startup wait must be between 30 and 900 seconds")
     _assert_local_desktop_context()
     cli_managed = True
     try:
@@ -204,23 +214,46 @@ def start_desktop_if_stopped(*, wait_seconds: int = 180) -> bool:
                 "Docker Desktop start failed. Open Docker Desktop and inspect "
                 "its diagnostics; an automatic stop will NOT be attempted."
             )
+    # A single `docker info` may block for 15+ seconds as Linux/WSL starts.
+    # Its timeout must never abort the *overall* readiness deadline.
     deadline = time.monotonic() + wait_seconds
-    while time.monotonic() < deadline:
-        ready = _command("info", "--format", "{{.OSType}}", timeout=15)
-        if ready.returncode == 0:
-            if ready.stdout.strip().lower() == "linux":
+    next_progress = time.monotonic() + 30
+    attempts = 0
+    print(f"[docker] Waiting for Linux Engine (up to {wait_seconds}s)...", flush=True)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        attempts += 1
+        try:
+            ready = _command("info", "--format", "{{.OSType}}",
+                             timeout=min(15.0, max(0.5, remaining)))
+        except DockerCommandTimeout:
+            # Only retry an observed timeout. Missing CLI, invalid context and
+            # other safety failures are not swallowed by the polling loop.
+            ready = None
+        if ready is not None and ready.returncode == 0:
+            mode = ready.stdout.strip().lower()
+            if mode == "linux":
                 print("[docker] Docker Desktop Linux Engine ready.", flush=True)
                 return cli_managed
-            raise DockerLifecycleError(
-                "Docker Desktop started with Windows containers. Switch to "
-                "Linux containers manually; automatic shutdown is disabled."
-            )
-        time.sleep(2)
+            if mode == "windows":
+                raise DockerLifecycleError(
+                    "Docker Desktop started with Windows containers. Switch to "
+                    "Linux containers manually; automatic shutdown is disabled."
+                )
+        now = time.monotonic()
+        if now >= next_progress:
+            print(f"[docker] Linux Engine still starting ({int(wait_seconds - max(0, deadline - now))}s "
+                  f"elapsed, {attempts} probes).", flush=True)
+            next_progress = now + 30
+        remaining = deadline - now
+        if remaining > 0:
+            time.sleep(min(2.0, remaining))
     raise DockerLifecycleError(
-        "Docker Desktop launched but Linux Engine did not become ready. "
-        "Desktop was left running for diagnosis."
+        f"Docker Desktop Linux Engine was not ready within {wait_seconds}s. "
+        "Desktop was left running for diagnosis; check Docker Desktop and WSL2."
     )
-
 
 def stop_desktop_if_owned(*, started_this_run: bool) -> bool:
     """Best-effort optional shutdown; never force-stop a shared Docker daemon."""
