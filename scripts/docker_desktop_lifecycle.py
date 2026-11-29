@@ -186,8 +186,8 @@ def start_desktop_if_stopped(*, wait_seconds: int = 360) -> bool:
             "Automatic Docker Desktop start is supported only on Windows; "
             "start your local Docker daemon manually on this platform."
         )
-    if not 30 <= wait_seconds <= 900:
-        raise ValueError("Docker startup wait must be between 30 and 900 seconds")
+    if not 15 <= wait_seconds <= 900:
+        raise ValueError("Docker startup wait must be between 15 and 900 seconds")
     _assert_local_desktop_context()
     cli_managed = True
     try:
