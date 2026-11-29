@@ -2,7 +2,7 @@
 
 # Проверка работоспособности Image Dataset Manager — подробное руководство
 
-> **Актуальность 22.11.2026:** далее сохранена история тестов этапа 1, но в текущей feature-ветке предметные REST/seed/React/PySide6 CRUD (2.0–2.6) уже реализованы и приняты по Windows и CI. Следующий подэтап 2.7, PR № 2 Draft; `master` не изменён. Текущая полная матрица: `scripts/test_stage2_catalog.cmd`. [Протокол](acceptance.md).
+> **Актуальность 29.11.2026:** Stage 1 + Stage 2 повторно приняты по Windows на `c088404` в `master` (три Compose-профиля, две полные матрицы, PostgreSQL acceptance). Исторические сведения ниже сохранены. После внесения скриптов проверки зависимостей в `master` новый локальный PASS ещё не предоставлен, CI остаётся отложенным в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3).
 
 
 **Редакция:** 22.11.2026 · **Область:** текущий этап 2 и сохранённые тесты этапа 1, Windows/PyCharm + Docker Compose + GitHub Actions.
@@ -24,6 +24,19 @@
 | GitHub Actions `stage1.yml` | Unit/build + по одному независимому профилю на CI-runner | Да, для матрицы | Да | Только временная CI-среда |
 
 **Ключевая разница:** `test_frontend_2.cmd` использует тестовый HTTP-сервер и не доказывает работу PySide6 с PostgreSQL/S3. Исторический `test_stage1_matrix.cmd` вызывает `verify_desktop_gui.py` для диагностики, а `test_stage2_catalog.cmd` дополнительно выполняет **живой Qt CRUD** через `verify_desktop_catalog.py` на каждом временном хранилище.
+
+## 2. Простейшие проверки без Docker и живого backend
+
+### Обязательное исправление двух предупреждений среды (новый `master`)
+
+Ранее Python из `.venv` импортировал **AnyIO 4.13.0 из пользовательского site-packages** (pytest `CallSpec2`) и не использовал **httpx2** в `starlette.testclient`. В requirements-dev уже заданы AnyIO ≥4.15 и httpx2 ≥2, но старое/смешанное окружение может их обходить.
+
+```powershell
+.\scripts\fix_test_dependencies.cmd
+.\scripts\test_backend.cmd
+```
+
+Первая команда переустанавливает только затронутые пакеты **в `.venv`** и выполняет `pip check` + preflight; вторая проверяет расположение импортируемых модулей и запускает pytest. Ожидается `[DEPENDENCIES PASS]`, `0 warnings` для двух указанных типов и `pytest` PASS. Если preflight падает из-за путей вне `.venv`, исправить настройки PyCharm и конфигурацию виртуального окружения, не глушить предупреждения фильтром. Полные матрицы Stage 1/2 выполняют этот preflight до unit-тестов. Подтверждение результата вне текущих журналов обязательно.
 
 ## 2. Простейшие проверки без Docker и живого backend
 

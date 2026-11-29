@@ -2,7 +2,7 @@
 
 **Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS И ОБЪЕДИНЁН С `master`.** [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) закрыт со слиянием; коммит [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a). Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Итоговая Windows-матрица: backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, Compose **3/3**. **GitHub Actions на итоговой версии этапа 2 не подтверждён как PASS**; восстановление и проверка отложены в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Это не готовность к релизу/сдаче.
 
-**Готовность к сдаче курса:** предметный CRUD этапа 2 реализован; учебная сдача ещё не подтверждена из-за отложенного CI, дальнейшего функционала и CD/других требований курса.
+**Готовность к сдаче курса:** этапы 1/2 реализованы, а локальная полная Windows-регрессия подтверждена на `c088404`; после этого добавлены скрипты исправления AnyIO/httpx2 и новый прогон ещё требуется. **Учебные блокеры:** CI на итоговом `master` не подтверждён, CD для 10/10 отсутствует, тема и публичная публикация требуют подтверждения, N+1 подлежит инструментальной регрессии. Подробности: [course_requirements.md](docs/course_requirements.md).
 
 **Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
@@ -42,7 +42,8 @@ Dataset_manager/
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
 | Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
 | Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ✅ **2.0–2.7 ACCEPTED (Windows), MERGED** — [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2), [`a6642fd`](https://github.com/VorotilovRoman/Dataset_manager/commit/a6642fdfc61941bfc91b3100df36cb6094a0528a); итоговый GitHub Actions **отложен** ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)) |
-| Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Ещё не реализовано |
+| Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Расширение собственного MVP; не является формально обязательным пунктом выданной учебной работы |
+| Этап 2.8 | Обязательные текущие исправления и доказательства Stage 1/2 | 🔄 AnyIO/httpx2 preflight добавлен; нужна Windows-регрессия, тест N+1, подтверждение CI |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
 
@@ -55,9 +56,10 @@ Dataset_manager/
 - Модель: `Domain → Project`; `Project ↔ Asset` через `project_assets`; `Project → Class` и `Project → Dataset → DatasetVersion`.
 - Разметка связана через `AnnotationSet → AnnotationRevision`; двоичные изображения и превью в SQL хранятся в `asset_blobs` и `asset_previews`.
 - `NOT NULL`, `UNIQUE`, `FK`, `CHECK` защищают схему в БД; межсущностные и геометрические правила должны дополнительно проверять сервисы.
-- Индекс `ix_assets_created_at` предназначен для будущего `GET /assets?sort=created_at` (сортировка каталога по дате).
-- Индекс `ix_annotation_sets_project_asset` предназначен для будущего `GET /projects/{id}/assets/{asset_id}/annotation-sets` (поиск наборов разметки по проекту и снимку).
-- Приведённые индексы реально объявлены в модели, но **целевые бизнес-запросы ещё не реализованы**; эффективность необходимо проверить `EXPLAIN` после этапов 2–4.
+- Индекс **`ix_projects_domain_active_created`** обслуживает `GET /api/v1/projects?domain_id=…&limit=20&offset=0`: ограничение по `domain_id`, исключение логически удалённых и сортировка по `created_at`.
+- Индекс **`ix_classes_project_active_code`** предназначен для `GET /api/v1/classes?project_id=…&sort=code`: активные классы конкретного проекта по `code`.
+- Эти индексы **уже существуют и проверены** на PostgreSQL: `test_postgres_catalog_indexes_and_explain` проверяет определение индексов, реальные планы EXPLAIN и их применимость (не требует, чтобы оптимизатор всегда выбирал index scan).
+- Дополнительные индексы `ix_assets_created_at` и `ix_annotation_sets_project_asset` предназначены для следующих этапов; не выдаются за обоснование текущих маршрутов.
 - Начальная схема создаётся при `AUTO_MIGRATE=true` (команда `scripts\switch_postgres.cmd`); безопасный seed доступен в CLI (`scripts\seed.cmd`), автоматическая приёмка — `scripts\test_stage2_seed.cmd`.
 
 **Развёртывание чистой PostgreSQL:** настроить `.env` и локальный профиль, включить Docker Desktop, выполнить `.\scripts\switch_postgres.cmd`; backend автоматически применит Alembic `upgrade head`. Подробные создание, схемы, проверка/бэкап: [docs/database_setup.md](docs/database_setup.md). **Тестовая матрица** `.\scripts\test_stage1_matrix.cmd` создаёт отдельные временные базы и удаляет их после тестов; она НЕ создаёт постоянную рабочую базу.
@@ -109,7 +111,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 .\scripts\test_stage1_matrix.cmd
 ```
 
-**Все режимы тестирования с ожидаемыми результатами и пояснениями:** [Руководство по тестированию](docs/testing_guide.md). **CI на GitHub:** [Проверка GitHub Actions](docs/github_actions.md).
+**Все режимы тестирования с ожидаемыми результатами и пояснениями:** [Руководство по тестированию](docs/testing_guide.md). После переноса проекта или изменения Python-зависимостей выполните `scripts\fix_test_dependencies.cmd`, затем `scripts\test_backend.cmd`: предварительная проверка требует AnyIO ≥4.15 и httpx2 ≥2 **из локальной `.venv`** и не скрывает предупреждения. [Сверка с учебными лекциями](docs/lecture_alignment.md). **CI на GitHub:** [Проверка GitHub Actions](docs/github_actions.md).
 
 </details>
 
