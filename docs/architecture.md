@@ -24,9 +24,9 @@ frontend_2 (PySide6) ──┘
 - `services`: сценарии приложения, портами подключены к storage.
 - `storage/contracts`: общие интерфейсы.
 - `storage/sql`: SQLAlchemy Core/ORM, миграции Alembic и бинарные поля LargeBinary.
-- `storage/s3`: операции S3; в последующих этапах — JSON, индекс RAM, защита revision, recovery.
+- `storage/s3`: автономный `catalog_repository.py` — JSON, RAM-индекс, revision, журнал, восстановление и ограничения one-writer.
 - `storage/migration`: канонический перенос на этапе 6.
-- `imaging`: чтение изображений / метаданные / миниатюры (этап 2).
+- `imaging`: чтение изображений / метаданные / миниатюры (этап 3).
 - `exports`: YOLO export (этап 6).
 - `jobs`: очередь задач (этап 6).
 - `frontend/src/features`: модули основного веб-интерфейса React/TypeScript.
@@ -44,10 +44,36 @@ frontend_2 (PySide6) ──┘
 5. Для SQL бинарные данные остаются в той же СУБД, что и metadata.
 6. Промышленный многопроцессный S3-writer, DICOM, ML — за рамками MVP.
 
-## Состояние архитектуры после этапа 1
+## Состояние архитектуры после принятого этапа 1.1
 
 - Оба frontend запускаются независимо и работают с **одним** REST API. React остаётся основным web UI; PySide6 — дополнительный desktop UI. Общая библиотека UI между ними не предполагается.
 - Функции этапа 1 ограничены системными статусами и диагностикой. Предметные сервисы проектов, изображений и аннотаций ещё не реализованы, даже если SQL-таблицы для них существуют.
 - `storage/contracts` содержит начальные интерфейсы диагностического хранения. Полные интерфейсы `CatalogRepository`, `AssetRepository`, `AnnotationRepository`, `DatasetRepository` и др. необходимо формализовать и реализовать поэтапно, начиная с этапа 2.
-- Отдельно задокументированы [текущий статус и остаточные проверки](stage1_status.md), [приёмка](acceptance.md), [desktop frontend](frontend_2.md).
+- Этап 1.1 принят на `master` (`cbafa69`), 4/4 job GitHub Actions SUCCESS, полная Windows-матрица PASS. Отдельно задокументированы [статус инфраструктуры](stage1_status.md), [приёмка](acceptance.md) и [desktop frontend](frontend_2.md).
 - Выбранный провайдер переключается скриптами и перезапуском backend; обе GUI используют активный провайдер. Синхронизация/миграция пользовательских данных между провайдерами пока не реализована.
+
+## Реализованная декомпозиция хранения каталога этапа 2 (GUI/seed ещё в плане)
+
+Полный порядок разработки и проверки — [stage2_implementation_plan.md](stage2_implementation_plan.md).
+
+```text
+React / PySide6
+       |
+  /api/v1 (Bearer + Pydantic DTO + standard HTTP errors)
+       |
+   CatalogService (domain validation, pagination, revision, transaction semantics)
+       |
+   CatalogRepository (typed interface, no ORM/boto3)
+       +--------------------------+
+       |                          |
+ SQLCatalogRepository      S3CatalogRepository
+ PostgreSQL / SQLite       S3/SILO JSON + rebuildable RAM index
+ transactions, FK,         one-writer, revision checks,
+ UNIQUE, CHECK             recovery/compensation protocol
+```
+
+- Каталог этапа 2: `Domain` (иерархия), `Project` (мягкое удаление), `Class` (архивирование). SQL-таблицы уже существуют, но предметные маршруты и репозитории пока отсутствуют.
+- Новые свойства `revision` и при необходимости `name_search` реализуются **новой миграцией Alembic `0002`**; историческая `0001_initial` зафиксирована. Для S3 номер версии отдельного JSON-документа и номер схемы хранилища не смешивать.
+- Публичное поведение — одинаковое для SQL/S3: `GET/POST/PATCH/DELETE`, пагинация, фильтры, `If-Match`/ETag, уникальность, корректный 404/409/412/422/428; различия внутренней атомарности отражаются в адаптерах и тестах.
+- Сервисная логика не импортирует SQLAlchemy или boto3; React/PySide6 не читают базу и bucket напрямую.
+- Массовая загрузка файлов, галерея, побайтное хранение оригиналов и глобальная дедупликация остаются задачами **этапа 3**.

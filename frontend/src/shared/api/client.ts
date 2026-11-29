@@ -5,19 +5,26 @@ interface ErrorResponse {
   request_id?: string
 }
 
-async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string, public requestId?: string) {
+    super(message + (requestId ? ` · request_id: ${requestId}` : ''))
+    this.name = 'ApiError'
+  }
+}
+
+export async function apiRequest<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
   })
   if (!res.ok) {
     let error: ErrorResponse | null = null
-    try { error = await res.json() as ErrorResponse } catch { /* backend unreachable */ }
-    const message = error?.error?.message || `HTTP ${res.status}`
-    throw new Error(`${message}${error?.request_id ? ` · request_id: ${error.request_id}` : ''}`)
+    try { error = await res.json() as ErrorResponse } catch { /* unexpected server payload */ }
+    throw new ApiError(res.status, error?.error?.code || '', error?.error?.message || `HTTP ${res.status}`, error?.request_id)
   }
+  if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
 
-export const getStorageStatus = (token: string) => request<StorageStatus>('/storage/status', token)
-export const runSelfTest = (token: string) => request<SelfTestResult>('/storage/self-test', token, { method: 'POST' })
+export const getStorageStatus = (token: string) => apiRequest<StorageStatus>('/storage/status', token)
+export const runSelfTest = (token: string) => apiRequest<SelfTestResult>('/storage/self-test', token, { method: 'POST' })

@@ -27,6 +27,8 @@ def inspect_python_run_config(path: Path, root: Path = PROJECT_ROOT) -> list[str
         return [f'{path.name}: invalid XML: {exc}']
     if config is None:
         return [f'{path.name}: missing configuration element']
+    if config.get('type') != 'PythonConfigurationType' or config.get('factoryName') != 'Python':
+        errors.append(f'{path.name}: unsupported run configuration type; use PythonConfigurationType')
     options = {opt.get('name'): opt.get('value') for opt in config.findall('option')}
     if options.get('SDK_HOME'):
         errors.append(f'{path.name}: SDK_HOME is machine-specific; use project interpreter')
@@ -53,7 +55,7 @@ def scan_developer_paths(text: str, name: str) -> list[str]:
 def audit(root: Path = PROJECT_ROOT) -> list[str]:
     errors: list[str] = []
     run_dir = root / '.run'
-    for name in ('Backend.run.xml', 'Frontend_2_PySide6.run.xml'):
+    for name in ('Backend.run.xml', 'Frontend_2_PySide6.run.xml', 'Frontend.run.xml'):
         path = run_dir / name
         if not path.is_file():
             errors.append(f'{name}: missing shared run configuration')
@@ -62,7 +64,7 @@ def audit(root: Path = PROJECT_ROOT) -> list[str]:
     # PyCharm may generate a second *.run.xml named after the configuration.
     # These duplicates are especially dangerous when they retain an old SDK_HOME.
     # They must be repaired/retired rather than merely ignored by the path scan.
-    shared_names = {'Backend (FastAPI)', 'Frontend 2 (PySide6)'}
+    shared_names = {'Backend (FastAPI)', 'Frontend 2 (PySide6)', 'Frontend (Vite)'}
     for path in run_dir.glob('*.xml'):
         try:
             config = ET.parse(path).getroot().find('configuration')
@@ -73,8 +75,11 @@ def audit(root: Path = PROJECT_ROOT) -> list[str]:
             errors.append(f'{path.name}: missing configuration element')
             continue
         if config.get('name') in shared_names:
-            canonical = ('Backend.run.xml' if config.get('name') == 'Backend (FastAPI)'
-                         else 'Frontend_2_PySide6.run.xml')
+            canonical = {
+                'Backend (FastAPI)': 'Backend.run.xml',
+                'Frontend 2 (PySide6)': 'Frontend_2_PySide6.run.xml',
+                'Frontend (Vite)': 'Frontend.run.xml',
+            }[config.get('name')]
             if path.name != canonical:
                 errors.append(f'{path.name}: duplicate PyCharm configuration; '
                               f'run scripts/fix_portability.cmd to back it up')

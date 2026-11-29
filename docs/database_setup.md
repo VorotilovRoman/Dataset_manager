@@ -250,3 +250,8 @@ if ($LASTEXITCODE -ne 0) { throw 'SILO volume restore failed' }
 - **Тестовая матрица CI не заменяет бэкап:** `test_stage1_matrix.cmd` проверяет временные ресурсы и очищает их. Она не должна использоваться для создания пользовательской БД.
 
 Смежные документы: [первый запуск](first_run_windows.md) · [управление хранилищами](storage_switching.md) · [структура SQL/S3](storage.md) · [preflight](startup_preflight.md) · [тестирование](testing_guide.md).
+
+
+## Очистка локальных тестовых хранилищ
+
+Сценарий `scripts\reset_local_storage.cmd --mode sqlite|postgres|s3` без параметров удаления показывает цели, но ничего не изменяет. Необратимое удаление требует явного `--apply --confirm DELETE-LOCAL-<mode>`, свободного порта backend 8000 и строгой проверки SQLite пути либо локального Docker контейнера и volume. Автоматического бэкапа PostgreSQL/S3 нет. Подробности: [local_services.md](local_services.md). Не используйте `docker volume prune` для очистки после тестов: изолированная CI/Compose-матрица уже очищает собственные volumes.

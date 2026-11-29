@@ -1,4 +1,4 @@
-"""Overview and future feature placeholders; stage 1 scope only."""
+"""Overview with catalog entrypoint; later stages remain placeholders."""
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QFrame, QGridLayout, QLabel,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QLabel,
 
 class OverviewPage(QScrollArea):
     open_storage = Signal()
+    open_catalog = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -30,23 +31,26 @@ class OverviewPage(QScrollArea):
         welcome.setObjectName("welcome")
         wel_layout = QVBoxLayout(welcome)
         wel_layout.setContentsMargins(25, 25, 25, 25)
-        title = QLabel("Каркас приложения готов")
+        title = QLabel("Управление каталогом доступно")
         title.setStyleSheet("font-size: 19px; font-weight: 700;")
         title.setWordWrap(True)
         wel_layout.addWidget(title)
-        desc = QLabel("SQL (SQLite / PostgreSQL) и S3 обслуживаются общим backend. Проверьте текущее подключение через диагностику.")
+        desc = QLabel("Создавайте предметные области, проекты и классы через единый REST API. SQLite, PostgreSQL и S3 используют один контракт.")
         desc.setWordWrap(True)
         wel_layout.addWidget(desc)
         jump = QPushButton("Открыть диагностику хранилища")
         jump.clicked.connect(self.open_storage.emit)
         wel_layout.addWidget(jump)
+        catalog_btn = QPushButton('Открыть каталог Domain / Project / Class')
+        catalog_btn.clicked.connect(self.open_catalog.emit)
+        wel_layout.addWidget(catalog_btn)
         layout.addWidget(welcome)
         section = QLabel("Модули приложения")
         section.setObjectName("sectionTitle")
         layout.addWidget(section)
         grid = QGridLayout()
         for i, (name, stage) in enumerate([
-            ("Проекты", "Этап 2"), ("Галерея", "Этап 3"),
+            ("Каталог", "Этап 2.6 · доступен"), ("Галерея", "Этап 3"),
             ("Аннотации", "Этап 4"), ("Датасеты", "Этап 5"),
             ("Экспорт", "Этап 6"),
         ]):
@@ -57,7 +61,7 @@ class OverviewPage(QScrollArea):
             name_label = QLabel(name)
             name_label.setStyleSheet("font-weight: 700; font-size: 14px;")
             card_layout.addWidget(name_label)
-            stage_label = QLabel(stage + " · запланировано")
+            stage_label = QLabel(stage if name == "Каталог" else stage + " · запланировано")
             stage_label.setObjectName("muted")
             card_layout.addWidget(stage_label)
             grid.addWidget(card, i // 2, i % 2)

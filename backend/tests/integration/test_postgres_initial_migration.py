@@ -37,7 +37,8 @@ def test_clean_postgresql_migrations_and_constraints():
         names = set(inspector.get_table_names())
         assert len(names) == 19  # 16 business + 2 diagnostic + Alembic
         assert {"schema_migrations", "assets", "projects", "datasets"} <= names
-        assert sum(len(inspector.get_indexes(t)) for t in names) >= 8
+        assert sum(len(inspector.get_indexes(t)) for t in names) >= 11
+        assert {"revision", "name_search"} <= {x["name"] for x in inspector.get_columns("projects")}
         assert {
             "ck_assets_size_positive", "ck_assets_dimensions_positive",
         } <= {x["name"] for x in inspector.get_check_constraints("assets")}
@@ -45,7 +46,7 @@ def test_clean_postgresql_migrations_and_constraints():
         with engine.connect() as conn:
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
-            ).scalar_one() == "0001_initial"
+            ).scalar_one() == "0002_stage2_catalog"
 
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:

@@ -1,9 +1,11 @@
+> **Статус 29.11.2026:** Stage 2.7 **ACCEPTED по Windows**, GitHub Actions перенесён по решению владельца в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Полный Windows-прогон `140 passed / 8 skipped`, Qt `20/20`, Playwright `9/9`, Compose `3/3`, seed/restart/S3 persistence PASS. CI не пройден и не заявляется PASS. Исторические инструкции ниже сохраняются.
+
 # Проверка работоспособности Image Dataset Manager — подробное руководство
 
-> **Актуальность 18.11.2026:** Windows-матрица на двух ПК и GitHub Actions `015a166`/`master` успешно завершены для инфраструктурного этапа 1. Этот документ содержит также историю прошлых отказов. Предметные CRUD/seed/пагинация пока не проверяются, поскольку не реализованы. Их будущие обязательные тесты и Ruff в CI определены в [roadmap.md](roadmap.md) и [course_requirements.md](course_requirements.md).
+> **Актуальность 22.11.2026:** далее сохранена история тестов этапа 1, но в текущей feature-ветке предметные REST/seed/React/PySide6 CRUD (2.0–2.6) уже реализованы и приняты по Windows и CI. Следующий подэтап 2.7, PR № 2 Draft; `master` не изменён. Текущая полная матрица: `scripts/test_stage2_catalog.cmd`. [Протокол](acceptance.md).
 
 
-**Редакция:** 17.11.2026 · **Область:** этап 1, Windows/PyCharm + Docker Compose + GitHub Actions.
+**Редакция:** 22.11.2026 · **Область:** текущий этап 2 и сохранённые тесты этапа 1, Windows/PyCharm + Docker Compose + GitHub Actions.
 
 Это документ для выполнения и интерпретации тестов. Для установки с нуля сначала прочитайте [first_run_windows.md](first_run_windows.md). Все команды ниже запускаются **из корня проекта**, в котором присутствует `.venv\Scripts\python.exe`.
 
@@ -15,10 +17,13 @@
 | `test_backend.cmd` | Python unit, API, контракты адаптеров | Нет (тестовый API) | Нет | Нет пользовательских данных |
 | `test_frontend_2.cmd` | HTTP-клиент и Qt GUI на тестовом сервере | Нет | Да, Qt offscreen | Нет |
 | `test_storage.cmd` | Выбранный реальный backend, API, реальный React/Vite/Playwright | **Да** | Да, Chromium | Создаёт и очищает временные объекты в активном хранилище |
-| `test_stage1_matrix.cmd` | 3 независимые Compose-конфигурации, API, React, PySide6, S3 persistence | **Да, в изолированных контейнерах** | React/Chromium + Qt offscreen | **Только временные тестовые Compose-ресурсы** |
+| `test_stage1_matrix.cmd` | Историческая инфраструктурная матрица этапа 1 | **Да, в изолированных контейнерах** | React/Chromium + Qt offscreen | **Только временные тестовые Compose-ресурсы** |
+| **`test_stage2_catalog.cmd`** | **Этапы 2.4–2.6: seed, REST, React CRUD и PySide6 CRUD на трёх хранилищах** | Да, одноразовые Compose контейнеры | React/Chromium + Qt offscreen | Только временные тестовые ресурсы |
+| `manage_services.cmd -Action status` | Определить PID занятых портов и Docker-сервисы | Нет | Нет | Нет |
+| `reset_local_storage.cmd --mode sqlite|postgres|s3` | Dry-run очистки постоянной локальной БД | Нет | Нет | **Нет без явного `--apply --confirm`** |
 | GitHub Actions `stage1.yml` | Unit/build + по одному независимому профилю на CI-runner | Да, для матрицы | Да | Только временная CI-среда |
 
-**Ключевая разница:** `test_frontend_2.cmd` использует тестовый HTTP-сервер и **не** доказывает работу PySide6 с PostgreSQL/S3. Именно `test_stage1_matrix.cmd` вызывает `verify_desktop_gui.py` с живым FastAPI для каждого провайдера.
+**Ключевая разница:** `test_frontend_2.cmd` использует тестовый HTTP-сервер и не доказывает работу PySide6 с PostgreSQL/S3. Исторический `test_stage1_matrix.cmd` вызывает `verify_desktop_gui.py` для диагностики, а `test_stage2_catalog.cmd` дополнительно выполняет **живой Qt CRUD** через `verify_desktop_catalog.py` на каждом временном хранилище.
 
 ## 2. Простейшие проверки без Docker и живого backend
 
@@ -43,7 +48,7 @@
 .\scripts\test_backend.cmd
 ```
 
-Проверяется выбор адаптера, SQL/S3-контракты, API, параметры окружения и инварианты сценариев. Количество тестов зависит от версии; ориентир для текущего набора — **38 Python-тестов** после последнего исправления переносимости, но критерием PASS является **0 failures/errors**, а не строго заданная цифра.
+Проверяется выбор адаптера, SQL/S3-контракты, API, параметры окружения и инварианты сценариев. Количество тестов зависит от версии. Числа в исторических примерах ниже относятся к прежним этапам: критерием PASS служит **0 failures/errors и успешный код завершения**, а не фиксированное количество.
 
 Также можно запустить напрямую через **локальный** Python:
 
@@ -387,3 +392,70 @@ docker stop idm-minio               # остановить только свой
 Если `anyio.__file__` указывает на `AppData/.../site-packages`, а не `.venv`, проверьте настройки интерпретатора PyCharm и создайте чистое окружение командой `scripts/setup_windows.ps1`. Важно: **отсутствие предупреждений на одном ПК не гарантирует их отсутствия на другом**, поэтому повторите тесты после новой установки.
 
 Для проверки выполнения CI: [docs/github_actions.md](github_actions.md).
+
+
+## Текущая полная матрица этапа 2
+
+```powershell
+.\scripts\test_stage2_catalog.cmd
+```
+
+Проверяются реальный REST CRUD, seed dry-run/apply/audit, React/Playwright, PySide6 Qt CRUD и ошибки 409/412 на отдельных SQLite/PostgreSQL/S3 Compose-хранилищах. Исторические результаты приёмки 2.6: backend 105 passed / 8 skipped, Qt 20/20, Playwright 9/9, Compose 3/3 — это не неизменяемые требования к будущим коммитам. [Протоколы](acceptance.md).
+
+Диагностику постоянных сервисов и dry-run возможной очистки баз см. в [local_services.md](local_services.md). Не выполняйте `reset_local_storage --apply` ради тестовой матрицы: она сама очищает собственные временные ресурсы.
+
+
+## Управляемый запуск Docker Desktop в Windows-матрице
+
+Обычный `test_stage2_catalog.cmd` **не запускает и не останавливает Docker Engine**: он только проверяет его готовность. Если до теста Docker Desktop остановлен, можно явно разрешить запуск:
+
+```powershell
+.\scripts\test_stage2_catalog.cmd --start-docker
+```
+
+Для запуска и **условной остановки** после матрицы:
+
+```powershell
+.\scripts\test_stage2_catalog.cmd --start-docker --stop-started-docker
+```
+
+Эти флаги передаются в `test_stage1_matrix.py`, поэтому одинаково применимы к `test_stage2_seed.cmd` и `test_stage1_matrix.cmd`.
+
+- Требуется локальный **Windows Docker Desktop** в режиме Linux containers. `docker compose version` сам по себе не подтверждает работу Engine. Если Desktop CLI (`docker desktop status/start/stop`) отсутствует, на Windows предусмотрен безопасный резервный запуск установленного `Docker Desktop.exe`. Перед запуском проверяется, что соответствующие GUI/backend-процессы ещё не работают; неизвестные или уже работающие экземпляры не трогаются.
+- Если Engine уже работал, он используется **без перезапуска** и не выключается после проверки, даже с `--stop-started-docker`. При резервном GUI-запуске без Desktop CLI опция остановки также **не применяется**: Docker Desktop остаётся запущенным, потому что безопасную принадлежность сессии подтвердить нельзя.
+- Скрипт запускает только точно установленный как **stopped** Docker Desktop; при состоянии `starting`, `running` без Linux Engine, неподдерживаемом CLI, удалённом контексте или Windows containers прекращает работу и не пытается переключать режим.
+- `--stop-started-docker` разрешён **только вместе с** `--start-docker`. Остановка выполняется без `--force` и только при отсутствии работающих контейнеров после очистки тестовых Compose-проектов.
+- Если тестовая матрица завершилась ошибкой, остались чужие контейнеры, тестовая очистка не удалась либо состояние движка не удаётся проверить, Docker Desktop остаётся работать для диагностики. Ни постоянные volumes, ни контейнеры других проектов не удаляются.
+- Ошибка автоматической остановки выводится предупреждением и не маскирует результат тестов. При ошибке автоматического **запуска** Docker может остаться открытым: проверяйте его состояние вручную.
+
+Команды предварительной диагностики:
+
+```powershell
+docker desktop status
+docker context show
+docker info --format '{{.OSType}}'
+docker ps
+```
+
+Подробнее: [local_services.md](local_services.md) и официальная [Docker Desktop CLI](https://docs.docker.com/desktop/features/desktop-cli/). Режимы управления Desktop добавлены после приёмки 2.6 и проверяются в 2.7.
+
+
+### Медленный холодный запуск Docker Desktop (Windows)
+
+После автоматического открытия `Docker Desktop.exe` WSL2/Linux Engine иногда начинает отвечать значительно позже появления окна. В матрице `scripts/test_stage1_matrix.py` теперь задан **общий предел ожидания Engine 360 секунд** (раньше 180) и повторные `docker info` каждые несколько секунд. Таймаут одного 15-секундного `docker info` не обрывает весь запуск: выводится прогресс, запрос повторяется до общего дедлайна.
+
+```powershell
+.\scripts\test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600
+```
+
+Допустимый диапазон `--docker-startup-timeout`: **15–900 секунд**. При недостижении готовности скрипт завершится ошибкой, а Docker Desktop **останется работающим для диагностики**. Если после этого Engine уже доступен, можно просто повторить матрицу без остановки/повторного старта Docker.
+
+Полный прогон с флагами `--start-docker`/ `--stop-started-docker`/ `--docker-startup-timeout` теперь корректно отмечается `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED`, если проверены все три профиля и не пропущены unit/GUI-тесты. Однопрофильные и сокращённые проверки помечаются `PARTIAL`. Это **не меняет** состав проверок.
+
+**Подтверждённый Windows-прогон 29.11.2026 (до исправления):** первый холодный старт Docker Desktop прервался при одном `docker info` (15-секундный таймаут), повторный запуск при готовом Engine прошёл: backend **137 passed/8 skipped**, Qt **20/20**, React/Playwright **9/9**, SQLite/PostgreSQL/S3 **3/3**, seed и S3 persistence PASS, временные volumes очищены. В исходном `.cmd` итоговая строка ошибочно показывала `PROFILE CHECK PASSED` из-за флагов Docker; исправлено. CI последнего кода и холодный старт с повторными попытками требуют отдельной проверки.
+
+### Зафиксированный полный Windows PASS — 29.11.2026
+
+После обновления рабочей ветки пользователь выполнил `scripts/test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600`. При уже готовом Linux Engine: backend `140 passed, 8 skipped`, PySide6 `20/20`, Docker lifecycle/preflight unit `23 passed`, Playwright `9/9`, все три изолированных Compose-профиля `PASS`. На SQLite/PostgreSQL/S3 подтверждены живой Qt CRUD, REST, seed, restart, S3 persistence и удаление временных томов. Обе финальные строки `STAGE 2.4 FULL SEED MATRIX PASSED` и `STAGE 2.6 FULL DESKTOP CATALOG MATRIX PASSED` присутствуют. Повторять полный прогон из-за старой ошибки `PROFILE CHECK` не требуется: исправление маркера подтверждено.
+
+Запуск с `--start-docker` **не равен проверке холодного старта**, если Docker Linux Engine уже доступен. Проверку холодного старта и GitHub Actions следует учитывать отдельно. [Промежуточная приёмка 2.7](acceptance.md).

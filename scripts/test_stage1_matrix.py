@@ -22,10 +22,15 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 from verify_stack import VerificationError, verify  # noqa: E402
+from docker_desktop_lifecycle import (  # noqa: E402
+    DockerLifecycleError, start_desktop_if_stopped, stop_desktop_if_owned,
+)
 
 PROFILES = {
     'sqlite': ('sql-sqlite', 'sql', 'sqlite', {'backend-sqlite', 'frontend-sqlite'}),
@@ -79,8 +84,18 @@ def check_services(running: set[str], profile: str) -> None:
 def run(argv: list[str], *, env: dict[str, str] | None = None, cwd: Path = ROOT, check: bool = True) -> subprocess.CompletedProcess:
     print('+', ' '.join(argv[:5]), '...' if len(argv) > 5 else '', flush=True)
     # Never log env_file contents, API_TOKEN, or database passwords.
-    return subprocess.run(argv, env=env, cwd=cwd, text=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, check=check)
+    result = subprocess.run(argv, env=env, cwd=cwd, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, check=False, errors='replace')
+    if check and result.returncode:
+        print(f'[command failed] exit={result.returncode}: {argv[0]} '
+              f'{" ".join(argv[1:5])}', file=sys.stderr, flush=True)
+        # Preserve the actual pytest traceback instead of reducing every failure
+        # to the same uninformative CalledProcessError message.
+        if result.stdout:
+            print('[command output — last 16000 characters]', file=sys.stderr, flush=True)
+            print(result.stdout[-16000:], file=sys.stderr, flush=True)
+        raise subprocess.CalledProcessError(result.returncode, argv, output=result.stdout)
+    return result
 
 
 def compose_base(project: str, env_file: Path, profile: str) -> list[str]:
@@ -140,7 +155,106 @@ def verify_s3_persistence(client: object, key: str, expected: bytes) -> None:
         raise RuntimeError('S3 object changed/lost after backend container replacement')
 
 
-def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int) -> None:
+def catalog_live_request(base_url: str, token: str, method: str, path: str,
+                            payload: dict | None = None, etag: str | None = None) -> tuple[int, dict, str | None]:
+    """Minimal live HTTP client for isolated SQL/S3 catalog acceptance."""
+    headers = {'Authorization': f'Bearer {token}'}
+    if payload is not None:
+        headers['Content-Type'] = 'application/json'
+    if etag is not None:
+        headers['If-Match'] = etag
+    request = Request(
+        base_url + path, method=method, headers=headers,
+        data=json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None,
+    )
+    try:
+        with urlopen(request, timeout=20) as response:
+            body = response.read()
+            return response.status, json.loads(body) if body else {}, response.headers.get('ETag')
+    except HTTPError as exc:
+        body = exc.read()
+        details = json.loads(body) if body else {}
+        return exc.code, details, exc.headers.get('ETag')
+
+
+def verify_catalog_live(base_url: str, token: str, previous: dict | None = None) -> dict:
+    """Exercise provider-neutral Domain/Project/Class REST and restart recovery."""
+    def call(method, path, payload=None, etag=None):
+        return catalog_live_request(
+            base_url, token, method, path, payload, etag,
+        )
+    if previous is None:
+        code, area, _ = call('POST', '/api/v1/domains', {
+            'name': 'Предметная область', 'slug': 'stage2-s3-area',
+        })
+        if code != 201:
+            raise RuntimeError(f'S3 catalog Domain POST failed: {code} {area}')
+        code, item, etag = call('POST', '/api/v1/projects', {
+            'name': 'Сохранённый проект', 'slug': 'stage2-s3-project',
+            'domain_id': area['id'],
+        })
+        if code != 201 or etag != '"rev-1"':
+            raise RuntimeError(f'S3 catalog Project POST failed: {code} {item}')
+        code, klass, _ = call('POST', f'/api/v1/projects/{item["id"]}/classes', {
+            'name': 'Трещина', 'code': 'CRACK', 'color_hex': '#112233', 'kind': 'object',
+        })
+        if code != 201:
+            raise RuntimeError(f'S3 catalog Class POST failed: {code} {klass}')
+        code, result, _ = call('PATCH', f'/api/v1/projects/{item["id"]}', {
+            'name': 'Проект после обновления',
+        }, etag)
+        if code != 200 or result.get('revision') != 2:
+            raise RuntimeError(f'S3 catalog Project PATCH failed: {code} {result}')
+        code, result, _ = call('PATCH', f'/api/v1/projects/{item["id"]}', {
+            'name': 'Устаревшее изменение',
+        }, etag)
+        if code != 412:
+            raise RuntimeError(f'S3 catalog stale If-Match must be 412: {code} {result}')
+        previous = {'domain': area['id'], 'project': item['id'], 'klass': klass['id']}
+    code, result, etag = call('GET', f'/api/v1/projects/{previous["project"]}')
+    if code != 200 or result.get('name') != 'Проект после обновления' or etag != '"rev-2"':
+        raise RuntimeError(f'S3 catalog persistence failed: {code} {result}')
+    code, result, _ = call('GET', f'/api/v1/classes/{previous["klass"]}')
+    if code != 200 or result.get('code') != 'CRACK':
+        raise RuntimeError(f'S3 catalog Class persistence failed: {code} {result}')
+    code, result, _ = call('GET', '/api/v1/projects?limit=1&offset=0')
+    if code != 200 or result.get('total') != 1:
+        raise RuntimeError(f'S3 catalog pagination failed: {code} {result}')
+    return previous
+
+
+def require_docker_engine(*, auto_start: bool = False, docker_startup_timeout: int = 360) -> bool:
+    """Check Linux daemon; optionally start a STOPPED Windows Docker Desktop.
+
+    Returns True only when this test invocation started Docker Desktop.
+    """
+    result = run(['docker', 'info', '--format', '{{.OSType}}'], check=False)
+    started = False
+    if result.returncode != 0:
+        if not auto_start:
+            raise RuntimeError(
+                'Docker Engine is unavailable. Start Docker Desktop, wait until '
+                'Linux Engine is running; or use --start-docker to opt in to '
+                'automated startup. No isolated Compose resources have been created.'
+            )
+        started = start_desktop_if_stopped(wait_seconds=docker_startup_timeout)
+        result = run(['docker', 'info', '--format', '{{.OSType}}'], check=False)
+        if result.returncode:
+            raise RuntimeError(
+                'Docker Desktop was launched, but Linux Engine is still not '
+                'available. Desktop was left running for diagnosis.'
+            )
+    if result.stdout.strip().lower() != 'linux':
+        raise RuntimeError(
+            f'Docker Engine is in {result.stdout.strip() or "unknown"} container mode; '
+            'the acceptance matrix requires Linux containers. '
+            'In Docker Desktop switch to Linux containers.'
+        )
+    return started
+
+
+def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int,
+                     seed: bool = False) -> None:
     _, expected_mode, provider, _ = PROFILES[profile]
     project = f'idm-stage1-{uuid.uuid4().hex[:10]}'
     chosen: set[int] = set()
@@ -169,11 +283,16 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             pass
         base = compose_base(project, env_file, profile)
         s3_fixture = None
+        s3_catalog_fixture = None
+        started_compose_up = False
         try:
             print(f'[{profile}] isolated project {project} (no existing data/containers touched)', flush=True)
+            print(f'[{profile}] validate isolated Compose configuration...', flush=True)
             config_result = run(base + ['config', '--quiet'], env=env)
             if config_result.returncode != 0:
                 raise RuntimeError('Compose config invalid')
+            print(f'[{profile}] start isolated Compose services...', flush=True)
+            started_compose_up = True  # An interrupted "up" may create partial resources.
             started = run(base + ['up', '-d', '--build'], env=env)
             if started.returncode:
                 raise RuntimeError(started.stdout)
@@ -189,7 +308,7 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             result = wait_for_api(backend_url, identity, frontend_url, timeout)
             assert result['provider'] == provider and result['frontend_http'] == 'passed'
             if browser:
-                e2e_env = {**env, 'IDM_E2E_TOKEN': token, 'IDM_E2E_PROFILE': profile,
+                e2e_env = {**env, 'IDM_E2E_CATALOG': '1', 'IDM_E2E_TOKEN': token, 'IDM_E2E_PROFILE': profile,
                            'IDM_E2E_BASE_URL': frontend_url}
                 print(f'[{profile}] Playwright React -> real API...', flush=True)
                 result = run(['npm.cmd' if os.name == 'nt' else 'npm', 'run', 'test:e2e'], env=e2e_env, cwd=ROOT / 'frontend')
@@ -201,6 +320,17 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 print(f'[{profile}] PySide6 real GUI -> real API...', flush=True)
                 result = run([sys.executable, str(ROOT / 'scripts/verify_desktop_gui.py')], env=qt_env)
                 print(result.stdout[-2000:], flush=True)
+                if seed:
+                    # Mutating Qt CRUD E2E runs only with disposable Compose volumes.
+                    qt_catalog_env = {**qt_env, 'IDM_E2E_DESKTOP_CATALOG': '1'}
+                    print(f'[{profile}] PySide6 catalog CRUD -> real API...', flush=True)
+                    qt_catalog = run(
+                        [sys.executable, str(ROOT / 'scripts/verify_desktop_catalog.py')],
+                        env=qt_catalog_env,
+                    )
+                    print(qt_catalog.stdout[-2600:], flush=True)
+            print(f'[{profile}] catalog: Domain/Project/Class REST, PATCH/ETag and pagination...', flush=True)
+            s3_catalog_fixture = verify_catalog_live(backend_url, token)
             if profile == 's3':
                 print('[s3] persistence: create object, recreate ONLY FastAPI container, read object...', flush=True)
                 s3_fixture = s3_persistence_before_recreate(ports['s3'], s3_password)
@@ -209,7 +339,14 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 check_services(compose_services(project), profile)
                 wait_for_api(backend_url, identity, frontend_url, timeout)
                 verify_s3_persistence(*s3_fixture)
-                print('[s3] object survived replacement of backend container: PASS', flush=True)
+                verify_catalog_live(backend_url, token, previous=s3_catalog_fixture)
+                print('[s3] object and Domain/Project/Class survived backend container replacement: PASS', flush=True)
+            if seed:
+                import stage2_seed_matrix
+                stage2_seed_matrix.verify_seed_compose(
+                    sys.modules[__name__], base, env, profile, provider,
+                    backend_url, frontend_url, token, identity, timeout, project,
+                )
             print(f'[{profile}] PASS — isolated Compose, API, React' +
                   (', Playwright' if browser else '') + (', PySide6' if desktop else ''), flush=True)
         except subprocess.CalledProcessError as exc:
@@ -223,26 +360,68 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                     client.close()
                 except Exception:
                     pass
-            # This project name is generated for this invocation, and -v only removes ITS volumes.
-            result = run(base + ['down', '--volumes', '--remove-orphans'], env=env, check=False)
-            if result.returncode != 0:
-                print(f'[{profile}] WARNING: project cleanup failed; remove manually: {project}', file=sys.stderr)
+            # Compose config validation cannot create a container or volume.
+            # Only attempt cleanup if Compose "up" was actually attempted.
+            if not started_compose_up:
+                print(f'[{profile}] Compose up was not attempted; no test containers/volumes '
+                      'created by this profile.', flush=True)
             else:
-                print(f'[{profile}] temporary containers + volumes removed; developer containers untouched', flush=True)
+                # This project name is unique to this run. Never clean all Docker resources.
+                original_error = sys.exc_info()[0] is not None
+                result = run(base + ['down', '--volumes', '--remove-orphans'], env=env, check=False)
+                if result.returncode != 0:
+                    print(f'[{profile}] WARNING: Docker cleanup could not be confirmed for '
+                          f'disposable project {project}. Once Docker Desktop is running, '
+                          'inspect its containers/volumes by compose project label and '
+                          'remove only this isolated project. Do not run docker volume prune.',
+                          file=sys.stderr, flush=True)
+                    if original_error:
+                        # Do not replace the original failure (e.g. Docker daemon unavailable)
+                        # with an unhelpful secondary cleanup exception.
+                        print(f'[{profile}] preserving original test/startup failure.',
+                              file=sys.stderr, flush=True)
+                    else:
+                        raise RuntimeError(
+                            f'Isolated Compose cleanup failed for disposable project {project}'
+                        )
+                else:
+                    print(f'[{profile}] temporary containers + volumes removed; '
+                          'developer containers untouched', flush=True)
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--profile', choices=('all', *PROFILES), default='all')
+    p.add_argument('--with-seed', action='store_true',
+                   help='Run Stage 2.4 live seed checks in each disposable Compose profile')
     p.add_argument('--skip-unit', action='store_true', help='Skip Python + desktop fake API tests (e.g. already run in CI)')
     p.add_argument('--skip-browser', action='store_true', help='Skip browser (not full acceptance)')
     p.add_argument('--skip-desktop', action='store_true', help='Skip PySide6 GUI (not full acceptance)')
     p.add_argument('--timeout', type=int, default=120, help='Seconds to wait for each Compose stack')
+    p.add_argument('--start-docker', action='store_true',
+                   help='Windows only: start Docker Desktop if confirmed stopped; never restart an active engine')
+    p.add_argument('--docker-startup-timeout', type=int, default=360,
+                   help='Overall Linux Engine readiness wait after cold start (15–900 seconds; default 360)')
+    p.add_argument('--stop-started-docker', action='store_true',
+                   help='After tests, stop Desktop ONLY if this run started it and no containers remain running')
     args = p.parse_args()
+    if args.stop_started_docker and not args.start_docker:
+        p.error('--stop-started-docker requires --start-docker')
+    if not 15 <= args.docker_startup_timeout <= 900:
+        p.error('--docker-startup-timeout must be between 15 and 900 seconds')
+    started_docker = False
+    matrix_success = False
     try:
         if not shutil.which('docker'):
             raise RuntimeError('Docker CLI not found. Start Docker Desktop (or Docker Engine).')
         run(['docker', 'compose', 'version'])
+        started_docker = require_docker_engine(
+            auto_start=args.start_docker,
+            docker_startup_timeout=args.docker_startup_timeout,
+        )
+        print('[preflight] Docker Linux Engine: READY' +
+              (' (Desktop CLI startup; optional shutdown eligible)'
+               if started_docker else ' (pre-existing or legacy GUI startup)'), flush=True)
         if not args.skip_browser:
             if not (ROOT / 'frontend/node_modules/@playwright/test').is_dir():
                 raise RuntimeError('Install frontend: cd frontend; npm install; npx playwright install chromium')
@@ -264,13 +443,37 @@ def main() -> int:
             print(completed.stdout[-3000:], flush=True)
         for profile in (PROFILES if args.profile == 'all' else (args.profile,)):
             exercise_profile(profile, browser=not args.skip_browser, desktop=not args.skip_desktop,
-                             timeout=args.timeout)
-        print('STAGE 1 FULL MATRIX PASSED' if not (args.skip_browser or args.skip_desktop)
-              else 'STAGE 1 PARTIAL MATRIX PASSED (some E2E checks skipped)', flush=True)
+                             timeout=args.timeout, seed=args.with_seed)
+        full_matrix = (
+            args.profile == 'all' and not (
+                args.skip_unit or args.skip_browser or args.skip_desktop
+            )
+        )
+        if args.with_seed:
+            print('STAGE 2.4 FULL SEED MATRIX PASSED' if full_matrix
+                  else 'STAGE 2.4 PARTIAL SEED MATRIX PASSED (one or more checks omitted)',
+                  flush=True)
+            matrix_success = True
+            return 0
+        print('STAGE 1 FULL MATRIX PASSED' if full_matrix
+              else 'STAGE 1 PARTIAL MATRIX PASSED (one or more checks omitted)', flush=True)
+        matrix_success = True
         return 0
     except (OSError, RuntimeError, AssertionError, subprocess.CalledProcessError) as exc:
         print(f'STAGE 1 MATRIX FAILED: {exc}', file=sys.stderr)
         return 1
+    finally:
+        if args.stop_started_docker:
+            if not matrix_success:
+                print('[docker] Matrix failed or did not finish; leaving Docker Desktop '
+                      'running for diagnosis. No automatic shutdown attempted.',
+                      file=sys.stderr, flush=True)
+            else:
+                try:
+                    stop_desktop_if_owned(started_this_run=started_docker)
+                except DockerLifecycleError as exc:
+                    # Shutdown is optional; never hide a real test result.
+                    print(f'[docker] WARNING: {exc}', file=sys.stderr, flush=True)
 
 
 if __name__ == '__main__':

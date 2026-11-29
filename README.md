@@ -1,8 +1,10 @@
 # Image Dataset Manager
 
-**Этап разработки:** 1 (инфраструктура успешно проверена); следующий подэтап 1.1 — закрепление миграций/CI перед прикладным CRUD.  
-**Готовность к сдаче курса:** не достигнута — требуется реализовать предметные функции.  
-**Состояние документации:** 18.11.2026 · ТЗ редакции 1.1 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
+**Статус проекта (29.11.2026): ЭТАП 2.0–2.7 ПРИНЯТ ПО WINDOWS** в ветке `feature/stage2-catalog-crud`. Реализованы Domain/Project/Class CRUD, SQLite/PostgreSQL 17/S3-SILO, REST, seed, React и PySide6. Windows backend **140 passed / 8 skipped**, Qt **20/20**, Playwright **9/9**, три Compose-профиля **3/3**. **GitHub Actions не пройден на финальном коде**, по решению владельца проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); `master` ещё не изменён, PR № 2 готовится к review.
+
+**Готовность к сдаче курса:** предметный CRUD этапа 2 реализован; учебная сдача ещё не подтверждена из-за отложенного CI, дальнейшего функционала и CD/других требований курса.
+
+**Состояние документации:** 29.11.2026 · ТЗ редакции 1.1, подробный план этапа 2 · **Совместимость:** Windows / PyCharm, Python 3.12, Node.js, Docker Desktop.
 
 [![Stage 1 CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -29,21 +31,22 @@ Dataset_manager/
 | SQL / PostgreSQL | В PostgreSQL (в том числе бинарные данные) | PostgreSQL |
 | S3 / SILO | Объекты S3 и JSON-метаданные | S3-совместимое хранилище; **SQL не требуется** |
 
-В первой версии есть диагностика хранилищ и заготовка предметной модели. **CRUD проектов, загрузка пользовательских изображений, галерея, разметка и экспорт** относятся к следующим этапам; наличие таблиц/каталогов не означает, что эти функции уже реализованы. **Переключение хранилища не переносит данные между ними.**
+В рабочей ветке завершён **Domain/Project/Class CRUD в обоих клиентах**. **Загрузка пользовательских изображений, галерея, разметка и экспорт** — следующие этапы; наличие таблиц не означает реализацию этих функций. **Переключение хранилища не переносит данные между ними.**
 
 ## Дорожная карта и требования итоговой работы
 
-**Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
+**Это собственная тема итогового проекта курса; согласование темы с преподавателем нужно подтвердить.** Внешние требования к сдаче и детальная матрица соответствия: **[docs/course_requirements.md](docs/course_requirements.md)**. Актуальная последовательность работ и Definition of Done: **[docs/roadmap.md](docs/roadmap.md)**. **Детальный план этапа 2:** [docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md) (контракт, DTO, миграции, SQL/S3, seed, два GUI, проверки). Расширенное ТЗ: **[docs/TZ_Image_Dataset_Manager_v1.0.md](docs/TZ_Image_Dataset_Manager_v1.0.md)** (ред. 1.1).
 
-| Рубеж | Что означает | Статус на 18.11.2026 |
+| Рубеж | Что означает | Статус на 22.11.2026 (feature-ветка, если не оговорено иное) |
 |---|---|---|
 | Этап 1 | Infra: SQL/S3, два клиента, диагностические API, тестовая матрица | ✅ Локально и GitHub Actions SUCCESS `015a166` |
-| Этап 1.1 | Заморозить историческую `0001`, ввести Ruff в CI, документировать учебные требования | ⏳ Следующий короткий подэтап |
-| Этапы 2–3 | Реальный CRUD проектов, seed, каталог изображений с пагинацией, PostgreSQL E2E, React/PySide6 | ❌ Ещё не реализовано |
+| Этап 1.1 | Замороженная `0001`, Ruff, проверки PostgreSQL и истории Git | ✅ ПРИНЯТО `cbafa69` |
+| Этап 2 | Domain/Project/Class, REST CRUD, seed, SQL/S3 и два GUI | ◐ Приняты 2.0–2.6 (SQL, S3, REST, seed и оба GUI, Windows+CI PASS); итоговая приёмка 2.7 впереди |
+| Этап 3 | Загрузка и каталог изображений, дедупликация, галерея, 1 000 объектов для пагинации | ❌ Ещё не реализовано |
 | Этап 3.5 | Учебный релиз: все обязательные условия, публичный Git и автоматический CD для 10/10 | ❌ Не реализовано |
 | Этапы 4–6 | Разметка, версии датасетов, YOLO-экспорт и миграция SQL↔S3 | ❌ Расширенный MVP |
 
-**Не путать** зелёный CI инфраструктуры с завершением итоговой работы: пока в backend только системные `GET`/`POST`, у пользовательских сущностей нет рабочих `PATCH/DELETE`, seed и пагинации. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
+**Не путать** зелёный CI с завершением итоговой работы: REST CRUD/пагинация Domain/Project/Class и безопасный seed уже приняты в feature-ветке; React CRUD 2.5 и PySide6 CRUD 2.6 приняты в feature-ветке; загрузка изображений, итоговая приёмка и релиз ещё впереди. Релиз/CD пока не настроен; репозиторий пока private. Изменение `.env` или переключение хранилища не переносит данные.
 
 ## Хранилище и модель данных
 
@@ -55,7 +58,7 @@ Dataset_manager/
 - Индекс `ix_assets_created_at` предназначен для будущего `GET /assets?sort=created_at` (сортировка каталога по дате).
 - Индекс `ix_annotation_sets_project_asset` предназначен для будущего `GET /projects/{id}/assets/{asset_id}/annotation-sets` (поиск наборов разметки по проекту и снимку).
 - Приведённые индексы реально объявлены в модели, но **целевые бизнес-запросы ещё не реализованы**; эффективность необходимо проверить `EXPLAIN` после этапов 2–4.
-- Начальная схема создаётся при `AUTO_MIGRATE=true` (команда `scripts\switch_postgres.cmd`); seed-команда **планируется** в этапе 2, а не доступна сейчас.
+- Начальная схема создаётся при `AUTO_MIGRATE=true` (команда `scripts\switch_postgres.cmd`); безопасный seed доступен в CLI (`scripts\seed.cmd`), автоматическая приёмка — `scripts\test_stage2_seed.cmd`.
 
 **Развёртывание чистой PostgreSQL:** настроить `.env` и локальный профиль, включить Docker Desktop, выполнить `.\scripts\switch_postgres.cmd`; backend автоматически применит Alembic `upgrade head`. Подробные создание, схемы, проверка/бэкап: [docs/database_setup.md](docs/database_setup.md). **Тестовая матрица** `.\scripts\test_stage1_matrix.cmd` создаёт отдельные временные базы и удаляет их после тестов; она НЕ создаёт постоянную рабочую базу.
 
@@ -71,7 +74,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 .\scripts\fix_portability.cmd
 ```
 
-После установки задайте `API_TOKEN` в `.env`, выберите `.venv\Scripts\python.exe` в PyCharm и запустите SQLite:
+После установки задайте `API_TOKEN` в `.env`, выберите `.venv\Scripts\python.exe` в PyCharm и запустите SQLite. Три XML-конфигурации запуска: `.run/Backend.run.xml`, `.run/Frontend.run.xml`, `.run/Frontend_2_PySide6.run.xml`:
 
 ```powershell
 .\scripts\switch_sqlite.cmd
@@ -127,7 +130,7 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 **Подтверждено на двух компьютерах Windows:** локальная полная матрица `test_stage1_matrix.cmd` прошла для SQLite, PostgreSQL и S3/SILO: FastAPI, React/Playwright, PySide6 и сохранность S3-объекта после пересоздания backend. На втором ПК после обновлений выполнены 46 backend-тестов и 12 desktop unit/GUI-тестов; устранены ошибки переносимости `.run`.
 
-**GitHub Actions:** workflow `Stage 1 - SQL, S3, React and PySide6` завершился **Success** для коммита `015a166` в ветке `master` после добавления системных EGL-библиотек Linux. Это подтверждает успешный CI этапа 1; новые изменения необходимо проверять повторными запусками.
+**GitHub Actions:** workflow `Stage 1 - SQL, S3, React and PySide6` завершился **Success** для merge-коммита `cbafa69` на `master`: 4/4 jobs (backend/Qt/React, три Compose-профиля). Включены Ruff, аудит истории и тест чистой PostgreSQL; Windows-матрица после слияния — 48 passed, 1 skipped, 12 desktop passed, три профиля PASS. Это подтверждает этапы 1 и 1.1, но не прикладной CRUD.
 
 Точные статусы и история: [статус этапа 1](docs/stage1_status.md), [отчёт о проверках](docs/verification_report.md), [критерии приёмки](docs/acceptance.md).
 
@@ -137,10 +140,11 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 |---|---|
 | **[docs/first_run_windows.md](docs/first_run_windows.md)** | **Установка с нуля, PyCharm, API_TOKEN, запуск трёх компонентов, переключение хранилищ, ошибки** |
 | **[docs/roadmap.md](docs/roadmap.md)** | **Дорожная карта с приоритетом требований курса и критериями каждого этапа** |
+| **[docs/stage2_implementation_plan.md](docs/stage2_implementation_plan.md)** | **Пошаговое ТЗ этапа 2: Domain/Project/Class, REST CRUD, SQL/S3, seed, React, PySide6, тесты и DoD** |
 | **[docs/course_requirements.md](docs/course_requirements.md)** | **Матрица соответствия учебным условиям, недоработки и контрольные тесты** |
 | **[docs/database_setup.md](docs/database_setup.md)** | **Создание постоянных SQLite, PostgreSQL и S3/SILO, настройка учётных данных, проверка структуры, резервное копирование и восстановление** |
 | **[docs/testing_guide.md](docs/testing_guide.md)** | **Все автотесты: unit, React E2E, PySide6, Compose-матрица, CI, примеры PASS/FAIL** |
-| [docs/portability.md](docs/portability.md) | Перенос исходников между ПК, починка Run/Debug XML и `.venv` |
+| [docs/portability.md](docs/portability.md) | Три переносимые Run/Debug XML (Backend, Vite, PySide6), исправление `Unknown` и `.venv` |
 | [docs/storage_switching.md](docs/storage_switching.md) | Хранилища, контейнеры, локальные профили и управление backend |
 | [docs/github_actions.md](docs/github_actions.md) | Проверка GitHub Actions, список jobs, просмотр ошибок и повторный запуск |
 | [docs/frontend_2.md](docs/frontend_2.md) | Устройство и функции PySide6-клиента |
@@ -158,4 +162,58 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 ## CI/CD и сдача
 
-`Stage 1 - SQL, S3, React and PySide6` запускается при `push`, `pull_request` и вручную: устанавливает Python/Node, проверяет переносимость, выполняет unit/desktop, React build и Docker Compose матрицу SQLite/PostgreSQL/S3. По состоянию на коммит `015a166` завершился **Success**; в текущем `stage1.yml` **нет Ruff и CD**, поэтому это ещё не полный CI/CD итоговой работы. План: этап 1.1 добавляет lint и проверку чистых миграций; этап 3.5 добавляет предметные тесты и автоматическую публикацию release/деплой. После каждого изменения новый запуск проверяется отдельно. Перед публикацией Git-репозитория необходимо исключить секреты также из истории коммитов.
+`Stage 1 - SQL, S3, React and PySide6` запускается при `push`, `pull_request` и вручную: устанавливает Python/Node, проверяет переносимость, выполняет unit/desktop, React build и Docker Compose матрицу SQLite/PostgreSQL/S3. По состоянию на merge-коммит `cbafa69` завершился **Success (4/4)**. Ruff (`E4,E7,E9,F`), проверка Git-истории и тест чистой PostgreSQL уже входят в CI. **CD ещё не реализован**, а предметные CRUD/seed/E2E входят в этап 2; этап 3.5 добавит автоматическую публикацию релиза/деплой и окончательную учебную приёмку. После каждого изменения новый запуск проверяется отдельно. Перед публикацией Git-репозитория необходимо исключить секреты также из истории коммитов.
+
+
+### Этап 2.4 — демонстрационный каталог (ACCEPTED 22.11.2026)
+
+Безопасный seed с предпросмотром и повторным применением реализуется в рабочей ветке. Подробные команды и эксплуатационные ограничения: [docs/seed.md](docs/seed.md). Пример из Windows (активный профиль SQLite):
+
+```cmd
+scripts\seed.cmd --namespace stage2-demo --projects 10 --dry-run
+scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provider sqlite
+```
+
+Не запускать `--apply` в рабочем хранилище без проверки выбранного профиля и предварительного просмотра. Seed не меняет и не удаляет пользовательские записи. Этап 2.4 принят по итогам Windows и GitHub Actions: 105 backend passed / 8 skipped, Qt 12, Compose 3/3, Playwright 3/3, seed без дублей, чужие записи сохранены.
+
+
+Автоматизированная приёмка этапа **2.4** на временных реальных хранилищах SQLite, PostgreSQL 17 и S3/SILO (Docker Desktop, Node.js и Chromium Playwright):
+
+```cmd
+scripts\test_stage2_seed.cmd
+```
+
+Каждый профиль проверяет dry-run, первый и повторный apply, отказ при неверном provider, конфликт с чужой записью, аудит, REST и сохранность после пересоздания backend. Создаются только одноразовые Compose-проекты с собственными томами; локальные базы и `.env` не затрагиваются. Возможны `--profile sqlite`, `--profile postgres`, `--profile s3`. Подробности — [docs/seed.md](docs/seed.md). **Приёмка 2.4 подтверждена 22.11.2026:** [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). На момент приёмки 2.4 следующим был подэтап 2.5; **сейчас 2.5 и 2.6 уже приняты, впереди 2.7**. `master` до полного этапа 2 не меняем.
+
+
+### Этап 2.5 — React CRUD (ACCEPTED 22.11.2026)
+
+В навигации React доступен предметный каталог Domain/Project/Class: формы создания/изменения, подтверждение удаления/архивирования, серверные поиск/фильтры/пагинация, безопасный конфликт `If-Match` / 412. Приёмка по реальному Windows-прогону `scripts\test_stage2_seed.cmd`: backend 105 passed / 8 skipped, Qt 12/12 (инфраструктура), Playwright 9/9 и Compose 3/3 для SQLite, PostgreSQL 17 и S3/SILO, seed регрессия PASS. [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). На дату этой приёмки следующим был 2.6; **сейчас PySide6 CRUD 2.6 уже принят, весь этап 2 и PR в `master` ещё не приняты до 2.7**.
+
+
+### Этап 2.6 — PySide6 CRUD (ACCEPTED 22.11.2026)
+
+Независимый `frontend_2` содержит страницы Domain/Project/Class, формы, связи, сортировку/поиск, серверную пагинацию, подтверждение удаления/архивации. Все запросы идут через `ApiClient` и QThread к общему REST API. Windows `scripts\\test_stage2_catalog.cmd`: backend 105 passed / 8 skipped, PySide6 20/20, Compose SQLite/PostgreSQL 17/S3 3/3, Playwright 9/9 и живой Qt CRUD 3/3, seed и перезапуск PASS, временные Docker volumes очищены. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это приёмка только 2.6; следующий подэтап — 2.7 итоговая приёмка и проверка PR в `master`.
+
+
+### PyCharm — запуск React/Vite без npm-плагина
+
+Конфигурация `.run/Frontend.run.xml` использует стандартный Python Run Configuration и `scripts/run_frontend.py`, который запускает `npm run dev` из каталога `frontend/`. Достаточно выбрать локальную `.venv` как Project Interpreter и открыть **Frontend (Vite)** в Run/Debug Configurations. Аналогичная команда на Windows — `scripts\\start_frontend.cmd`. Если порт 5173 уже занят Vite этого проекта, скрипт сообщает его URL и не запускает второй экземпляр. При стороннем процессе он ничего не завершает, а показывает способ определить владельца порта. Повреждённый XML старого типа `js.build_tools.npm` восстановит `scripts\\fix_portability.cmd`; исходный файл сохраняется в `data/runtime/run-config-backups/`.
+
+
+### Локальные сервисы: диагностика и сброс тестовых БД
+
+Команда `scripts\manage_services.cmd -Action status` показывает владельцев основных портов и состояние локальных Docker-контейнеров. Явные stop/restart доступны через `-Action stop|restart -Service frontend|backend|postgres|s3`. Для очистки только локальной тестовой БД предусмотрен отдельный `scripts\reset_local_storage.cmd --mode sqlite|postgres|s3`: по умолчанию просмотр, фактический сброс только через `--apply --confirm DELETE-LOCAL-<mode>`. См. [docs/local_services.md](docs/local_services.md).
+
+
+**Актуальные инструкции:** [три XML PyCharm](docs/portability.md), [первый запуск React/Vite](docs/first_run_windows.md), [порты, перезапуск и безопасная очистка](docs/local_services.md), [проверки React/PySide6 CRUD на трёх хранилищах](docs/testing_guide.md). Исторические протоколы сохраняют статусы на даты своих испытаний и не заменяют текущий план.
+
+
+### Docker Desktop при запуске тестовой матрицы
+
+По умолчанию `scripts\test_stage2_catalog.cmd` не изменяет состояние Docker Desktop и требует уже работающий Linux Engine. На Windows можно явно разрешить запуск остановленного Desktop: `scripts\test_stage2_catalog.cmd --start-docker`. Дополнительный `--stop-started-docker` останавливает Desktop только после успешной матрицы, если его запуск выполнен и подтверждён через Docker Desktop CLI и нет работающих контейнеров. Для установок без Desktop CLI добавлен резервный запуск `Docker Desktop.exe`; после такого запуска Docker **остаётся работающим** независимо от флага остановки. Заранее запущенный Docker также не выключается. Это управление **только движком**, а не сброс баз или volumes. [Подробности и ограничения](docs/testing_guide.md).
+
+
+**Холодный запуск Docker Desktop:** появление окна не означает готовность Linux Engine. Матрица повторяет `docker info` до общего лимита 360 секунд; если загрузка медленная, используйте `scripts\test_stage2_catalog.cmd --start-docker --docker-startup-timeout 600`. Внутренний таймаут одного запроса больше не обрывает тесты. Флаги запуска Docker не превращают полный 3-профильный прогон в частичный. [Подробности](docs/testing_guide.md).
+
+**Финальная приёмка этапа 2.7 (29.11.2026):** по решению владельца **ACCEPTED по Windows** (backend 140/8, Qt 20/20, React 9/9, Compose 3/3, seed/S3 persistence/очистка PASS). GitHub Actions для `b4e7058` завершился до выполнения тестовых шагов; проверка перенесена в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) следующего этапа. Это не CI PASS и не релизная приёмка; [протокол](docs/acceptance.md).

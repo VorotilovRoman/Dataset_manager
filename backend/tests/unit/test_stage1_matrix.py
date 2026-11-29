@@ -55,3 +55,40 @@ def test_available_ports_are_distinct():
     second = matrix.available_port(used)
     assert first != second
     assert first in used and second in used
+
+
+
+def test_seed_cli_json_parser_ignores_compose_output():
+    import json
+    import stage2_seed_matrix
+
+    report = {
+        "status": "ok", "mode": "dry-run", "provider": "sqlite",
+        "namespace": "stage2-demo", "projects_requested": 10,
+        "create": {"domains": 3, "projects": 10, "classes": 30},
+        "skip": {"domains": 0, "projects": 0, "classes": 0},
+        "conflicts": [], "conflict_count": 0,
+    }
+    raw = "Docker Compose: container created\n" + json.dumps(
+        report, indent=2, ensure_ascii=False,
+    ) + "\nDocker Compose: container removed"
+    assert stage2_seed_matrix._json_from_cli(raw) == report
+    stage2_seed_matrix.verify_seed_report(
+        report, provider="sqlite", mode="dry-run", status="ok",
+        create=report["create"], skip=report["skip"],
+    )
+
+
+def test_seed_report_rejects_incorrect_provider_or_counts():
+    import stage2_seed_matrix
+
+    empty = {"domains": 0, "projects": 0, "classes": 0}
+    report = {
+        "status": "ok", "mode": "dry-run", "provider": "sqlite",
+        "create": empty, "skip": empty, "conflict_count": 0,
+    }
+    with pytest.raises(RuntimeError, match="Incorrect seed report"):
+        stage2_seed_matrix.verify_seed_report(
+            report, provider="postgresql", mode="dry-run", status="ok",
+            create=empty, skip=empty,
+        )

@@ -1,7 +1,9 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 1.1 · **Дата:** 18.11.2026 · **Ветка:** `master`  
-**Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)  
+**Редакция:** 1.3 (этап 2.7 принят по Windows) · **Дата:** 29.11.2026 · **Базовая версия:** `master` @ `cbafa69`; планирование — `feature/stage2-catalog-crud`
+
+**Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
+
 **Правило:** считать задачу выполненной только при наличии кода, автоматического теста, результата прогона и документации; пустая таблица или UI-заглушка не являются реализацией.
 
 ## 1. Приоритеты и две контрольные точки
@@ -17,11 +19,11 @@
 |---|---|---|
 | FastAPI, React, PySide6 | Инфраструктура и диагностика готовы | Скрипты, приложение и E2E |
 | SQL(SQLite/PG), S3/SILO | Инициализация, self-test, автономность | Полные Windows-матрицы и Actions |
-| CI | Успешный Stage 1 `015a166`; линтера и CD нет | `.github/workflows/stage1.yml` |
+| CI | Этап 1.1 принят: все 4 jobs GitHub Actions на `cbafa69` зелёные; Ruff и проверка чистой PostgreSQL включены; CD ещё нет | `.github/workflows/stage1.yml` |
 | API | Только health, storage status, storage self-test | `backend/app/api/v1/system.py` |
 | Модель SQL | 16 предметных таблиц + 2 проверочные, индексы и часть ограничений | `backend/app/storage/sql/models.py` |
-| Миграции | Только `0001_initial`; её `upgrade()` пока читает текущие модели | `backend/migrations/versions/0001_initial_schema.py` |
-| Прикладные функции | CRUD, seed, каталог, аннотации, публикация и экспорт отсутствуют | Пустые/резервные модули, UI-заглушки |
+| Миграции | `0001_initial` заморожена как явные Alembic DDL; `0002` для каталога — только при изменении схемы | `backend/migrations/versions/0001_initial_schema.py` |
+| Прикладные функции | Domain/Project/Class REST CRUD, seed и оба предметных GUI приняты в feature-ветке; каталог изображений, аннотации, публикация и экспорт впереди | `backend/app/api/v1/catalog.py`, `seed_service.py`, [протокол 2.4](stage2_implementation_plan.md) |
 | Git/README | README уже содержит CI-бейдж и краткую модель данных; репозиторий пока private | GitHub и README |
 
 Прошедшие инфраструктурные тесты не доказывают выполнение бизнес-требований. Точное учебное соответствие: [course_requirements.md](course_requirements.md).
@@ -30,8 +32,8 @@
 
 | Этап | Приоритет | Результат | Блокирует |
 |---|---|---|---|
-| **1.1. Закрепление инфраструктуры** | P0, ближайший | Независимая начальная миграция, Ruff в CI, документация и reproducibility | Начало масштабных изменений схемы |
-| **2. REST + проекты** | P0 | Реальный CRUD + Pydantic + SQL/S3-сервисы + seed, транзакции | Учебный минимальный продукт |
+| **1.1. Закрепление инфраструктуры** | ✅ ПРИНЯТО | Явная миграция `0001`, Ruff, PostgreSQL CI и полная Windows-матрица; merge `cbafa69` | Выполнено, базис этапа 2 |
+| **2. REST + проекты** | ✅ ACCEPTED (Windows, 29.11.2026) | Domain/Project/Class CRUD, SQL/S3, `0002`, seed, React/PySide6, ETag/412 и E2E 3/3 | GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); переход к этапу 3 согласован |
 | **3. Изображения и каталог** | P0 | Загрузка/просмотр/дедуп/поиск/пагинация + React/PySide6 | Демонстрируемая учебная тема |
 | **3.5. Учебный release gate** | P0 | CI тестов+линтера на чистой PG, README+badge, публичный Git, CD | Сдачу на 9–10 |
 | **4. Разметка** | P1 | Multi-label, bbox, неизменяемые ревизии | Полный MVP |
@@ -39,7 +41,7 @@
 | **6. Экспорт и перенос** | P1 | YOLO ZIP, SQL↔S3, SQL↔PG, целостность | Полный MVP |
 | **7–8. Расширения/ML** | P2 | OBB/Segment/COCO и ML-модули | Не требуется для учебной сдачи |
 
-### Этап 1.1 — закрыть до этапа 2
+### Этап 1.1 — принято 19.11.2026
 
 **1.1-A — Миграционная история.** Заменить зависимость начальной ревизии от `metadata.create_all()` исторически неизменяемыми Alembic DDL-операциями, не меняя уже созданные таблицы. Проверить на новых SQLite и PostgreSQL совпадение с текущей схемой; отдельно проверить обновление существующих БД. Оставить `revision='0001_initial'`; в дальнейшем при новых столбцах писать 0002, 0003, …, а не редактировать 0001. Изменение старого файла допустимо здесь как одноразовое фиксирование эквивалентной базовой схемы **до** следующих миграций; после приёмки исторические файлы не менять.
 
@@ -47,15 +49,27 @@
 
 **1.1-C — Поставка.** Сохранить уже добавленные CI-бейдж README и раздел «Хранилище и модель данных» (5–10 строк), SQL-запросы для 2+ индексов, ссылку на эту дорожную карту; уточнить `venv/` в `.gitignore`; зафиксировать/записать воспроизводимые версии зависимостей; проверить отсутствие секретов в истории. Режим `private` допустим при разработке, но несовместим с финальной сдачей.
 
-**PASS 1.1:** локальная полная матрица и четыре GitHub Actions jobs зелёные на последнем коммите; `ruff` и миграции действительно были запущены; README соответствует фактическому коду. **НЕ включать seed или фиктивный CRUD в 1.1:** они входят в следующий этап.
+**Факт PASS 1.1:** PR № 1 слит в `master` (`cbafa69`), все четыре CI jobs зелёные; Windows: backend 48 passed / 1 skipped, PySide6 12 passed, SQLite/PostgreSQL/S3 Compose + React/Playwright + Qt GUI PASS. Ruff (`E4,E7,E9,F`), чистая PostgreSQL и аудит истории Git запускались в CI. Наличие зафиксированной схемы не означает готовность CRUD/seed.
 
-### Этап 2 — реальный предметный CRUD
+**Приёмка 2.6 (22.11.2026): ✅ PASS.** Полная Windows-матрица PySide6 CRUD: backend 105 passed / 8 skipped, PySide6 20/20, SQLite/PostgreSQL 17/S3/SILO Compose 3/3, React Playwright 9/9 и реальный Qt CRUD 3/3; проверены If-Match 412, 409 для связанного Domain, soft-delete, archive, seed и restart. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). **Дальше:** только 2.7 — итоговая приёмка всего этапа 2, ревизия diff и PR № 2. `master` не изменён.
 
-**Порядок:** `Domain` → `Project` → `Class`, DTO и ошибки → репозиторий SQL с транзакциями → репозиторий S3 с согласованной записью → маршруты → тесты → React + PySide6 → seed.
+**Приёмка 2.5 (22.11.2026): ✅ PASS.** React CRUD Domain/Project/Class принят в feature-ветке: Windows backend 105 passed / 8 skipped, Qt 12/12, SQLite/PostgreSQL/S3 Compose 3/3, Playwright 9/9 (3 теста в каждом профиле), server-side pagination/search, ETag 412, 409, soft-delete/archive и очистка данных; [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). **Дальше:** 2.6 PySide6 CRUD → 2.7 итоговая приёмка. PR Draft, `master` без изменений.
 
-**API минимум:** `GET /projects?limit=&offset=`, `POST /projects` → 201, `GET /projects/{id}`, `PATCH /projects/{id}`, `DELETE /projects/{id}` → 204; 404 при неизвестном ID, 409 при конфликте `slug`, 422 при некорректном теле. Для мягкого удаления после DELETE обычный GET возвращает 404, повторный DELETE имеет документированную семантику. Не путать пользовательское удаление с удалением физического бинарного файла.
+**Приёмка 2.4 (22.11.2026): ✅ PASS.** Seed и CLI прошли полную одноразовую матрицу SQLite/PostgreSQL/S3: 105 backend passed / 8 skipped, 12 PySide6, три Compose и три Playwright PASS; первый apply 3/10/30, повторный 0, foreign-conflict, audit, REST и перезапуск PASS. [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Следующий подэтап — 2.5 React CRUD (код и Playwright E2E реализованы, ожидаются CI/Windows PASS); затем 2.6 PySide6 и 2.7 итоговая приёмка. `master` не изменён.
 
-**Проверки:** перезапуск сохраняет записи; FK, NOT NULL, UNIQUE, CHECK проверяются не только валидатором, но и БД; несколько строк сохраняются/откатываются атомарно; один набор CRUD/контрактных тестов применяется к SQL и S3; данные от seed содержательны и не перезаписывают реальные записи. При необходимости изменения модели — новая ревизия Alembic 0002, не squash.
+**Приёмка 2.3 (21.11.2026): ✅ PASS.** REST-каталог из 15 маршрутов проверен одним контрактом на SQLite, PostgreSQL и S3/SILO. Windows: REST 4 passed / 1 skipped, backend 94 passed / 7 skipped, PySide6 12/12, три Compose-профиля и три Playwright PASS, сохранность S3 после пересоздания backend PASS. [GitHub Actions 4/4 Success](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), выделенный PostgreSQL REST-шаг — 5 passed. Принят только подэтап 2.3; далее 2.4 seed, 2.5 React, 2.6 PySide6 и 2.7 итоговая приёмка.
+
+**Приёмка 2.2 (20.11.2026): ✅ PASS.** 13/13 S3-тестов; Windows backend 89 passed / 6 skipped, PySide6 12/12, SQLite/PostgreSQL/S3 Docker Compose 3/3 и Playwright 3/3; реальный SILO REST для Domain/Project/Class, ETag, пагинация и сохранность после пересоздания FastAPI — PASS. Последний кодовый коммит `8e3c042`: [GitHub Actions 4/4 Success](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44558333836). Принят только подэтап 2.2 в feature-ветке; `master` не изменён. One-writer и не-ACID S3 ограничения остаются обязательными.
+
+### Этап 2 — реальный предметный CRUD (в разработке: модели, SQL и SQL REST)
+
+**Нормативный детальный план и текущие статусы:** [stage2_implementation_plan.md](stage2_implementation_plan.md), подэтапы 2.0–2.7. Базовая ветка `master` @ `cbafa69`, рабочая ветка `feature/stage2-catalog-crud`. **Факт на ветке:** DTO, `0002`, SQL CRUD и автономный S3/SILO CRUD с журналом восстановления и одним REST API реализованы, добавлены S3-контрактные и SILO live-тесты; **факт:** Windows-приёмка S3 PASS 20.11.2026; **факт:** 2.4 seed принят 22.11.2026 на Windows и CI; **факт:** 2.5 React CRUD и 2.6 PySide6 CRUD приняты 22.11.2026; **дальше:** 2.7 полная приёмка. Частичный API не объявлять принятым.
+
+**Приёмка 2.1 (19.11.2026): ✅ PASS.** SQLite/SQL-контракты, реальный PostgreSQL CRUD, миграция заполненной `0001→0002`, конкурентный PATCH (412), rollback, индексы и EXPLAIN; CI на `c37edd8` — 4/4 Success; Windows — 76 passed / 6 skipped, 12 Qt tests, три Compose-профиля и три Playwright PASS. Зафиксировано **только** в рабочей ветке, `master` не изменён. Подэтап 2.3 также принят 21.11.2026; весь этап 2 ещё не принят.
+
+**API минимум:** CRUD проектов `GET/POST/PATCH/DELETE`, связанные REST-операции доменов и классов, списки `items/total/limit/offset`; 200/201/204/401/404/409/422 и оптимистическая конкурентность с `ETag`/`If-Match` (412/428). Мягкое удаление Project, архивирование Class, запрет удаления занятой Domain. Точные поля и таблица из 15 маршрутов — в [плане этапа 2](stage2_implementation_plan.md).
+
+**Проверки:** сохранность после перезапуска, FK/NOT NULL/UNIQUE/CHECK, транзакционный rollback, конкурирующие PATCH, отсутствие SQL в S3, N+1/пагинация, независимый seed с `--dry-run` и `--apply`. При изменении модели — новая ревизия `0002`, без правки `0001`; React и PySide6 выполняют реальный CRUD через общий API. Детальная матрица PASS/FAIL — [stage2_implementation_plan.md](stage2_implementation_plan.md).
 
 ### Этап 3 — активы, каталог и Web UI
 
@@ -90,8 +104,17 @@
 
 - [ТЗ (обновлённая редакция)](TZ_Image_Dataset_Manager_v1.0.md)
 - [Матрица требований курса](course_requirements.md)
-- [Критерии приёмки](acceptance.md)
+- [Критерии приёмки инфраструктуры](acceptance.md)
+- [Подробный план реализации этапа 2](stage2_implementation_plan.md)
 - [Статус инфраструктуры](stage1_status.md)
 - [API: реализовано / запланировано](api.md)
 - [Руководство создания постоянных баз](database_setup.md)
 - [Гайд по запуску тестов](testing_guide.md)
+
+
+**Эксплуатация локального окружения (22.11.2026):** добавлены `scripts/manage_services.cmd` для диагностики, остановки и выборочного рестарта сервисов и `scripts/reset_local_storage.cmd` для отдельной очистки подтверждённых локальных тестовых БД. Для этапа **2.7** запланирована контрольная проверка этих скриптов на Windows: не трогать чужие процессы/volumes, сохранять конфигурации, не выполнять удаления без подтверждения. См. [local_services.md](local_services.md). Эти утилиты не считаются принятыми до Windows-проверки.
+
+
+### Текущий переход к этапу 3 (29.11.2026)
+
+Этап 2.0–2.7 **принят в рабочей ветке на основании полного Windows PASS**. PR № 2 готовится к слиянию, но `master` ещё не изменён. **CI не пройден и отложен только по решению владельца**, задача [№ 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). При восстановлении GitHub Actions выполнить Ruff, миграции/rollback PostgreSQL, REST-паритет, React/Qt E2E на всех трёх хранилищах, отметить CI PASS только после реального успешного workflow. Требование курса о CI и будущий CD этим переносом не закрываются. Следующий функциональный этап — **3: изображения и каталог**.

@@ -36,6 +36,8 @@ domains = Table(
     Column("name", String(200), nullable=False),
     Column("slug", String(200), nullable=False, unique=True),
     Column("description", Text),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("name_search", String(200)),
     created_col(),
 )
 projects = Table(
@@ -43,6 +45,8 @@ projects = Table(
     id_col(), Column("domain_id", String(36), ForeignKey("domains.id")),
     Column("slug", String(200), nullable=False, unique=True),
     Column("name", String(200), nullable=False), Column("description", Text),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("name_search", String(200)),
     created_col(), updated_col(), Column("deleted_at", DateTime(timezone=True)),
 )
 assets = Table(
@@ -84,6 +88,8 @@ classes = Table(
     Column("code", String(100), nullable=False), Column("name", String(200), nullable=False),
     Column("color_hex", String(7), nullable=False), Column("kind", String(20), nullable=False),
     Column("is_active", Boolean, nullable=False, default=True),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("name_search", String(200)),
     UniqueConstraint("project_id", "code", name="uq_class_project_code"),
     CheckConstraint("kind IN ('image','object','both')", name="ck_class_kind"),
 )
@@ -178,3 +184,10 @@ Index("ix_dataset_versions_dataset_no", dataset_versions.c.dataset_id, dataset_v
 Index("ix_dataset_items_version_split", dataset_items.c.version_id, dataset_items.c.split)
 Index("ix_dataset_items_asset", dataset_items.c.asset_id)
 Index("ix_jobs_state_created", jobs.c.state, jobs.c.created_at)
+
+# Stage 2 catalog indexes (added by 0002_stage2_catalog, never by 0001).
+Index("ix_projects_domain_active_created", projects.c.domain_id, projects.c.deleted_at,
+      projects.c.created_at, projects.c.id)
+Index("ix_classes_project_active_code", classes.c.project_id, classes.c.is_active,
+      classes.c.code)
+Index("ix_domains_parent_name", domains.c.parent_id, domains.c.name_search, domains.c.id)

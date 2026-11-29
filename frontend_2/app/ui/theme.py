@@ -31,4 +31,17 @@ QLineEdit:focus { border: 1px solid #2556d8; }
 QTableWidget { background: white; border: none; alternate-background-color: #f8fafd; gridline-color: #edf1f7; }
 QHeaderView::section { background: #f1f5fb; color: #516784; border: none; padding: 9px; font-weight: 700; }
 QDialog { background: #f6f8fb; }
+QTabBar { background: transparent; }
+QTabBar::tab { background: #ffffff; color: #65758e; border: 1px solid #e0e7f1;
+  padding: 11px 21px; margin-right: 3px; border-top-left-radius: 8px; border-top-right-radius: 8px; }
+QTabBar::tab:selected { color: #2556d8; background: #edf3ff; border-bottom: 2px solid #2556d8; }
+QComboBox, QTextEdit { background: #ffffff; border: 1px solid #cdd7e7;
+  border-radius: 8px; padding: 7px; selection-background-color: #dce8ff; }
+QComboBox:disabled, QTextEdit:disabled { background: #f4f6f9; color: #9ea9b9; }
+QCheckBox { color: #59677d; }
+QLabel#errorText { color: #b44938; }
+QTableWidget#catalogTable { background: #ffffff; selection-background-color: #e7efff;
+  selection-color: #17243b; alternate-background-color: #f8fafd; }
+QMessageBox QLabel { min-width: 260px; }
+
 """

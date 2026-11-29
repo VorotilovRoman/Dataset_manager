@@ -1,4 +1,4 @@
-# API — реализовано на этапе 1
+# API v1 — фактические маршруты и план этапа 2
 
 **Base path:** `/api/v1` · JSON · Swagger UI `/docs` · `Authorization: Bearer <API_TOKEN>` на `/storage/*`.
 
@@ -29,13 +29,13 @@
 {"error": {"code": "HTTP_401", "message": "Invalid or missing API token", "details": {}}, "request_id": "..."}
 ```
 
-## План
+## План следующих ресурсов
 
-Объекты `projects`, `domains`, `assets`, `annotations`, `datasets`, `jobs` и экспорт будут подключаться на этапах 2–6 в соответствии с ТЗ v1.0. Существующие URL не изменяются.
+Domain/Project/Class REST-каталог уже реализован в рабочей ветке для SQLite, PostgreSQL и S3/SILO. Загрузка `assets`, аннотации, датасеты, задания и экспорт запланированы на этапы 3–6. Системные URL этапа 1 остаются прежними.
 
-## Требования курса и проектируемый CRUD (НЕ реализовано на 18.11.2026)
+## Требования курса: ресурсный CRUD (реализован в feature-ветке)
 
-Инфраструктурный `POST /storage/self-test` не считается предметным CRUD. Для итоговой работы обязательны работающие маршруты проектов (они уже есть в [ТЗ](TZ_Image_Dataset_Manager_v1.0.md), но отсутствуют в `backend/app/api/v1/system.py`):
+Инфраструктурный `POST /storage/self-test` не считается предметным CRUD. Для итоговой работы обязательны работающие маршруты проектов (они уже есть в [ТЗ](TZ_Image_Dataset_Manager_v1.0.md), и реализованы отдельно в `backend/app/api/v1/catalog.py`):
 
 | Method | Путь | Семантика | Успех / ошибки |
 |---|---|---|---|
@@ -50,3 +50,43 @@
 Ресурс — существительное, действие — HTTP-метод; 201 для создания, 204 для удаления без тела, 404 для неизвестной сущности, 409 для конфликта, 422 для недопустимых параметров. Для медленных заданий — 202 с `job_id`; API строго версионируется `/api/v1`. Подробный план: [roadmap.md](roadmap.md), критерии: [course_requirements.md](course_requirements.md).
 
 Клиентам React/PySide6 запрещено обращаться к БД напрямую; сеть должна обрабатывать таймауты/статусы/JSON. Пример `notify-gateway` из лекции иллюстрирует разделение на модули, но не является архитектурой, которую нужно копировать в FastAPI.
+
+## Детализация этапа 2 (SQL и S3 каталог реализованы в feature-ветке)
+
+**Промежуточное состояние ветки `feature/stage2-catalog-crud`:** 15 маршрутов Domain/Project/Class подключены к SQL и автономному S3. Выполнены SQLite/PostgreSQL тесты и S3 CRUD/REST/restart/fault-injection. Для S3 действуют ограничения one-writer и отсутствие ACID между несколькими объектами; при неопределённом исходе записи — 503 и обязательное восстановление перед повтором. **Этап 2 ещё не готов к слиянию в `master`: seed 2.4 и оба GUI (React 2.5, PySide6 2.6) приняты; финальная приёмка 2.7 не завершена.**
+
+**Подэтап 2.4 — ACCEPTED 22.11.2026:** CLI `python -m app.cli seed --namespace ... --projects 10 --dry-run` и `--apply --confirm-provider sqlite|postgresql|s3-compatible` проверен на трёх реальных хранилищах (Windows 105/8 backend, Qt 12, Compose 3/3, Playwright 3/3, CI 4/4). Создание 3 Domain / 10 Project / 30 Class, идемпотентность, audit, чужие записи и перезапуск — PASS. Подробности: [seed.md](seed.md), [протокол](acceptance.md). Это **не** API endpoint и не приёмка двух GUI.
+
+**Историческая контрольная точка 2.2–2.3:** Windows и GitHub Actions подтвердили реальный S3/SILO CRUD, ETag, пагинацию, restart и REST-паритет. **Позже, 22.11.2026:** seed (2.4) и оба предметных GUI (React 2.5, PySide6 2.6) приняты в feature-ветке. Итоговая приёмка 2.7 ещё не завершена.
+
+**Этап 2.3 — ACCEPTED 21.11.2026:** единый контракт проверен параметризованным набором `test_catalog_rest_parity.py` (SQLite, S3 и реальная PostgreSQL в CI). API документирует ошибки через `CatalogErrorResponse`, CORS открывает `ETag`, `Location`, `X-Request-ID` и принимает `If-Match`; живой REST-каталог проверен в каждом Compose-профиле. Windows: 4/1 REST, 94/7 backend, PySide6 12, Compose/Playwright 3/3, S3 persistence PASS. [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44637940328), PostgreSQL REST 5 passed. Это не приёмка seed и предметных GUI.
+
+**Таблица ниже описывает общий реализованный REST-контракт SQL/S3; seed реализован отдельной CLI-командой, не REST-маршрутом; оба предметных GUI приняты 22.11.2026.**
+
+Нормативный рабочий документ — [stage2_implementation_plan.md](stage2_implementation_plan.md). Этот раздел показывает **целевой** контракт, а не фактический OpenAPI сервера. Реализованные системные URL выше остаются без изменений.
+
+| Группа | Методы и ресурсы | Особенности |
+|---|---|---|
+| Предметные области | `GET/POST /domains`; `GET/PATCH/DELETE /domains/{id}` | Иерархия, циклы запрещены, DELETE только без дочерних областей и проектов |
+| Проекты | `GET/POST /projects`; `GET/PATCH/DELETE /projects/{id}` | Глобальный slug, мягкое удаление, фильтр по domain |
+| Классы проекта | `GET/POST /projects/{id}/classes`; `GET/PATCH/DELETE /classes/{id}` | Уникальный code в проекте, цвет #RRGGBB, kind=image/object/both, DELETE = архивирование |
+
+**Единый контракт:** Bearer Token; UUID; `201 Created + Location`, `204 No Content`, стандартные `200/401/404/409/422/503`; `ETag` для чтения, обязательный `If-Match` для изменения или удаления (`428` отсутствует условие; `412` устаревшая версия). Для предметных конфликтов уникальности — `409`. Ответы об ошибках — существующий объект `error + request_id`; никакого текста SQL или S3 credentials.
+
+**Списки:** `{items,total,limit,offset}`, `limit` 1–100, `offset >= 0`, фильтры `q`, `domain_id`/ `parent_id`, `sort` из белого списка, вторичная сортировка `id`. `total` вычисляется после фильтрации, до пагинации. Классы поддерживают `include_inactive`. Серверная нормализация Unicode-поиска должна давать одинаковый результат на PostgreSQL/SQLite/S3.
+
+**Семантика:** повторный POST с занятым slug/code → 409; DELETE удалённого Project → 404; архивный Class остаётся доступен через `GET /classes/{id}`. Публичное создание и изменение классов не позволяют переносить объект в другой проект. Содержимое недоступного ресурса не раскрывается. Проверки ссылок и конфликтов выполняются на уровне сервисов и хранилищ.
+
+Доменная схема уже присутствует в SQL, но новая ревизия Alembic `0002` должна добавляться только для реальных новых полей/индексов. Начальная `0001_initial` не изменяется. S3 реализует тот же REST-контракт независимо от SQL.
+
+**Граница следующего этапа:** `POST /projects/{id}/assets`, загрузка бинарных изображений, `GET /assets`, миниатюры, дедупликация и UI-галерея запланированы на этап 3.
+
+
+## React CRUD — этап 2.5 (ACCEPTED 22.11.2026)
+
+React использует 15 общих REST-маршрутов Domain/Project/Class для SQLite, PostgreSQL 17 и S3/SILO. Для PATCH/DELETE передаётся `If-Match: "rev-N"`; 412 не перезаписывается автоматически. Успешный DELETE Project логический, Class архивируется. Живые Playwright E2E подтвердили 3/3 профиля, 9/9 сценариев: CRUD, поиск/серверную пагинацию на 21 проекте, конфликт ревизии и 409 при связанных Domain. Windows backend 105/8 и PySide6 12/12 (диагностика), [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). Это не означает готовность предметного PySide6 UI 2.6.
+
+
+## PySide6 CRUD — этап 2.6 (ACCEPTED 22.11.2026)
+
+Независимый клиент `frontend_2` использует `ApiClient` и те же Domain/Project/Class REST-маршруты, что React, без прямого доступа к SQL или S3. Запросы выполняются через QThread, списки и формы доступны в Qt. Изменение/удаление отправляют `If-Match: "rev-N"`; `412` не приводит к повторному сохранению устаревшей ревизии, связанному Domain возвращается `409`, Project удаляется логически, Class архивируется. Windows `scripts/test_stage2_catalog.cmd`: 20/20 PySide6, 9/9 Playwright, 3/3 Compose и 3/3 живых Qt CRUD, backend 105/8, seed/restart PASS. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это приёмка 2.6, не всего этапа 2; 2.7 и PR пока открыты.

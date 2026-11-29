@@ -15,6 +15,8 @@ def prepare_root(tmp_path: Path) -> Path:
     (tmp_path / "backend" / "run.py").touch()
     (tmp_path / "frontend_2").mkdir()
     (tmp_path / "frontend_2" / "run.py").touch()
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "run_frontend.py").touch()
     return tmp_path
 
 
