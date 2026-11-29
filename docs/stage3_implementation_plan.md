@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** **IN PROGRESS** в `stage3`. Подтверждённый Windows baseline: batch HTTP + ASGI limiter **15 passed**, весь backend **202 passed / 13 skipped** (SHA `1039b6d`). **Новый 3-E — код подготовлен, тесты ещё NOT RUN:** REST global/project Asset pages с фильтрацией, Unicode search, stable sort, M:N attach, SQL COUNT/page без BLOB, миграция `0003_asset_search` с backfill старых данных. До нового Windows SQLite/PG PASS не закрывать 3-E. Полноценный S3, оба GUI, 1000 assets/p95 и общий Stage 3 acceptance впереди.
+**Статус документа:** **IN PROGRESS** в `stage3`. Новый SQL Asset catalogue 3-E **ACCEPTED Windows** (13 catalog/SQL, 24 Asset HTTP, backend 215 passed / 14 skipped; PostgreSQL17 3 passed / 9 deselected) на `ce3862e`; Alembic 0003 и N+1 2/3 SELECT подтверждены. Следующий 3-D — автономный S3 AssetRepository + бинарные оригиналы/превью/связи, crash recovery и REST parity; новые тесты обязательны. S3 full, React/PySide6 и 1000-image/p95 остаются открыты.
 **Дата:** 29.11.2026 · **Рабочая ветка:** `stage3` (создана от `master` @ `d15245b`) · **Базовая подтверждённая точка:** Stage 1/2 и 2.8-A/2.8-B по Windows; код Stage 3 не принят.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 

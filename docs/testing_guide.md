@@ -1,4 +1,4 @@
-## Stage 3-E — SQL Asset catalogue & additive Alembic 0003 (NOT RUN on Windows)
+## Stage 3-E — SQL Asset catalogue & additive Alembic 0003 (ACCEPTED Windows: 13/24/215, PostgreSQL 3)
 
 **Не меняйте рабочую БД вручную.** Команды ниже используют мигрированную временную SQLite и новый одноразовый PostgreSQL17 с автоматической очисткой. Последний подтверждённый Windows baseline до 3-E — **15 API passed, 202 backend passed / 13 skipped**; для новых функций это не доказательство PASS.
 

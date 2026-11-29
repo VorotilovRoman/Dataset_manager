@@ -1,3 +1,15 @@
+## Stage 3-E — SQL Asset-каталог и миграция 0003: ACCEPTED Windows (29.11.2026)
+
+**Проверяемая ветка/код:** `stage3`, функциональный коммит `ce3862eed9cd4b9a1194ea5235108e02340011fa`. Пользовательский журнал `Вставленный текст(20261129-213122).txt` подтверждает: `scripts/test_stage3_catalog.cmd` **13 passed / 14.70 s**, `scripts/test_stage3_api.cmd` **24 passed / 17.97 s**, общий `scripts/test_backend.cmd` **215 passed / 14 skipped / 45.09 s**. В каждом запуске `[DEPENDENCIES PASS]`. Миграции `0001_initial → 0002_stage2_catalog → 0003_asset_search` прошли на временной SQLite.
+
+**N+1 и индексы:** реальные SQLAlchemy `SELECT` подсчитаны на 1/20/100 Asset, **global=2, project=3** независимо от размера страницы; источники и превью не читаются в запросах списка. Сохранение старой БД при `0002 → 0003`, исходные bytes, имена и связи подтверждены отдельным контрактным тестом. Поиск Unicode/проектного имени, MIME/date, stable pagination, attach, soft-delete, откат при audit failure подтверждены целевыми HTTP-тестами.
+
+**PostgreSQL 17:** `scripts/test_stage3_postgres.cmd` создал новый одноразовый PG17 на случайном localhost-порту, применил `0003` и выполнил **3 passed, 9 deselected / 7.40 s** (дедуп/две проектные связи, rollback, Unicode search + attach). Выведен `STAGE 3-C POSTGRESQL ASSET ACCEPTANCE PASSED`; контейнер остановлен автоматически. **SQL Asset-каталог Stage 3-E ACCEPTED по указанным контрактам на Windows и PostgreSQL.**
+
+**Открыто:** S3 AssetRepository и полный REST-паритет, 1000+ Asset/128 MiB RSS и p95, React/PySide6, реальные негативные S3 fault injection/recovery, полная Stage 3 матрица, 2.8-C/D/E/F. **Последние 215/14 относятся к коду до будущего S3-коммита** и не подтверждают новые изменения.
+
+---
+
 ## Stage 3-E — Asset SQL-каталог, добавочная миграция 0003 и API привязки (код добавлен, тесты PENDING)
 
 **Статус:** **NOT RUN на Windows для нового кода**. Последний подтверждённый результат относится к прежнему SHA `1039b6d`: **15 passed / 10.93 s** Asset API, общий backend **202 passed / 13 skipped / 31.48 s**, SQL Asset PostgreSQL17 ранее 2/2. Изменение схемы, глобальный поиск, страницы и attach требуют новых запусков, нельзя переносить на них старые PASS.
