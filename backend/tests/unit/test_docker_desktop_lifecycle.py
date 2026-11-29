@@ -133,7 +133,7 @@ def test_matrix_start_stop_flags_propagate_to_lifecycle():
              "--stop-started-docker",
          ]):
         assert matrix.main() == 0
-    startup.assert_called_once_with(auto_start=True)
+    startup.assert_called_once_with(auto_start=True, docker_startup_timeout=360)
     shutdown.assert_called_once_with(started_this_run=True)
     profile.assert_called_once()
 
@@ -223,3 +223,59 @@ def test_gui_not_found_refuses_without_starting_process():
         with pytest.raises(lifecycle.DockerLifecycleError, match="not found"):
             lifecycle._desktop_executable()
         launch.assert_not_called()
+
+
+def test_docker_info_subprocess_timeout_is_classified_separately():
+    import subprocess
+
+    with patch.object(lifecycle.subprocess, "run",
+                      side_effect=subprocess.TimeoutExpired(["docker", "info"], 15)):
+        with pytest.raises(lifecycle.DockerCommandTimeout, match="timed out"):
+            lifecycle._command("info", "--format", "{{.OSType}}", timeout=15)
+
+
+def test_legacy_desktop_cold_start_retries_transient_docker_info_timeout():
+    calls = []
+
+    def probe(*args, **_):
+        calls.append(args)
+        if len(calls) == 1:
+            raise lifecycle.DockerCommandTimeout("Docker info timed out")
+        if len(calls) == 2:
+            return result(1, "Linux Engine booting")
+        return result(0, "linux\n")
+
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status",
+                      side_effect=lifecycle.DockerLifecycleError("CLI unavailable")), \
+         patch.object(lifecycle, "_start_desktop_gui") as launch, \
+         patch.object(lifecycle, "_command", side_effect=probe), \
+         patch.object(lifecycle.time, "sleep") as sleep:
+        assert lifecycle.start_desktop_if_stopped(wait_seconds=15) is False
+    launch.assert_called_once()
+    assert len(calls) == 3
+    assert all(call[0] == "info" for call in calls)
+    assert sleep.call_count == 2
+
+
+def test_cli_desktop_cold_start_retries_info_timeout_and_keeps_owned_status():
+    calls = []
+
+    def probe(*args, **_):
+        calls.append(args)
+        if args[:2] == ("desktop", "start"):
+            return result()
+        if args[0] == "info":
+            if sum(c[0] == "info" for c in calls) == 1:
+                raise lifecycle.DockerCommandTimeout("Docker info timed out")
+            return result(0, "linux\n")
+        raise AssertionError(args)
+
+    with patch.object(lifecycle, "_is_windows", return_value=True), \
+         patch.object(lifecycle, "_assert_local_desktop_context"), \
+         patch.object(lifecycle, "_desktop_status", return_value="stopped"), \
+         patch.object(lifecycle, "_command", side_effect=probe), \
+         patch.object(lifecycle.time, "sleep"):
+        assert lifecycle.start_desktop_if_stopped(wait_seconds=15) is True
+    assert sum(c[0] == "info" for c in calls) == 2
