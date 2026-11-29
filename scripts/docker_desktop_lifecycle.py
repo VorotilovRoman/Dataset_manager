@@ -59,8 +59,11 @@ def _desktop_status() -> str:
     if not status:
         # Some Docker Desktop releases report plain text even for --format json.
         cleaned = result.stdout.strip().lower()
-        found = re.search(r"\b(running|stopped|starting|stopping)\b", cleaned)
-        status = found.group(1) if found else ""
+        matches = set(re.findall(r"\b(running|stopped|starting|stopping)\b", cleaned))
+        # Do not interpret "not stopped" or multi-state diagnostics as stopped.
+        if re.search(r"\bnot\s+(?:running|stopped)\b", cleaned):
+            matches.clear()
+        status = next(iter(matches)) if len(matches) == 1 else ""
     if status not in ("running", "stopped", "starting", "stopping"):
         raise DockerLifecycleError(
             "Cannot determine Docker Desktop state confidently; refusing "
