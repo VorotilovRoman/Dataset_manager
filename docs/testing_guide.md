@@ -1,6 +1,6 @@
-## Stage 3: новый SQL-backed Asset REST — Windows acceptance ожидается
+## Stage 3: SQL-backed Asset REST — 7/7 Windows PASS, полный backend после него не подтверждён
 
-После принятого SQL-среза Stage 3-C (SQLite 8/8 и реальная PostgreSQL 17 2/2, отдельный `test_stage3_postgres.cmd` создал и удалил контейнер) реализованы HTTP-маршруты для **одного файла** на выбранном SQL-профиле. **Их новых тестов ещё нет в пользовательских Windows-логах**. Они не создают или не удаляют рабочую базу: используется временный файл SQLite, а S3 fail-closed проверяется на in-memory S3 подмене.
+После принятого SQL-среза Stage 3-C (SQLite 8/8, PostgreSQL 17 2/2) пользователь выполнил `scripts/test_stage3_api.cmd`: **7 passed / 15.31s** на мигрированной SQLite с `DEPENDENCIES PASS`. Затем запущен `scripts/test_backend.cmd`, но его итоговый вывод не приложен — **общий backend на текущем API SHA не подтверждён**. Новый SQL API предназначен только для одного файла; отрицательный S3 тест подтверждает лишь 503 при отсутствии реализации бинарного S3 порта.
 
 ```powershell
 git switch stage3

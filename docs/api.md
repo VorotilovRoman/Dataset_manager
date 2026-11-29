@@ -51,13 +51,13 @@ Domain/Project/Class REST-каталог уже реализован в рабо
 
 Клиентам React/PySide6 запрещено обращаться к БД напрямую; сеть должна обрабатывать таймауты/статусы/JSON. Пример `notify-gateway` из лекции иллюстрирует разделение на модули, но не является архитектурой, которую нужно копировать в FastAPI.
 
-## Stage 3 — первый SQL Asset REST-срез реализован в ветке `stage3` (API-тесты ожидаются)
+## Stage 3 — первый SQL Asset REST-срез, проверен 7/7 на Windows (29.11.2026)
 
-**Реализовано в коде, но ещё без Windows API PASS:** `POST /projects/{project_id}/assets` — один JPEG/PNG/TIFF/WebP файл `multipart/form-data` с полем `file`, опционально `display_name`; `201` если создана новая связь, `200` при повторе, `Location`/`X-Content-SHA256`. `GET /assets/{asset_id}` — технические метаданные; `GET /assets/{asset_id}/file` — подлинные bytes и исходный MIME; `GET /assets/{asset_id}/thumbnail` — отдельный WebP; `DELETE /projects/{project_id}/assets/{asset_id}` — 204, не удаляет оригинал. Для каждого запроса требуется Bearer. **SQL SQLite/PostgreSQL only; S3 AssetRepository пока отсутствует → 503**, а не скрытое SQL-хранилище. На данном срезе файл ограничивается сервисом после разбора multipart; request-level body лимит, batch и нагрузочная приёмка впереди.
+**Реализовано и подтверждено 7/7 Windows SQL API-тестами (15.31 s):** `POST /projects/{project_id}/assets` — один JPEG/PNG/TIFF/WebP файл `multipart/form-data` с полем `file`, опционально `display_name`; `201` если создана новая связь, `200` при повторе, `Location`/`X-Content-SHA256`. `GET /assets/{asset_id}` — технические метаданные; `GET /assets/{asset_id}/file` — подлинные bytes и исходный MIME; `GET /assets/{asset_id}/thumbnail` — отдельный WebP; `DELETE /projects/{project_id}/assets/{asset_id}` — 204, не удаляет оригинал. Для каждого запроса требуется Bearer. **SQL SQLite тестировано; PostgreSQL репозиторий отдельно 2/2 PASS, PostgreSQL HTTP пока не тестировано; S3 AssetRepository отсутствует → 503**, без скрытой SQL-БД. Проверка максимального размера файла внутри сервиса срабатывает **после** multipart parser; pre-parse body-size, batch, нагрузка и полная регрессия backend после API-коммита остаются открытыми.
 
 **Полный будущий контракт FR-003/010–016:**
 
-**Фактические файлы начального REST-среза:** `backend/app/api/v1/assets.py`, `schemas/assets.py`, `backend/app/services/assets_service.py`; интеграция через `app/main.py`, 7 новых HTTP-тестов `backend/tests/integration/test_asset_api.py`, запускаются `scripts/test_stage3_api.cmd` — **тесты ещё не подтверждены на Windows**. Дополнительные маршруты list/filter/link-known/PATCH и пакетная загрузка пока **не реализованы**. Подробный будущий контракт и acceptance: [stage3_implementation_plan.md](stage3_implementation_plan.md).
+**Фактические файлы начального REST-среза:** `backend/app/api/v1/assets.py`, `schemas/assets.py`, `backend/app/services/assets_service.py`; интеграция через `app/main.py`, **7/7 Windows PASS** интеграционных HTTP-тестов `backend/tests/integration/test_asset_api.py` через `scripts/test_stage3_api.cmd`. Общий backend после этого коммита ожидает полный лог. Маршруты list/filter/link-known/PATCH и пакетная загрузка пока **не реализованы**. Подробный контракт и acceptance: [stage3_implementation_plan.md](stage3_implementation_plan.md).
 
 ## Историческая детализация этапа 2 (до слияния с `master`)
 

@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 2.0 (Stage 3-C SQL accepted; SQL Asset REST slice in progress) · 29.11.2026 · рабочая ветка `stage3`, `master` не изменяется. Stage 3-C SQL: SQLite 8/8, backend 182/13, PostgreSQL 17 2/2 с автоматической очисткой контейнера — **ACCEPTED Windows для первого SQL-контракта**. Добавлены SQL Asset REST и 7 новых интеграционных тестов, Windows HTTP PASS ожидается. Stage 2.8-C/D/E/F остаются открытыми, GitHub Actions Issue № 3 отложен.
+**Редакция:** 2.1 (первый SQL Asset REST 7/7 ACCEPTED Windows, общий backend пока не подтверждён) · 29.11.2026 · рабочая ветка `stage3`, `master` без изменений. Предыдущие SQL 3-C SQLite 8/8, PostgreSQL 17 2/2 — PASS. Новый `scripts/test_stage3_api.cmd` — **7/7 PASS, 15.31s**; `scripts/test_backend.cmd` только запущен, в журнале нет результата. Открыто: HTTP request-body gate, batch, S3 Asset, list/search, оба GUI, 2.8-C/D/E/F (CI Issue № 3 отложен).
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** 3-A/3-B ImageInspector 31/31 PASS. SQL 3-C ACCEPTED по Windows: SQLite 8/8, backend 182 passed / 13 skipped (до новых HTTP-тестов), PostgreSQL 17 2 passed / 9 deselected / 3.15 s и cleanup. Первый SQL-backed REST-срез (одиночный upload, meta, original, preview, unlink) и 7 HTTP-тестов добавлены **без Windows PASS**; S3 Asset API пока 503, batch/list/GUI не готовы. Незакрытые 2.8-C/D/E/F остаются отдельными задачами.
+**Рабочий прогресс в `stage3`:** ImageInspector Windows 31/31 PASS; SQL Asset 3-C SQLite 8/8 и PG17 2/2 PASS; первый SQL Asset REST (single-file upload/metadata/original/thumbnail/unlink) **7/7 PASS Windows**, реальная SQLite migrations. Полный backend после добавления API **без результата** (только запущена команда); старые 182/13 не относятся к API-коммиту. S3 Asset продолжает явно 503, body-size до multipart parser, batch, catalog list, оба GUI и FULL матрица впереди. Незакрытые 2.8-C/D/E/F сохраняются.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 
