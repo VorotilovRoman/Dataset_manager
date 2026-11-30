@@ -1,3 +1,13 @@
+## Stage 3 latest — REAL PostgreSQL17 and SILO functional parity sub-gates verified (30.11.2026)
+
+**Windows log tested `dbb3641307a93513ef18de0549bec50012547c71`:** SQLite + fake S3 REST **2/2 passed**, isolated PostgreSQL 17 Asset acceptance **4/4 passed (9 deselected)**, isolated SILO runner **4/4 passed**, real SILO Asset acceptance **4/4 passed**, container cleanup observed. SILO checks include restart, unknown-write recovery and 503, absent original integrity 503, and full Asset REST parity. The uploaded text does not include the top-level `STAGE 3 ASSET REST FOUR-PROVIDER PARITY PASSED` line; do not claim that specific marker was printed. Sub-gates are nevertheless documented as PASS. **Do not equate these functional tests with Stage3-H PG/S3 load/performance NFR or full Stage3-I**.
+
+GitHub connector independently confirms `VorotilovRoman/Dataset_manager` exists as a **private** repository with current user pull/push access. Local `git pull` saying `Repository not found` is an independent *local Git credential/permission/remote-rewrite* issue, NOT repository nonexistence; compare local SHA against independently fetched remote head. Next operational step: inspect `git remote -v`, `gh auth status -h github.com`, `git config --show-origin --get-all credential.helper`, and establish a valid GitHub login for local Git. GitHub Actions stay off.
+
+Remaining development: provider-specific load/128MiB and p95/RSS/CPU, constrained hardware, S3 fault/restore under load and Stage3-I React/PySide6 live matrix.
+
+---
+
 ## Stage 3-H CURRENT — SQLite live TCP fault/concurrent GET accepted Windows; next PostgreSQL 17 and real S3 (30.11.2026)
 
 **Accepted on SHA `ec7d3edef74d2577373f09200c40aeed6c52ffa5`:** `test_stage3_h_http_faults.cmd` 4/4 unit and 4MiB smoke PASS (3 client TCP closes / 4 simultaneous verified SHA GETs / recovery PASS, 111.12MiB peak Working Set), `--full` also 4/4 unit and 16MiB live-socket PASS (6 closes / 8 simultaneous verified SHA GETs / recovery PASS, 156.25MiB peak). In both: 1 immutable Asset, no residual named temp files, backend alive. Full backend 279 passed / 19 skipped. These are REAL client socket close checks, **not definitive evidence of ASGI-side cancellation nor open anonymous handle counts**. The final user log shows a second smoke invocation only up to its startup line; no conclusion can be drawn about that last run. Earlier accepted results stand. `git pull` reports `Repository not found`; local tested HEAD matched the published commit but automatic remote sync remains BROKEN.

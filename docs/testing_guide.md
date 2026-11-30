@@ -1,3 +1,26 @@
+## Stage3 — confirmed GitHub repository and functional parity; isolate local Git auth failure (30.11.2026)
+
+The private GitHub repository `VorotilovRoman/Dataset_manager` **exists**, confirmed via connected GitHub with permissions to read and push. Local Git `Repository not found` does NOT mean a nonexistent remote. It often means Git HTTPS credentials do not have access (or a URL/rewrite configuration issue). The connector's credentials do not automatically grant a Windows Git process access.
+
+On tested Windows SHA `dbb3641307a93513ef18de0549bec50012547c71`, the attached parity log shows **2/2** SQLite + in-memory S3 common REST, **4/4** disposable PostgreSQL17 asset cases, **4/4** SILO runner tests and **4/4** real SILO Asset tests, all PASS with test containers stopped. The top-level `STAGE 3 ASSET REST FOUR-PROVIDER PARITY PASSED` final line is not in the pasted log; record provider results separately rather than claiming an unseen umbrella marker. These are correctness/parity checks, NOT 1000-Asset PostgreSQL/SILO NFR-04/NFR-05 performance evidence.
+
+Windows diagnostics and optional local login repair (interactive; do not print tokens):
+
+```powershell
+git remote -v
+gh auth status -h github.com
+git config --show-origin --get-all credential.helper
+# Only if the GitHub CLI is available and login is missing/for another account:
+gh auth login -h github.com -p https -w
+gh auth setup-git
+git ls-remote origin refs/heads/stage3
+git pull --ff-only origin stage3
+```
+
+`git ls-remote` must return the branch SHA with a successful exit status; only then does an authenticated fetch work. If the remote URL shown is not `https://github.com/VorotilovRoman/Dataset_manager.git`, inspect any Git URL `insteadOf` rewrites before changing settings. Never paste credentials into a report. Next tests: isolated PostgreSQL/SILO **1000 real images / first-page p95**, resource and 128MiB boundary, faults and UI E2E, not GitHub Actions (disabled).
+
+---
+
 ## Stage 3-H — TCP Windows PASS; next isolated PostgreSQL/S3 REST parity (30.11.2026)
 
 Windows evidence at exact `ec7d3edef74d2577373f09200c40aeed6c52ffa5`: 4/4 TCP runner units, 4MiB smoke (3 actual client TCP closes + 4 parallel GET and SHA + recovery), 16MiB `--full` (6 closes + 8 parallel SHA-verifying GET + recovery) both PASS. Full backend **279 passed, 19 skipped**. Peaks 111.12MiB / 156.25MiB; no residual named temp files or crash. Final duplicate smoke attempt in the pasted log has only its startup line, so its outcome is **unknown**; this does not invalidate the earlier PASS. Local `git pull` returns `Repository not found`; check GitHub auth separately and compare the full local SHA with published head. Do not infer that failed pull updated anything.
