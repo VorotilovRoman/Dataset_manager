@@ -104,6 +104,7 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
         control.bind(connection)
         control.check()
         connection.request("GET", route, headers={"Authorization": f"Bearer {client.token}"})
+        control.track_socket(connection)
         response = connection.getresponse()
         control.check()
         if response.status != 200:
@@ -202,6 +203,7 @@ def upload(client: ApiClient, project_id: str, filenames: list[str],
         connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
         connection.putheader("Content-Length", str(size))
         connection.endheaders()
+        control.track_socket(connection)
         control.check()
         for path, head in entries:
             control.check()

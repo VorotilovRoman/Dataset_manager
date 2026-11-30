@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -295,6 +296,93 @@ class AssetApiTests(unittest.TestCase):
             finally:
                 server.upload_release.set()
                 worker.join(timeout=4)
+
+    def test_cancel_stalled_http10_original_without_waiting_for_socket_timeout(self):
+        """Regression: getresponse() detaches HTTP/1.0 socket before body read.
+
+        A 25s client socket timeout must NOT be the mechanism that unblocks
+        a cancelled 1MiB read. The cancellation must shut down the held FD.
+        """
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.block_download = True
+            dest = Path(tmp) / "protected.png"
+            dest.write_bytes(b"original contents")
+            control = TransferControl(max_seconds=60)
+            failures = []
+            def operation():
+                try:
+                    api.download_original(
+                        ApiClient(url, TOKEN, timeout=25), ASSET,
+                        str(dest), server.asset["sha256"],
+                        len(server.source), cancel=control,
+                    )
+                except ApiError as exc:
+                    failures.append(exc.code)
+            worker = Thread(target=operation, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(server.download_started.wait(timeout=3))
+                # HTTP/1.0 responses have no persistent connection socket.
+                time.sleep(0.05)
+                started = time.monotonic()
+                control.cancel()
+                worker.join(timeout=2)
+                self.assertFalse(worker.is_alive(), "HTTP/1.0 read ignored immediate cancel")
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertEqual(failures, ["TRANSFER_CANCELLED"])
+                self.assertEqual(dest.read_bytes(), b"original contents")
+                self.assertEqual(list(Path(tmp).glob(".idm-asset-*.part")), [])
+            finally:
+                server.download_release.set()
+                worker.join(timeout=3)
+
+    def test_total_deadline_interrupts_stalled_http10_body_without_long_client_timeout(self):
+        """Deadline applies to recv blocking mid-body, not just chunk boundaries."""
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.block_download = True
+            dest = Path(tmp) / "deadline.png"
+            control = TransferControl(max_seconds=0.45)
+            try:
+                started = time.monotonic()
+                with self.assertRaises(ApiError) as cm:
+                    api.download_original(
+                        ApiClient(url, TOKEN, timeout=25), ASSET,
+                        str(dest), server.asset["sha256"],
+                        len(server.source), cancel=control,
+                    )
+                self.assertEqual(cm.exception.code, "TRANSFER_TIMEOUT")
+                self.assertLess(time.monotonic() - started, 3)
+                self.assertFalse(dest.exists())
+                self.assertEqual(list(Path(tmp).glob(".idm-asset-*.part")), [])
+            finally:
+                server.download_release.set()
+
+    def test_cancel_stalled_upload_response_without_long_client_timeout(self):
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.block_upload = True
+            source = Path(tmp) / "stalled.png"
+            source.write_bytes(server.source)
+            control = TransferControl(max_seconds=60)
+            failures = []
+            def operation():
+                try:
+                    api.upload(ApiClient(url, TOKEN, timeout=25), PROJECT,
+                               [str(source)], cancel=control)
+                except ApiError as exc:
+                    failures.append(exc.code)
+            worker = Thread(target=operation, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(server.upload_started.wait(timeout=3))
+                started = time.monotonic()
+                control.cancel()
+                worker.join(timeout=2)
+                self.assertFalse(worker.is_alive(), "Stalled POST response ignored cancel")
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertEqual(failures, ["TRANSFER_CANCELLED"])
+            finally:
+                server.upload_release.set()
+                worker.join(timeout=3)
 
     def test_input_validation_no_upload_unsafe_filename(self):
         with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
