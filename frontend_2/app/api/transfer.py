@@ -20,12 +20,25 @@ class TransferControl:
 
     def __init__(self, max_seconds: float = 300.0):
         self._stopped = Event()
+        self._reading_body = Event()
         self._lock = Lock()
         self._connection: HTTPConnection | None = None
         self._socket: socket.socket | None = None
         self._timer: Timer | None = None
         self._reason = "TRANSFER_CANCELLED"
         self._deadline = time.monotonic() + max(0.0, max_seconds)
+
+    def mark_reading_body(self) -> None:
+        """Signal that a binary response body will be consumed now.
+
+        Allows real TCP acceptance tests to cancel the actual blocking reader,
+        not merely race its connection establishment.
+        """
+        self.check()
+        self._reading_body.set()
+
+    def wait_until_reading_body(self, timeout: float) -> bool:
+        return self._reading_body.wait(timeout)
 
     @property
     def cancelled(self) -> bool:

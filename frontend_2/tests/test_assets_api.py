@@ -311,6 +311,16 @@ class AssetApiTests(unittest.TestCase):
                 server.upload_release.set()
                 worker.join(timeout=4)
 
+    def test_reading_body_signal_only_after_transport_entered_consume_phase(self):
+        control = TransferControl(max_seconds=5)
+        self.assertFalse(control.wait_until_reading_body(0))
+        control.mark_reading_body()
+        self.assertTrue(control.wait_until_reading_body(0))
+        control.cancel()
+        with self.assertRaises(ApiError) as cm:
+            control.mark_reading_body()
+        self.assertEqual(cm.exception.code, "TRANSFER_CANCELLED")
+
     def test_cancel_stalled_http10_original_without_waiting_for_socket_timeout(self):
         """Regression: getresponse() detaches HTTP/1.0 socket before body read.
 
@@ -336,7 +346,8 @@ class AssetApiTests(unittest.TestCase):
             worker.start()
             try:
                 self.assertTrue(server.download_started.wait(timeout=3))
-                # HTTP/1.0 responses have no persistent connection socket.
+                self.assertTrue(control.wait_until_reading_body(timeout=3))
+                # Cancellation must interrupt the body reader, not race GET setup.
                 time.sleep(0.05)
                 started = time.monotonic()
                 control.cancel()

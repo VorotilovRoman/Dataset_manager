@@ -269,6 +269,7 @@ def run_case(base: str, token: str, test_dir: Path, *,
         destination.write_bytes(b"preserve this destination")
         control = TransferControl(max_seconds=15)
         failures: list[str] = []
+        unexpected: list[str] = []
 
         def get_original():
             try:
@@ -278,19 +279,28 @@ def run_case(base: str, token: str, test_dir: Path, *,
                 )
             except ApiError as exc:
                 failures.append(exc.code)
+            except Exception as exc:
+                # Deliberately report type only: no temporary credential/path leak.
+                unexpected.append(type(exc).__name__)
 
         reader = threading.Thread(target=get_original, daemon=True)
         reader.start()
         try:
             check(proxy.download_started.wait(timeout=10),
                   "Proxy did not start a real backend original stream")
+            check(control.wait_until_reading_body(timeout=8),
+                  "Client never reached original body read")
+            time.sleep(0.06)
             started_cancel = time.monotonic()
             control.cancel()
             reader.join(timeout=3)
+            elapsed = time.monotonic() - started_cancel
             check(not reader.is_alive() and failures == ["TRANSFER_CANCELLED"]
-                  and time.monotonic() - started_cancel < 3,
-
-                  "Cancelled real backend GET did not stop correctly")
+                  and not unexpected and elapsed < 3,
+                  "Cancelled real backend GET did not stop correctly: "
+                  f"thread_alive={reader.is_alive()} "
+                  f"codes={failures!r} other_errors={unexpected!r} "
+                  f"cancelled={control.cancelled} elapsed={elapsed:.3f}s")
             check(destination.read_bytes() == b"preserve this destination",
                   "Client cancellation replaced existing output")
             check(not list(test_dir.glob(".idm-asset-*.part")),

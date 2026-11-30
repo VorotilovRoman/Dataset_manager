@@ -95,3 +95,12 @@ def test_tcp_proxy_fault_modes_are_isolated_and_released() -> None:
         proxy.server_close()
         thread.join(timeout=3)
     assert not thread.is_alive()
+
+def test_tcp_cancel_requires_reading_body_phase_not_just_proxy_first_chunk() -> None:
+    from frontend_2.app.api.transfer import TransferControl
+    control = TransferControl(max_seconds=10)
+    assert not control.wait_until_reading_body(0)
+    control.mark_reading_body()
+    assert control.wait_until_reading_body(0)
+    control.cancel()
+    assert control.cancelled

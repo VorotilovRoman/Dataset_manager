@@ -118,7 +118,12 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
         with os.fdopen(fd, "wb") as output:
             while True:
                 control.check()
-                block = response.read(CHUNK)
+                control.mark_reading_body()
+                # read(CHUNK) waits for a full 1 MiB block on Content-Length
+                # responses even if the peer delivered just 1 KiB. read1()
+                # gives back available data after one raw recv, allowing
+                # cancellation checks between short network fragments.
+                block = response.read1(CHUNK)
                 control.check()
                 if not block:
                     break
