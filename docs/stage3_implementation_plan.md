@@ -1,3 +1,9 @@
+## Stage 3-H Windows evidence / diagnostic corrective action — 30.11.2026
+
+`stage3` at `4fa9520`: Stage3-H smoke successfully uploaded 5 genuine PNGs, p50=11.989 ms, p95=13.188 ms across 5 samples (NOT an NFR sample). Full 1000+ test failed before the first 100-upload progress marker with opaque `Isolated HTTP request failed`; actual failing index/backend status unknown. Separate backend regression 252 passed, 19 skipped, clean local Git tree. The new diagnostic commit adds bounded/redacted backend traceback, status+phase/index, per-10 progress and 2 negative tests, but is **NOT RUN Windows**. Until a full run actually uploads 1000 images, validates all pages and measures p95 on 30+ samples, **NFR-04 remains OPEN**. Do not treat smoke p95 as measured load performance. Next: `scripts/test_stage3_h_load.cmd`, then ` .venv\Scripts\python.exe scripts\run_stage3_load.py --count 20 --iterations 5`, then `scripts/test_stage3_h_load.cmd --full`; report root exception details and backend return code, without exposing credentials. Independently pending: 3-G live GUI integration/Qt shutdown safety, 3-H real PostgreSQL/S3, CPU/RSS, NFR and fault injection; 3-I full matrix. Stage 2.8 Actions remains disabled by project decision.
+
+---
+
 ## Current Stage 3 handoff — Windows Qt accepted locally; Stage 3-H first slice pending measurements
 
 **Stage 3-G local gate**: user Windows log confirms 4/4 HTTP asset tests, 4/4 offscreen Qt gallery tests, complete PySide6 suite 28/28, and backend 248 passed/19 skipped. Full live Qt E2E on SQLite/PostgreSQL/S3, thread cancellation/close lifecycle, attach/unlink, integrity jobs are still open; local test PASS is not full 3-G acceptance.

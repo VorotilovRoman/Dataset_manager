@@ -1,3 +1,9 @@
+## Stage 3-H Windows load failure — diagnostic retry (30.11.2026)
+
+Observed `4fa9520`: four runner unit PASSED, five real PNGs uploaded to fresh SQLite, p95 13.188 ms on five requests; the 1000-Asset run failed before printing the first 100-object marker with `Isolated HTTP request failed`. The updated runner now prints current phase, image number and completed uploads, backend exit code, exception type/errno/WinError, and a sanitized limited backend-log tail before temporary cleanup. This diagnostic change itself is not Windows-verified. After syncing `stage3`, run `scripts\test_stage3_h_load.cmd`; for 20 objects `.venv\Scripts\python.exe scripts\run_stage3_load.py --count 20 --iterations 5` (still only smoke); then explicit `scripts\test_stage3_h_load.cmd --full` when adequate disk is free. Neither 5 nor 20 records qualifies for NFR-04; no retries are applied to POST uploads, avoiding ambiguous-write double-counting. Cleanup does not modify an existing DB or user process.
+
+---
+
 ## Stage 3-H — isolated SQLite Asset load (code prepared, Windows NOT RUN)
 
 From repo root: `scripts\test_stage3_h_load.cmd` performs 4 deterministic unit tests and a 5-Asset smoke; it does **not** certify NFR-04. Explicit `scripts\test_stage3_h_load.cmd --full` prepares 1000 real unique >=1 MiB PNG originals on a new temporary SQLite backend, checks full pagination and SHA/WebP, warms five times and measures >=30 HTTP GET pages of 50, then exits FAIL if nearest-rank p95 exceeds 2000ms. Reserve >=3.5 GiB free disk and allow significant processing/disk writes. The script starts only its own loopback backend, never the developer's 8000/5173 processes, .env, Docker or existing storage; cleanup must succeed. For machine-readable JSON use `.venv\Scripts\python.exe scripts\run_stage3_load.py --full --report-json reports\stage3_h_sqlite.json` only after creating `reports` manually. No CSV created. This is one SQLite NFR slice; not equivalent to full 3-H or 3-I.
