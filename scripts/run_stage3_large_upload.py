@@ -279,6 +279,22 @@ def main(argv: list[str] | None = None) -> int:
                 "backend_resources": {
                     "available": measured,
                     "pid": backend.pid,
+                    "baseline_working_set_mib": (
+                        round(before["working_set_bytes"] / MIB, 2)
+                        if measured else None),
+                    "peak_rss_mib_before_upload": (
+                        round(before["peak_working_set_bytes"] / MIB, 2)
+                        if measured else None),
+                    "peak_rss_added_during_upload_mib": (
+                        round(max(0, after_upload["peak_working_set_bytes"] -
+                                      before["peak_working_set_bytes"]) / MIB, 2)
+                        if measured else None),
+                    "working_set_after_upload_mib": (
+                        round(after_upload["working_set_bytes"] / MIB, 2)
+                        if measured else None),
+                    "working_set_after_download_mib": (
+                        round(after_all["working_set_bytes"] / MIB, 2)
+                        if measured else None),
                     "peak_rss_mib_after_upload": (
                         round(after_upload["peak_working_set_bytes"] / MIB, 2)
                         if measured else None),
