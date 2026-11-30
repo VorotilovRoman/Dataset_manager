@@ -8,6 +8,8 @@ import hashlib
 from io import BytesIO
 from uuid import uuid4
 
+import pytest
+
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -292,3 +294,88 @@ def test_sqlite_missing_blob_fails_before_http_stream(tmp_path):
             conn.execute(delete(asset_blobs).where(asset_blobs.c.asset_id == aid))
         assert_error(client.get(f"{API}/assets/{aid}/file", headers=AUTH),
                      503, "ASSET_INTEGRITY_ERROR")
+
+
+
+def test_verified_sqlite_response_releases_spool_after_complete_send():
+    """Normal ASGI streaming preserves bytes and closes the temporary file."""
+    import asyncio
+    import io
+    from app.api.v1.assets import VerifiedSQLiteDownloadResponse
+
+    class Tracked(io.BytesIO):
+        closes = 0
+
+        def close(self):
+            self.closes += 1
+            super().close()
+
+    source = Tracked(b"immutable-original")
+    emitted = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        emitted.append(message)
+
+    async def exercise():
+        response = VerifiedSQLiteDownloadResponse(
+            source, chunk_bytes=4, media_type="image/png",
+        )
+        await response(
+            {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
+             "method": "GET", "path": "/api/v1/assets/id/file", "headers": []},
+            receive, send,
+        )
+
+    asyncio.run(exercise())
+    payload = b"".join(item["body"] for item in emitted
+                       if item["type"] == "http.response.body")
+    assert payload == b"immutable-original"
+    assert source.closed and source.closes >= 1
+    assert max(len(item["body"]) for item in emitted
+               if item["type"] == "http.response.body") <= 4
+
+
+@pytest.mark.parametrize("cancel_at", ["headers", "body"])
+def test_verified_sqlite_response_releases_spool_when_client_disconnects(cancel_at):
+    """Cancel before reading or after first chunk: both must close the file."""
+    import asyncio
+    import io
+    from app.api.v1.assets import VerifiedSQLiteDownloadResponse
+
+    class Tracked(io.BytesIO):
+        closes = 0
+
+        def close(self):
+            self.closes += 1
+            super().close()
+
+    source = Tracked(b"file-contents")
+    observed = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        observed.append(message["type"])
+        if (cancel_at == "headers" and message["type"] == "http.response.start"
+                or cancel_at == "body" and message["type"] == "http.response.body"):
+            raise asyncio.CancelledError()
+
+    async def exercise():
+        response = VerifiedSQLiteDownloadResponse(
+            source, chunk_bytes=4, media_type="image/tiff",
+        )
+        await response(
+            {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
+             "method": "GET", "path": "/api/v1/assets/id/file", "headers": []},
+            receive, send,
+        )
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(exercise())
+    assert source.closed
+    assert source.closes >= 1
+    assert observed and observed[0] == "http.response.start"

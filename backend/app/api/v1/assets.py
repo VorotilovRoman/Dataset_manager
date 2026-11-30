@@ -6,6 +6,7 @@ AssetRepository implements the same protocol, routes fail closed with 503.
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import BinaryIO
 from datetime import datetime
 from urllib.parse import quote
 from uuid import UUID
@@ -35,6 +36,34 @@ router = APIRouter(
         503: {"model": CatalogErrorResponse},
     },
 )
+
+
+class VerifiedSQLiteDownloadResponse(StreamingResponse):
+    """Close verified temp file on normal completion or ASGI cancellation.
+
+    A generator's finally may not execute when cancelled before its first
+    next() call. Wrapping the ASGI response guarantees that the source is
+    closed even if the client disconnects during headers or before a read.
+    """
+
+    def __init__(self, source: BinaryIO, *, chunk_bytes: int = 1024 * 1024,
+                 **kwargs) -> None:
+        self._verified_source = source
+
+        def chunks():
+            try:
+                while piece := source.read(chunk_bytes):
+                    yield piece
+            finally:
+                source.close()
+
+        super().__init__(chunks(), **kwargs)
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._verified_source.close()
 
 
 def get_asset_service(request: Request) -> AssetService:
@@ -237,16 +266,8 @@ def get_original(
     if stream is not None:
         headers["Content-Length"] = str(entity.facts.byte_size)
 
-        def verified_chunks():
-            try:
-                while chunk := stream.read(1024 * 1024):
-                    yield chunk
-            finally:
-                stream.close()
-
-        return StreamingResponse(
-            verified_chunks(), media_type=entity.facts.mime_type,
-            headers=headers,
+        return VerifiedSQLiteDownloadResponse(
+            stream, media_type=entity.facts.mime_type, headers=headers,
         )
     # PostgreSQL/S3 legacy path is intentionally unchanged in this slice.
     data = service.read_original(asset_id)
