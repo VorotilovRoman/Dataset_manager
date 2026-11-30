@@ -321,6 +321,21 @@ class AssetApiTests(unittest.TestCase):
             control.mark_reading_body()
         self.assertEqual(cm.exception.code, "TRANSFER_CANCELLED")
 
+    def test_large_original_read1_streams_full_sha_and_atomic_destination(self):
+        """Exercise multi-chunk Content-Length responses with read1(), not read()."""
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.source = b"binary-original-" * (2 * api.CHUNK // 16 + 47)
+            server.asset["sha256"] = hashlib.sha256(server.source).hexdigest()
+            dest = Path(tmp) / "large.png"
+            dest.write_bytes(b"previous version")
+            result = api.download_original(
+                ApiClient(url, TOKEN, timeout=5),
+                ASSET, str(dest), server.asset["sha256"], len(server.source),
+            )
+            self.assertEqual(result["bytes"], len(server.source))
+            self.assertEqual(dest.read_bytes(), server.source)
+            self.assertEqual(list(Path(tmp).glob(".idm-asset-*.part")), [])
+
     def test_cancel_stalled_http10_original_without_waiting_for_socket_timeout(self):
         """Regression: getresponse() detaches HTTP/1.0 socket before body read.
 
@@ -329,6 +344,8 @@ class AssetApiTests(unittest.TestCase):
         """
         with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
             server.block_download = True
+            server.source = b"partial-" * (2 * api.CHUNK // 8 + 79)
+            server.asset["sha256"] = hashlib.sha256(server.source).hexdigest()
             dest = Path(tmp) / "protected.png"
             dest.write_bytes(b"original contents")
             control = TransferControl(max_seconds=60)
