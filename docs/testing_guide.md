@@ -1,3 +1,19 @@
+## Stage 3-H: preview optimization verified in HTTP load; failing EXIF spy test corrected but NOT RUN Windows
+
+Measured on `16f136692fadc6fa05606522dd7674dbb661c233`: independent 4/16/64/128MiB TIFF uploads PASS (status smoke/smoke/profile/full respectively), +1 byte HTTP413, original SHA/download PASS. Peak *after POST* 106.56/134.66/278.51/**470.49MiB**, 128MiB peak pre-optimization 596.98MiB, saving **126.49MiB/21.2%**. After 128MiB GET lifetime process peak **599.82MiB**, showing SQL LargeBinary GET still allocates substantially; not an end-to-end bounded-memory result. On that same exact SHA the sole regression failure came from a test that globally monkeypatched `PIL.ImageOps.exif_transpose`, recording both full-resolution Pillow calls and preview's 128×43 call. New correction patches only `thumbnail_module.ImageOps` binding so the expectation applies to the function under test; code correction **NOT RUN Windows**.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\\.venv\\Scripts\\python.exe -m pytest backend\\tests\\unit\\test_image_inspection.py -v
+.\\scripts\\test_backend.cmd
+```
+
+Expected on corrected version: 27/27 image inspection and 266 passed/19 skipped backend, contingent on actual Windows run. Do not interpret a failed Git pull as a successful sync; verify printed SHA matches published head. GitHub Actions intentionally disabled. Subsequent NFR-05 work is provider-aware bounded GET streaming and hash verification; do not change live SQL tables or assume a numerical 128MiB process RSS threshold.
+
+---
+
 ## Stage 3-H — accepted 4/128MiB SQLite file limits; verify optimized large RGB thumbnail (30.11.2026)
 
 **Latest Windows log:** `31cf89c1e573074ef54208ef0b62978b6660d824` 5/5 large-upload unit, 4MiB smoke PASS, 128MiB TIFF boundary/size+1 SHA integrity PASS, backend 263 passed/19 skipped. Baseline and peak for 128MiB: **81.58→596.98MiB** (+515.40MiB) after POST; peak 599.53MiB after GET. No claim that memory use is limited to 128MiB: SQL upload/download still materialize BLOBs. **New RGB-preview optimization is NOT RUN Windows**.
