@@ -67,12 +67,25 @@ class AssetService:
         return entity
 
     def open_sqlite_original_for_download(self, asset_id: UUID) -> BinaryIO | None:
-        """Optional bounded-memory download; other providers are unchanged."""
+        """Retained SQLite-only helper for existing callers."""
         repository = self._repository
         engine = getattr(repository, "engine", None)
         if getattr(getattr(engine, "dialect", None), "name", None) != "sqlite":
             return None
         opener = getattr(repository, "open_verified_sqlite_original", None)
+        return opener(asset_id) if callable(opener) else None
+
+    def open_verified_original_for_download(self, asset_id: UUID) -> BinaryIO | None:
+        """Verified bounded-RSS spool for SQL; legacy S3 path unchanged."""
+        repository = self._repository
+        engine = getattr(repository, "engine", None)
+        dialect = getattr(getattr(engine, "dialect", None), "name", None)
+        if dialect == "sqlite":
+            opener = getattr(repository, "open_verified_sqlite_original", None)
+        elif dialect == "postgresql":
+            opener = getattr(repository, "open_verified_postgres_original", None)
+        else:
+            return None
         return opener(asset_id) if callable(opener) else None
 
     def read_original(self, asset_id: UUID) -> bytes:

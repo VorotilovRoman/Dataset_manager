@@ -39,7 +39,7 @@ router = APIRouter(
 )
 
 
-class VerifiedSQLiteDownloadResponse(StreamingResponse):
+class VerifiedOriginalDownloadResponse(StreamingResponse):
     """Close verified temp file on normal completion or ASGI cancellation.
 
     A generator's finally may not execute when cancelled before its first
@@ -65,6 +65,10 @@ class VerifiedSQLiteDownloadResponse(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             self._verified_source.close()
+
+
+# Backward-compatible name for existing ASGI cancellation and cleanup tests.
+VerifiedSQLiteDownloadResponse = VerifiedOriginalDownloadResponse
 
 
 def get_asset_service(request: Request) -> AssetService:
@@ -261,16 +265,16 @@ def get_original(
         "X-Content-SHA256": entity.facts.sha256,
         "Cache-Control": "private, max-age=3600",
     }
-    # Validate SHA before returning a response: corrupted BLOBs must produce
-    # HTTP 503, not a partial HTTP 200 with an incomplete original.
-    stream = service.open_sqlite_original_for_download(asset_id)
+    # Validate SHA before HTTP 200 for both SQLite and PostgreSQL, so corrupt
+    # BLOBs return 503 rather than emitting a partial successful response.
+    stream = service.open_verified_original_for_download(asset_id)
     if stream is not None:
         headers["Content-Length"] = str(entity.facts.byte_size)
 
-        return VerifiedSQLiteDownloadResponse(
+        return VerifiedOriginalDownloadResponse(
             stream, media_type=entity.facts.mime_type, headers=headers,
         )
-    # PostgreSQL/S3 legacy path is intentionally unchanged in this slice.
+    # S3 retains the established whole-original path in this slice.
     data = service.read_original(asset_id)
     return Response(content=data, media_type=entity.facts.mime_type,
                     headers=headers)

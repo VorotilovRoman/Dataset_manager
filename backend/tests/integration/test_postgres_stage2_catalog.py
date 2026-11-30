@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, func, insert, inspect, select, text
+from sqlalchemy import create_engine, func, insert, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
@@ -538,3 +538,64 @@ def test_postgres_stage3_asset_rest_parity(pg_schema):
     )
     with TestClient(create_app(settings)) as client:
         exercise_asset_rest_parity(client)
+
+
+
+def test_postgres_stage3_verified_original_stream_http_and_failure(pg_schema, monkeypatch):
+    """PostgreSQL HTTP GET must not materialize the complete LargeBinary."""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.integration.test_asset_api import (
+        API, AUTH, assert_error, new_project, upload,
+    )
+    from app.domain.assets import AssetError
+    import hashlib
+
+    pg_schema.initialize()
+    with Image.new("RGB", (1024, 700), (31, 84, 117)) as image:
+        with BytesIO() as stream:
+            image.save(stream, format="TIFF")
+            payload = stream.getvalue()
+    settings = Settings(
+        _env_file=None, storage_mode="sql", auto_migrate=True,
+        database_url=pg_schema.database_url,
+        api_token="test-token-change-me-123",
+    )
+    with TestClient(create_app(settings)) as client:
+        project = new_project(client, "pg-verified-stream")
+        uploaded = upload(
+            client, project, payload, filename="pg-verified.tif",
+            mime="image/tiff",
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        aid = UUID(uploaded.json()["asset"]["id"])
+        repo = client.app.state.assets._repository
+
+        def refuse_legacy(*_args):
+            raise AssertionError("Whole-BYTEA read_original is forbidden for PG GET")
+
+        monkeypatch.setattr(repo, "read_original", refuse_legacy)
+        owned = repo.open_verified_postgres_original(aid, chunk_bytes=65536)
+        try:
+            assert owned.read() == payload
+        finally:
+            owned.close()
+        assert owned.closed
+        downloaded = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert downloaded.status_code == 200
+        assert downloaded.content == payload
+        assert downloaded.headers["X-Content-SHA256"] == hashlib.sha256(payload).hexdigest()
+        assert downloaded.headers["Content-Length"] == str(len(payload))
+
+        with pg_schema.engine.begin() as conn:
+            conn.execute(update(asset_blobs).where(
+                asset_blobs.c.asset_id == str(aid),
+            ).values(data=b"corrupt-test-BYTEA"))
+        with pytest.raises(AssetError) as broken:
+            repo.open_verified_postgres_original(aid, chunk_bytes=65536)
+        assert broken.value.status == 503
+        assert broken.value.code == "ASSET_INTEGRITY_ERROR"
+        assert_error(
+            client.get(f"{API}/assets/{aid}/file", headers=AUTH),
+            503, "ASSET_INTEGRITY_ERROR",
+        )

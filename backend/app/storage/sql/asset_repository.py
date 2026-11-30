@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.domain.assets import (
     AssetError, AssetListEntry, AssetListQuery, AssetWriteResult,
@@ -434,6 +434,99 @@ class SQLAssetRepository:
                 out.close()
             except OSError:
                 # Preserve the primary error, including disk exhaustion.
+                pass
+            raise
+
+
+    def open_verified_postgres_original(
+        self, asset_id: UUID, *, chunk_bytes: int = 1024 * 1024,
+    ) -> BinaryIO:
+        """Verify and spool PostgreSQL BYTEA in bounded Python memory.
+
+        PostgreSQL has no sqlite3.blobopen equivalent for inline BYTEA. Fetch
+        substring(bytea) chunks (at most 1MiB), not a complete LargeBinary
+        row. Verify length and SHA before HTTP 200. Each query can detoast the
+        stored BYTEA server-side; this trades PostgreSQL CPU/I/O for bounded
+        uvicorn RSS and does not guarantee faster downloads.
+        """
+        if self.engine.dialect.name != "postgresql":
+            raise RuntimeError("Incremental PostgreSQL BYTEA reader requires PostgreSQL")
+        if not 1 <= chunk_bytes <= 1024 * 1024:
+            raise ValueError("Chunk size must be 1..1048576 bytes")
+        try:
+            out = self._verified_download_spool()
+        except OSError as exc:
+            raise self._temporary_download_error(exc) from exc
+        try:
+            asset, blobs = models.assets, models.asset_blobs
+            try:
+                with self.engine.connect() as conn:
+                    row = conn.execute(
+                        select(
+                            asset.c.sha256, asset.c.byte_size,
+                            blobs.c.sha256.label("blob_sha"),
+                            func.octet_length(blobs.c.data).label("blob_bytes"),
+                        ).select_from(
+                            asset.outerjoin(blobs, asset.c.id == blobs.c.asset_id),
+                        ).where(
+                            asset.c.id == str(asset_id),
+                            asset.c.deleted_at.is_(None),
+                        ),
+                    ).first()
+                    if row is None:
+                        raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+                    if (row.blob_sha is None or row.blob_sha != row.sha256
+                            or row.blob_bytes != row.byte_size):
+                        raise AssetError(
+                            503, "ASSET_INTEGRITY_ERROR",
+                            "Original blob is missing or corrupt",
+                        )
+                    digest = hashlib.sha256()
+                    size = 0
+                    while size < row.byte_size:
+                        amount = min(chunk_bytes, row.byte_size - size)
+                        # 1-based bytea substring; do not select full data.
+                        # The same DB connection is retained until verified.
+                        piece = conn.exec_driver_sql(
+                            "SELECT substring(data FROM %s FOR %s) "
+                            "FROM asset_blobs WHERE asset_id = %s",
+                            (size + 1, amount, str(asset_id)),
+                        ).scalar_one_or_none()
+                        if piece is None or len(piece) != amount:
+                            raise AssetError(
+                                503, "ASSET_INTEGRITY_ERROR",
+                                "Original blob is missing or corrupt",
+                            )
+                        digest.update(piece)
+                        try:
+                            written = out.write(piece)
+                        except OSError as exc:
+                            raise self._temporary_download_error(exc) from exc
+                        if written != len(piece):
+                            raise AssetError(
+                                503, "TEMP_STORAGE_UNAVAILABLE",
+                                "Temporary storage for verified download is unavailable",
+                            )
+                        size += amount
+                    if digest.hexdigest() != row.sha256:
+                        raise AssetError(
+                            503, "ASSET_INTEGRITY_ERROR",
+                            "Original blob is missing or corrupt",
+                        )
+            except SQLAlchemyError as exc:
+                raise AssetError(
+                    503, "ASSET_INTEGRITY_ERROR",
+                    "Original blob is unavailable",
+                ) from exc
+            try:
+                out.seek(0)
+            except OSError as exc:
+                raise self._temporary_download_error(exc) from exc
+            return out
+        except BaseException:
+            try:
+                out.close()
+            except OSError:
                 pass
             raise
 
