@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+from concurrent.futures import ThreadPoolExecutor
 import secrets
 import shutil
 import sys
@@ -131,8 +132,16 @@ class FaultProxy(BaseHTTPRequestHandler):
             self.wfile.write(first)
             self.wfile.flush()
             srv.download_started.set()
-            srv.download_release.wait(timeout=8)
-            # The client should already have cancelled; no successful EOF allowed.
+            if srv.download_mode == "truncate":
+                # Deliberately advertise full Content-Length and cut TCP after 1 KiB.
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.close_connection = True
+                return
+            srv.download_release.wait(timeout=12)
+            # For stalled reads, the client should cancel or time out before EOF.
             try:
                 while chunk := response.read(64 * 1024):
                     self.wfile.write(chunk)
@@ -156,6 +165,7 @@ def start_proxy(backend_port: int, token: str, upload_path: str):
     server.token = token
     server.upload_path = upload_path
     server.download_path = ""
+    server.download_mode = "stall"
     server.original_size = 0
     server.upload_committed = threading.Event()
     server.download_started = threading.Event()
@@ -169,6 +179,17 @@ def start_proxy(backend_port: int, token: str, upload_path: str):
 def check(condition: bool, explanation: str) -> None:
     if not condition:
         raise AssertionError(explanation)
+
+
+def require_deduplicated_uploads(outcomes: list[dict], asset_id: str) -> None:
+    """Exactly one asset/link must survive concurrent duplicate POST requests."""
+    check(len(outcomes) >= 2, "Parallel dedup coverage requires >=2 uploads")
+    for outcome in outcomes:
+        check(isinstance(outcome, dict)
+              and isinstance(outcome.get("asset"), dict)
+              and outcome["asset"].get("id") == asset_id
+              and outcome.get("link_created") is False,
+              "Concurrent duplicate POST created another Asset or membership")
 
 
 def run_case(base: str, token: str, test_dir: Path, *,
@@ -229,6 +250,18 @@ def run_case(base: str, token: str, test_dir: Path, *,
         print("[STAGE3-I TCP] Lost POST response after server commit: reconcilable, SHA and dedup PASS",
               flush=True)
 
+        # Two real concurrent requests must reuse one content-addressed Asset/link.
+        def duplicate_request(_index: int) -> dict:
+            dedicated = ApiClient(base, token, timeout=45)
+            return asset_api.upload(dedicated, project, [str(source)])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            duplicates = list(pool.map(duplicate_request, range(2)))
+        require_deduplicated_uploads(duplicates, asset["id"])
+        check(asset_api.list_assets(client, project_id=project)["total"] == 1,
+              "Concurrent duplicate POSTs produced phantom catalogue entries")
+        print("[STAGE3-I TCP] Two concurrent duplicate uploads: one Asset/link PASS",
+              flush=True)
+
         # Real upstream verified GET; proxy sends only the beginning, then stalls.
         proxy.download_path = f"/api/v1/assets/{asset['id']}/file"
         proxy.original_size = len(original)
@@ -262,7 +295,55 @@ def run_case(base: str, token: str, test_dir: Path, *,
         finally:
             proxy.download_release.set()
             reader.join(timeout=4)
-        # A later normal GET must still be exact after an interrupted stream.
+        # Truncated Content-Length after real verified upstream GET must fail
+        # without replacing an existing file or retaining a .part sibling.
+        proxy.download_mode = "truncate"
+        broken = test_dir / "truncated.png"
+        broken.write_bytes(b"keep existing output")
+        try:
+            asset_api.download_original(
+                proxy_client, asset["id"], str(broken),
+                expected_sha, len(original),
+            )
+            raise AssertionError("Short HTTP GET body incorrectly returned success")
+        except ApiError:
+            pass
+        check(broken.read_bytes() == b"keep existing output",
+              "Truncated GET changed an existing destination")
+        check(not list(test_dir.glob(".idm-asset-*.part")),
+              "Truncated GET leaked a temporary file")
+        print("[STAGE3-I TCP] Truncated Content-Length: file integrity/cleanup PASS",
+              flush=True)
+
+        # Stalled HTTP/1.0 response: total deadline must stop the read before
+        # a much larger client socket timeout is reached.
+        proxy.download_mode = "stall"
+        proxy.download_started.clear()
+        proxy.download_release.clear()
+        timed_file = test_dir / "timed-out.png"
+        deadline = TransferControl(max_seconds=4.0)
+        started = time.monotonic()
+        try:
+            try:
+                asset_api.download_original(
+                    proxy_client, asset["id"], str(timed_file),
+                    expected_sha, len(original), cancel=deadline,
+                )
+                raise AssertionError("Stalled response escaped its total deadline")
+            except ApiError as exc:
+                check(exc.code == "TRANSFER_TIMEOUT",
+                      "Unexpected error rather than total transfer deadline")
+            check(time.monotonic() - started < 9.5,
+                  "Deadline was not enforced during blocking recv")
+            check(not timed_file.exists()
+                  and not list(test_dir.glob(".idm-asset-*.part")),
+                  "Deadline left a partial download on disk")
+        finally:
+            proxy.download_release.set()
+        print("[STAGE3-I TCP] Long socket timeout vs total HTTP deadline: PASS",
+              flush=True)
+
+        # A later normal GET must still be exact after all interrupted streams.
         downloaded = test_dir / "recovered.png"
         asset_api.download_original(client, asset["id"], str(downloaded),
                                     expected_sha, len(original))
