@@ -12,6 +12,7 @@ import io
 import json
 import secrets
 import shutil
+import sys
 import socket
 import tempfile
 import threading
@@ -30,6 +31,7 @@ from frontend_2.app.api.transfer import TransferControl
 from scripts.run_stage3_react_e2e import (
     BACKEND, _ready, _spawn, _stop, free_port, isolated_env,
 )
+from scripts.stage3_h_resources import python_process_invocation
 
 
 PREFIX = "idm-stage3-i-tcp-"
@@ -38,7 +40,10 @@ PREFIX = "idm-stage3-i-tcp-"
 def require_empty_sqlite(status: dict) -> None:
     """Fail closed before sending even a single test upload."""
     if (status.get("mode") != "sql" or status.get("provider") != "sqlite"
-            or status.get("records_count") != 0 or status.get("blobs_count") != 0):
+            or status.get("state") != "ready"
+            or type(status.get("records_count")) is not int
+            or type(status.get("blobs_count")) is not int
+            or status["records_count"] != 0 or status["blobs_count"] != 0):
         raise RuntimeError("Refusing TCP fault test on nonempty/non-SQLite backend")
 
 
@@ -259,9 +264,9 @@ def run_case(base: str, token: str, test_dir: Path) -> None:
 
 
 def main() -> int:
-    import subprocess
     backend = None
     backend_clean = False
+    files_clean = False
     passed = False
     with tempfile.TemporaryDirectory(prefix=PREFIX, ignore_cleanup_errors=True) as folder:
         temporary = Path(folder).resolve()
@@ -273,8 +278,9 @@ def main() -> int:
         env = isolated_env(temporary / "assets.sqlite3", token, port)
         log = temporary / "backend.log"
         try:
+            exe, env = python_process_invocation(env)
             backend = _spawn(
-                [subprocess.list2cmdline([__import__("sys").executable]), "-m", "uvicorn",
+                [exe, "-m", "uvicorn",
                  "app.main:app", "--host", "127.0.0.1", "--port", str(port),
                  "--log-level", "warning"],
                 cwd=BACKEND, env=env, log=log,
@@ -288,7 +294,16 @@ def main() -> int:
             print(f"[STAGE3-I TCP FAIL] {type(exc).__name__}", flush=True)
         finally:
             backend_clean = _stop(backend)
-    if passed and backend_clean:
+            if backend_clean:
+                for _ in range(12):
+                    try:
+                        shutil.rmtree(temporary)
+                    except OSError:
+                        time.sleep(0.3)
+                    if not temporary.exists():
+                        files_clean = True
+                        break
+    if passed and backend_clean and files_clean:
         print("STAGE 3-I SQLITE REAL TCP FAULT AND COMMIT RECONCILIATION PASSED",
               flush=True)
         return 0
