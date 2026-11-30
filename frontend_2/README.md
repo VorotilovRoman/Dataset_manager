@@ -1,3 +1,7 @@
+## Stage 3-I: после принятого SQLite TCP теста (01.12.2026)
+
+Windows SHA `1d44ae3`: PySide6 клиентская отмена 14 focused и 34 full tests (предыдущий журнал), реальный SQLite TCP обрыв/потерянный POST/GET cleanup PASS (4/4 safety), backend 314/22. Введён новый изолированный `scripts/test_stage3_tcp_abort_three_providers.cmd` для аналогичных проверок PostgreSQL17 и SILO/S3; код и 5 guard-тестов опубликованы, **пока Windows NOT RUN**. После PASS продолжить S3 recovery / SQL concurrency / NFR 128 МиБ. [Основной план](../docs/stage3_transfer_cancellation.md), [протокол](../docs/acceptance.md). При клиентской отмене сервер мог завершить POST; сверять каталог, не заявлять rollback.
+
 ## Stage 3-I — подтверждённая отмена и следующий TCP gate
 
 Windows SHA `f859ac9`: локальные HTTP/Qt отмена/timeout **14/14 PASS**, полный PySide6 **34/34 PASS**, повторный живой E2E на SQLite, PostgreSQL17, SILO/S3 **3/3 PASS**. Для нового реального backend fault test реализован `scripts/test_stage3_tcp_abort_sqlite.cmd`: незаконченный POST, подтверждённый commit с потерянным ответом, проверка идемпотентного повтора, отменённый оригинальный GET и `.part` cleanup. Этот новый сценарий **пока NOT RUN на Windows**, существующие PASS на SHA `f859ac9` не распространять автоматически. [План и критерии](../docs/stage3_transfer_cancellation.md). Серверный commit после отмены клиента по-прежнему возможен — проверять список каталога перед повтором.

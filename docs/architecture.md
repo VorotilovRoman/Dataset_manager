@@ -1,3 +1,9 @@
+## Stage 3-I — real TCP fault provider extension (01.12.2026)
+
+Проверена на Windows реальная SQLite HTTP передача с оборванным multipart POST, потерянным ответом после успешного commit и прерванным GET: **PASS SHA `1d44ae3`**, backend 314/22. **Новый код, ещё не принятый:** `scripts/run_stage3_tcp_abort_provider.py` запускает *отдельный* `postgres:17-alpine` или SILO/MinIO `docker run --rm` с ephemeral 127.0.0.1 портами, отдельным Uvicorn и уникальным bucket/prefix, повторно проверяет все три сценария через client HTTP и TCP proxy; жёсткий empty-store preflight и fail-closed cleanup. Никаких изменений общего REST или SQL/S3 адаптера. Новый provider gate имеет статус **CODE, WINDOWS NOT RUN**. Следующий архитектурный риск — реальный S3 intent/journal interruption и восстановление при restart, SQL races/security и параллельная NFR-05 на 128 МиБ. [План](stage3_transfer_cancellation.md).
+
+---
+
 ## Stage 3-I — HTTP cancellation подтверждена на Windows; серверная TCP-согласованность — следующий gate
 
 Для проверенного SHA `f859ac9`: PySide6 socket cancellation/timeout + React AbortController успешно прошли локальные тесты и 3-provider GUI E2E; backend 310 passed / 22 skipped. Теперь в `scripts/run_stage3_tcp_abort_sqlite.py` добавлен **отдельный fail-closed одноразовый** SQLite backend + тестовый TCP proxy для двух границ POST (обрыв multipart до завершения тела и потеря ответа после успешного commit), проверок GET/SHA/дедупликации и остановки клиента посреди оригинального GET. Proxy никогда не подключается к рабочему профилю: новый порт, token, SQLite-файл и отдельное подмножество путей. **Скрипт ещё не выполнялся на Windows, его результаты не являются доказательством отказоустойчивости.** Дальше PG17 SQL race, SILO intent/recovery и нагрузка 128MiB на целевой системе. [Критерии приёмки](stage3_transfer_cancellation.md).

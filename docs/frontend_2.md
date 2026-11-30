@@ -1,3 +1,9 @@
+## Stage 3-I PySide6 — TCP отказоустойчивость / PG17-SILO next (01.12.2026)
+
+Локальные клиентские socket-cancel/Qt 14/14 и desktop 34/34 ранее PASS; реальный SQLite backend TCP fault/commit-reconciliation Windows SHA `1d44ae3` **PASS**, backend 314/22. Новое расширение переиспользует существующий `run_case()` в `scripts/run_stage3_tcp_abort_provider.py` для PostgreSQL17 и SILO/S3, каждый с изолированными `docker --rm` DB/bucket/портом/token, проверкой чистого провайдера и cleanup. Команда `scripts/test_stage3_tcp_abort_three_providers.cmd`; новые 5 guard tests **WINDOWS NOT RUN**, прогноз backend 319/22. Это тест транспорта+backend, а не новая реализация GUI — повторные Qt GUI E2E уже подтверждены ранее. [Матрица и команды](stage3_transfer_cancellation.md).
+
+---
+
 ## Stage 3-I — Windows PASS отмены PySide6 и следующий живой TCP fault (01.12.2026)
 
 Код `TransferControl` и Qt cancel после проверки на SHA `f859ac9`: focused HTTP/Qt **14/14 PASS**, полный desktop **34/34 PASS**, MainWindow E2E SQLite/PG17/SILO **3/3 PASS**. Тесты подтвердили отмену на локальном сервере с задержкой, SHA, целостность ранее существовавшего файла, удаление частичного `.part` и защиту от late Qt callback. **Серверные fault-инварианты не покрыты этим результатом:** опубликован новый `scripts/run_stage3_tcp_abort_sqlite.py` с собственным реальным backend и TCP proxy; сценарии incomplete POST / committed POST lost-reply / GET abort, затем reconciliation/dedup. Новый runner **WINDOWS NOT RUN**; его 4 safety unit также не запускались. Последующие PG17/SILO сценарии и 128MiB concurrency — OPEN. [План](stage3_transfer_cancellation.md).
