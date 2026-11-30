@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from run_stage3_qt_provider_e2e import (
     assert_empty_store, parse_args, CHILD, CHILD_MODULE, qt_child_command,
 )
+from stage3_qt_e2e_diagnostics import format_gallery_gate
 
 
 def test_qt_three_provider_names_only():
@@ -93,3 +94,32 @@ def test_qt_subprocess_entrypoint_importable_from_project_root():
         cwd=ROOT, capture_output=True, text=True, check=False, timeout=15,
     )
     assert result.returncode == 0, result.stderr
+
+
+
+def test_qt_gallery_gate_diagnostics_distinguish_sql_from_ui_and_redact_secrets():
+    report = format_gallery_gate(
+        "PNG upload", busy=False, connected=True, list_count=0,
+        row_count=0, selected_project=True, active_workers=0,
+        backend_asset_total=1,
+        ui_status="Ошибка: bad-token and C:/test-only/temporary/debug",
+        secrets=("bad-token", "C:/test-only/temporary"),
+    )
+    assert "backend_asset_total=1" in report
+    assert "list=0 rows=0" in report
+    assert "project_matches=True" in report
+    assert "[REDACTED]" in report
+    assert "bad-token" not in report
+    assert "C:/test-only/temporary" not in report
+
+
+def test_qt_gallery_gate_status_is_bounded_and_single_line():
+    report = format_gallery_gate(
+        "PNG upload", busy=True, connected=True, list_count=0,
+        row_count=0, selected_project=True, active_workers=2,
+        backend_asset_total="HTTP_503", ui_status="err\n" + "a" * 1500,
+    )
+    assert "backend_asset_total=HTTP_503" in report
+    assert "workers=2" in report
+    assert "\n" not in report
+    assert len(report) < 400

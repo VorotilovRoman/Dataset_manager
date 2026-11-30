@@ -20,6 +20,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
 from frontend_2.app.api import assets as asset_api
+from scripts.stage3_qt_e2e_diagnostics import format_gallery_gate
 from frontend_2.app.api.client import ApiClient, ApiError
 from frontend_2.app.qt_runtime import configure_font_directory
 from frontend_2.app.ui.gallery_page import ImageDialog
@@ -108,20 +109,59 @@ def main() -> int:
             and page.upload_btn.isEnabled(),
             "Gallery did not select project")
 
-        # Actual GUI button; network handled by the real ApiThread worker.
+        # Test the native Qt upload-button path with real HTTP through
+        # MainWindow/ApiThread. Do not silently retry: that could hide a
+        # duplicate upload or turn a failed write into a false PASS.
+        check(page.project.currentData() == project_id,
+              "Qt gallery selected an unexpected project before upload")
+        check(page.upload_btn.isEnabled(),
+              "Qt gallery upload button was disabled before click")
+
+        def upload_diagnostics() -> str:
+            try:
+                state = asset_api.list_assets(client, project_id=project_id)
+                backend_total: int | str = state.get("total", "invalid")
+            except ApiError as exc:
+                backend_total = f"HTTP_{exc.status or 'unavailable'}"
+            return format_gallery_gate(
+                "Qt PNG upload", busy=page._busy,
+                connected=page._connected, list_count=page.list.count(),
+                row_count=len(page._rows),
+                selected_project=page.project.currentData() == project_id,
+                active_workers=len(window._threads),
+                backend_asset_total=backend_total,
+                ui_status=page.status.text(),
+                secrets=(token, str(root), base),
+            )
+
         with patch.object(
             QFileDialog, "getOpenFileNames",
             return_value=([str(source)], "PNG")
         ):
             page.upload_btn.click()
-        # GalleryPage.refresh() intentionally overwrites the temporary
-        # upload result label with the current total, so assert durable
-        # UI state rather than an ephemeral status string.
-        await_ui(
-            app,
-            lambda: (not page._busy and page.list.count() == 1
-                     and len(page._rows) == 1),
-            "Qt gallery did not upload genuine PNG", timeout=35)
+
+        def uploaded_and_displayed() -> bool:
+            # Fail promptly if real API/client returned an error rather than
+            # burning the entire gate timeout without the HTTP status.
+            if (not page._busy
+                    and page.status.text().startswith("Ошибка:")):
+                raise AssertionError(upload_diagnostics())
+            return (
+                not page._busy and page.list.count() == 1
+                and len(page._rows) == 1
+            )
+
+        try:
+            await_ui(app, uploaded_and_displayed,
+                     "Qt gallery did not upload genuine PNG", timeout=35)
+        except AssertionError as exc:
+            raise AssertionError(
+                f"{exc}; {upload_diagnostics()}"
+            ) from None
+
+        # Require the database to agree with what the Qt widget rendered.
+        check(asset_api.list_assets(client, project_id=project_id)["total"] == 1,
+              "Qt upload left a mismatched backend catalogue")
         await_ui(
             app, lambda: len(page._thumbs) == 1
             and not page.list.item(0).icon().isNull(),
