@@ -1,3 +1,21 @@
+## Stage 3-H — Windows 128MiB limit PASS; corrected small smoke pending new run (30.11.2026)
+
+Local `125a54ef`: 4/4 large runner tests PASS; 4MiB smoke failed at size+1 check because active API limit remained 128MiB. Explicit `--full`: 128MiB exact file upload 201, +1 byte 413, single Asset and SHA verified on download, peak uvicorn WS **597.11MiB after POST and 600.13MiB after GET**; backend 262 passed, 19 skipped. This is a successful boundary and integrity check, *not* proof of bounded memory. The runner now explicitly sets the *isolated backend* `MAX_UPLOAD_BYTES` to 4MiB for smoke (128MiB unchanged for full), checks safe HTTP code and records baseline RSS, incremental peak during POST, and end-of-upload/download working sets. Added real temporary-SQLite HTTP test at exact 1MiB and +1 byte. **New code NOT RUN Windows; expect five dedicated tests.**
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\scripts\test_stage3_h_large_upload.cmd
+# Full run only if 4MiB smoke passed:
+.\scripts\test_stage3_h_large_upload.cmd --full
+.\scripts\test_backend.cmd
+```
+
+If `git pull` reports a connection timeout on github.com:443, it is a network transport failure. Do not assume a successful fetch. The current local SHA must be checked against the GitHub branch head after connectivity is restored. No GitHub Actions (disabled). For further performance work, compare 4/16/64/128MiB peak-vs-baseline and review SQL `source.read()` / `read_original` BLOB materialization. **Do not interpret the NFR-05 128MiB file cap as a numeric 128MiB RSS limit.** All new tests only touch newly generated temporary SQLite data; cleanup remains mandatory.
+
+---
+
 ## Stage 3-H — accepted SQLite 1000-Asset CPU/RSS measurement; 128MiB NFR-05 probe pending Windows
 
 On `eab74ae38168e1e64c17bed31960b6ec18a17e53`: 10/10 unit PASS, 1000/1000 real SQLite assets and first-page p95 **16.845ms** (30 samples after 5 warmups), process PID 24772 peak working set **102.82MiB** / CPU **24.344s** / 49.442s wall / SQLite **1018.16MiB**; backend regression **258 passed, 19 skipped**. Previous 4.18MiB/0 CPU sample was from virtualenv redirector and is invalid. CPU/RSS measuring code is now verified on Windows. This does not measure a single 128MiB upload.
