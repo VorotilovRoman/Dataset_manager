@@ -18,15 +18,15 @@
    ```
 
    Альтернативы: `python -m frontend_2`, `python frontend_2/run.py` или конфигурация PyCharm **Frontend 2 (PySide6)** в `.run/`.
-4. В диалоге оставьте адрес `http://127.0.0.1:8000`, введите `API_TOKEN` либо нажмите «Взять токен из .env». После подключения доступны вкладки «Хранилище» и **«Каталог»**. В «Каталоге» находятся Domain, Project и Class, серверный поиск, фильтры, пагинация по 20 записей, создание/редактирование, подтверждение удаления или архивирования.
+4. В диалоге оставьте адрес `http://127.0.0.1:8000`, введите `API_TOKEN` либо нажмите «Взять токен из .env». После подключения доступны вкладки «Хранилище», «Каталог» и **«Галерея»**. «Каталог» содержит Domain/Project/Class, серверный поиск, фильтры, пагинацию, создание и редактирование; «Галерея» — изображения, превью, фильтры, загрузку и скачивание оригиналов.
 
 **Не требуется** Node.js, npm, React, Vite или браузер. Рабочая `.env` не изменяется; пароль не записывается в файлы клиента.
 
-## Stage 3-G — PySide6 Asset gallery (code ready, Windows NOT RUN)
+## Stage 3-G / 3-I — PySide6 Asset gallery (Windows unit PASS, live E2E OPEN)
 
 A new independent Галерея tab handles global/project Asset lists, filtering, pages, WebP previews, viewer with zoom/pan/middle reset, selected upload and SHA-verified streaming original downloads; no direct SQL/S3 or React. All remote I/O is delegated to the existing MainWindow QThread API controller. The new module frontend_2/app/api/assets.py streams multipart bodies and original downloads without buffering entire images; TIFF is displayed as WebP but downloaded unchanged.
 
-Run scripts/test_stage3_qt.cmd for 4 local HTTP tests + 4 Qt offscreen tests followed by the full desktop regression and smoke. **This new code has not been tested on Windows**; use a separately started backend when manually exploring gallery.
+На Windows (30.11.2026, SHA `bfc13b6`) локально подтверждены Asset HTTP **4/4**, Qt gallery **4/4**, полный desktop **28/28**; live SQLite MainWindow E2E завершился HTTP 422 из-за пустого `mime_type=`. Исправления опубликованы в `stage3` (`4c938d0`, `7560b4b`, `2f109b7`), но **повторный Windows-прогон ещё не подтверждён**. Новые ожидаемые значения — desktop 29/29 и backend 310 passed / 22 skipped — не считать PASS. Сначала выполните `scripts/test_stage3_qt.cmd` и `python scripts/run_stage3_qt_provider_e2e.py --provider sqlite`; только после SQLite PASS запускайте `scripts/test_stage3_qt_three_providers.cmd` (реальные одноразовые SQLite/PG17/SILO), затем `scripts/test_backend.cmd`. Ожидаемый окончательный маркер: `STAGE 3-I PYSIDE6 THREE-PROVIDER LIVE GALLERY E2E PASSED`. Подробные команды и критерии — в [`../docs/testing_guide.md`](../docs/testing_guide.md) и [`../docs/acceptance.md`](../docs/acceptance.md).
 
 ## Тестирование
 
