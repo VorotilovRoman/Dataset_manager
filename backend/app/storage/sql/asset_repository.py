@@ -5,6 +5,7 @@ metadata and binary data: no filesystem, S3 or HTTP dependencies.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import sqlite3
 import tempfile
@@ -318,6 +319,28 @@ class SQLAssetRepository:
                     raise exc
                 return AssetWriteResult(asset_id, project_id, row.sha256, False, False)
 
+    @staticmethod
+    def _verified_download_spool() -> BinaryIO:
+        """Owned 1MiB-memory-then-disk snapshot; injectable for fault tests."""
+        return tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+
+    @staticmethod
+    def _temporary_download_error(exc: OSError) -> AssetError:
+        """Distinguish exhausted temp disk from a corrupt immutable BLOB."""
+        full = (
+            exc.errno in {errno.ENOSPC, getattr(errno, "EDQUOT", -1)}
+            or getattr(exc, "winerror", None) in {39, 112}
+        )
+        if full:
+            return AssetError(
+                507, "TEMP_STORAGE_FULL",
+                "Insufficient temporary space for verified download",
+            )
+        return AssetError(
+            503, "TEMP_STORAGE_UNAVAILABLE",
+            "Temporary storage for verified download is unavailable",
+        )
+
     def open_verified_sqlite_original(
         self, asset_id: UUID, *, chunk_bytes: int = 1024 * 1024,
     ) -> BinaryIO:
@@ -333,7 +356,10 @@ class SQLAssetRepository:
             raise RuntimeError("Incremental SQLite BLOB reader requires SQLite")
         if not 1 <= chunk_bytes <= 1024 * 1024:
             raise ValueError("Chunk size must be 1..1048576 bytes")
-        out = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+        try:
+            out = self._verified_download_spool()
+        except OSError as exc:
+            raise self._temporary_download_error(exc) from exc
         try:
             with self.engine.connect() as conn:
                 asset, blobs = models.assets, models.asset_blobs
@@ -384,8 +410,11 @@ class SQLAssetRepository:
                                     "Original blob is missing or corrupt",
                                 )
                             digest.update(piece)
-                            out.write(piece)
-                except (sqlite3.Error, OSError, ValueError) as exc:
+                            try:
+                                out.write(piece)
+                            except OSError as exc:
+                                raise self._temporary_download_error(exc) from exc
+                except (sqlite3.Error, ValueError) as exc:
                     raise AssetError(
                         503, "ASSET_INTEGRITY_ERROR",
                         "Original blob is unavailable",
@@ -395,10 +424,17 @@ class SQLAssetRepository:
                         503, "ASSET_INTEGRITY_ERROR",
                         "Original blob is missing or corrupt",
                     )
-            out.seek(0)
+            try:
+                out.seek(0)
+            except OSError as exc:
+                raise self._temporary_download_error(exc) from exc
             return out
         except BaseException:
-            out.close()
+            try:
+                out.close()
+            except OSError:
+                # Preserve the primary error, including disk exhaustion.
+                pass
             raise
 
     def read_original(self, asset_id: UUID) -> bytes:

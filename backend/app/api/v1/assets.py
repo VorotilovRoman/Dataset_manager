@@ -34,6 +34,7 @@ router = APIRouter(
         415: {"model": CatalogErrorResponse},
         422: {"model": CatalogErrorResponse},
         503: {"model": CatalogErrorResponse},
+        507: {"model": CatalogErrorResponse},
     },
 )
 

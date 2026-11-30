@@ -379,3 +379,111 @@ def test_verified_sqlite_response_releases_spool_when_client_disconnects(cancel_
     assert source.closed
     assert source.closes >= 1
     assert observed and observed[0] == "http.response.start"
+
+
+
+def test_sqlite_temp_spool_full_is_507_before_http_200_and_closes(tmp_path, monkeypatch):
+    """Disk quota exhaustion is not corrupt-blob 503 or a partial HTTP 200."""
+    import errno
+    import io
+    from app.storage.sql.asset_repository import SQLAssetRepository
+
+    with make_client(tmp_path) as client:
+        project = new_project(client, "sqlite-temp-disk-full")
+        original = make_image()
+        result = upload(client, project, original)
+        assert result.status_code == 201
+        aid = result.json()["asset"]["id"]
+        repo = client.app.state.assets._repository
+        assert isinstance(repo, SQLAssetRepository)
+        created = []
+
+        class FullSpool(io.BytesIO):
+            def write(self, data):
+                raise OSError(errno.ENOSPC, "test-only simulated disk full")
+
+        def factory():
+            source = FullSpool()
+            created.append(source)
+            return source
+
+        monkeypatch.setattr(repo, "_verified_download_spool", factory)
+        response = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert_error(response, 507, "TEMP_STORAGE_FULL")
+        assert response.headers["Content-Type"].startswith("application/json")
+        assert len(created) == 1 and created[0].closed
+
+        # Storage remains unmodified and a successful retry is possible.
+        monkeypatch.undo()
+        again = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert again.status_code == 200 and again.content == original
+
+
+def test_sqlite_temp_spool_creation_error_is_507(tmp_path, monkeypatch):
+    """No temporary file can be allocated: return structured 507, not 500."""
+    import errno
+    from app.storage.sql.asset_repository import SQLAssetRepository
+
+    with make_client(tmp_path) as client:
+        project = new_project(client, "sqlite-temp-create-full")
+        original = make_image()
+        result = upload(client, project, original)
+        assert result.status_code == 201
+        aid = result.json()["asset"]["id"]
+        repo = client.app.state.assets._repository
+        assert isinstance(repo, SQLAssetRepository)
+
+        def cannot_create():
+            raise OSError(errno.ENOSPC, "test-only disk full")
+
+        monkeypatch.setattr(repo, "_verified_download_spool", cannot_create)
+        assert_error(client.get(f"{API}/assets/{aid}/file", headers=AUTH),
+                     507, "TEMP_STORAGE_FULL")
+
+
+def test_parallel_sqlite_original_reads_keep_independent_owned_spools(tmp_path, monkeypatch):
+    """Parallel SQLite BLOB verification never shares or leaks an owned spool."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Lock
+    from uuid import UUID
+    from app.storage.sql.asset_repository import SQLAssetRepository
+
+    with make_client(tmp_path) as client:
+        project = new_project(client, "sqlite-parallel-verified-download")
+        original = make_image("TIFF")
+        result = upload(client, project, original, filename="parallel.tif",
+                        mime="image/tiff")
+        assert result.status_code == 201
+        aid = UUID(result.json()["asset"]["id"])
+        repo = client.app.state.assets._repository
+        assert isinstance(repo, SQLAssetRepository)
+
+        original_factory = repo._verified_download_spool
+        owned = []
+        lock = Lock()
+        barrier = Barrier(4, timeout=20)
+
+        def factory():
+            f = original_factory()
+            with lock:
+                owned.append(f)
+            return f
+
+        monkeypatch.setattr(repo, "_verified_download_spool", factory)
+
+        def reader(_index):
+            stream = repo.open_verified_sqlite_original(aid, chunk_bytes=17)
+            try:
+                barrier.wait()
+                return stream.read()
+            finally:
+                stream.close()
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(reader, range(4)))
+        assert results == [original] * 4
+        assert len(owned) == 4 and len(set(map(id, owned))) == 4
+        assert all(source.closed for source in owned)
+        response = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert response.status_code == 200 and response.content == original
+        assert len(owned) == 5 and all(source.closed for source in owned)
