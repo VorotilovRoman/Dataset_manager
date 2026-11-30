@@ -172,7 +172,12 @@ def test_large_rgb_tiff_resizes_before_exif_copy_and_preserves_source(monkeypatc
     def unexpected_conversion(_image):
         raise AssertionError("Large RGB should not make a second full-size RGB copy")
 
-    monkeypatch.setattr(thumbnail_module.ImageOps, "exif_transpose", checked_transpose)
+    # Patch only thumbnail.py's ImageOps binding. Patching the shared
+    # PIL.ImageOps.exif_transpose function also intercepts Pillow-internal
+    # calls made before make_thumbnail's own EXIF operation.
+    from types import SimpleNamespace
+    monkeypatch.setattr(thumbnail_module, "ImageOps",
+                        SimpleNamespace(exif_transpose=checked_transpose))
     monkeypatch.setattr(thumbnail_module, "_display_image", unexpected_conversion)
     with prepare_image(io.BytesIO(source), "large.tif") as prepared:
         preview = make_thumbnail(prepared, max_edge=128)
