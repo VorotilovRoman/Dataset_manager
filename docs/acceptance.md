@@ -1,3 +1,15 @@
+## Stage 3-I — новый Windows журнал: инфраструктурная остановка ДО тестов (01.12.2026)
+
+**Последний Windows-прогон (01.12.2026, SHA `4835689d26558e2cee72abe2f7e349fe315a9601`):** `git pull --ff-only` без изменений, `git status --short` пустой. `scripts/test_stage3_i_extended_matrix.cmd --full` остановился **на Docker preflight до первого теста**: `[STAGE3-I MATRIX FAIL] Docker Desktop Linux Engine unavailable.` Реальная доступность Engine **не установлена**: прежний CMD использовал `docker info --format "{{.OSType}}" 2>nul | findstr ...`, скрывая ошибку и смешивая выход Docker с состоянием фильтра. **Никаких новых PASS/FAIL функциональных тестов на SHA `4835689` нет.** Это не доказывает поломку кода или PG17/SILO.
+
+**Исправление в новой ветке `stage3`:** `scripts/stage3_docker_preflight.py` вызывает `docker info --format {{.OSType}}` через `subprocess` без shell/pipes, различает отсутствие CLI, daemon failure, Windows containers, timeout, unexpected output; `scripts/test_stage3_i_extended_matrix.cmd` теперь поддерживает `--local` (SQLite real TCP + PySide6 local + React SQLite Chromium + backend без Docker) и прежние default/`--full` (3-provider; `--full` дополнительно 128 МиБ boundary/HTTP stress). Добавлены **6 unit-тестов Docker preflight и 2 unit-теста матрицы**; новые изменения **CODE COMMITTED / WINDOWS NOT RUN**. Прогноз полной backend-регрессии после всех предыдущих добавлений: **331 passed / 22 skipped**, не измерено. Исторический реальный PG17 cancelled GET FAIL на SHA `014c8b7` остаётся **OPEN** до повторного реального прогона; изменения TCP socket/watchdog, 38 ожидаемых PySide6 тестов пока не приняты.
+
+**Правило безопасности:** `--local` никогда не подтверждает PG17/SILO, 128 МиБ на трёх хранилищах или полную Stage 3-I. При ошибке Docker команда `--full` должна завершаться с ненулевым кодом и понятной диагностикой; не переключаться на `--local` неявно. Рабочие БД/Compose/volumes/buckets не изменять. `master` и GitHub Actions не затрагивать.
+
+**Решение:** `4835689` — **BLOCKED AT DOCKER PREFLIGHT, TESTS NOT RUN**. Нельзя переносить на этот SHA прежние успешные 319/22 или считать недоступность Docker подтверждённой без отдельной команды. Новый preflight + Docker-free режим требуют фактического Windows запуска. [Единый план](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — новый Windows FAIL PostgreSQL GET и пакет исправлений (01.12.2026)
 
 **ACTUAL SHA `014c8b79a37e8ad0be01fcbf19f6e8599569c609`:** чистое дерево; Docker Linux Engine; TCP runner guard **9/9 PASS / 0.84 с**; SQLite real TCP incomplete POST/lost response/GET cancel **PASS**; PostgreSQL incomplete POST **PASS** и committed 201 with lost reply + SHA/dedup **PASS**, затем **FAIL `Cancelled real backend GET did not stop correctly`**; SILO/S3 **NOT RUN** вследствие fail-fast. Backend regression **319 passed / 22 skipped / 54.72 с** — PASS независимо от сбоя TCP E2E. Итоговый трипровайдерный TCP маркер **НЕ получен**.

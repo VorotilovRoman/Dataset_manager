@@ -1,3 +1,32 @@
+## E. Новейшее препятствие: Docker preflight без запуска тестов (Windows, 01.12.2026)
+
+**Последний Windows-прогон (01.12.2026, SHA `4835689d26558e2cee72abe2f7e349fe315a9601`):** `git pull --ff-only` без изменений, `git status --short` пустой. `scripts/test_stage3_i_extended_matrix.cmd --full` остановился **на Docker preflight до первого теста**: `[STAGE3-I MATRIX FAIL] Docker Desktop Linux Engine unavailable.` Реальная доступность Engine **не установлена**: прежний CMD использовал `docker info --format "{{.OSType}}" 2>nul | findstr ...`, скрывая ошибку и смешивая выход Docker с состоянием фильтра. **Никаких новых PASS/FAIL функциональных тестов на SHA `4835689` нет.** Это не доказывает поломку кода или PG17/SILO.
+
+**Исправление в новой ветке `stage3`:** `scripts/stage3_docker_preflight.py` вызывает `docker info --format {{.OSType}}` через `subprocess` без shell/pipes, различает отсутствие CLI, daemon failure, Windows containers, timeout, unexpected output; `scripts/test_stage3_i_extended_matrix.cmd` теперь поддерживает `--local` (SQLite real TCP + PySide6 local + React SQLite Chromium + backend без Docker) и прежние default/`--full` (3-provider; `--full` дополнительно 128 МиБ boundary/HTTP stress). Добавлены **6 unit-тестов Docker preflight и 2 unit-теста матрицы**; новые изменения **CODE COMMITTED / WINDOWS NOT RUN**. Прогноз полной backend-регрессии после всех предыдущих добавлений: **331 passed / 22 skipped**, не измерено. Исторический реальный PG17 cancelled GET FAIL на SHA `014c8b7` остаётся **OPEN** до повторного реального прогона; изменения TCP socket/watchdog, 38 ожидаемых PySide6 тестов пока не приняты.
+
+**Правило безопасности:** `--local` никогда не подтверждает PG17/SILO, 128 МиБ на трёх хранилищах или полную Stage 3-I. При ошибке Docker команда `--full` должна завершаться с ненулевым кодом и понятной диагностикой; не переключаться на `--local` неявно. Рабочие БД/Compose/volumes/buckets не изменять. `master` и GitHub Actions не затрагивать.
+
+**Быстрая диагностика в PowerShell:**
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\.venv\Scripts\python.exe -m scripts.stage3_docker_preflight
+
+# Если Linux Engine работает — один крупный запуск:
+.\scripts\test_stage3_i_extended_matrix.cmd --full
+if ($LASTEXITCODE -ne 0) { throw "Stage3 full matrix FAIL" }
+
+# Если Docker отсутствует/не работает — независимая частичная матрица:
+# .\scripts\test_stage3_i_extended_matrix.cmd --local
+# if ($LASTEXITCODE -ne 0) { throw "Stage3 local matrix FAIL" }
+```
+
+`docker context show`, `docker version` и `docker info --format '{{.OSType}}'` позволяют вручную диагностировать daemon/контекст. **Выбирать один режим**, не повторять базовые E2E. Приёмочный журнал должен содержать диагностический код и все реальные маркеры PASS/FAIL.
+
+---
+
 # Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
 
 **Состояние на 01.12.2026. Рабочая ветка:** `stage3`, `master` не изменяется. GitHub Actions отключены по решению владельца. Ниже разделены **ACTUAL** из Windows-логов и **CODE / NOT RUN** нового среза.
