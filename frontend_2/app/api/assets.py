@@ -36,9 +36,15 @@ def list_assets(client: ApiClient, *, project_id: str = "", q: str = "",
                 mime_type: str = "", sort: str = "-created_at",
                 offset: int = 0, limit: int = 20) -> dict:
     path = f"/projects/{valid_id(project_id)}/assets" if project_id else "/assets"
-    query = urlencode({"limit": limit, "offset": offset, "q": q,
-                       "mime_type": mime_type, "sort": sort})
-    result = client._page(client._request(path + "?" + query))
+    # The REST API treats omitted optional filters as "all", but rejects
+    # explicit mime_type="" with INVALID_MIME_FILTER (HTTP 422).
+    # Never serialize blank filters; keep every supplied real filter.
+    params = {"limit": limit, "offset": offset, "sort": sort}
+    if q:
+        params["q"] = q
+    if mime_type:
+        params["mime_type"] = mime_type
+    result = client._page(client._request(path + "?" + urlencode(params)))
     for item in result["items"]:
         if not isinstance(item.get("asset"), dict):
             raise ApiError("Неверный формат списка изображений")

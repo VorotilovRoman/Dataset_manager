@@ -123,3 +123,28 @@ def test_qt_gallery_gate_status_is_bounded_and_single_line():
     assert "workers=2" in report
     assert "\n" not in report
     assert len(report) < 400
+
+
+def test_qt_asset_api_omits_blank_optional_mime_and_query():
+    """Stop regressions where initial gallery GET returns 422 INVALID_MIME_FILTER."""
+    from frontend_2.app.api.assets import list_assets
+
+    class ClientProbe:
+        requests = []
+
+        def _request(self, path):
+            self.requests.append(path)
+            return {"items": [], "total": 0, "offset": 0, "limit": 20}
+
+        def _page(self, payload):
+            return payload
+
+    client = ClientProbe()
+    list_assets(client)
+    initial = client.requests[-1]
+    assert initial.startswith("/assets?")
+    assert "mime_type=" not in initial and "q=" not in initial
+    list_assets(client, mime_type="image/png", q="ПЛАТА")
+    selected = client.requests[-1]
+    assert "mime_type=image%2Fpng" in selected
+    assert "q=%D0%9F%D0%9B%D0%90%D0%A2%D0%90" in selected

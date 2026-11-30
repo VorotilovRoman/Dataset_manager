@@ -164,6 +164,25 @@ class AssetApiTests(unittest.TestCase):
             self.assertEqual(server.calls[-1][0], "batch")
             self.assertIn(b'name="files"', server.calls[-1][2])
 
+    def test_optional_asset_filters_are_omitted_unless_selected(self):
+        """A blank MIME is not equivalent to no MIME on the real backend."""
+        with asset_server() as (url, server):
+            client = ApiClient(url, TOKEN)
+            empty = api.list_assets(client)
+            self.assertEqual(empty["total"], 1)
+            query = server.calls[-1][1]
+            self.assertNotIn("mime_type=", query)
+            self.assertNotIn("q=", query)
+            self.assertIn("limit=20", query)
+
+            selected = api.list_assets(
+                client, q="ПЛАТА", mime_type="image/png",
+            )
+            self.assertEqual(selected["total"], 1)
+            query = server.calls[-1][1]
+            self.assertIn("mime_type=image%2Fpng", query)
+            self.assertIn("q=%D0%9F%D0%9B", query)
+
     def test_input_validation_no_upload_unsafe_filename(self):
         with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
             client = ApiClient(url, TOKEN)
