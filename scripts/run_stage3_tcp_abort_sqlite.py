@@ -143,7 +143,14 @@ class FaultProxy(BaseHTTPRequestHandler):
 
 
 def start_proxy(backend_port: int, token: str, upload_path: str):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), FaultProxy)
+    # Never bind even an ephemeral test proxy to known interactive service ports.
+    for _ in range(8):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), FaultProxy)
+        if server.server_port not in {8000, 5173}:
+            break
+        server.server_close()
+    else:
+        raise RuntimeError("Could not allocate a safe isolated proxy port")
     server.daemon_threads = True
     server.upstream_port = backend_port
     server.token = token
