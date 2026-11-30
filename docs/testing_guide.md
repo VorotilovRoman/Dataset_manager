@@ -1,3 +1,22 @@
+## Stage 3-H — SQLite incremental GET verified spool: Windows gate (new implementation, NOT RUN)
+
+The previous Windows verification of `30da85b` finished **27/27 image inspection PASS, 266 backend passed/19 skipped**, accepting the corrected EXIF test. The next change adds a SQLite-only BLOB reader using Python `sqlite3.blobopen` in ≤1MiB increments, verifies full SHA256 and length into a `SpooledTemporaryFile` that rolls to **temporary disk**, and streams the verified snapshot via HTTP with `Content-Length`. That preserves 503 for corrupt/missing originals *before* sending success headers. Legacy PostgreSQL/S3 are unchanged; no live DB, migration or external service is modified by the tests. Three new integration checks bring expected backend **269 passed/19 skipped** if successful; this number is **not** a measured result on the new commit.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\.venv\Scripts\python.exe -m pytest backend\tests\integration\test_asset_api.py -v
+.\scripts\test_stage3_h_large_upload.cmd
+# Real 128MiB GET memory and SHA acceptance; verify free temporary disk:
+.\scripts\test_stage3_h_large_upload.cmd --full
+.\scripts\test_backend.cmd
+```
+
+Examine `backend_resources.peak_rss_mib_before_download`, `peak_rss_added_during_download_mib`, `peak_rss_mib_after_download`, SHA, and the final cleanup marker. **Do not assume GET RSS reduced** until results are measured. The spool requires temp disk: upload handling and downloaded verified original each use bounded memory but incur disk I/O. For incomplete/disconnected GET and real PostgreSQL/S3, additional fault and performance tests remain necessary. If `git pull` fails with `Repository not found`, the local SHA must be compared with the published GitHub branch head; a failed pull does not update the local repository. GitHub Actions are disabled and should not be run.
+
+---
+
 ## Stage 3-H: preview optimization verified in HTTP load; failing EXIF spy test corrected but NOT RUN Windows
 
 Measured on `16f136692fadc6fa05606522dd7674dbb661c233`: independent 4/16/64/128MiB TIFF uploads PASS (status smoke/smoke/profile/full respectively), +1 byte HTTP413, original SHA/download PASS. Peak *after POST* 106.56/134.66/278.51/**470.49MiB**, 128MiB peak pre-optimization 596.98MiB, saving **126.49MiB/21.2%**. After 128MiB GET lifetime process peak **599.82MiB**, showing SQL LargeBinary GET still allocates substantially; not an end-to-end bounded-memory result. On that same exact SHA the sole regression failure came from a test that globally monkeypatched `PIL.ImageOps.exif_transpose`, recording both full-resolution Pillow calls and preview's 128×43 call. New correction patches only `thumbnail_module.ImageOps` binding so the expectation applies to the function under test; code correction **NOT RUN Windows**.

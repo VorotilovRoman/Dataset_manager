@@ -1,3 +1,13 @@
+## Stage 3-H — EXIF test fixed Windows, SQLite verified GET streaming slice pending Windows (30.11.2026)
+
+**Latest observed Windows SHA `30da85b`:** `test_image_inspection.py` **27/27 PASS**; full backend **266 passed/19 skipped**. This accepts the RGB-preview regression correction and retains prior NFR-05 upload-boundary acceptance. The 128MiB pre-GET optimization profile previously showed HTTP POST peak **470.49MiB**, after GET-phase peak **599.82MiB**; that second snapshot also included the +1-byte rejection step, so it was not a perfectly isolated GET measurement.
+
+**Implemented next (NOT RUN Windows):** SQLite-specific `sqlite3.blobopen` incremental BLOB read, verified 1MiB-chunk tempfile spool and SHA/size check before HTTP 200; SQLite only uses `StreamingResponse` with Content-Length. Roll-to-disk avoids a whole-large-original `bytes` in Python during GET but uses additional temp space and disk I/O. Three new SQLite real HTTP tests: streamed equality, corrupted equal-length BLOB 503 before headers, missing BLOB 503; legacy PostgreSQL and S3 paths remain unchanged. Load runner now records peak RSS directly before GET, then GET-only incremental peak. These changes are not benchmarked yet: no RSS improvement or full regression PASS claim until Windows run. The effective full test count is expected to increase from 266 to 269, subject to actual test results.
+
+**Next after SQLite evidence:** measure 4/16/64/128MiB actual peak GET delta, inspect PostgreSQL bytea incremental access options and S3 object streaming with abort/cancellation integrity guarantees; do not silently alter the provider contract, schema or read-after-write behavior. Stage3-H security/fault and PG17/S3 acceptance plus Stage3-I remain OPEN.
+
+---
+
 ## Stage 3-H Windows preview memory results and test-fix handoff (30.11.2026)
 
 **Measured on SHA `16f136692fadc6fa05606522dd7674dbb661c233`:** actual uvicorn peak during POST for TIFF 4/16/64/128MiB respectively **106.56 / 134.66 / 278.51 / 470.49MiB**; baseline-to-peak changes **+24.85 / +53.18 / +197.00 / +389.20MiB**. Previous 128MiB POST peak **596.98MiB**; optimization improved by **126.49MiB (~21.2%)**. GET of 128MiB still increases lifetime peak to **599.82MiB**. All four size tests passed file-limit+1 rejection, one-Asset, original SHA, with each case isolated. **NFR-05 file size/correctness accepted for SQLite on observed host; bounded-memory SQL upload/download and multi-provider load remain OPEN.** 4vCPU/8GB/SSD standard fixture not checked.
