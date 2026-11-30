@@ -106,11 +106,13 @@ def test_tcp_cancel_requires_reading_body_phase_not_just_proxy_first_chunk() -> 
     assert control.cancelled
 
 
-def test_tcp_abort_reader_phase_waiting_is_explicit() -> None:
+def test_tcp_pre_cancelled_transfer_never_announces_body_reading() -> None:
+    from frontend_2.app.api.client import ApiError
     from frontend_2.app.api.transfer import TransferControl
+
     control = TransferControl(max_seconds=5)
-    assert not control.wait_until_reading_body(0)
-    control.mark_reading_body()
-    assert control.wait_until_reading_body(0)
     control.cancel()
-    assert control.cancelled
+    with pytest.raises(ApiError) as failure:
+        control.mark_reading_body()
+    assert failure.value.code == "TRANSFER_CANCELLED"
+    assert not control.wait_until_reading_body(0)
