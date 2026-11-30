@@ -1,3 +1,24 @@
+## Stage 3-H — TCP Windows PASS; next isolated PostgreSQL/S3 REST parity (30.11.2026)
+
+Windows evidence at exact `ec7d3edef74d2577373f09200c40aeed6c52ffa5`: 4/4 TCP runner units, 4MiB smoke (3 actual client TCP closes + 4 parallel GET and SHA + recovery), 16MiB `--full` (6 closes + 8 parallel SHA-verifying GET + recovery) both PASS. Full backend **279 passed, 19 skipped**. Peaks 111.12MiB / 156.25MiB; no residual named temp files or crash. Final duplicate smoke attempt in the pasted log has only its startup line, so its outcome is **unknown**; this does not invalidate the earlier PASS. Local `git pull` returns `Repository not found`; check GitHub auth separately and compare the full local SHA with published head. Do not infer that failed pull updated anything.
+
+**Next commands (requires Docker Desktop running for disposable PostgreSQL17 + SILO; no existing Compose database or bucket is touched):**
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# Quick local provider parity + disposable real PostgreSQL and S3:
+.\scripts\test_stage3_parity.cmd
+# If parity fails, isolate providers:
+.\scripts\test_stage3_postgres.cmd
+.\scripts\test_stage3_minio.cmd
+```
+
+`test_stage3_parity.cmd` is a real provider-specific functional check, not the complete Stage3-H load/performance acceptance: need separate 1000 genuine Asset PG/S3 loads, p95 first-page results, backend RSS/CPU, concurrency, S3 faults/recovery and 4vCPU/8GiB hardware. Do not run GitHub Actions (disabled by project decision).
+
+---
+
 ## Stage 3-H — real TCP disconnect + concurrent HTTP GET, Windows verification pending (30.11.2026)
 
 **Accepted earlier Windows local SHA `49957165e1008924391e6337fc33dafe89c12851`**: Asset API **16/16 PASS** (including SQLite temporary spool exhaustion HTTP 507, four simultaneous verified SQLite readers), 4MiB isolated smoke PASS, large-upload unit 5/5 PASS; full backend **275 passed / 19 skipped**. That log contains **no 128MiB rerun**; the earlier successful 128MiB gate remains historical evidence. `git pull` `Repository not found` needs separate GitHub authentication correction.
