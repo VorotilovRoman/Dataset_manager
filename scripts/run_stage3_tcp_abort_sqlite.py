@@ -284,9 +284,12 @@ def run_case(base: str, token: str, test_dir: Path, *,
         try:
             check(proxy.download_started.wait(timeout=10),
                   "Proxy did not start a real backend original stream")
+            started_cancel = time.monotonic()
             control.cancel()
-            reader.join(timeout=7)
-            check(not reader.is_alive() and failures == ["TRANSFER_CANCELLED"],
+            reader.join(timeout=3)
+            check(not reader.is_alive() and failures == ["TRANSFER_CANCELLED"]
+                  and time.monotonic() - started_cancel < 3,
+
                   "Cancelled real backend GET did not stop correctly")
             check(destination.read_bytes() == b"preserve this destination",
                   "Client cancellation replaced existing output")
@@ -297,6 +300,7 @@ def run_case(base: str, token: str, test_dir: Path, *,
             reader.join(timeout=4)
         # Truncated Content-Length after real verified upstream GET must fail
         # without replacing an existing file or retaining a .part sibling.
+        proxy.download_started.clear()
         proxy.download_mode = "truncate"
         broken = test_dir / "truncated.png"
         broken.write_bytes(b"keep existing output")
@@ -308,6 +312,8 @@ def run_case(base: str, token: str, test_dir: Path, *,
             raise AssertionError("Short HTTP GET body incorrectly returned success")
         except ApiError:
             pass
+        check(proxy.download_started.is_set(),
+              "Truncated GET fault was not served by the real upstream proxy")
         check(broken.read_bytes() == b"keep existing output",
               "Truncated GET changed an existing destination")
         check(not list(test_dir.glob(".idm-asset-*.part")),
