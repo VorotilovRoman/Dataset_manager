@@ -1,3 +1,23 @@
+## Stage 3-H — accepted SQLite 1000-Asset CPU/RSS measurement; 128MiB NFR-05 probe pending Windows
+
+On `eab74ae38168e1e64c17bed31960b6ec18a17e53`: 10/10 unit PASS, 1000/1000 real SQLite assets and first-page p95 **16.845ms** (30 samples after 5 warmups), process PID 24772 peak working set **102.82MiB** / CPU **24.344s** / 49.442s wall / SQLite **1018.16MiB**; backend regression **258 passed, 19 skipped**. Previous 4.18MiB/0 CPU sample was from virtualenv redirector and is invalid. CPU/RSS measuring code is now verified on Windows. This does not measure a single 128MiB upload.
+
+The new safe NFR-05 probe is independent of the 1000-Asset p95 test. `scripts/test_stage3_h_large_upload.cmd` first executes four dedicated TIFF/stream/argument/loopback unit tests, then creates one new temporary SQLite/uvicorn instance and tests an exactly 4MiB TIFF. Use `--full` explicitly to generate and POST a real **128MiB RGB TIFF** (about 44.7M pixels, below 80M decode limit) in ≤1MiB chunks; verifies 201 with SHA, rejects the same original with 1 extra byte as 413, preserves one catalogue record, streams/downloads original and validates SHA. Reports peak uvicorn process working set after POST and again after download. **The 128MiB limit applies to file size**; RSS is measured without silently assuming a 128MiB RAM ceiling. Reserve sufficient disk/CPU/RAM for SQL BLOB and large image decoding; do not use this on a working storage. New code is **NOT RUN Windows**, so do not mark NFR-05 accepted until observed logs; do not run GitHub Actions.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\scripts\test_stage3_h_large_upload.cmd
+# If the smoke passed and sufficient resources remain:
+.\scripts\test_stage3_h_large_upload.cmd --full
+.\scripts\test_backend.cmd
+```
+
+No CSV is emitted. `--report-json` is available when invoking `scripts/run_stage3_large_upload.py` directly, and requires an existing directory. Only the test-created loopback backend and temporary SQLite are affected; cleanup is required for success. `git pull` on prodis still yields `Repository not found`; verify the exact SHA before trusting any new run.
+
+---
+
 ## Stage 3-H — Windows venv PID fix: rerun CPU/peak RSS gate (30.11.2026)
 
 Evidence `6122aace`: full SQLite 1000-Asset NFR-04 PASS, p95 13.442ms/30 samples, 8 unit PASS, backend regression 256 passed/19 skipped. **Ignore** old `peak_working_set_mib=4.18` and `cpu_seconds_during_load=0.0`: they were measured from Windows virtualenv redirector. New isolated runner bypasses it with Python's base executable and `__PYVENV_LAUNCHER__` so the observed PID is the real uvicorn process; two new unit tests verify the setup and executable PID. This new fix is **NOT RUN Windows**. Keep low 1MiB/image load separate from the future 128MiB upload RSS stress.

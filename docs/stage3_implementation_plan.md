@@ -1,3 +1,23 @@
+## Stage3-H current acceptance — SQLite p95 and uvicorn resource counters confirmed Windows (30.11.2026)
+
+**Windows result `eab74ae38168e1e64c17bed31960b6ec18a17e53`:** 10 dedicated runner tests PASS, 1000 genuine 1MiB SQLite Asset upload + all pages + SHA/WebP PASS; first page 50, 5 warmups, 30 samples **p50=13.449ms p95=16.845ms max=16.999ms** vs NFR-04 2000ms threshold. OS PID sampling works (uvicorn PID 24772): **102.82MiB peak Working Set**, **96.92MiB final**, **24.344s CPU**, load duration **49.442s**, disposable SQLite footprint **1018.16MiB**. Backend **258 passed/19 skipped**. Previous 4.18MiB/0s counters on redirector are historical/invalid. **SQLite observed gate PASS**; not tested on prescribed 4vCPU/8GiB/SSD and no PG17/S3 load inference.
+
+**Next NFR-05 slice implemented but NOT RUN Windows:** `scripts/run_stage3_large_upload.py` with disposable SQLite/uvicorn on random loopback port; synthetic **real 8-bit RGB TIFF exactly 128MiB**, generated in 1MiB file chunks; streaming multipart POST, original sha256/download stream, +1 byte negative 413 with no phantom asset; OS process resources sampled after valid POST and after large GET separately. `scripts/test_stage3_h_large_upload.cmd` runs four safety/generator tests plus default 4MiB smoke, explicit `--full` performs 128MiB test. Disk preflight, bounded cleanup, redacted diagnostics; optional JSON only, not CSV. Note **NFR-05 128MiB means upload original size, not a backend RSS threshold**; 128MiB file and RSS resource metrics are two separate observations. Do not claim RAM O(1) for SQL BLOB or "NFR-05 PASSED" until actual Windows result. Full 3-H still OPEN pending PG17/S3, security, fault/recovery, realistic memory scaling and controlled platform conditions; Stage3-I full matrix OPEN.
+
+### Windows NFR-05 commands
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\scripts\test_stage3_h_large_upload.cmd
+# Only after smoke PASS and verifying sufficient space/resources:
+.\scripts\test_stage3_h_large_upload.cmd --full
+.\scripts\test_backend.cmd
+```
+
+---
+
 ## Stage 3-H STATUS — SQLite p95 accepted; invalid Windows RAM/CPU sample corrected in code, pending rerun
 
 **Windows evidence on `6122aace`**: runner 8/8 PASS; 1000/1000 genuine 1MiB PNG Asset and catalogue pagination PASS; 30 HTTP first-page 50-object samples after 5 warmups p50 12.258ms, p95 **13.442ms** (NFR ≤2000ms), max 13.854ms; SQLite footprint 1018.16MiB; backend regression 256 passed / 19 skipped. **Do not accept reported peak working set 4.18MiB or CPU time 0.0s over 49.909s as real uvicorn resource figures.** On Windows, venv's `Scripts/python.exe` may be a redirector that starts base Python with a different PID; the old sampler measured the redirector.
