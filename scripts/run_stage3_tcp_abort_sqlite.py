@@ -93,7 +93,7 @@ class FaultProxy(BaseHTTPRequestHandler):
             self.send_error(413)
             return
         payload = self.rfile.read(size)
-        upstream = http.client.HTTPConnection("127.0.0.1", srv.upstream_port, timeout=10)
+        upstream = http.client.HTTPConnection("127.0.0.1", srv.upstream_port, timeout=25)
         try:
             upstream.request("POST", self.path, body=payload, headers={
                 "Authorization": f"Bearer {srv.token}",
@@ -117,7 +117,7 @@ class FaultProxy(BaseHTTPRequestHandler):
         if self.path != srv.download_path or self.headers.get("Authorization") != f"Bearer {srv.token}":
             self.send_error(403)
             return
-        upstream = http.client.HTTPConnection("127.0.0.1", srv.upstream_port, timeout=10)
+        upstream = http.client.HTTPConnection("127.0.0.1", srv.upstream_port, timeout=25)
         try:
             upstream.request("GET", self.path, headers={"Authorization": f"Bearer {srv.token}"})
             response = upstream.getresponse()
@@ -171,9 +171,17 @@ def check(condition: bool, explanation: str) -> None:
         raise AssertionError(explanation)
 
 
-def run_case(base: str, token: str, test_dir: Path) -> None:
-    client = ApiClient(base, token, timeout=5)
-    require_empty_sqlite(client.storage_status())
+def run_case(base: str, token: str, test_dir: Path, *,
+             provider: str = "sqlite", bucket: str = "", prefix: str = "") -> None:
+    """One real HTTP fault case, with mandatory provider-specific empty attestation."""
+    if provider not in ("sqlite", "postgres", "s3"):
+        raise ValueError("Unknown isolated provider")
+    client = ApiClient(base, token, timeout=20 if provider != "sqlite" else 5)
+    if provider == "sqlite":
+        require_empty_sqlite(client.storage_status())
+    else:
+        from scripts.run_stage3_h_provider_load import verify_empty_provider
+        verify_empty_provider(base, token, provider, bucket=bucket, prefix=prefix)
     project = client.create_project({
         "name": "Stage3 TCP fault " + uuid4().hex[:8],
         "slug": "stage3-tcp-" + uuid4().hex[:12],
@@ -197,14 +205,15 @@ def run_case(base: str, token: str, test_dir: Path) -> None:
 
     upload_path = f"/api/v1/projects/{project}/assets"
     proxy, worker = start_proxy(urlsplit(base).port, token, upload_path)
-    proxy_client = ApiClient(f"http://127.0.0.1:{proxy.server_port}", token, timeout=5)
+    proxy_client = ApiClient(f"http://127.0.0.1:{proxy.server_port}", token,
+                             timeout=20 if provider != "sqlite" else 5)
     try:
         try:
             asset_api.upload(proxy_client, project, [str(source)])
             raise AssertionError("Lost HTTP response unexpectedly reported a successful upload")
         except ApiError:
             pass
-        check(proxy.upload_committed.wait(timeout=10) and proxy.upload_status == 201,
+        check(proxy.upload_committed.wait(timeout=40) and proxy.upload_status == 201,
               "Proxy did not observe a completed upstream server commit")
         state = asset_api.list_assets(client, project_id=project)
         check(state["total"] == 1 and len(state["items"]) == 1,
