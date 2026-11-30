@@ -1,0 +1,299 @@
+"""Stage 3-I: real SQLite backend TCP-abort and lost-POST-reply acceptance.
+
+Uses only a NEW disposable SQLite database, token, loopback ports and proxy.
+No Docker, working API/database, user bucket, React, Qt or CI is touched.
+Run from repository root: python -m scripts.run_stage3_tcp_abort_sqlite
+"""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import io
+import json
+import secrets
+import shutil
+import socket
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from random import Random
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from PIL import Image
+
+from frontend_2.app.api import assets as asset_api
+from frontend_2.app.api.client import ApiClient, ApiError
+from frontend_2.app.api.transfer import TransferControl
+from scripts.run_stage3_react_e2e import (
+    BACKEND, _ready, _spawn, _stop, free_port, isolated_env,
+)
+
+
+PREFIX = "idm-stage3-i-tcp-"
+
+
+def require_empty_sqlite(status: dict) -> None:
+    """Fail closed before sending even a single test upload."""
+    if (status.get("mode") != "sql" or status.get("provider") != "sqlite"
+            or status.get("records_count") != 0 or status.get("blobs_count") != 0):
+        raise RuntimeError("Refusing TCP fault test on nonempty/non-SQLite backend")
+
+
+def multipart(png: bytes, name: str = "tcp-fault.png") -> tuple[str, bytes]:
+    boundary = "idm-" + secrets.token_hex(12)
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; '
+        f'name="file"; filename="{name}"\r\n'
+        'Content-Type: image/png\r\n\r\n'
+    ).encode()
+    return boundary, head + png + f'\r\n--{boundary}--\r\n'.encode()
+
+
+def interrupt_multipart(base: str, token: str, project: str, png: bytes) -> None:
+    """Cut a real POST while Content-Length promises more body than delivered."""
+    parsed = urlsplit(base)
+    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1":
+        raise RuntimeError("TCP test requires loopback HTTP only")
+    boundary, body = multipart(png)
+    route = f"/api/v1/projects/{project}/assets"
+    header = (
+        f"POST {route} HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{parsed.port}\r\n"
+        f"Authorization: Bearer {token}\r\n"
+        f"Content-Type: multipart/form-data; boundary={boundary}\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Connection: close\r\n\r\n"
+    ).encode()
+    # Includes multipart fields and half of the real image, but no closing boundary.
+    cutoff = min(len(body) - 1, len(body) // 2)
+    with socket.create_connection(("127.0.0.1", parsed.port), timeout=5) as sock:
+        sock.sendall(header + body[:cutoff])
+        sock.shutdown(socket.SHUT_RDWR)
+
+
+class FaultProxy(BaseHTTPRequestHandler):
+    """A test-only single-origin proxy with deterministic fault points."""
+
+    def log_message(self, *_args) -> None:
+        return
+
+    def do_POST(self) -> None:
+        srv = self.server
+        if self.path != srv.upload_path or self.headers.get("Authorization") != f"Bearer {srv.token}":
+            self.send_error(403)
+            return
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size < 16 * 1024 * 1024:
+            self.send_error(413)
+            return
+        payload = self.rfile.read(size)
+        upstream = http.client.HTTPConnection("127.0.0.1", srv.upstream_port, timeout=10)
+        try:
+            upstream.request("POST", self.path, body=payload, headers={
+                "Authorization": f"Bearer {srv.token}",
+                "Content-Type": self.headers["Content-Type"],
+            })
+            response = upstream.getresponse()
+            response.read()
+            srv.upload_status = response.status
+            srv.upload_committed.set()
+        finally:
+            upstream.close()
+        # The backend has replied already, but the original HTTP client never sees it.
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.close_connection = True
+
+    def do_GET(self) -> None:
+        srv = self.server
+        if self.path != srv.download_path or self.headers.get("Authorization") != f"Bearer {srv.token}":
+            self.send_error(403)
+            return
+        upstream = http.client.HTTPConnection("127.0.0.1", srv.upstream_port, timeout=10)
+        try:
+            upstream.request("GET", self.path, headers={"Authorization": f"Bearer {srv.token}"})
+            response = upstream.getresponse()
+            if response.status != 200:
+                raise RuntimeError("Real backend returned non-200 original")
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(srv.original_size))
+            self.end_headers()
+            first = response.read(min(1024, srv.original_size - 1))
+            self.wfile.write(first)
+            self.wfile.flush()
+            srv.download_started.set()
+            srv.download_release.wait(timeout=8)
+            # The client should already have cancelled; no successful EOF allowed.
+            try:
+                while chunk := response.read(64 * 1024):
+                    self.wfile.write(chunk)
+            except (OSError, ValueError):
+                pass
+        finally:
+            upstream.close()
+
+
+def start_proxy(backend_port: int, token: str, upload_path: str):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FaultProxy)
+    server.daemon_threads = True
+    server.upstream_port = backend_port
+    server.token = token
+    server.upload_path = upload_path
+    server.download_path = ""
+    server.original_size = 0
+    server.upload_committed = threading.Event()
+    server.download_started = threading.Event()
+    server.download_release = threading.Event()
+    server.upload_status = 0
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def check(condition: bool, explanation: str) -> None:
+    if not condition:
+        raise AssertionError(explanation)
+
+
+def run_case(base: str, token: str, test_dir: Path) -> None:
+    client = ApiClient(base, token, timeout=5)
+    require_empty_sqlite(client.storage_status())
+    project = client.create_project({
+        "name": "Stage3 TCP fault " + uuid4().hex[:8],
+        "slug": "stage3-tcp-" + uuid4().hex[:12],
+    })["id"]
+
+    # A noncompressible but deterministic real ~3MiB PNG in our temporary folder.
+    source = test_dir / "tcp-original.png"
+    pixels = Random(20261201).randbytes(1024 * 1024 * 3)
+    image = Image.frombytes("RGB", (1024, 1024), pixels)
+    image.save(source, format="PNG")
+    original = source.read_bytes()
+    expected_sha = hashlib.sha256(original).hexdigest()
+
+    interrupt_multipart(base, token, project, original)
+    for _ in range(8):
+        time.sleep(0.25)
+        check(asset_api.list_assets(client, project_id=project)["total"] == 0,
+              "Partially transmitted HTTP POST created a visible Asset")
+    print("[STAGE3-I TCP] Incomplete multipart / real socket disconnect: no phantom Asset PASS",
+          flush=True)
+
+    upload_path = f"/api/v1/projects/{project}/assets"
+    proxy, worker = start_proxy(urlsplit(base).port, token, upload_path)
+    proxy_client = ApiClient(f"http://127.0.0.1:{proxy.server_port}", token, timeout=5)
+    try:
+        try:
+            asset_api.upload(proxy_client, project, [str(source)])
+            raise AssertionError("Lost HTTP response unexpectedly reported a successful upload")
+        except ApiError:
+            pass
+        check(proxy.upload_committed.wait(timeout=10) and proxy.upload_status == 201,
+              "Proxy did not observe a completed upstream server commit")
+        state = asset_api.list_assets(client, project_id=project)
+        check(state["total"] == 1 and len(state["items"]) == 1,
+              "Lost POST response caused a missing or duplicate Asset")
+        asset = state["items"][0]["asset"]
+        check(asset["sha256"] == expected_sha and asset["byte_size"] == len(original),
+              "POST after lost reply violated SHA/byte count")
+        again = asset_api.upload(client, project, [str(source)])
+        check(again["asset"]["id"] == asset["id"] and not again["link_created"],
+              "Retry of committed POST failed to deduplicate")
+        check(asset_api.list_assets(client, project_id=project)["total"] == 1,
+              "Repeat upload duplicated membership")
+        print("[STAGE3-I TCP] Lost POST response after server commit: reconcilable, SHA and dedup PASS",
+              flush=True)
+
+        # Real upstream verified GET; proxy sends only the beginning, then stalls.
+        proxy.download_path = f"/api/v1/assets/{asset['id']}/file"
+        proxy.original_size = len(original)
+        destination = test_dir / "existing.png"
+        destination.write_bytes(b"preserve this destination")
+        control = TransferControl(max_seconds=15)
+        failures: list[str] = []
+
+        def get_original():
+            try:
+                asset_api.download_original(
+                    proxy_client, asset["id"], str(destination),
+                    expected_sha, len(original), cancel=control,
+                )
+            except ApiError as exc:
+                failures.append(exc.code)
+
+        reader = threading.Thread(target=get_original, daemon=True)
+        reader.start()
+        try:
+            check(proxy.download_started.wait(timeout=10),
+                  "Proxy did not start a real backend original stream")
+            control.cancel()
+            reader.join(timeout=7)
+            check(not reader.is_alive() and failures == ["TRANSFER_CANCELLED"],
+                  "Cancelled real backend GET did not stop correctly")
+            check(destination.read_bytes() == b"preserve this destination",
+                  "Client cancellation replaced existing output")
+            check(not list(test_dir.glob(".idm-asset-*.part")),
+                  "Cancelled real backend GET leaked a temporary file")
+        finally:
+            proxy.download_release.set()
+            reader.join(timeout=4)
+        # A later normal GET must still be exact after an interrupted stream.
+        downloaded = test_dir / "recovered.png"
+        asset_api.download_original(client, asset["id"], str(downloaded),
+                                    expected_sha, len(original))
+        check(downloaded.read_bytes() == original,
+              "Original cannot be recovered byte-for-byte after TCP abort")
+        print("[STAGE3-I TCP] Mid-GET stalled proxy + socket abort: SHA/cleanup/retry PASS",
+              flush=True)
+    finally:
+        proxy.download_release.set()
+        proxy.shutdown()
+        proxy.server_close()
+        worker.join(timeout=4)
+
+
+def main() -> int:
+    import subprocess
+    backend = None
+    backend_clean = False
+    passed = False
+    with tempfile.TemporaryDirectory(prefix=PREFIX, ignore_cleanup_errors=True) as folder:
+        temporary = Path(folder).resolve()
+        if not temporary.name.startswith(PREFIX):
+            raise RuntimeError("Refusing unsafe test directory")
+        port = free_port()
+        token = "idm-stage3-i-tcp-" + secrets.token_urlsafe(20)
+        base = f"http://127.0.0.1:{port}"
+        env = isolated_env(temporary / "assets.sqlite3", token, port)
+        log = temporary / "backend.log"
+        try:
+            backend = _spawn(
+                [subprocess.list2cmdline([__import__("sys").executable]), "-m", "uvicorn",
+                 "app.main:app", "--host", "127.0.0.1", "--port", str(port),
+                 "--log-level", "warning"],
+                cwd=BACKEND, env=env, log=log,
+            )
+            _ready(base + "/api/v1/health/ready",
+                   process=backend, name="isolated TCP-fault SQLite backend")
+            run_case(base, token, temporary)
+            passed = True
+        except Exception as exc:
+            # Do not echo tokens, paths, complete URLs, or credential-bearing errors.
+            print(f"[STAGE3-I TCP FAIL] {type(exc).__name__}", flush=True)
+        finally:
+            backend_clean = _stop(backend)
+    if passed and backend_clean:
+        print("STAGE 3-I SQLITE REAL TCP FAULT AND COMMIT RECONCILIATION PASSED",
+              flush=True)
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
