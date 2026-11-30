@@ -89,6 +89,10 @@ def verify_empty_provider(base: str, token: str, provider: str, *,
 def start_container(docker: str, provider: str, name: str,
                     password: str, access: str, secret: str) -> str:
     """Return disposable container ID, never use existing volumes/ports."""
+    prefix = ("idm-stage3-h-pg-" if provider == "postgres"
+              else "idm-stage3-h-silo-" if provider == "s3" else None)
+    if prefix is None or not re.fullmatch(prefix + r"[0-9a-f]{12}", name):
+        raise ValueError("Refusing non-disposable Docker container identity")
     if provider == "postgres":
         params = [
             "run", "--rm", "-d", "--name", name,

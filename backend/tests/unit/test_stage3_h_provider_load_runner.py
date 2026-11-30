@@ -88,3 +88,43 @@ def test_provider_env_is_loopback_and_refuses_non_disposable_s3(tmp_path):
         configure_provider_env("s3", **{**base, "bucket": "production"})
     with pytest.raises(ValueError):
         configure_provider_env("s3", **{**base, "store_port": 0})
+
+
+
+def test_docker_load_only_uses_disposable_names_and_loopback_ports(monkeypatch):
+    import subprocess
+    from run_stage3_h_provider_load import start_container
+
+    commands = []
+
+    def fake_docker(command, *args, **kwargs):
+        assert command == "docker"
+        commands.append(args)
+        return subprocess.CompletedProcess(
+            ["docker", *args], 0,
+            "a" * 64 + "\n", "",
+        )
+
+    monkeypatch.setattr("run_stage3_h_provider_load.pg_runner._docker",
+                        fake_docker)
+    first = start_container(
+        "docker", "postgres", "idm-stage3-h-pg-123456789abc",
+        "ephemeral", "unused", "unused",
+    )
+    assert first == "a" * 64
+    assert "127.0.0.1::5432" in commands[0]
+    assert "--rm" in commands[0] and "-v" not in commands[0]
+    second = start_container(
+        "docker", "s3", "idm-stage3-h-silo-123456789abc",
+        "unused", "ephemeral-access", "ephemeral-secret",
+    )
+    assert second == "a" * 64
+    assert "127.0.0.1::9000" in commands[1]
+    assert "--rm" in commands[1] and "--volume" not in commands[1]
+    with pytest.raises(ValueError, match="non-disposable"):
+        start_container("docker", "postgres", "developer-postgres",
+                        "secret", "key", "secret")
+    with pytest.raises(ValueError, match="non-disposable"):
+        start_container("docker", "sqlite", "idm-stage3-h-pg-123456789abc",
+                        "secret", "key", "secret")
+    assert len(commands) == 2
