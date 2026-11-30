@@ -89,3 +89,23 @@ def test_connection_rejects_external_hosts():
                  "http://user:pass@127.0.0.1:9000"):
         with pytest.raises(ValueError):
             _connection(base)
+
+
+def test_smoke_backend_enforces_selected_size_not_global_default(tmp_path):
+    """Real FastAPI/SQLite exercises TIFF 1 MiB and +1-byte rejection."""
+    from tests.integration.test_asset_api import make_client, new_project, upload
+    source = tmp_path / "test-boundary.tif"
+    checksum, width, height = write_rgb_tiff(source, size_mib=1, seed=10)
+    data = source.read_bytes()
+    with make_client(tmp_path, max_upload_bytes=len(data)) as client:
+        project = new_project(client, "stage3-h-smoke-boundary")
+        accepted = upload(client, project, data, filename="boundary.tif", mime="image/tiff")
+        assert accepted.status_code == 201, accepted.text
+        assert accepted.json()["asset"]["sha256"] == checksum
+        assert accepted.json()["asset"]["width"] == width
+        rejected = upload(client, project, data + b"\x00", filename="boundary.tif", mime="image/tiff")
+        assert rejected.status_code == 413, rejected.text
+        assert rejected.json()["error"]["code"] == "IMAGE_TOO_LARGE"
+        page = client.get("/api/v1/assets?limit=50", headers={"Authorization":
+                           "Bearer test-token-change-me-123"})
+        assert page.status_code == 200 and page.json()["total"] == 1

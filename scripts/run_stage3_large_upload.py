@@ -201,6 +201,10 @@ def main(argv: list[str] | None = None) -> int:
         port = free_port()
         base = f"http://127.0.0.1:{port}"
         env = isolated_env(db, token, port)
+        # The negative test must exercise the active file-size cap, not the
+        # global 128 MiB default when running a 4 MiB smoke. The full test
+        # uses the unchanged standard 128 MiB cap.
+        env["MAX_UPLOAD_BYTES"] = str(args.size_mib * MIB)
         backend = None
         phase = "generate exact-size TIFF"
         try:
@@ -243,8 +247,13 @@ def main(argv: list[str] | None = None) -> int:
             phase = "rejected over-limit upload"
             status, failed = post_file(base, token, project["id"], src,
                                        extra=b"\x00")
-            if status != 413 or failed.get("error", {}).get("code") != "IMAGE_TOO_LARGE":
-                raise RuntimeError("Oversized upload was not rejected as IMAGE_TOO_LARGE")
+            actual_code = failed.get("error", {}).get("code")
+            if status != 413 or actual_code != "IMAGE_TOO_LARGE":
+                # Never expose raw response, filenames, credentials or body.
+                raise RuntimeError(
+                    "Expected 413/IMAGE_TOO_LARGE for active cap "
+                    f"{args.size_mib}MiB + 1 byte; got HTTP {status}/{actual_code}"
+                )
             page = json_request(base, token, "/api/v1/assets?limit=50&offset=0")
             if page.get("total") != 1 or len(page.get("items", [])) != 1:
                 raise RuntimeError("Rejected upload modified Asset catalogue")
@@ -262,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
                 "git_sha": git_sha(), "provider": "sqlite",
                 "original_bytes": src.stat().st_size, "original_sha256": sha,
                 "pixel_dimensions": [width, height],
+                "active_max_upload_bytes": args.size_mib * MIB,
                 "oversize_by_one_byte_http_413": True,
                 "dedup_catalog_total": 1,
                 "download_sha256_verified": True,
