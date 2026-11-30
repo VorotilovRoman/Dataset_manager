@@ -1,0 +1,74 @@
+"""Stage 3-I native Qt real-provider runner safety units (Docker-free)."""
+from pathlib import Path
+import sys
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from run_stage3_qt_provider_e2e import assert_empty_store, parse_args, CHILD
+
+
+def test_qt_three_provider_names_only():
+    for p in ("sqlite", "postgres", "s3"):
+        assert parse_args(["--provider", p]).provider == p
+    for args in ([], ["--provider", "production"], ["--provider", "sqlite", "--full"]):
+        with pytest.raises(SystemExit):
+            parse_args(args)
+
+
+def test_qt_sqlite_attestation_fails_closed():
+    doc = dict(mode="sql", provider="sqlite", state="ready",
+               records_count=0, blobs_count=0)
+    assert_empty_store(doc, "sqlite")
+    for bad in (
+        {**doc, "provider": "postgresql"},
+        {**doc, "state": "degraded"},
+        {**doc, "records_count": 1},
+        {**doc, "blobs_count": True},
+    ):
+        with pytest.raises(RuntimeError):
+            assert_empty_store(bad, "sqlite")
+
+
+def test_qt_pg_attestation_fails_closed():
+    doc = dict(mode="sql", provider="postgresql", state="ready",
+               records_count=0, blobs_count=0)
+    assert_empty_store(doc, "postgres")
+    for bad in (
+        {**doc, "provider": "sqlite"},
+        {**doc, "mode": "s3"},
+        {**doc, "blobs_count": 1},
+        {**doc, "records_count": "0"},
+    ):
+        with pytest.raises(RuntimeError):
+            assert_empty_store(bad, "postgres")
+
+
+def test_qt_s3_attestation_requires_exact_test_bucket():
+    bucket = "idm-stage3-h-silo-123456789abc"
+    prefix = "idm/stage3h/" + "a" * 32
+    doc = dict(mode="s3", provider="s3-compatible", state="ready",
+               records_count=0, blobs_count=0,
+               details=dict(bucket=bucket, prefix=prefix))
+    assert_empty_store(doc, "s3", bucket=bucket, prefix=prefix)
+    for bad in (
+        {**doc, "details": {"bucket": "production", "prefix": prefix}},
+        {**doc, "details": {"bucket": bucket, "prefix": "wrong"}},
+        {**doc, "details": None},
+        {**doc, "records_count": 1},
+    ):
+        with pytest.raises(RuntimeError):
+            assert_empty_store(bad, "s3", bucket=bucket, prefix=prefix)
+
+
+def test_qt_windows_runner_paths_and_each_provider():
+    assert CHILD.is_file()
+    cmd = ROOT / "scripts" / "test_stage3_qt_three_providers.cmd"
+    assert cmd.is_file()
+    body = cmd.read_text(encoding="utf-8")
+    assert 'if not exist "scripts\\run_stage3_qt_provider_e2e.py"' in body
+    assert "call scripts\\test_stage3_qt.cmd" in body
+    for p in ("sqlite", "postgres", "s3"):
+        assert f"run_stage3_qt_provider_e2e.py --provider {p}" in body
+    assert body.count("if errorlevel 1 exit /b 1") >= 5

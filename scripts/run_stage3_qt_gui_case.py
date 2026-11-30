@@ -1,0 +1,316 @@
+"""Real offscreen PySide6 MainWindow + worker QThreads + Asset HTTP E2E.
+
+Only invoked by run_stage3_qt_provider_e2e.py after fail-closed empty storage
+attestation. Test credentials and base URL arrive by subprocess ENV only.
+Creates its own project(s) via real API to set up GUI; gallery itself
+exercises real user-triggered upload/search/preview/zoom/download.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from PIL import Image
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
+
+from frontend_2.app.api import assets as asset_api
+from frontend_2.app.api.client import ApiClient, ApiError
+from frontend_2.app.qt_runtime import configure_font_directory
+from frontend_2.app.ui.gallery_page import ImageDialog
+from frontend_2.app.ui.main_window import MainWindow
+
+
+def check(condition: bool, reason: str) -> None:
+    if not condition:
+        raise AssertionError(reason)
+
+
+def await_ui(app: QApplication, predicate, reason: str, timeout: float = 20.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        app.processEvents()
+        if predicate():
+            return
+        time.sleep(0.02)
+    raise AssertionError("PySide6 E2E: " + reason)
+
+
+def get_env() -> tuple[str, str, str, Path]:
+    base = os.environ.get("IDM_STAGE3_QT_E2E_BASE_URL", "")
+    token = os.environ.get("IDM_STAGE3_QT_E2E_TOKEN", "")
+    provider = os.environ.get("IDM_STAGE3_QT_E2E_PROVIDER", "")
+    root = Path(os.environ.get("IDM_STAGE3_QT_E2E_DIR", "/")).resolve()
+    if (provider not in ("sqlite", "postgres", "s3")
+            or not base.startswith("http://127.0.0.1:")
+            or not token.startswith("idm-stage3i-qt-")
+            or not root.is_dir() or not root.name.startswith("idm-stage3-")):
+        raise RuntimeError("Refusing Qt E2E without isolated test environment")
+    return base, token, provider, root
+
+
+def image_png(path: Path) -> bytes:
+    with Image.new("RGB", (40, 28), (31, 102, 183)) as image:
+        image.putpixel((3, 4), (250, 13, 51))
+        image.save(path, format="PNG")
+    return path.read_bytes()
+
+
+def main() -> int:
+    base, token, provider, root = get_env()
+    configure_font_directory()
+    app = QApplication.instance() or QApplication(["stage3_qt_e2e"])
+    client = ApiClient(base, token, timeout=8)
+    doc = client.storage_status()
+    expected = {"sqlite": "sqlite", "postgres": "postgresql",
+                "s3": "s3-compatible"}[provider]
+    check(doc["provider"] == expected, "Wrong provider in Qt child")
+    suffix = uuid4().hex[:10]
+    source = root / f"stage3-ui-{suffix}.png"
+    original = image_png(source)
+    destination = root / f"retrieved-{suffix}.png"
+    window = None
+    projects: list[str] = []
+    asset_id: str | None = None
+    try:
+        created = client.create_project({
+            "name": "Stage 3 Qt isolated UI " + suffix,
+            "slug": "stage3-qt-" + suffix,
+        })
+        project_id = created["id"]
+        projects.append(project_id)
+
+        window = MainWindow(show_connect_dialog=False)
+        window.show()
+        window._client = client
+        window._session += 1
+        window._show_page(3)
+        window.refresh_status(initial=True)
+        page = window.gallery
+
+        await_ui(
+            app,
+            lambda: page._connected and not page._busy
+            and page.project.findData(project_id) >= 0,
+            "MainWindow failed to connect and list real project")
+        check(expected in window.connection_state.text(),
+              "GUI connection label does not match backend")
+        index = page.project.findData(project_id)
+        page.project.setCurrentIndex(index)
+        await_ui(
+            app,
+            lambda: page._connected and not page._busy
+            and page.upload_btn.isEnabled(),
+            "Gallery did not select project")
+
+        # Actual GUI button; network handled by the real ApiThread worker.
+        with patch.object(
+            QFileDialog, "getOpenFileNames",
+            return_value=([str(source)], "PNG")
+        ):
+            page.upload_btn.click()
+        await_ui(
+            app,
+            lambda: (not page._busy and page.list.count() == 1
+                     and page.status.text() == "Файл привязан к проекту"),
+            "Qt gallery did not upload genuine PNG", timeout=35)
+        await_ui(
+            app, lambda: len(page._thumbs) == 1
+            and not page.list.item(0).icon().isNull(),
+            "Qt WebP preview was not loaded")
+        asset_id = next(iter(page._rows))
+        asset = page._rows[asset_id]
+        check(asset["sha256"] == hashlib.sha256(original).hexdigest(),
+              "Qt gallery Asset SHA mismatch")
+        check(asset["byte_size"] == len(original),
+              "Qt gallery Asset byte size mismatch")
+
+        # Open native Qt ImageDialog. The download is initiated by clicking
+        # its real button, with only the filesystem save chooser patched.
+        dialog = ImageDialog(asset, page._thumbs[asset_id], window)
+        try:
+            check(dialog.view._image is not None, "Native viewer has no pixmap")
+            dialog.view.scale(1.8, 1.8)
+            dialog.view.reset_zoom()
+            check(dialog.view._factor == 1.0, "Native zoom reset broken")
+            dialog.download_requested.connect(lambda: page._download(asset))
+            buttons = dialog.findChildren(QPushButton)
+            download = next((b for b in buttons
+                             if b.text() == "Скачать оригинал"), None)
+            check(download is not None, "Native original download button missing")
+            with patch.object(
+                QFileDialog, "getSaveFileName",
+                return_value=(str(destination), "PNG")
+            ):
+                download.click()
+            await_ui(
+                app,
+                lambda: (destination.is_file()
+                         and page.status.text().startswith("Оригинал сохранён:")),
+                "Qt original streaming download did not complete", timeout=35)
+            check(destination.read_bytes() == original,
+                  "Qt streamed download bytes differ")
+        finally:
+            dialog.close()
+
+        # Real widget search + MIME filter.
+        page.search.setText(source.name)
+        page.search.returnPressed.emit()
+        await_ui(app, lambda: not page._busy and page.list.count() == 1,
+                 "Qt search failed")
+        page.mime.setCurrentIndex(page.mime.findData("image/tiff"))
+        await_ui(app, lambda: not page._busy and page.list.count() == 0,
+                 "Qt TIFF MIME filtering failed")
+        page.mime.setCurrentIndex(page.mime.findData("image/png"))
+        await_ui(app, lambda: not page._busy and page.list.count() == 1,
+                 "Qt PNG MIME filtering failed")
+
+        # Same image uploaded again through the real Qt button.
+        with patch.object(
+            QFileDialog, "getOpenFileNames",
+            return_value=([str(source)], "PNG")
+        ):
+            page.upload_btn.click()
+        await_ui(
+            app,
+            lambda: not page._busy and page.list.count() == 1
+            and page.status.text() == "Файл уже находится в проекте",
+            "Qt dedup/link idempotence failed", timeout=35)
+
+        # A corrupted second PNG in a batch must be reported without a
+        # dialog blocking the test. The real API returns partial success.
+        bad = root / f"bad-{suffix}.png"
+        bad.write_bytes(b"not an image")
+        with patch.object(
+            QFileDialog, "getOpenFileNames",
+            return_value=([str(source), str(bad)], "PNG")
+        ), patch.object(
+            QMessageBox, "warning",
+            return_value=QMessageBox.StandardButton.Ok,
+        ):
+            page.upload_btn.click()
+            await_ui(
+                app,
+                lambda: not page._busy and "Ошибок: 1" in page.status.text(),
+                "Qt batch partial-error handling failed", timeout=35)
+
+        # UI error and recovery: send an actual unauthorized HTTP request
+        # through the MainWindow QThread/session dispatcher.
+        page.search.clear()
+        window._client = ApiClient(base, "invalid-test-token", timeout=3)
+        page.refresh()
+        await_ui(
+            app,
+            lambda: page.status.text().startswith("Ошибка:")
+            and not page._busy,
+            "Qt did not display backend 401")
+        window._client = client
+        page.refresh()
+        await_ui(app, lambda: not page._busy and page.list.count() == 1,
+                 "Qt did not recover after 401")
+
+        # Network-refused case: independent unused loopback port, no
+        # privileged/existing server modification.
+        window._client = ApiClient("http://127.0.0.1:1", token, timeout=1)
+        page.refresh()
+        await_ui(
+            app,
+            lambda: page.status.text().startswith("Ошибка:")
+            and not page._busy,
+            "Qt did not surface unreachable API error")
+        window._client = client
+        page.refresh()
+        await_ui(app, lambda: not page._busy and page.list.count() == 1,
+                 "Qt did not recover after connection refusal")
+
+        # Membership via the SAME real backend API; Qt gallery has no
+        # explicit link/unlink buttons. Assert UI refresh sees the link.
+        another = client.create_project({
+            "name": "Stage 3 Qt linked " + suffix,
+            "slug": "stage3-qt-linked-" + suffix,
+        })
+        second_id = another["id"]
+        projects.append(second_id)
+        linked = client._request(
+            f"/projects/{second_id}/assets/{asset_id}", "POST")
+        check(linked.get("link_created") is True, "Cross-project link failed")
+        page.refresh_projects()
+        await_ui(
+            app,
+            lambda: not page._busy and page.project.findData(second_id) >= 0,
+            "Qt did not display second live project")
+        page.project.setCurrentIndex(page.project.findData(second_id))
+        await_ui(app, lambda: not page._busy and page.list.count() == 1,
+                 "Qt gallery did not show cross-project Asset link")
+        client._request(
+            f"/projects/{second_id}/assets/{asset_id}", "DELETE")
+        page.refresh()
+        await_ui(app, lambda: not page._busy and page.list.count() == 0,
+                 "Qt gallery did not reflect removed project link")
+        check(
+            hashlib.sha256(asset_api.download_original(
+                client, asset_id, str(root / "after-unlink.png"),
+                asset["sha256"], asset["byte_size"]
+            )["path"] and (root / "after-unlink.png").read_bytes()).hexdigest()
+            == asset["sha256"],
+            "Original unavailable after cross-project unlink")
+
+        # User disconnect during a delayed *real HTTP* request: stale
+        # callback must not repaint disconnected UI. QThread is allowed
+        # to finish; this does NOT abort network I/O mid-transfer.
+        callbacks: list[str] = []
+        def delayed_http():
+            time.sleep(0.25)
+            return client.storage_status()
+        window._start_request(
+            delayed_http,
+            lambda _: callbacks.append("stale-success"),
+            lambda _: callbacks.append("stale-error"))
+        window.disconnect_api()
+        await_ui(app, lambda: not window._threads,
+                 "Detached QThread failed to release", timeout=20)
+        check(not callbacks and not page._connected,
+              "Disconnected Qt window accepted stale HTTP callback")
+
+        print(
+            f"[STAGE3-I QT CASE] {provider}: live gallery upload/preview/"
+            "zoom/download SHA/search/filter/dedup/batch-error/401/"
+            "connection-refused/cross-project UI/disconnect PASS", flush=True)
+        return 0
+    finally:
+        if window is not None:
+            # Remaining workers have a bounded timeout in ApiClient.
+            deadline = time.monotonic() + 12
+            while window._threads and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.02)
+            window.close()
+            app.processEvents()
+        # Cleanup runs only against the *already attested empty disposable*
+        # store. Test data never shares a developer database or S3 bucket.
+        for pid in reversed(projects):
+            try:
+                if asset_id:
+                    client._request(
+                        f"/projects/{pid}/assets/{asset_id}", "DELETE")
+                project = client.get_project(pid)
+                client.delete_project(pid, project["revision"])
+            except (ApiError, OSError, ValueError):
+                # Storage container is disposed even if HTTP cleanup failed.
+                pass
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (AssertionError, RuntimeError, ApiError, OSError, ValueError) as exc:
+        # Never print exception repr including API URLs or credentials.
+        print(f"[STAGE3-I QT CASE FAIL] {type(exc).__name__}: "
+              f"{str(exc)[:250] if isinstance(exc, AssertionError) else 'test failed'}",
+              file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
