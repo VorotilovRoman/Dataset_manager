@@ -1,0 +1,455 @@
+"""Stage 3-G independent PySide6 Asset gallery.
+
+Qt widgets never call HTTP in the GUI thread. MainWindow owns the QThread
+controller. All image bytes are WebP previews; original files are downloaded
+through a SHA-verified streaming API operation.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import Qt, QSize, Signal, QSignalBlocker
+from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QFileDialog, QGraphicsScene, QGraphicsView,
+    QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
+    QMessageBox, QPushButton, QVBoxLayout, QWidget,
+)
+
+from frontend_2.app.api import assets as api
+
+PAGE_SIZE = 20
+IMAGE_FILTER = "Изображения (*.png *.jpg *.jpeg *.tif *.tiff *.webp)"
+
+
+class ZoomView(QGraphicsView):
+    """Fit, scroll-to-zoom, left-drag pan, middle-click/double-click reset."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._scene = QGraphicsScene(self)
+        self.setScene(self._scene)
+        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setRenderHints(self.renderHints())
+        self.setBackgroundBrush(Qt.GlobalColor.darkGray)
+        self._factor = 1.0
+        self._image = None
+
+    def show_image(self, pixmap: QPixmap) -> None:
+        self._scene.clear()
+        self._image = self._scene.addPixmap(pixmap)
+        self._scene.setSceneRect(self._image.boundingRect())
+        self.reset_zoom()
+
+    def reset_zoom(self) -> None:
+        self.resetTransform()
+        self._factor = 1.0
+        if self._image is not None:
+            self.fitInView(self._image, Qt.AspectRatioMode.KeepAspectRatio)
+
+    def wheelEvent(self, event) -> None:
+        new_factor = self._factor * (1.25 if event.angleDelta().y() > 0 else 0.8)
+        if 0.2 <= new_factor <= 8:
+            ratio = new_factor / self._factor
+            self.scale(ratio, ratio)
+            self._factor = new_factor
+        event.accept()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self.reset_zoom()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        self.reset_zoom()
+        event.accept()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._factor == 1.0 and self._image is not None:
+            self.fitInView(self._image, Qt.AspectRatioMode.KeepAspectRatio)
+
+
+class ImageDialog(QDialog):
+    download_requested = Signal()
+
+    def __init__(self, asset: dict, preview: bytes, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(asset["original_filename"])
+        self.resize(900, 680)
+        layout = QVBoxLayout(self)
+        info = QLabel(
+            f"{asset['original_filename']}  ·  "
+            f"{asset['width']} × {asset['height']}  ·  "
+            f"{asset['bit_depth']} бит  ·  {asset['mime_type']}"
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        if asset["mime_type"] == "image/tiff":
+            notice = QLabel("Для TIFF показывается WebP-превью. Скачивание сохранит исходный TIFF.")
+            notice.setObjectName("muted")
+            layout.addWidget(notice)
+        self.view = ZoomView()
+        image = QImage.fromData(preview, "WEBP")
+        if image.isNull():
+            raise ValueError("Превью изображения повреждено")
+        self.view.show_image(QPixmap.fromImage(image))
+        layout.addWidget(self.view, 1)
+        toolbar = QHBoxLayout()
+        reset = QPushButton("Сбросить масштаб")
+        reset.clicked.connect(self.view.reset_zoom)
+        toolbar.addWidget(reset)
+        toolbar.addStretch()
+        download = QPushButton("Скачать оригинал")
+        download.setObjectName("primary")
+        download.clicked.connect(self.download_requested.emit)
+        toolbar.addWidget(download)
+        close = QPushButton("Закрыть")
+        close.clicked.connect(self.accept)
+        toolbar.addWidget(close)
+        layout.addLayout(toolbar)
+
+
+class GalleryPage(QWidget):
+    requested = Signal(object, object, object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._connected = False
+        self._generation = 0
+        self._offset = 0
+        self._rows: dict[str, dict[str, Any]] = {}
+        self._thumbs: dict[str, bytes] = {}
+        self._total = 0
+        self._busy = False
+        self._setup()
+
+    def _setup(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(25, 23, 25, 23)
+        root.setSpacing(12)
+        title = QLabel("Галерея изображений")
+        title.setObjectName("pageTitle")
+        root.addWidget(title)
+        hint = QLabel("Просмотр, поиск, загрузка и скачивание оригиналов через единый REST API")
+        hint.setObjectName("muted")
+        root.addWidget(hint)
+        row = QHBoxLayout()
+        self.project = QComboBox()
+        self.project.setObjectName("galleryProject")
+        self.project.addItem("Все изображения", "")
+        self.project.currentIndexChanged.connect(self._filters_changed)
+        row.addWidget(self.project, 2)
+        self.refresh_btn = QPushButton("Обновить")
+        self.refresh_btn.clicked.connect(self.refresh_projects)
+        row.addWidget(self.refresh_btn)
+        self.upload_btn = QPushButton("Загрузить изображения")
+        self.upload_btn.setObjectName("primary")
+        self.upload_btn.clicked.connect(self._choose_upload)
+        row.addWidget(self.upload_btn)
+        root.addLayout(row)
+
+        filters = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setObjectName("gallerySearch")
+        self.search.setPlaceholderText("Имя исходного файла / имя внутри проекта")
+        self.search.setMaxLength(200)
+        self.search.returnPressed.connect(self._filters_changed)
+        filters.addWidget(self.search, 3)
+        find = QPushButton("Найти")
+        find.clicked.connect(self._filters_changed)
+        filters.addWidget(find)
+        self.mime = QComboBox()
+        self.mime.setObjectName("galleryMime")
+        for label, value in [
+            ("Все форматы", ""), ("PNG", "image/png"),
+            ("JPEG", "image/jpeg"), ("TIFF", "image/tiff"),
+            ("WebP", "image/webp"),
+        ]:
+            self.mime.addItem(label, value)
+        self.mime.currentIndexChanged.connect(self._filters_changed)
+        filters.addWidget(self.mime)
+        self.sort = QComboBox()
+        self.sort.setObjectName("gallerySort")
+        for label, value in [
+            ("Сначала новые", "-created_at"), ("Сначала старые", "created_at"),
+            ("Имя ↑", "original_filename"), ("Имя ↓", "-original_filename"),
+            ("Размер ↓", "-byte_size"),
+        ]:
+            self.sort.addItem(label, value)
+        self.sort.currentIndexChanged.connect(self._filters_changed)
+        filters.addWidget(self.sort)
+        root.addLayout(filters)
+
+        self.list = QListWidget()
+        self.list.setObjectName("galleryList")
+        self.list.setViewMode(QListView.ViewMode.IconMode)
+        self.list.setMovement(QListView.Movement.Static)
+        self.list.setResizeMode(QListView.ResizeMode.Adjust)
+        self.list.setWordWrap(True)
+        self.list.setSpacing(10)
+        self.list.setIconSize(QSize(150, 110))
+        self.list.setGridSize(QSize(187, 176))
+        self.list.itemDoubleClicked.connect(self._open_selected)
+        root.addWidget(self.list, 1)
+
+        pager = QHBoxLayout()
+        self.status = QLabel("Не подключено")
+        self.status.setObjectName("muted")
+        self.status.setWordWrap(True)
+        pager.addWidget(self.status, 1)
+        self.prev_btn = QPushButton("Назад")
+        self.prev_btn.clicked.connect(lambda: self._set_offset(max(0, self._offset - PAGE_SIZE)))
+        pager.addWidget(self.prev_btn)
+        self.page_label = QLabel("0 / 0")
+        pager.addWidget(self.page_label)
+        self.next_btn = QPushButton("Далее")
+        self.next_btn.clicked.connect(lambda: self._set_offset(self._offset + PAGE_SIZE))
+        pager.addWidget(self.next_btn)
+        root.addLayout(pager)
+        self._buttons()
+
+    def _buttons(self) -> None:
+        self.refresh_btn.setEnabled(self._connected and not self._busy)
+        self.upload_btn.setEnabled(self._connected and not self._busy and bool(self.project.currentData()))
+        self.prev_btn.setEnabled(self._connected and not self._busy and self._offset > 0)
+        self.next_btn.setEnabled(
+            self._connected and not self._busy and self._offset + PAGE_SIZE < self._total,
+        )
+
+    def set_connected(self, value: bool) -> None:
+        self.reset()
+        self._connected = value
+        self._buttons()
+        if value:
+            self.refresh_projects()
+
+    def reset(self) -> None:
+        self._generation += 1
+        self._connected = False
+        self._busy = False
+        self._offset = 0
+        self._total = 0
+        self._rows.clear()
+        self._thumbs.clear()
+        self.list.clear()
+        with QSignalBlocker(self.project):
+            self.project.clear()
+            self.project.addItem("Все изображения", "")
+        self.search.clear()
+        self.status.setText("Не подключено")
+        self.page_label.setText("0 / 0")
+        self._buttons()
+
+    def _filters_changed(self, *_args) -> None:
+        self._offset = 0
+        self.refresh()
+
+    def _set_offset(self, offset: int) -> None:
+        if 0 <= offset < max(self._total, 1) and offset != self._offset:
+            self._offset = offset
+            self.refresh()
+
+    def refresh_projects(self) -> None:
+        if not self._connected:
+            return
+        self._generation += 1
+        generation = self._generation
+        self._busy = True
+        self._buttons()
+        self.status.setText("Получение проектов…")
+
+        def success(payload: dict) -> None:
+            if generation != self._generation or not self._connected:
+                return
+            previous = self.project.currentData()
+            with QSignalBlocker(self.project):
+                self.project.clear()
+                self.project.addItem("Все изображения", "")
+                for project in payload["projects"]:
+                    self.project.addItem(project["name"], project["id"])
+                index = self.project.findData(previous)
+                self.project.setCurrentIndex(index if index >= 0 else 0)
+            self._busy = False
+            self.refresh()
+
+        self.requested.emit(
+            lambda client: {"projects": client.all_projects()},
+            success,
+            lambda msg: self._failed(msg) if generation == self._generation else None,
+        )
+
+    def refresh(self) -> None:
+        if not self._connected:
+            return
+        self._generation += 1
+        generation = self._generation
+        self._busy = True
+        self._buttons()
+        self.status.setText("Загрузка списка изображений…")
+        project = self.project.currentData() or ""
+        q = self.search.text().strip()
+        mime = self.mime.currentData() or ""
+        sort = self.sort.currentData() or "-created_at"
+        offset = self._offset
+
+        def success(page: dict) -> None:
+            if not self._connected or generation != self._generation:
+                return
+            self._busy = False
+            self._total = page["total"]
+            self.list.clear()
+            self._rows.clear()
+            self._thumbs.clear()
+            ids = []
+            for row in page["items"]:
+                asset = row["asset"]
+                aid = asset["id"]
+                label = row.get("display_name") or asset["original_filename"]
+                item = QListWidgetItem(
+                    f"{label}\n{asset['width']}×{asset['height']} · "
+                    f"{asset['bit_depth']} бит",
+                )
+                item.setData(Qt.ItemDataRole.UserRole, aid)
+                item.setToolTip(
+                    f"{asset['original_filename']}\n{asset['mime_type']}\n"
+                    f"{asset['byte_size']} байт",
+                )
+                self.list.addItem(item)
+                self._rows[aid] = asset
+                ids.append(aid)
+            self.page_label.setText(
+                f"{self._offset // PAGE_SIZE + 1} / "
+                f"{max(1, (self._total + PAGE_SIZE - 1) // PAGE_SIZE)}",
+            )
+            self.status.setText(
+                f"Всего: {self._total} · Показано: {len(page['items'])}"
+            )
+            self._buttons()
+            if ids:
+                self._load_previews(ids, generation)
+
+        self.requested.emit(
+            lambda client: api.list_assets(
+                client, project_id=project, q=q, mime_type=mime,
+                sort=sort, offset=offset, limit=PAGE_SIZE,
+            ),
+            success,
+            lambda msg: self._failed(msg) if generation == self._generation else None,
+        )
+
+    def _load_previews(self, ids: list[str], generation: int) -> None:
+        def success(images: dict) -> None:
+            if generation != self._generation or not self._connected:
+                return
+            self._thumbs.update(images)
+            for index in range(self.list.count()):
+                item = self.list.item(index)
+                aid = item.data(Qt.ItemDataRole.UserRole)
+                if aid not in images:
+                    continue
+                image = QImage.fromData(images[aid], "WEBP")
+                if not image.isNull():
+                    pixmap = QPixmap.fromImage(image).scaled(
+                        150, 110, Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                    item.setIcon(QIcon(pixmap))
+
+        self.requested.emit(
+            lambda client: api.previews(client, ids), success,
+            lambda msg: self._failed(msg) if generation == self._generation else None,
+        )
+
+    def _selected_asset(self, item: QListWidgetItem | None) -> dict | None:
+        if item is None:
+            return None
+        return self._rows.get(item.data(Qt.ItemDataRole.UserRole))
+
+    def _open_selected(self, item: QListWidgetItem) -> None:
+        asset = self._selected_asset(item)
+        if not asset:
+            return
+        preview = self._thumbs.get(asset["id"])
+        if preview is None:
+            self.status.setText("Превью пока недоступно. Обновите галерею.")
+            return
+        try:
+            dialog = ImageDialog(asset, preview, self)
+        except ValueError as exc:
+            self._failed(str(exc))
+            return
+        dialog.download_requested.connect(lambda: self._download(asset))
+        dialog.exec()
+
+    def _download(self, asset: dict) -> None:
+        name = Path(asset["original_filename"]).name
+        target, _ = QFileDialog.getSaveFileName(self, "Скачать оригинал", name)
+        if not target:
+            return
+        if Path(target).exists() and QMessageBox.question(
+            self, "Перезапись", f"Перезаписать существующий файл?\n{target}",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self.status.setText("Скачивание и проверка SHA-256…")
+        self.requested.emit(
+            lambda client: api.download_original(
+                client, asset["id"], target, asset["sha256"], asset["byte_size"],
+            ),
+            lambda result: self.status.setText(
+                f"Оригинал сохранён: {result['path']} ({result['bytes']} байт)"
+            ),
+            self._failed,
+        )
+
+    def _choose_upload(self) -> None:
+        project = self.project.currentData()
+        if not project:
+            self._failed("Перед загрузкой выберите проект")
+            return
+        filenames, _ = QFileDialog.getOpenFileNames(
+            self, "Выберите изображения", "", IMAGE_FILTER,
+        )
+        if not filenames:
+            return
+        self._busy = True
+        self._buttons()
+        self.status.setText(f"Отправка изображений: {len(filenames)}…")
+
+        def success(payload: dict) -> None:
+            self._busy = False
+            if "items" in payload:
+                failures = [
+                    f"{item['filename']}: {item['error']['message']}"
+                    for item in payload["items"] if item.get("error")
+                ]
+                result = f"Успешно: {payload['success']} · Ошибок: {payload['failed']}"
+                if failures:
+                    QMessageBox.warning(
+                        self, "Результат пакетной загрузки",
+                        result + "\n" + "\n".join(failures[:20]),
+                    )
+            else:
+                result = ("Файл привязан к проекту" if payload.get("link_created")
+                          else "Файл уже находится в проекте")
+            self._offset = 0
+            self.refresh()
+            self.status.setText(result)
+
+        def failed(reason: str) -> None:
+            self._busy = False
+            self._failed(reason)
+
+        self.requested.emit(
+            lambda client: api.upload(client, project, filenames),
+            success, failed,
+        )
+
+    def _failed(self, message: str) -> None:
+        self._busy = False
+        self._buttons()
+        self.status.setText(f"Ошибка: {message}")

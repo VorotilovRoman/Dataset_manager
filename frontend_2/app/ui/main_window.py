@@ -12,6 +12,7 @@ from frontend_2.app.api.client import ApiClient, ApiError
 from frontend_2.app.config import DEFAULT_API_URL
 from frontend_2.app.ui.connection_dialog import ConnectionDialog
 from frontend_2.app.ui.catalog_page import CatalogPage
+from frontend_2.app.ui.gallery_page import GalleryPage
 from frontend_2.app.ui.overview_page import OverviewPage
 from frontend_2.app.ui.storage_page import StoragePage
 
@@ -70,20 +71,22 @@ class MainWindow(QMainWindow):
         self.overview_nav = QPushButton("Обзор")
         self.storage_nav = QPushButton("Хранилище")
         self.catalog_nav = QPushButton("Каталог")
-        for btn, index in ((self.overview_nav, 0), (self.storage_nav, 1), (self.catalog_nav, 2)):
+        self.gallery_nav = QPushButton("Галерея")
+        for btn, index in ((self.overview_nav, 0), (self.storage_nav, 1),
+                           (self.catalog_nav, 2), (self.gallery_nav, 3)):
             btn.setObjectName("nav")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _, i=index: self._show_page(i))
             side_layout.addWidget(btn)
         side_layout.addSpacing(10)
         side_layout.addWidget(QLabel("СЛЕДУЮЩИЕ ЭТАПЫ"))
-        for name in ("Галерея", "Аннотации", "Датасеты", "Экспорт"):
+        for name in ("Аннотации", "Датасеты", "Экспорт"):
             disabled = QPushButton(f"{name}   ·   позже")
             disabled.setObjectName("nav")
             disabled.setEnabled(False)
             side_layout.addWidget(disabled)
         side_layout.addStretch(1)
-        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 2.6 · API v1")
+        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 3 · API v1")
         footer.setObjectName("muted")
         side_layout.addWidget(footer)
         row.addWidget(sidebar)
@@ -112,10 +115,13 @@ class MainWindow(QMainWindow):
         self.overview = OverviewPage()
         self.storage = StoragePage()
         self.catalog = CatalogPage()
+        self.gallery = GalleryPage()
         self.stack.addWidget(self.overview)
         self.stack.addWidget(self.storage)
         self.stack.addWidget(self.catalog)
+        self.stack.addWidget(self.gallery)
         self.catalog.requested.connect(self._catalog_request)
+        self.gallery.requested.connect(self._catalog_request)
         self.overview.open_storage.connect(lambda: self._show_page(1))
         self.overview.open_catalog.connect(lambda: self._show_page(2))
         self.storage.refresh_requested.connect(self.refresh_status)
@@ -129,8 +135,11 @@ class MainWindow(QMainWindow):
         self.overview_nav.setChecked(index == 0)
         self.storage_nav.setChecked(index == 1)
         self.catalog_nav.setChecked(index == 2)
-        self.breadcrumb.setText("Рабочая область / " + ("Обзор" if index == 0 else
-                                "Хранилище" if index == 1 else "Каталог"))
+        self.gallery_nav.setChecked(index == 3)
+        self.breadcrumb.setText(
+            "Рабочая область / " +
+            ("Обзор", "Хранилище", "Каталог", "Галерея")[index]
+        )
 
     def _toggle_connection(self) -> None:
         if self._client:
@@ -167,6 +176,7 @@ class MainWindow(QMainWindow):
         self.connection_btn.setText("Подключиться")
         self.storage.reset()
         self.catalog.reset()
+        self.gallery.reset()
 
     def _start_request(self, operation: Callable[[], dict[str, Any]],
                        on_success: Callable[[dict[str, Any]], None],
@@ -204,6 +214,7 @@ class MainWindow(QMainWindow):
             self.connection_btn.setEnabled(True)
             self.connection_btn.setText("Отключиться")
             self.catalog.set_connected(True)
+            self.gallery.set_connected(True)
             self.connection_btn.setObjectName("disconnect")
             self.connection_btn.style().unpolish(self.connection_btn)
             self.connection_btn.style().polish(self.connection_btn)

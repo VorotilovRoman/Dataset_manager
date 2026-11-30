@@ -1,3 +1,20 @@
+## Stage 3-F accepted; Stage 3-G PySide6 — новый код, Windows NOT RUN
+
+Принятый Windows журнал 20261130-092544: React 10 runner unit PASS, Chromium 1 PASS, temporary SQLite cleanup attempt2 success, 248 backend passed/19 skipped twice, 32 Stage3 image unit passed, pip check clean. 3-F ACCEPTED в проверенном объёме.
+
+Первичная проверка PySide6 (без Docker/рабочей базы):
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+.\scripts\test_stage3_qt.cmd
+.\scripts\test_backend.cmd
+```
+Тесты новой галереи: 4 local HTTP-client tests, 4 offscreen Qt widget tests, затем полная регрессия frontend_2 и Qt smoke. Это **ожидания**, новый код ещё не тестировался на Windows.
+
+Внимание: на машине C:\Users\prodis pull возвращает Repository not found, поэтому проверить Git remote URL/учётную запись/права (git remote -v, git log -1 --format=%H, gh auth status, git ls-remote origin refs/heads/stage3). Не раскрывать токены. GitHub Actions отключён.
+
+---
+
 ## Stage 3-F — Chromium 1 PASS, Windows Temp SQLite cleanup WinError32 (patch NOT RUN)
 
 На cb5a4a1 подтверждены 7 unit PASS/0.38s, Chromium Playwright 1 PASS/9.2s, backend 245 passed/19 skipped/40.04s. Временные backend/Vite были остановлены, но удаление SQLite внутри TemporaryDirectory вызвало WinError 32: общий CMD FAILED. Установка Chromium **не требуется**. Новый runner повторяет удаление только собственной test-only папки до 12 раз и не сообщает полный PASS при неудаче.

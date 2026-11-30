@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
-**Редакция:** 3.2 — Stage 3-F: **Chromium 1 passed / 9.2s**, runner unit 7 passed, backend **245 passed / 19 skipped / 40.04s** на cb5a4a1. Общий browser CMD FAIL из-за WinError32 при удалении временной SQLite уже после Playwright PASS. Ограниченный cleanup retry своей test-only папки и 3 новых unit-теста подготовлены, Windows NOT RUN. 30.11.2026, stage3, master не затронут; 3-G/3-H/3-I и 2.8-C/D/E/F открыты.
+**Редакция:** 3.3 (30.11.2026). Stage 3-F React ACCEPTED Windows: 10 runner tests, 1 Chromium E2E PASS, SQLite cleanup retry2 success, backend 248 passed/19 skipped twice; 32 image unit PASS. Stage 3-G PySide6 standalone gallery added with streaming API, viewer and 8 tests, NOT RUN Windows. prodis git pull repository not found (credentials/access issue open). 3-H/3-I and 2.8-C/D/E/F open; master unchanged.
 
 **Документ-источник:** [ТЗ v1.1](TZ_Image_Dataset_Manager_v1.0.md) · **Проверка требований:** [course_requirements.md](course_requirements.md)
 
@@ -99,7 +99,7 @@
 
 **Схема работ (отдельно от учебного этапа 3.5):** 3-A — анализ/контракт/fixtures; 3-B — валидация и upload service; 3-C — SQL original/preview; 3-D — автономный S3 и M:N связи; 3-E — API каталога и 1000 Asset; 3-F — React; 3-G — PySide6 и диагностика; 3-H — нагрузка/ошибки/безопасность; 3-I — полная Windows acceptance.
 
-**Рабочий прогресс в `stage3`:** Backend Asset REST parity SQLite/PG17/S3 accepted; React TypeScript/Vite build PASS, **реальный Chromium Playwright 1 PASS**, unit runner 7 PASS, backend **245 passed / 19 skipped**. Последний test_stage3_react_browser.cmd не выдал полный PASS из-за Windows SQLite Temp WinError32 при cleanup. Реализована безопасная повторная очистка только собственной папки, 3 unit-теста, результат исправления NOT RUN; не объявлять 3-F accepted до финального маркера и Stage2 UI smoke. 3-G/3-H/3-I и 2.8 открыты.
+**Рабочий прогресс в `stage3`:** Asset REST SQLite/PG17/S3 accepted; 3-F React Vite build + isolated browser E2E ACCEPTED (10 unit, 1 Chromium PASS, backend 248/19). New 3-G PySide6: global/project list, filters and thumbnails, zoom/pan, streamed multipart upload and SHA-verified original downloads; four HTTP tests and four Qt offscreen tests plus scripts/test_stage3_qt.cmd prepared; Windows NOT RUN. Qt multi-provider acceptance, 3-H/3-I, 2.8 tasks remain open. prodis git authentication must be verified.
 
 **Не начинать с GUI-заглушек.** Первые шаги — единый domain/ports, безопасная обработка изображений, контрактные тесты, рабочая бинарная функциональность и хранилища. Только затем два интерфейса. Оригинал неизменяем; preview отдельно; дедуп глобальный; удаление связи не удаляет общий blob. Таблицы Asset уже присутствуют в замороженной миграции 0001: не создавать их заново и не редактировать 0001/0002. Новая 0003 допустима **только** для обоснованных добавочных полей/ревизий и проходит clean/upgrade PostgreSQL. Сохраняется S3 single-writer и восстановление после сбоя.
 

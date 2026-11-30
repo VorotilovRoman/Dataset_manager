@@ -1,3 +1,13 @@
+## Stage 3-F — React browser ACCEPTED Windows; Stage 3-G PySide6 gallery code NOT RUN
+
+**Фактический журнал Вставленный текст(20261130-092544).txt**: PySide6/backend dependencies repaired using scripts/fix_test_dependencies.cmd; pip check clean; 32 Stage3 image unit PASSED. Backend regression **248 passed, 19 skipped** (18.68 s), повторно **248 passed, 19 skipped** (15.43 s). Stage3 React isolated browser runner: **10 unit passed / 0.04s**, backend and Vite proxy verified, Chromium **1 passed / 1.9s**, временная SQLite очищена на второй попытке (после WinError 32); напечатаны оба маркера STAGE 3-F REACT ISOLATED BROWSER ACCEPTANCE PASSED и STAGE 3-F REACT BROWSER GATE PASSED. Ранее TypeScript/Vite production build также PASS. **3-F ACCEPTED по тестированному функциональному сценарию**.
+
+На втором компьютере пользователя (C:\\Users\\prodis) команда git pull --ff-only origin stage3 дважды завершилась **Repository not found**. Локальные тесты пройдены, но обновление ветки из GitHub на этой машине не подтверждено; лог не содержит точного локального commit SHA. GitHub доступен через отдельное подключение к репозиторию. Требуется проверить git remote -v, git log -1 --format=%H, gh auth status и git ls-remote origin refs/heads/stage3, не публикуя токены.
+
+**Новый код Stage 3-G, НЕ ПРОВЕРЕН Windows**: frontend_2/app/api/assets.py (metadata REST, webp, streaming multipart, streaming download with SHA-256 check and atomic file replace); frontend_2/app/ui/gallery_page.py (Qt gallery, global/project scope, server filters, 20/page, preview tiles, zoom/pan/reset, uploads/downloads); independent MainWindow navigation. Добавлены четыре HTTP-client unit и четыре offscreen Qt UI unit, scripts/test_stage3_qt.cmd. Нет SQL/S3 access из Qt-клиента. Новый код ожидает локального Windows теста и реального backend UI acceptance; PySide6 3-G пока OPEN. Stage 3-H perf/NFR, 3-I full matrix, 2.8-C/D/E/F остаются открыты. GitHub Actions отключён.
+
+---
+
 ## Stage 3-F — Windows Chromium Playwright PASS, cleanup SQLite WinError32: исправление NOT RUN (30.11.2026)
 
 **Реальный Windows-журнал для SHA cb5a4a1:** зависимости PASS, **7 unit-тестов runner PASS / 0.38 с**, миграции временной SQLite 0001→0002→0003, проверка защищённого backend и Vite proxy PASS с первой попытки, **Chromium Playwright 1 passed / 9.2 с**. Browser проверил upload PNG, защищённое WebP-превью, поиск, масштабирование, batch partial errors и byte-exact скачивание оригинала. Временные backend и Vite остановлены. Затем штатное удаление SQLite в собственной папке Temp завершилось **PermissionError [WinError 32]**. Поэтому весь browser CMD вернул ошибку и финального маркера PASS нет; причина блокировки файла из лога однозначно не установлена.

@@ -1,6 +1,6 @@
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
-**Статус документа:** IN PROGRESS. Stage 3-A/B/C/D/E backend accepted. Stage 3-F React build PASS, Chromium Playwright **1 passed**, runner unit **7 passed**, backend **245 passed / 19 skipped** на cb5a4a1, но финальный browser gate FAIL из-за WinError32 удаления test-only SQLite. Введён post-process cleanup retry (до 12 попыток) и 3 unit-теста, новый Windows результат NOT RUN. Qt 3-G, NFR 3-H, 3-I и 2.8-C/D/E/F открыты.
+**Статус документа:** IN PROGRESS. 3-A/B/C/D/E REST accepted. 3-F React ACCEPTED Windows: Vite build, 10 runner unit + 1 Chromium E2E, cleanup retry2 success; backend 248 passed/19 skipped twice. 3-G Qt gallery code prepared but Windows NOT RUN; 4 HTTP+4 Qt tests pending. Stage2 React regression, 3-H load, 3-I full matrix, 2.8-C/D/E/F remain OPEN; prodis Git pull auth issue unresolved.
 **Дата актуализации:** 30.11.2026 · **Рабочая ветка:** `stage3` (от `master` @ `d15245b`) · **Подтверждено Windows:** SQL/S3 Asset REST с одинаковыми контрактами четырёх тестовых профилей. **Stage 3 целиком не принят**, пока не проверены оба GUI, нагрузки/NFR и 3-I.  
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
@@ -15,8 +15,8 @@
 | **3-C** SQL Asset SQLite/PostgreSQL | **ACCEPTED Windows** | Global SHA dedup, BLOB, preview, M:N links, migrations 0001→0003 |
 | **3-D** автономный S3 Asset | **ACCEPTED для проверенных контрактов** | Fake 8 fault points + настоящий SILO: restart/replay/503/integrity |
 | **3-E** Asset catalogue | **ACCEPTED Windows** | Unicode q, MIME, stable pages, 2/3 SELECT query budget, 4-provider REST parity |
-| **3-F** React gallery | **Build+Chromium UI PASS; cleanup fix PENDING** | 7 runner unit/1 Chromium PASS; backend 245/19; gate FAIL WinError32 SQLite cleanup; retry patch NOT RUN |
-| **3-G** PySide6 gallery | **OPEN** | frontend_2 независим; новый интерфейс изображений ещё не реализован |
+| **3-F** React gallery | **ACCEPTED Windows** | Vite+tsc, 10 runner unit, 1 Chromium, temp SQLite deleted, backend 248/19 |
+| **3-G** PySide6 gallery | **CODE READY; NOT RUN Windows** | 4 HTTP + 4 offscreen UI tests, stream original/download, independent gallery |
 | **3-H** NFR/perf/security | **PARTIAL / OPEN** | 1000+ реальных Asset, p95, 128MiB RSS, сеть и GC orphan S3 |
 | **3-I** финальная Windows матрица/приёмка | **OPEN** | полная триада SQL SQLite/PG/S3, оба GUI, эксплуатационная документация |
 
@@ -75,6 +75,16 @@ git pull --ff-only origin stage3
 .\scripts\test_backend.cmd
 ```
 Ожидаем 10 unit + 1 Playwright, backend около 248 passed/19 skipped. Пока это не фактическая приёмка.
+
+### Stage 3-G — самостоятельная PySide6 Asset Gallery (код готов; Windows NOT RUN)
+
+frontend_2/app/api/assets.py реализует REST-страницы с серверным поиском, WebP-превью до 4 MiB, потоковую multipart загрузку с одним/несколькими файлами и потоковое скачивание оригинала в временный файл с проверкой SHA-256/byte_size перед атомарной публикацией. Лимиты клиента: 128 MiB на файл, 512 MiB batch, 100 файлов; окончательное ограничение у backend.
+
+frontend_2/app/ui/gallery_page.py: Qt карточки и превью, общий и проектный каталог, имя в проекте, MIME/sort/q, серверная пагинация 20, viewer zoom/pan/reset включая среднюю кнопку, скачивание original без перекодирования (для TIFF WebP-preview). Используются существующие background QThread MainWindow; Qt не открывает SQL/S3 и не зависит от React. MainWindow добавляет Галерею в навигацию и сохраняет вкладки этапа 2.
+
+4 local HTTP fixture tests + 4 Qt offscreen widget tests добавлены. Новый scripts/test_stage3_qt.cmd выполняет их, полную Qt regression и smoke. **NOT RUN Windows**, 3-G нельзя закрывать до результатов. Следующий gate — реальная Qt проверка с изолированными SQLite, PG17, S3, затем Stage3-H NFR.
+
+Для диагностики git pull на prodis: git remote -v; git log -1 --format=%H; gh auth status; git ls-remote origin refs/heads/stage3. Не включать токены в логи.
 
 ## Архив промежуточных реализаций и Windows-проверок
 

@@ -22,6 +22,12 @@
 
 **Не требуется** Node.js, npm, React, Vite или браузер. Рабочая `.env` не изменяется; пароль не записывается в файлы клиента.
 
+## Stage 3-G — PySide6 Asset gallery (code ready, Windows NOT RUN)
+
+A new independent Галерея tab handles global/project Asset lists, filtering, pages, WebP previews, viewer with zoom/pan/middle reset, selected upload and SHA-verified streaming original downloads; no direct SQL/S3 or React. All remote I/O is delegated to the existing MainWindow QThread API controller. The new module frontend_2/app/api/assets.py streams multipart bodies and original downloads without buffering entire images; TIFF is displayed as WebP but downloaded unchanged.
+
+Run scripts/test_stage3_qt.cmd for 4 local HTTP tests + 4 Qt offscreen tests followed by the full desktop regression and smoke. **This new code has not been tested on Windows**; use a separately started backend when manually exploring gallery.
+
 ## Тестирование
 
 ```powershell

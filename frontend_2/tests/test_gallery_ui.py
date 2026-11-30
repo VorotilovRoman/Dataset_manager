@@ -1,0 +1,150 @@
+"""Stage 3-G native Qt gallery tests (offscreen, no external backend)."""
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from frontend_2.app.qt_runtime import configure_font_directory
+configure_font_directory()
+
+try:
+    from PIL import Image
+    from PySide6.QtWidgets import QApplication
+    from frontend_2.app.ui.gallery_page import GalleryPage, ImageDialog
+    from frontend_2.app.ui.main_window import MainWindow
+    from frontend_2.app.api import assets as api
+    QT_READY = True
+except ImportError:
+    QT_READY = False
+
+PID = "22222222-2222-4222-8222-222222222222"
+AID = "33333333-3333-4333-8333-333333333333"
+ASSET = {
+    "id": AID, "original_filename": "ПЛАТА.png", "byte_size": 123,
+    "width": 12, "height": 9, "bit_depth": 8, "mime_type": "image/png",
+    "sha256": "c" * 64,
+}
+
+
+class StubClient:
+    def all_projects(self):
+        return [{"id": PID, "name": "Испытания"}]
+
+
+def _webp():
+    with Image.new("RGB", (12, 9), (31, 82, 140)) as image, BytesIO() as stream:
+        image.save(stream, format="WEBP")
+        return stream.getvalue()
+
+
+@unittest.skipUnless(QT_READY, "Qt/Pillow required for native Stage 3 gallery")
+class GalleryWidgetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication(["test_stage3_gallery"])
+
+    def _serve(self, page):
+        client = StubClient()
+        requests = []
+        def serve(operation, success, failure):
+            requests.append(operation)
+            try:
+                success(operation(client))
+            except Exception as exc:
+                failure(str(exc))
+        page.requested.connect(serve)
+        return requests
+
+    def test_gallery_projects_filters_paging_and_reset(self):
+        page = GalleryPage()
+        requests = self._serve(page)
+        with patch.object(api, "list_assets", return_value={
+            "items": [{"asset": dict(ASSET), "display_name": None,
+                       "project_id": None, "added_at": None}],
+            "total": 1, "limit": 20, "offset": 0,
+        }), patch.object(api, "previews", return_value={AID: _webp()}):
+            try:
+                page.set_connected(True)
+                self.assertEqual(page.list.count(), 1)
+                self.assertEqual(page.project.count(), 2)
+                self.assertTrue(page.gallery_list if hasattr(page, "gallery_list") else page.list)
+                self.assertTrue(page.refresh_btn.isEnabled())
+                self.assertFalse(page.upload_btn.isEnabled())
+                page.project.setCurrentIndex(1)
+                self.assertTrue(page.upload_btn.isEnabled())
+                page.search.setText("ПЛАТА")
+                page.search.returnPressed.emit()
+                self.assertGreaterEqual(len(requests), 5)
+                self.assertEqual(page.list.item(0).text().split("\n")[0], "ПЛАТА.png")
+                self.assertFalse(page.list.item(0).icon().isNull())
+                page.reset()
+                self.assertEqual(page.list.count(), 0)
+                self.assertFalse(page.upload_btn.isEnabled())
+                self.assertFalse(page.refresh_btn.isEnabled())
+            finally:
+                page.close()
+
+    def test_webp_viewer_and_reset_scale(self):
+        dialog = ImageDialog(dict(ASSET), _webp())
+        try:
+            self.assertIsNotNone(dialog.view._image)
+            dialog.view.scale(1.8, 1.8)
+            dialog.view.reset_zoom()
+            self.assertEqual(dialog.view._factor, 1.0)
+            self.assertIn("ПЛАТА.png", dialog.windowTitle())
+        finally:
+            dialog.close()
+
+    def test_main_window_gallery_navigation_without_connection(self):
+        window = MainWindow(show_connect_dialog=False)
+        try:
+            window._show_page(3)
+            self.assertIs(window.stack.currentWidget(), window.gallery)
+            self.assertTrue(window.gallery_nav.isChecked())
+            self.assertEqual(window.breadcrumb.text(), "Рабочая область / Галерея")
+            self.assertFalse(window.gallery.upload_btn.isEnabled())
+            window.disconnect_api()
+            self.assertEqual(window.gallery.list.count(), 0)
+        finally:
+            window.close()
+
+    def test_upload_download_are_delegated_without_gui_network(self):
+        page = GalleryPage()
+        calls = self._serve(page)
+        with patch.object(api, "list_assets", return_value={
+            "items": [{"asset": dict(ASSET), "display_name": None,
+                       "project_id": None, "added_at": None}],
+            "total": 1, "limit": 20, "offset": 0,
+        }), patch.object(api, "previews", return_value={AID: _webp()}):
+            page.set_connected(True)
+            page.project.setCurrentIndex(1)
+            with tempfile.TemporaryDirectory() as tmp:
+                image_file = Path(tmp) / "ПЛАТА.png"
+                image_file.write_bytes(b"pretend image")
+                with patch("frontend_2.app.ui.gallery_page.QFileDialog.getOpenFileNames",
+                           return_value=([str(image_file)], "")):
+                    with patch.object(api, "upload", return_value={
+                        "asset": dict(ASSET), "link_created": True,
+                    }) as uploaded:
+                        page._choose_upload()
+                        self.assertTrue(uploaded.called)
+                target = Path(tmp) / "download.png"
+                with patch("frontend_2.app.ui.gallery_page.QFileDialog.getSaveFileName",
+                           return_value=(str(target), "")):
+                    with patch.object(api, "download_original", return_value={
+                        "path": str(target), "bytes": 123,
+                    }) as downloaded:
+                        page._download(dict(ASSET))
+                        self.assertTrue(downloaded.called)
+            self.assertGreaterEqual(len(calls), 5)
+        page.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
