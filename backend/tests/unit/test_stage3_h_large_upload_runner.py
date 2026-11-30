@@ -34,8 +34,13 @@ def test_full_opt_in_and_smoke_size_limits():
     assert args_for([]).size_mib == 4
     assert args_for(["--full"]).size_mib == 128
     assert args_for(["--size-mib", "8"]).size_mib == 8
+    medium = args_for(["--profile", "--size-mib", "64"])
+    assert medium.size_mib == 64 and medium.profile and not medium.full
     for value in (["--size-mib", "128"], ["--size-mib", "0"],
-                  ["--full", "--size-mib", "128"]):
+                  ["--full", "--size-mib", "128"],
+                  ["--profile"], ["--size-mib", "64"],
+                  ["--profile", "--size-mib", "128"],
+                  ["--full", "--profile"]):
         with pytest.raises(SystemExit):
             args_for(value)
 

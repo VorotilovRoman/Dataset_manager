@@ -167,16 +167,22 @@ def args_for(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true",
                         help="Explicitly write and POST a genuine 128 MiB TIFF")
+    parser.add_argument("--profile", action="store_true",
+                        help="Opt in to a medium-size 17..127 MiB resource profile")
     parser.add_argument("--size-mib", type=int,
-                        help="Small smoke only (1..16 MiB); --full is fixed 128 MiB")
+                        help="Smoke 1..16 MiB; with --profile, 1..127 MiB; --full is 128 MiB")
     parser.add_argument("--seed", type=int, default=31337)
     parser.add_argument("--report-json", type=Path)
     args = parser.parse_args(argv)
-    if args.full and args.size_mib is not None:
-        parser.error("--full always uses 128 MiB")
+    if args.full and (args.size_mib is not None or args.profile):
+        parser.error("--full always uses 128 MiB and cannot combine with --profile")
+    if args.profile and args.size_mib is None:
+        parser.error("--profile requires an explicit --size-mib")
     args.size_mib = 128 if args.full else (4 if args.size_mib is None else args.size_mib)
-    if not 1 <= args.size_mib <= (128 if args.full else 16) or args.seed < 0:
-        parser.error("Invalid size or seed")
+    if not 1 <= args.size_mib <= (128 if args.full else (127 if args.profile else 16)):
+        parser.error("Invalid size: smoke <=16 MiB, --profile <=127 MiB, --full=128 MiB")
+    if args.seed < 0:
+        parser.error("Seed must be nonnegative")
     return args
 
 
@@ -267,7 +273,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("CPU/RSS measurement unavailable: full gate not accepted")
             report = {
                 "stage": "3-H NFR-05 SQLite large upload resource probe",
-                "status": "BOUNDARY_AND_SHA_PASS" if args.full else "SMOKE_PASS",
+                "status": ("BOUNDARY_AND_SHA_PASS" if args.full else
+                           "PROFILE_PASS" if args.profile else "SMOKE_PASS"),
                 "git_sha": git_sha(), "provider": "sqlite",
                 "original_bytes": src.stat().st_size, "original_sha256": sha,
                 "pixel_dimensions": [width, height],
@@ -332,9 +339,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if passed and stopped and cleaned:
-        print("STAGE 3-H SQLITE 128MIB UPLOAD BOUNDARY AND INTEGRITY PASSED"
-              if args.full else "STAGE 3-H SQLITE LARGE UPLOAD SMOKE PASSED",
-              flush=True)
+        label = ("STAGE 3-H SQLITE 128MIB UPLOAD BOUNDARY AND INTEGRITY PASSED"
+                 if args.full else
+                 "STAGE 3-H SQLITE LARGE UPLOAD PROFILE PASSED"
+                 if args.profile else
+                 "STAGE 3-H SQLITE LARGE UPLOAD SMOKE PASSED")
+        print(label, flush=True)
         return 0
     return 1
 
