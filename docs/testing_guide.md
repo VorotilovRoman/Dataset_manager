@@ -1,3 +1,22 @@
+## Stage 3-I — React browser E2E with SQLite, PostgreSQL17 and real SILO (code NOT RUN Windows)
+
+This new command invokes existing isolated SQLite React Playwright, then starts its **own fresh** disposable PostgreSQL17 and SILO, each with real Uvicorn, Vite, Chromium and `assets.spec.ts`. Each provider's API and Vite-proxied `/api/v1/storage/status` are checked to be ready and empty; an S3 wrong/foreign bucket/prefix or nonempty store aborts before mutating data. No working Docker Compose, persistent volumes, work DB, fixed port or GitHub Actions.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# Docker Desktop + Node.js + frontend npm ci and Chromium install required
+.\scripts\test_stage3_react_three_providers.cmd
+if ($LASTEXITCODE -ne 0) { throw 'React three-provider E2E FAIL' }
+# Standard Python regression should include four new safety units:
+.\scripts\test_backend.cmd
+```
+
+Expected dedicated new **4 unit tests**, full backend **300 passed/22 skipped** conditional on success; **not measured yet**. Successful markers for the two new cases: `STAGE 3-I REACT POSTGRESQL17 ISOLATED BROWSER GALLERY E2E PASSED` and `STAGE 3-I REACT REAL SILO/S3 ISOLATED BROWSER GALLERY E2E PASSED`, then overall `STAGE 3-I REACT THREE-PROVIDER ISOLATED BROWSER E2E PASSED`. Do not confuse a green React E2E with PySide6 three-provider live UI or complete 3-I. Verify process/container cleanup and Playwright screenshots/reports on failure. Qt native real backend integration is the next implementation stage.
+
+---
+
 ## Stage 3-H — optimized PostgreSQL 128MiB GET Windows PASS (30.11.2026)
 
 Exact tested SHA: `bc281fede0b094d8714840b52fd09f1994dfb997`. PG 4MiB and 128MiB +1 HTTP413, SHA and SQL row-count tests PASS; 5/5 real PG integration PASS twice, SILO live 6/6 PASS, full backend 296 passed/22 skipped. Full PG download 128MiB **1.897s / 67.48MiB/s**, peak Uvicorn Working Set before and after GET **365.26MiB**, 0 additional *lifetime high-water*, versus pre-optimization **1115.27MiB**. HTTP 503 corrupted original and HTTP 507 injected temp ENOSPC were observed in the real PG integration test. Same hardware 24 logical CPU, not target 4vCPU/8GiB/SSD. Resource peak for provider Docker not sampled, no concurrent 128MiB requests.
