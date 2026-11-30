@@ -1,3 +1,9 @@
+## Stage 3-I — Docker preflight BLOCKED, состояние провайдеров (01.12.2026)
+
+Windows `4835689`: `--full` остановился на `docker info | findstr` до попытки подключения к PostgreSQL или SILO; на этом SHA **не выполнен ни один storage тест**, состояние daemon пока неизвестно. Новый Python preflight и явная `--local` матрица реализованы, Windows NOT RUN. Предыдущие результаты PG17 incomplete POST/lost reply PASS + cancelled GET FAIL (`014c8b7`) остаются только историческими; SILO не проверялся в том TCP прогоне. PostgreSQL/SILO проверять исключительно в disposable контейнерах после подтверждения Linux Engine; `--local` не удостоверяет хранилища. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — дополнение к текущей матрице хранилищ
 
 В новом клиентском коде socket удерживается отдельно при HTTP/1.0 `Connection: close`, а независимый watchdog завершает медленно поступающий ответ в абсолютный deadline. Усиленный TCP runner проверяет concurrent identical POST, truncated GET и stalled original timeout **на SQLite, PG17, SILO**; эти новые сценарии **WINDOWS NOT RUN**. Единый `scripts/test_stage3_i_extended_matrix.cmd` объединяет TCP/Qt/React/backend; `--full` опционально добавляет существующие 128MiB граничные тесты. Настоящая *параллельная* передача 128MiB, S3 intent/recovery и целевой 4vCPU/8GiB профиль остаются OPEN. [Текущий план](stage3_i_batch_plan.md).

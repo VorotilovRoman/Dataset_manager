@@ -1,3 +1,7 @@
+## Stage 3-I — два режима после Docker preflight BLOCKED (01.12.2026)
+
+На `4835689` `scripts/test_stage3_i_extended_matrix.cmd --full` остановился до запуска тестов. Новый `scripts/stage3_docker_preflight.py` выполняет отдельную проверку Docker Linux Engine, а `scripts/test_stage3_i_extended_matrix.cmd --local` запускает реальный SQLite TCP + PySide6 local + React Chromium SQLite + backend без Docker. Полный `--full` не подменяется автоматически; PG17/SILO всё ещё нужны для приёмки. **Новый код WINDOWS NOT RUN**; ожидаемые 38 PySide6 tests не подтверждены. Ранее обнаруженный PG17 cancelled GET FAIL `014c8b7` остаётся OPEN. [Актуальный план](../docs/stage3_i_batch_plan.md).
+
 ## Stage 3-I — исправление отмены HTTP/1.0 и общий E2E (01.12.2026)
 
 На `014c8b7` SQLite TCP PASS, PostgreSQL cancelled GET FAIL (две POST проверки PG17 PASS), SILO NOT RUN; backend 319/22 PASS. В `frontend_2/app/api/transfer.py` дополнен `track_socket()` для HTTP/1.0 detached response sockets; `assets.py` удерживает сокет до окончания GET/POST, ввёл deadline на blocked recv. Дописаны 4 дополнительных delayed HTTP tests, включая slow-drip. **Не проверено Windows после изменения**; ориентир 38 PySide6 tests. Для общего полноценного прогона используйте `scripts/test_stage3_i_extended_matrix.cmd`, опционально `--full` для 128MiB boundary. [Крупный план/DoD](../docs/stage3_i_batch_plan.md).

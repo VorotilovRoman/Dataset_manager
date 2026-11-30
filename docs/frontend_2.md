@@ -1,3 +1,9 @@
+## Stage 3-I PySide6 — Docker-free regression после preflight blocker (01.12.2026)
+
+На Windows SHA `4835689` команда `--full` остановилась **до тестов** на Docker preflight. Реальный PostgreSQL cancelled GET FAIL на раннем `014c8b7` пока OPEN, а новая версия socket watchdog и ожидаемые 38 desktop PySide6 тестов **WINDOWS NOT RUN**. Новый `scripts/stage3_docker_preflight.py` даёт явную причину ошибки Linux Engine, а `scripts/test_stage3_i_extended_matrix.cmd --local` независимо выполняет SQLite TCP, локальные HTTP/Qt, Chromium SQLite и backend без Docker. `--full` по-прежнему требует настоящую PG17/SILO матрицу; ни `--local`, ни остановка preflight не означают трёхпровайдерный PASS/FAIL. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I PySide6 — устранение PG17 cancelled GET зависания (01.12.2026)
 
 Windows `014c8b7`: SQLite TCP PASS, PG17 partial POST/lost response PASS, реальное `Cancelled real backend GET did not stop correctly` **FAIL**, SILO NOT RUN, backend 319/22 PASS. Найдена правдоподобная причина: HTTP/1.0 connection закрывается после заголовков, а ещё читающийся response хранит FD при `HTTPConnection.sock=None`. Новая версия `TransferControl.track_socket` удерживает сам socket и ограничивает `recv` абсолютным deadline; `assets.py` применяется к GET и POST. Добавлены 4 delayed HTTP unit теста, включая watchdog slow-drip с `timeout=25`, реальные short GET/deadline и конкурентные dedup проверки. **Новый Windows PASS не получен**; ожидаются 13 HTTP / 5 Qt, всего 38 desktop tests. [Батч-план](stage3_i_batch_plan.md), [команды](testing_guide.md).

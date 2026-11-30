@@ -1,3 +1,9 @@
+## Stage 3-I — фактический Windows stop: Docker preflight до тестов (01.12.2026)
+
+SHA `4835689d26558e2cee72abe2f7e349fe315a9601`, чистое дерево, `git pull --ff-only` уже актуален. `--full` вывел `[STAGE3-I MATRIX FAIL] Docker Desktop Linux Engine unavailable` **до старта TCP, Qt, React, backend и 128MiB**; новый тестовый PASS/FAIL отсутствует. Наличие/отсутствие daemon ещё не установлено, т.к. старый CMD подавлял Docker ошибки. Кодовый fix: Python preflight с классификацией причин, явный Docker-free `--local`, 8 дополнительных guards; **новый SHA ещё NOT RUN**. Ранее PG17 GET abort FAIL на `014c8b7` остаётся OPEN. Ожидаемый backend 331/22 и desktop PySide6 38 не измерены. [План](stage3_i_batch_plan.md), [протокол](acceptance.md). GitHub Actions отключены.
+
+---
+
 ## Stage 3-I — крупный пакет после реального PostgreSQL GET failure (01.12.2026)
 
 **ACTUAL Windows SHA `014c8b7`:** TCP safety 9/9 PASS; SQLite TCP PASS; PostgreSQL incomplete POST и lost-reply reconciliation PASS, но **cancelled GET FAIL** (`Cancelled real backend GET did not stop correctly`); SILO NOT RUN; backend **319 passed / 22 skipped**. Новый код, **WINDOWS NOT RUN**: удержание HTTP/1.0 detached socket, watchdog абсолютного deadline даже при slow-drip, 4 новых local HTTP теста, concurrent duplicate POST, truncated GET и реальный deadline на трёх backend providers. Общий `scripts/test_stage3_i_extended_matrix.cmd` выполняет TCP+Qt+React×3+backend; явный `--full` добавляет 128MiB boundary и 16MiB/8 clients. Прогноз: **13 HTTP, 5 Qt, 38 full PySide6**, backend **323 passed/22 skipped** (не измерено). Full Stage3-I остаётся OPEN для PostgreSQL/SILO TCP acceptance, S3 intent/replay, SQL security/races, parallel 128MiB, 4vCPU/8GiB/SSD. [План пакетов](stage3_i_batch_plan.md), [протокол](acceptance.md). GitHub Actions отключены, master не трогать.
