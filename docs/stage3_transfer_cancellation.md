@@ -1,6 +1,28 @@
+## Stage 3-I — Windows acceptance отмены/тайм-аутов и обеих GUI-матриц (30.11.2026, `f859ac94d31d624b14dadeaa67e8f7dae74797d8`)
+
+**Фактический источник:** Windows-журнал `Вставленный текст(20261130-224004).txt`; `git status --short` пуст, `git pull --ff-only origin stage3` без изменений, точный `git rev-parse HEAD` указан выше; Python 3.12.10, pytest 9.2.0, AnyIO 4.16.0 и httpx2 2.16.2.
+
+| Испытание | Фактический результат |
+|---|---|
+| Новые HTTP отмена/timeout + Qt UI (`pytest test_assets_api.py test_gallery_ui.py`) | **14/14 PASS, 6.51 с** |
+| Локальные PySide6 HTTP | **9/9 PASS, 4.954 с** |
+| PySide6 Qt gallery/UI | **5/5 PASS, 0.354 с** |
+| Весь PySide6 suite | **34/34 PASS, 12.900 с**; повтор в полном Qt script **34/34 PASS, 13.348 с** |
+| Qt runner guards | **9/9 PASS, 0.39 с** |
+| Нативный Qt MainWindow E2E на изолированных SQLite, PostgreSQL17 и SILO/S3 | **3/3 PASS**, точный маркер `STAGE 3-I PYSIDE6 THREE-PROVIDER LIVE GALLERY E2E PASSED` |
+| React runner safety | **4/4 PASS** и **10/10 PASS** |
+| Chromium `assets.spec.ts`, SQLite/PG17/SILO-S3 | **1/1 PASS для каждого провайдера**, финальный `STAGE 3-I REACT THREE-PROVIDER ISOLATED BROWSER E2E PASSED` |
+| Backend full regression | **310 passed / 22 skipped, 55.77 с** |
+
+**Решение:** локальная клиентская отмена/тайм-ауты и повторная функциональная 3-provider GUI-регрессия на проверенном SHA — **ACCEPTED по имеющейся матрице**. В SQLite Chromium тесте возник временный Windows file lock, подтверждён успешный cleanup со второй попытки; ложного PASS при persistent lock нет.
+
+**Что НЕ принято:** browser controlled-route отмена и PySide6 delayed-loopback доказывают client abort, но **не доказывают** серверную согласованность при реальном обрыве 128 MiB multipart POST, намеренном TCP RST в середине реального GET/PUT, отсутствие невидимых orphan stage objects на SILO и пределы времени/RSS/CPU в 4vCPU/8GiB. Следующие P0 — одноразовый реальный SQLite backend + TCP interruption до/после commit и SHA/reconciliation, затем PG17/SILO с proxy faults. P1 — S3 recovery/intent, SQL races/security и parallel 128 MiB на целевом железе. **Полный Stage 3-I остаётся OPEN.** GitHub Actions выключены по решению владельца, `master` не изменялся.
+
+---
+
 # Stage 3-I — отмена и тайм-ауты бинарных HTTP-передач
 
-**Актуально на 01.12.2026.** Ветка `stage3`; исторический Windows PASS React+PySide6 для SQLite/PostgreSQL17/SILO относится к коду до нового среза. **Новый код: реализован, Windows NOT RUN.** Подтверждение не переносить автоматически на новый SHA. `master` не изменять; GitHub Actions отключены.
+**Актуально на 01.12.2026.** Ветка `stage3`; исторический Windows PASS React+PySide6 для SQLite/PostgreSQL17/SILO относится к коду до нового среза. **Новый код подтверждён Windows-логом на SHA `f859ac9`: local + both 3-provider GUI E2E PASS.** Подтверждение не переносить автоматически на новый SHA. `master` не изменять; GitHub Actions отключены.
 
 ## Архитектура и сделанный код
 
@@ -16,9 +38,9 @@
 |---|---|---|
 | Предыдущая функциональная Qt gallery E2E на SQLite, PostgreSQL17, SILO | Windows 30.11.2026; финальный трёхпровайдерный PASS на старом коде | HISTORICAL ACCEPTED |
 | Предыдущая React gallery E2E на 3 хранилищах | Windows 30.11.2026; реальный Chromium / REST | HISTORICAL ACCEPTED |
-| Новый PySide6 socket cancellation/timeout | Код + новые delayed HTTP и Qt тесты | CODE, WINDOWS NOT RUN |
-| Новый React POST/GET abort + UI | Код + расширенный Playwright сценарий | CODE, WINDOWS NOT RUN |
-| Backend regression | Ранее 310 passed / 22 skipped, до изменений GUI | HISTORICAL PASS |
+| Новый PySide6 socket cancellation/timeout | Windows 14/14 focused, 34/34 desktop, Qt three-provider 3/3 | **ACCEPTED для локального client abort и функциональной GUI-регрессии** |
+| Новый React POST/GET abort + UI | Chromium 1/1 на каждом из SQLite/PG17/SILO (route-stall + gallery) | **ACCEPTED для контролируемого client abort и функциональной GUI-регрессии** |
+| Backend regression | 310 passed / 22 skipped на `f859ac9` | **PASS** |
 | Full Stage 3-I и реальные midstream network faults | Нет полного журнала | OPEN |
 
 ## Первый обязательный Windows gate — P0
