@@ -1,3 +1,28 @@
+## Stage 3-H — accepted 4/128MiB SQLite file limits; verify optimized large RGB thumbnail (30.11.2026)
+
+**Latest Windows log:** `31cf89c1e573074ef54208ef0b62978b6660d824` 5/5 large-upload unit, 4MiB smoke PASS, 128MiB TIFF boundary/size+1 SHA integrity PASS, backend 263 passed/19 skipped. Baseline and peak for 128MiB: **81.58→596.98MiB** (+515.40MiB) after POST; peak 599.53MiB after GET. No claim that memory use is limited to 128MiB: SQL upload/download still materialize BLOBs. **New RGB-preview optimization is NOT RUN Windows**.
+
+Commands for the new code (fresh temporary SQLite/uvicorn per invocation; no Docker or fixed port):
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# First run all thumbnail unit and the corrected 4MiB smoke:
+.\.venv\Scripts\python.exe -m pytest backend\tests\unit\test_image_inspection.py -v
+.\scripts\test_stage3_h_large_upload.cmd
+# Intermediate samples are explicit and independent:
+.\.venv\Scripts\python.exe scripts\run_stage3_large_upload.py --size-mib 16
+.\.venv\Scripts\python.exe scripts\run_stage3_large_upload.py --profile --size-mib 64
+# Recheck full memory, sha and 128MiB +1 byte refusal:
+.\scripts\test_stage3_h_large_upload.cmd --full
+.\scripts\test_backend.cmd
+```
+
+Output per run includes `backend_resources.baseline_working_set_mib`, `peak_rss_added_during_upload_mib` and `peak_rss_mib_after_upload`; collect those values at 4/16/64/128MiB for same Windows machine and seed. Comparison baseline pre-optimization: 4MiB +28.10MiB peak, 128MiB +515.40MiB peak. **These resource improvements are unverified until actual Windows measurements.** 128MiB is the *original upload limit*, not a numerical RSS ceiling. The 64MiB profiling flag must be explicitly opted into; `--full` still uses fixed 128MiB. Optional `--report-json` needs an existing output directory; never create CSV by default. If `git pull` fails (`Repository not found` or `github.com:443` timeout), compare `git rev-parse HEAD` against the published branch head and do not assume synchronization succeeded. GitHub Actions intentionally disabled.
+
+---
+
 ## Stage 3-H — Windows 128MiB limit PASS; corrected small smoke pending new run (30.11.2026)
 
 Local `125a54ef`: 4/4 large runner tests PASS; 4MiB smoke failed at size+1 check because active API limit remained 128MiB. Explicit `--full`: 128MiB exact file upload 201, +1 byte 413, single Asset and SHA verified on download, peak uvicorn WS **597.11MiB after POST and 600.13MiB after GET**; backend 262 passed, 19 skipped. This is a successful boundary and integrity check, *not* proof of bounded memory. The runner now explicitly sets the *isolated backend* `MAX_UPLOAD_BYTES` to 4MiB for smoke (128MiB unchanged for full), checks safe HTTP code and records baseline RSS, incremental peak during POST, and end-of-upload/download working sets. Added real temporary-SQLite HTTP test at exact 1MiB and +1 byte. **New code NOT RUN Windows; expect five dedicated tests.**
