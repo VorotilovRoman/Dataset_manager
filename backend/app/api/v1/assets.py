@@ -11,6 +11,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 
 from app.api.v1.schemas.assets import (
     AssetRead, AssetUploadResponse, AssetLinkRequest, AssetListItemRead, AssetPage,
@@ -223,17 +224,34 @@ def get_original(
     asset_id: UUID, service: AssetService = Depends(get_asset_service),
 ):
     entity = service.require_asset(asset_id)
-    data = service.read_original(asset_id)
-    # HTTP filenames are a display-only UTF-8 field, never a local path.
+    # HTTP filenames are display-only UTF-8, never local paths.
     safe_name = quote(entity.facts.original_filename, safe="")
-    return Response(
-        content=data, media_type=entity.facts.mime_type,
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{safe_name}",
-            "X-Content-SHA256": entity.facts.sha256,
-            "Cache-Control": "private, max-age=3600",
-        },
-    )
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{safe_name}",
+        "X-Content-SHA256": entity.facts.sha256,
+        "Cache-Control": "private, max-age=3600",
+    }
+    # Validate SHA before returning a response: corrupted BLOBs must produce
+    # HTTP 503, not a partial HTTP 200 with an incomplete original.
+    stream = service.open_sqlite_original_for_download(asset_id)
+    if stream is not None:
+        headers["Content-Length"] = str(entity.facts.byte_size)
+
+        def verified_chunks():
+            try:
+                while chunk := stream.read(1024 * 1024):
+                    yield chunk
+            finally:
+                stream.close()
+
+        return StreamingResponse(
+            verified_chunks(), media_type=entity.facts.mime_type,
+            headers=headers,
+        )
+    # PostgreSQL/S3 legacy path is intentionally unchanged in this slice.
+    data = service.read_original(asset_id)
+    return Response(content=data, media_type=entity.facts.mime_type,
+                    headers=headers)
 
 
 @router.get(

@@ -222,3 +222,73 @@ def test_s3_provider_uses_real_autonomous_asset_repository(monkeypatch):
         assert_error(client.get(f"{API}/assets/{uuid4()}", headers=AUTH), 404, "ASSET_NOT_FOUND")
     assert any("/blobs/assets/" in key for key in fake.objects)
     assert any("/blobs/previews/" in key for key in fake.objects)
+
+
+
+def test_sqlite_original_download_uses_incremental_verified_spool(tmp_path, monkeypatch):
+    """The SQLite HTTP path must not call whole-BLOB read_original()."""
+    from uuid import UUID
+    from app.storage.sql.asset_repository import SQLAssetRepository
+
+    with make_client(tmp_path) as client:
+        project = new_project(client, "sqlite-incremental-download")
+        original = make_image("TIFF")
+        result = upload(client, project, original, filename="original.tif",
+                        mime="image/tiff")
+        assert result.status_code == 201
+        aid = UUID(result.json()["asset"]["id"])
+        repo = client.app.state.assets._repository
+        assert isinstance(repo, SQLAssetRepository)
+
+        def no_legacy(_asset_id):
+            raise AssertionError("SQLite GET must not materialize full LargeBinary")
+
+        monkeypatch.setattr(repo, "read_original", no_legacy)
+        owned = repo.open_verified_sqlite_original(aid, chunk_bytes=7)
+        try:
+            assert owned.read(3) + owned.read() == original
+        finally:
+            owned.close()
+        response = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert response.status_code == 200, response.text
+        assert response.content == original
+        assert response.headers["Content-Length"] == str(len(original))
+        assert response.headers["X-Content-SHA256"] == hashlib.sha256(original).hexdigest()
+
+
+def test_sqlite_corrupt_original_fails_before_http_stream(tmp_path):
+    """Same-length BLOB corruption must return JSON 503, never HTTP 200."""
+    from sqlalchemy import update
+    from app.storage.sql.models import asset_blobs
+
+    with make_client(tmp_path) as client:
+        project = new_project(client, "sqlite-corrupt-download")
+        original = make_image()
+        result = upload(client, project, original)
+        assert result.status_code == 201
+        aid = result.json()["asset"]["id"]
+        bad = bytearray(original)
+        bad[len(bad) // 2] ^= 1
+        with client.app.state.storage.engine.begin() as conn:
+            conn.execute(
+                update(asset_blobs).where(asset_blobs.c.asset_id == aid)
+                .values(data=bytes(bad)),
+            )
+        response = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert_error(response, 503, "ASSET_INTEGRITY_ERROR")
+        assert response.headers["Content-Type"].startswith("application/json")
+
+
+def test_sqlite_missing_blob_fails_before_http_stream(tmp_path):
+    from sqlalchemy import delete
+    from app.storage.sql.models import asset_blobs
+
+    with make_client(tmp_path) as client:
+        project = new_project(client, "sqlite-missing-blob")
+        result = upload(client, project, make_image())
+        assert result.status_code == 201
+        aid = result.json()["asset"]["id"]
+        with client.app.state.storage.engine.begin() as conn:
+            conn.execute(delete(asset_blobs).where(asset_blobs.c.asset_id == aid))
+        assert_error(client.get(f"{API}/assets/{aid}/file", headers=AUTH),
+                     503, "ASSET_INTEGRITY_ERROR")

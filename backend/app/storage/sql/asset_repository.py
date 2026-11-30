@@ -6,6 +6,8 @@ metadata and binary data: no filesystem, S3 or HTTP dependencies.
 from __future__ import annotations
 
 import hashlib
+import sqlite3
+import tempfile
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
@@ -315,6 +317,89 @@ class SQLAssetRepository:
                 if exists is None:
                     raise exc
                 return AssetWriteResult(asset_id, project_id, row.sha256, False, False)
+
+    def open_verified_sqlite_original(
+        self, asset_id: UUID, *, chunk_bytes: int = 1024 * 1024,
+    ) -> BinaryIO:
+        """Validate then spool SQLite BLOB bytes without whole-BLOB reads.
+
+        sqlite3.blobopen reads B-tree payload incrementally through its rowid.
+        Complete the checksum and size check before HTTP headers are sent.
+        A SpooledTemporaryFile keeps up to 1 MiB in RAM, then rolls to disk;
+        the HTTP response is responsible for closing the owned stream.
+        This is SQLite-only; PostgreSQL and S3 keep the established behavior.
+        """
+        if self.engine.dialect.name != "sqlite":
+            raise RuntimeError("Incremental SQLite BLOB reader requires SQLite")
+        if not 1 <= chunk_bytes <= 1024 * 1024:
+            raise ValueError("Chunk size must be 1..1048576 bytes")
+        out = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+        try:
+            with self.engine.connect() as conn:
+                asset, blobs = models.assets, models.asset_blobs
+                row = conn.execute(
+                    select(
+                        asset.c.sha256, asset.c.byte_size,
+                        blobs.c.sha256.label("blob_sha"),
+                    ).select_from(
+                        asset.outerjoin(blobs, asset.c.id == blobs.c.asset_id),
+                    ).where(
+                        asset.c.id == str(asset_id),
+                        asset.c.deleted_at.is_(None),
+                    ),
+                ).first()
+                if row is None:
+                    raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+                if row.blob_sha is None or row.blob_sha != row.sha256:
+                    raise AssetError(
+                        503, "ASSET_INTEGRITY_ERROR",
+                        "Original blob is missing or corrupt",
+                    )
+                rowid = conn.exec_driver_sql(
+                    "SELECT rowid FROM asset_blobs WHERE asset_id = ?",
+                    (str(asset_id),),
+                ).scalar_one_or_none()
+                if rowid is None:
+                    raise AssetError(
+                        503, "ASSET_INTEGRITY_ERROR",
+                        "Original blob is missing or corrupt",
+                    )
+                digest = hashlib.sha256()
+                size = 0
+                try:
+                    driver = conn.connection.driver_connection
+                    with driver.blobopen(
+                        "asset_blobs", "data", int(rowid), readonly=True,
+                    ) as blob:
+                        if len(blob) != row.byte_size:
+                            raise AssetError(
+                                503, "ASSET_INTEGRITY_ERROR",
+                                "Original blob is missing or corrupt",
+                            )
+                        while piece := blob.read(chunk_bytes):
+                            size += len(piece)
+                            if size > row.byte_size:
+                                raise AssetError(
+                                    503, "ASSET_INTEGRITY_ERROR",
+                                    "Original blob is missing or corrupt",
+                                )
+                            digest.update(piece)
+                            out.write(piece)
+                except (sqlite3.Error, OSError, ValueError) as exc:
+                    raise AssetError(
+                        503, "ASSET_INTEGRITY_ERROR",
+                        "Original blob is unavailable",
+                    ) from exc
+                if size != row.byte_size or digest.hexdigest() != row.sha256:
+                    raise AssetError(
+                        503, "ASSET_INTEGRITY_ERROR",
+                        "Original blob is missing or corrupt",
+                    )
+            out.seek(0)
+            return out
+        except BaseException:
+            out.close()
+            raise
 
     def read_original(self, asset_id: UUID) -> bytes:
         with self.engine.connect() as conn:

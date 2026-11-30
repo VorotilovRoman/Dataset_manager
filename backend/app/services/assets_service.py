@@ -66,6 +66,15 @@ class AssetService:
             raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
         return entity
 
+    def open_sqlite_original_for_download(self, asset_id: UUID) -> BinaryIO | None:
+        """Optional bounded-memory download; other providers are unchanged."""
+        repository = self._repository
+        engine = getattr(repository, "engine", None)
+        if getattr(getattr(engine, "dialect", None), "name", None) != "sqlite":
+            return None
+        opener = getattr(repository, "open_verified_sqlite_original", None)
+        return opener(asset_id) if callable(opener) else None
+
     def read_original(self, asset_id: UUID) -> bytes:
         return self._repository.read_original(asset_id)
 
