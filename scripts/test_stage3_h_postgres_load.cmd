@@ -10,10 +10,14 @@ set "PYTHONNOUSERSITE=1"
 if errorlevel 1 exit /b 1
 ".venv\Scripts\python.exe" -m pytest backend\tests\unit\test_stage3_h_provider_load_runner.py -v
 if errorlevel 1 exit /b 1
+if not exist "scripts\run_stage3_h_provider_load.py" (
+  echo [STAGE3-H PROVIDER FAIL] Python provider load runner file is missing.
+  exit /b 1
+)
 if /I "%~1"=="--full" (
-  ".venv\Scripts\python.exe" scripts\run_stage3_provider_load.py --provider postgres --full
+  ".venv\Scripts\python.exe" scripts\run_stage3_h_provider_load.py --provider postgres --full
 ) else (
-  ".venv\Scripts\python.exe" scripts\run_stage3_provider_load.py --provider postgres
+  ".venv\Scripts\python.exe" scripts\run_stage3_h_provider_load.py --provider postgres
 )
 if errorlevel 1 exit /b 1
 exit /b 0

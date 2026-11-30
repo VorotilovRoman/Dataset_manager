@@ -128,3 +128,31 @@ def test_docker_load_only_uses_disposable_names_and_loopback_ports(monkeypatch):
         start_container("docker", "sqlite", "idm-stage3-h-pg-123456789abc",
                         "secret", "key", "secret")
     assert len(commands) == 2
+
+
+
+@pytest.mark.parametrize("name,provider", [
+    ("test_stage3_h_postgres_load.cmd", "postgres"),
+    ("test_stage3_h_s3_load.cmd", "s3"),
+])
+def test_windows_load_wrappers_run_existing_python_file(name, provider):
+    """Prevent typo regression: .cmd smoke/full must call a real entrypoint."""
+    import re
+
+    script = ROOT / "scripts" / name
+    content = script.read_text(encoding="utf-8")
+    runner = ROOT / "scripts" / "run_stage3_h_provider_load.py"
+    assert runner.is_file(), "Python runner must exist in the checkout"
+    # Only the actual commands (not echo/comments/file existence guard).
+    matches = re.findall(
+        r'^  "\.venv\\Scripts\\python\.exe" scripts\\([-\w]+\.py)'
+        r' --provider (postgres|s3)( --full)?$',
+        content,
+        flags=re.MULTILINE,
+    )
+    assert matches == [
+        ("run_stage3_h_provider_load.py", provider, " --full"),
+        ("run_stage3_h_provider_load.py", provider, ""),
+    ]
+    assert 'if not exist "scripts\\run_stage3_h_provider_load.py"' in content
+    assert "run_stage3_provider_load.py" not in content
