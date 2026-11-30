@@ -138,12 +138,15 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
     except (socket.timeout, TimeoutError):
         control.check()
         raise ApiError("Тайм-аут скачивания оригинала", code="TRANSFER_TIMEOUT") from None
-    except (OSError, URLError, http.client.HTTPException):
+    except (OSError, URLError, http.client.HTTPException, ValueError):
         control.check()
         raise ApiError("Не удалось сохранить оригинал") from None
     finally:
         if response is not None:
-            response.close()
+            try:
+                response.close()
+            except OSError:
+                pass
         control.release(connection)
         connection.close()
         if temp is not None:
@@ -199,6 +202,7 @@ def upload(client: ApiClient, project_id: str, filenames: list[str],
         connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
         connection.putheader("Content-Length", str(size))
         connection.endheaders()
+        control.check()
         for path, head in entries:
             control.check()
             connection.send(head)

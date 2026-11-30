@@ -87,6 +87,54 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await expect(page.getByText('Загружено: 1 · Ошибок: 1')).toBeVisible()
     await page.getByText('Результат загрузки по файлам').click()
     await expect(page.getByText(/INVALID_IMAGE/)).toBeVisible()
+
+    // A controlled stalled *browser route* checks AbortController wiring.
+    // It is not a real backend mid-transfer fault-injection acceptance test.
+    const uploadGate: { current: (() => void) | null } = { current: null }
+    const uploadRoute = `**/api/v1/projects/${project.id}/assets`
+    await page.route(uploadRoute, async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await new Promise<void>(resolve => { uploadGate.current = () => resolve() })
+      try { await route.abort('failed') } catch { /* browser aborted first */ }
+    })
+    try {
+      const heldUpload = page.waitForRequest(req =>
+        req.method() === 'POST' && req.url().includes(`/projects/${project.id}/assets`))
+      await page.getByLabel('Файлы для загрузки').setInputFiles({
+        name: `cancel-${suffix}.png`, mimeType: 'image/png', buffer: png,
+      })
+      await heldUpload
+      await page.getByRole('button', { name: 'Отменить загрузку' }).click()
+      await expect(page.getByText('Передача отменена на клиенте.', { exact: false })).toBeVisible()
+    } finally {
+      uploadGate.current?.()
+      await page.unroute(uploadRoute)
+    }
+
+    await tile.click()
+    const abortDialog = page.getByRole('dialog', { name: `Просмотр ${filename}` })
+    await expect(abortDialog.locator('img')).toBeVisible()
+    await expect.poll(async () =>
+      abortDialog.locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth),
+    ).toBeGreaterThan(0)
+    const downloadGate: { current: (() => void) | null } = { current: null }
+    const downloadRoute = `**/api/v1/assets/${assetId}/file`
+    await page.route(downloadRoute, async route => {
+      await new Promise<void>(resolve => { downloadGate.current = () => resolve() })
+      try { await route.abort('failed') } catch { /* browser aborted first */ }
+    })
+    try {
+      const heldDownload = page.waitForRequest(req =>
+        req.method() === 'GET' && req.url().endsWith(`/assets/${assetId}/file`))
+      await abortDialog.getByRole('button', { name: 'Скачать оригинал' }).click()
+      await heldDownload
+      await abortDialog.getByRole('button', { name: 'Отменить скачивание' }).click()
+      await expect(abortDialog.getByText('Скачивание отменено на клиенте')).toBeVisible()
+    } finally {
+      downloadGate.current?.()
+      await page.unroute(downloadRoute)
+      await abortDialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
+    }
   } finally {
     // Delete the project link and project, leaving the globally deduplicated
     // original only in the *disposable* test bucket/database.

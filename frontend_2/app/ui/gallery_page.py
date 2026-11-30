@@ -155,7 +155,7 @@ class GalleryPage(QWidget):
         row.addWidget(self.upload_btn)
         self.cancel_transfer_btn = QPushButton("Отменить передачу")
         self.cancel_transfer_btn.setObjectName("galleryCancelTransfer")
-        self.cancel_transfer_btn.clicked.connect(self.cancel_active_transfer)
+        self.cancel_transfer_btn.clicked.connect(lambda: self.cancel_active_transfer())
         row.addWidget(self.cancel_transfer_btn)
         root.addLayout(row)
 
