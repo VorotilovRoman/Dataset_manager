@@ -1,3 +1,11 @@
+## Stage 3-H STATUS — SQLite p95 accepted; invalid Windows RAM/CPU sample corrected in code, pending rerun
+
+**Windows evidence on `6122aace`**: runner 8/8 PASS; 1000/1000 genuine 1MiB PNG Asset and catalogue pagination PASS; 30 HTTP first-page 50-object samples after 5 warmups p50 12.258ms, p95 **13.442ms** (NFR ≤2000ms), max 13.854ms; SQLite footprint 1018.16MiB; backend regression 256 passed / 19 skipped. **Do not accept reported peak working set 4.18MiB or CPU time 0.0s over 49.909s as real uvicorn resource figures.** On Windows, venv's `Scripts/python.exe` may be a redirector that starts base Python with a different PID; the old sampler measured the redirector.
+
+**Corrective implementation (new code NOT RUN Windows):** start real interpreter directly with `__PYVENV_LAUNCHER__` preserving the venv, following CPython multiprocessing, and check `Popen.pid` in a real child-process test. Require positive resource CPU delta for the resource fields to be marked valid. Two added tests bring runner suite to **10 expected tests**. Next Windows gate: verify new PID, positive CPU, credible peak RSS (do **not** impose 128MiB threshold on this 1MiB/image catalogue test), successful safe cleanup; run backend regression. Later independent 128MiB upload RSS test, 4vCPU/8GiB/SSD profiling, real PG17/S3, security/faults and Qt live workflows remain OPEN. Stage3-I cannot close yet.
+
+---
+
 ## Stage 3-H CURRENT status — SQLite first-page 50 NFR PASSED Windows, resource instrumentation pending
 
 **Recorded Windows result, SHA `0286afc5fc9a1173c3221ffeebea79314dbace67` (30.11.2026):** runner unit **6 passed**, 5-image and 20-image isolated SQLite smoke **PASS**, then real 1000/1000 distinct 1MiB PNG uploads and page integrity checks **PASS**. After 5 warmups, 30 HTTP requests for first 50 Asset: nearest-rank p50 **12.601ms**, p95 **13.980ms**, max **14.020ms**, norm p95 <= **2000ms**. Two original SHA256 and WebP previews checked. Marker `STAGE 3-H SQLITE CATALOG NFR-04 PASSED`. The previous network failure on an older diagnostic version is historical; no backend fault root cause established. Machine reported 24 logical CPU, therefore no claim for prescribed 4-vCPU/8GiB/SSD benchmark. This closes only observed SQLite NFR-04 first-page sub-gate, not full 3-H acceptance.

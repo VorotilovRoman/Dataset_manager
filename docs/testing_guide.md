@@ -1,3 +1,20 @@
+## Stage 3-H — Windows venv PID fix: rerun CPU/peak RSS gate (30.11.2026)
+
+Evidence `6122aace`: full SQLite 1000-Asset NFR-04 PASS, p95 13.442ms/30 samples, 8 unit PASS, backend regression 256 passed/19 skipped. **Ignore** old `peak_working_set_mib=4.18` and `cpu_seconds_during_load=0.0`: they were measured from Windows virtualenv redirector. New isolated runner bypasses it with Python's base executable and `__PYVENV_LAUNCHER__` so the observed PID is the real uvicorn process; two new unit tests verify the setup and executable PID. This new fix is **NOT RUN Windows**. Keep low 1MiB/image load separate from the future 128MiB upload RSS stress.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\scripts\test_stage3_h_load.cmd
+.\scripts\test_stage3_h_load.cmd --full
+.\scripts\test_backend.cmd
+```
+
+Expected **10 unit tests**; `backend_resources.available=true` with nonzero `cpu_seconds_during_load` and credible `peak_working_set_mib`. If metrics are unavailable, do not claim RSS PASS, even if p95 passes. If `git pull` returns `Repository not found`, fix GitHub authentication or obtain the exact new SHA using the authorized path before testing; a failed pull must not be treated as successful synchronization. The runner uses only a fresh temporary SQLite, never a working DB.
+
+---
+
 ## Stage 3-H: SQLite 1000-Asset load PASSED Windows; resource measurement to verify
 
 Latest evidence at `0286afc5`: 6 unit tests, 5- and 20-Asset smokes PASS, 1000/1000 genuine 1 MiB PNG upload PASS, full pages + SHA/WebP integrity PASS, after five warmups 30 HTTP first-page requests of 50 entries: p50=12.601 ms, p95=13.980 ms, max=14.020 ms (limit 2000 ms). Existing isolated DB was safely managed; backend 252 passed / 19 skipped from the previous regression log. This certifies only the observed Windows **SQLite sub-gate**, not the whole 3-H.
