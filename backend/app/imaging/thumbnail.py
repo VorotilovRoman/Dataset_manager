@@ -34,10 +34,22 @@ def make_thumbnail(image: PreparedImage, *, max_edge: int = 320,
     try:
         with Image.open(image.stream) as original:
             original.seek(0)
+            # RGB images have no palette/16-bit normalization to preserve.
+            # Shrink *before* EXIF transpose and mode conversion, otherwise
+            # a 128 MiB RGB TIFF creates multiple full-resolution RGB copies.
+            # Isotropic thumbnail sizing commutes with EXIF rotate/flip;
+            # orientation is still applied to the final preview.
+            early_rgb = (original.mode == "RGB"
+                         and max(original.size) > max_edge)
+            if early_rgb:
+                original.thumbnail((max_edge, max_edge),
+                                   Image.Resampling.LANCZOS)
             oriented = ImageOps.exif_transpose(original)
-            display = _display_image(oriented)
+            display = oriented if early_rgb else _display_image(oriented)
             try:
-                display.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+                if not early_rgb:
+                    display.thumbnail((max_edge, max_edge),
+                                      Image.Resampling.LANCZOS)
                 with BytesIO() as buffer:
                     display.save(buffer, format="WEBP", quality=quality, method=4)
                     return Thumbnail(
@@ -46,7 +58,7 @@ def make_thumbnail(image: PreparedImage, *, max_edge: int = 320,
                     )
             finally:
                 display.close()
-                if oriented is not original:
+                if oriented is not original and display is not oriented:
                     oriented.close()
     finally:
         image.stream.seek(0)

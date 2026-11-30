@@ -154,3 +154,87 @@ def test_thumbnail_configuration_rejected_without_touching_bytes():
         with pytest.raises(ValueError):
             make_thumbnail(prepared, max_edge=0)
         assert prepared.stream.read() == data
+
+
+
+def test_large_rgb_tiff_resizes_before_exif_copy_and_preserves_source(monkeypatch):
+    """Avoid costly full-resolution RGB conversion/transpose copies."""
+    from app.imaging import thumbnail as thumbnail_module
+
+    source = encoded("RGB", "TIFF", size=(2048, 682))
+    transpose = thumbnail_module.ImageOps.exif_transpose
+    seen_sizes = []
+
+    def checked_transpose(image, *args, **kwargs):
+        seen_sizes.append(image.size)
+        return transpose(image, *args, **kwargs)
+
+    def unexpected_conversion(_image):
+        raise AssertionError("Large RGB should not make a second full-size RGB copy")
+
+    monkeypatch.setattr(thumbnail_module.ImageOps, "exif_transpose", checked_transpose)
+    monkeypatch.setattr(thumbnail_module, "_display_image", unexpected_conversion)
+    with prepare_image(io.BytesIO(source), "large.tif") as prepared:
+        preview = make_thumbnail(prepared, max_edge=128)
+        assert preview.width == 128
+        assert preview.height < 128
+        assert seen_sizes and max(seen_sizes[0]) <= 128
+        assert prepared.stream.read() == source
+        with Image.open(io.BytesIO(preview.data)) as shown:
+            assert shown.format == "WEBP"
+
+
+def test_large_exif_rotated_rgb_preview_is_oriented_and_close_to_legacy():
+    """JPEG orientation=6 must stay correct; original bytes must not change."""
+    from PIL import ImageChops, ImageStat, ImageDraw, ImageOps
+
+    with Image.new("RGB", (900, 450)) as image:
+        draw = ImageDraw.Draw(image)
+        for x in range(900):
+            draw.line((x, 0, x, 449),
+                      fill=(x % 256, (x * 7) % 256, (x * 13) % 256))
+        exif = Image.Exif()
+        exif[274] = 6  # Rotate 90 degrees clockwise
+        with io.BytesIO() as output:
+            image.save(output, format="JPEG", exif=exif)
+            original = output.getvalue()
+
+    # Reference behaviour before the fast path.
+    with Image.open(io.BytesIO(original)) as reference:
+        oriented = ImageOps.exif_transpose(reference)
+        converted = oriented.convert("RGB")
+        converted.thumbnail((120, 120), Image.Resampling.LANCZOS)
+        with io.BytesIO() as output:
+            converted.save(output, format="WEBP", quality=80, method=4)
+            reference_bytes = output.getvalue()
+
+    with prepare_image(io.BytesIO(original), "portrait.jpg") as prepared:
+        preview = make_thumbnail(prepared, max_edge=120)
+        assert (preview.width, preview.height) == (60, 120)
+        assert prepared.stream.read() == original
+
+    with Image.open(io.BytesIO(reference_bytes)) as expected:
+        with Image.open(io.BytesIO(preview.data)) as actual:
+            assert actual.size == expected.size
+            diff = ImageChops.difference(expected.convert("RGB"),
+                                         actual.convert("RGB"))
+            assert max(ImageStat.Stat(diff).mean) < 5.0
+
+
+def test_small_rgb_still_uses_existing_conversion_pipeline(monkeypatch):
+    """Do not change the old rendering semantics for already-small inputs."""
+    from app.imaging import thumbnail as thumbnail_module
+
+    calls = []
+    original_display = thumbnail_module._display_image
+
+    def tracked(image):
+        calls.append(image.mode)
+        return original_display(image)
+
+    monkeypatch.setattr(thumbnail_module, "_display_image", tracked)
+    data = encoded("RGB", "PNG", size=(8, 6))
+    with prepare_image(io.BytesIO(data), "small.png") as prepared:
+        preview = make_thumbnail(prepared, max_edge=16)
+        assert (preview.width, preview.height) == (8, 6)
+    assert calls == ["RGB"]
