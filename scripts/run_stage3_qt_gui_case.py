@@ -252,13 +252,14 @@ def main() -> int:
         page.refresh()
         await_ui(app, lambda: not page._busy and page.list.count() == 0,
                  "Qt gallery did not reflect removed project link")
-        check(
-            hashlib.sha256(asset_api.download_original(
-                client, asset_id, str(root / "after-unlink.png"),
-                asset["sha256"], asset["byte_size"]
-            )["path"] and (root / "after-unlink.png").read_bytes()).hexdigest()
-            == asset["sha256"],
-            "Original unavailable after cross-project unlink")
+        recovered = root / "after-unlink.png"
+        download_result = asset_api.download_original(
+            client, asset_id, str(recovered),
+            asset["sha256"], asset["byte_size"],
+        )
+        check(download_result["bytes"] == len(original)
+              and recovered.read_bytes() == original,
+              "Original unavailable after cross-project unlink")
 
         # User disconnect during a delayed *real HTTP* request: stale
         # callback must not repaint disconnected UI. QThread is allowed
@@ -276,6 +277,8 @@ def main() -> int:
                  "Detached QThread failed to release", timeout=20)
         check(not callbacks and not page._connected,
               "Disconnected Qt window accepted stale HTTP callback")
+        check(not window._threads,
+              "Disconnect left an active Qt worker")
 
         print(
             f"[STAGE3-I QT CASE] {provider}: live gallery upload/preview/"
