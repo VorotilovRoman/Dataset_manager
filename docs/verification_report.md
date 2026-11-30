@@ -1,6 +1,6 @@
 ## Stage 3-I — проверенный Windows SHA `91139c2` (журнал 30.11.2026)
 
-Docker Linux PASS; `--full`: 11/11 guards PASS, incomplete POST, lost 201, two concurrent duplicate POST PASS, **SQLite GET cancel FAIL**. `--local`: 6/6 guards PASS и тот же GET FAIL. Остальные TCP/Qt/React/backend/NFR в обоих прогонах не запущены из-за fail-fast. Новый код `read1` + marker body read и диагностический TCP runner, ещё 2 HTTP + 2 backend tests — **WINDOWS NOT RUN**. Прогноз: 40 PySide6 и 333 backend passed/22 skipped, не измерен. [План](stage3_i_batch_plan.md), [приёмка](acceptance.md). `master` и GitHub Actions без изменений.
+Docker Linux PASS; `--full`: 11/11 guards PASS, incomplete POST, lost 201, two concurrent duplicate POST PASS, **SQLite GET cancel FAIL**. `--local`: 6/6 guards PASS и тот же GET FAIL. Остальные TCP/Qt/React/backend/NFR в обоих прогонах не запущены из-за fail-fast. Новый код `read1` + marker body read и диагностический TCP runner, ещё 2 HTTP + 2 backend tests — **WINDOWS NOT RUN**. Прогноз: 40 PySide6 и 334 backend passed/22 skipped, не измерен. [План](stage3_i_batch_plan.md), [приёмка](acceptance.md). `master` и GitHub Actions без изменений.
 
 ---
 
