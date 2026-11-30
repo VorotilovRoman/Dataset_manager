@@ -248,8 +248,11 @@ def main() -> int:
         })
         second_id = another["id"]
         projects.append(second_id)
+        # FastAPI declares a required AssetLinkRequest JSON body even when
+        # display_name is optional. Empty JSON object is valid; empty POST
+        # bytes trigger HTTP 422 before reaching the link operation.
         linked = client._request(
-            f"/projects/{second_id}/assets/{asset_id}", "POST")
+            f"/projects/{second_id}/assets/{asset_id}", "POST", {})
         check(linked.get("link_created") is True, "Cross-project link failed")
         page.refresh_projects()
         await_ui(
