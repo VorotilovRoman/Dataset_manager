@@ -22,4 +22,8 @@ if /I "%~1"=="--full" (
   ".venv\Scripts\python.exe" scripts\run_stage3_h_postgres_large.py
 )
 if errorlevel 1 exit /b 1
+rem Independent PostgreSQL17 transactional audit-failure rollback regression.
+rem It starts another own disposable PG17 container and never touches the load DB.
+call scripts\test_stage3_postgres.cmd
+if errorlevel 1 exit /b 1
 exit /b 0

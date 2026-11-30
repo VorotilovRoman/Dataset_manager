@@ -89,3 +89,4 @@ def test_pg_nfr05_wrapper_path_arguments_and_fail_closed():
     assert "scripts\\run_stage3_h_postgres_large.py --full" in body
     assert "scripts\\run_stage3_h_postgres_large.py\n" in body
     assert "if errorlevel 1 exit /b 1" in body
+    assert "call scripts\\test_stage3_postgres.cmd" in body
