@@ -1,3 +1,9 @@
+## Дополнение Stage 3-I от 01.12.2026 — реальный TCP fault (учебные обязательства не изменены)
+
+Windows SHA `1d44ae3` подтвердил первый изолированный SQLite real TCP abort + loss-of-reply consistency gate: 4/4 guard, все сценарии PASS и backend **314 passed / 22 skipped**. PostgreSQL17/SILO provider-runner создан, 5 новых safety tests и общий Windows CMD добавлены, **текущий статус CODE / WINDOWS NOT RUN**. Следующие инженерные проверки 128MiB, S3 recovery, SQL concurrency/security и целевая ресурсная матрица остаются OPEN. Не переносить этот результат на 2.8-C dependency locks, 2.8-D CI (Actions отложены по решению владельца), 2.8-E public/LMS или 2.8-F CD. [План](stage3_transfer_cancellation.md) · [протокол](acceptance.md).
+
+---
+
 ## Stage 3 дополнение (01.12.2026) — успешная локальная приёмка, новые fault gates
 
 Подтверждённые Windows-тесты клиентской отмены/timeout на SHA `f859ac9`: PySide6 14 focused, 34 full desktop, PySide6 и React E2E по трём хранилищам, backend 310 pass / 22 skip. Добавлена изолированная проверка серверной согласованности при TCP abort / lost reply, **её код ещё NOT RUN на Windows**. Ни новый код, ни успешные Stage 3 UI проверки **не меняют учебный статус** 2.8-C dependency locks, 2.8-D CI (Actions отключены по решению владельца), 2.8-E public/LMS и 2.8-F CD. [План TCP/NFR](stage3_transfer_cancellation.md) · [лог приёмки](acceptance.md).

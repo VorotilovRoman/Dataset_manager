@@ -1,3 +1,9 @@
+## Stage 3-I: TCP-прерывания Asset транспорта и consistency (01.12.2026)
+
+На изолированном SQLite backend real socket cut неполного multipart POST и потеря клиентского ответа после server commit прошли Windows gate SHA `1d44ae3`; SHA/dedup, прерывание GET и file cleanup PASS. Это не подтверждает транзакционную паритетность PostgreSQL17/SILO. Для этих хранилищ создан `scripts/run_stage3_tcp_abort_provider.py` с **новыми** ephemeral `postgres:17-alpine` и SILO container, отдельным DB/bucket/prefix, пустым store attestation и проверкой cleanup; текущий статус **CODE, WINDOWS NOT RUN**. Проверки S3 intent/replay после сетевой ошибки, SQL конкуренции, orphan объектов, concurrent 128MiB и 4vCPU/8GiB/SSD остаются в плане. [Нормативный чек-лист](stage3_transfer_cancellation.md); [протокол испытаний](acceptance.md).
+
+---
+
 # Два режима хранения — требования и состояние
 
 > **Уточнение учебного проекта (18.11.2026):** PostgreSQL — основная реляционная СУБД для сдачи и тестов на чистой БД; SQLite — разработка/локальные тесты, S3/SILO — независимая альтернативная реализация. Наличие 16 бизнес-таблиц, 2 таблиц probe и индексов — только схема, а не готовый CRUD/seed. Подробности: [course_requirements.md](course_requirements.md), [roadmap.md](roadmap.md).

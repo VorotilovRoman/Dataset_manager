@@ -1,3 +1,9 @@
+## Stage 3-I — фактическая REST-согласованность при TCP-разрывах (01.12.2026)
+
+Windows SHA `1d44ae3`: SQLite REST `POST /api/v1/projects/{project_id}/assets` с неполным multipart **не создал** видимого Asset; потеря ответа после успешного 201 разрешается `GET` каталога без потери SHA и без второго link при повторе; прерванный `GET /api/v1/assets/{asset_id}/file` не повреждает существующий файл, при повторе SHA совпадает. TCP safety 4/4, backend 314 pass/22 skip. Аналогичный реальный PG17/SILO/S3 gate **подготовлен в коде, WINDOWS NOT RUN** (`scripts/test_stage3_tcp_abort_three_providers.cmd`). REST-схема и бизнес-маршруты не изменялись; отмена клиента не эквивалентна транзакционному rollback. [План](stage3_transfer_cancellation.md), [приёмка](acceptance.md).
+
+---
+
 ## Stage 3-I — TCP cancellation, серверный commit и REST-семантика (01.12.2026)
 
 Windows на `f859ac9` подтвердил клиентские отмены, Qt/React gallery на SQLite/PG17/SILO и backend 310/22. REST API **не менялся**. Код нового изолированного теста `scripts/run_stage3_tcp_abort_sqlite.py` проверяет, что незавершённый multipart POST не публикует Asset, а после уже подтверждённого сервером POST и потерянного ответа каталог восстанавливается до одного Asset/link с исходным SHA, а повторная отправка дедуплицируется. GET original после клиентского TCP abort должен сохранять прежний файл и не оставлять `.part`. **Новый runner пока CODE / WINDOWS NOT RUN**; провайдерная parity и реальный 128MiB fault остаются OPEN. [План](stage3_transfer_cancellation.md).

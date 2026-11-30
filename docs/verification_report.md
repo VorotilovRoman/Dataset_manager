@@ -1,3 +1,9 @@
+## Промежуточная верификация Stage 3-I (01.12.2026, ветка stage3)
+
+На проверенном Windows SHA `1d44ae3` зафиксированы real SQLite TCP abort и lost-POST-201-response reconciliation PASS, 4/4 runner-safety, backend 314 passed / 22 skipped; раньше прошли Qt и React E2E на трёх провайдерах. **Новый provider TCP runner PG17/SILO имеет статус только CODE / WINDOWS NOT RUN**: 5 новых fail-closed unit tests и отдельные `docker --rm` для каждого провайдера; общий скрипт `scripts/test_stage3_tcp_abort_three_providers.cmd`. Открыты глубокие S3/SQL faults и параллельная NFR-05 128MiB. Это приложение к историческим отчётам, не заявление о завершённой полной приёмке Stage 3-I. [План](stage3_transfer_cancellation.md), [матрица фактов](acceptance.md).
+
+---
+
 # Протокол проверки реализации этапа 1
 
 Проверено в среде сборки, без запущенных Docker/PostgreSQL/MinIO сервисов. **Результат backend-тестов: 11 passed.**
