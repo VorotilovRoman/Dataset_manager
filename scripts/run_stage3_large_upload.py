@@ -264,10 +264,11 @@ def main(argv: list[str] | None = None) -> int:
             if page.get("total") != 1 or len(page.get("items", [])) != 1:
                 raise RuntimeError("Rejected upload modified Asset catalogue")
             phase = "streamed download integrity"
+            before_get = read_process_resources(backend.pid)
             check_original(base, token, asset["id"], sha, src.stat().st_size)
             after_all = read_process_resources(backend.pid)
             measured = (before is not None and after_upload is not None
-                        and after_all is not None
+                        and before_get is not None and after_all is not None
                         and after_upload["cpu_seconds"] > before["cpu_seconds"])
             if args.full and not measured:
                 raise RuntimeError("CPU/RSS measurement unavailable: full gate not accepted")
@@ -307,6 +308,13 @@ def main(argv: list[str] | None = None) -> int:
                         if measured else None),
                     "peak_rss_mib_after_download": (
                         round(after_all["peak_working_set_bytes"] / MIB, 2)
+                        if measured else None),
+                    "peak_rss_mib_before_download": (
+                        round(before_get["peak_working_set_bytes"] / MIB, 2)
+                        if measured else None),
+                    "peak_rss_added_during_download_mib": (
+                        round(max(0, after_all["peak_working_set_bytes"] -
+                                      before_get["peak_working_set_bytes"]) / MIB, 2)
                         if measured else None),
                     "cpu_seconds_upload": (
                         round(after_upload["cpu_seconds"] - before["cpu_seconds"], 3)
