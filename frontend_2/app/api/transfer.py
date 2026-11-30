@@ -10,7 +10,7 @@ from __future__ import annotations
 import socket
 import time
 from http.client import HTTPConnection
-from threading import Event, Lock
+from threading import Event, Lock, Timer
 
 from frontend_2.app.api.client import ApiError
 
@@ -23,6 +23,7 @@ class TransferControl:
         self._lock = Lock()
         self._connection: HTTPConnection | None = None
         self._socket: socket.socket | None = None
+        self._timer: Timer | None = None
         self._reason = "TRANSFER_CANCELLED"
         self._deadline = time.monotonic() + max(0.0, max_seconds)
 
@@ -35,7 +36,10 @@ class TransferControl:
             if not self._stopped.is_set():
                 self._reason = "TRANSFER_TIMEOUT" if timeout else "TRANSFER_CANCELLED"
                 self._stopped.set()
-            conn, held_socket = self._connection, self._socket
+            conn, held_socket, timer = self._connection, self._socket, self._timer
+            self._timer = None
+        if timer is not None:
+            timer.cancel()
         # HTTPConnection.getresponse() may already have set conn.sock=None
         # while its HTTPResponse still owns an open socket.makefile().
         current_socket = conn.sock if conn is not None else None
@@ -66,20 +70,27 @@ class TransferControl:
         self.check()
 
     def track_socket(self, connection: HTTPConnection) -> None:
-        """Snapshot the connected socket before getresponse may detach it.
+        """Retain the FD after HTTP/1.0 getresponse detaches it.
 
-        Also bound a blocked recv/send by the *remaining total deadline*,
-        rather than waiting for the (possibly much longer) client timeout.
+        Socket recv timeout alone is not an absolute deadline if an upstream
+        trickles bytes. A daemon watchdog enforces it even during blocking I/O.
         """
+        timer: Timer | None = None
         with self._lock:
             if self._connection is connection and not self._stopped.is_set():
                 sock = connection.sock
                 self._socket = sock
+                remaining = max(0.001, self._deadline - time.monotonic())
                 if sock is not None:
-                    remaining = max(0.001, self._deadline - time.monotonic())
                     current = sock.gettimeout()
                     if current is None or current > remaining:
                         sock.settimeout(remaining)
+                if self._timer is None:
+                    timer = Timer(remaining, self.cancel, kwargs={"timeout": True})
+                    timer.daemon = True
+                    self._timer = timer
+        if timer is not None:
+            timer.start()
         self.check()
 
     def release(self, connection: HTTPConnection) -> None:
@@ -87,3 +98,9 @@ class TransferControl:
             if self._connection is connection:
                 self._connection = None
                 self._socket = None
+                timer = self._timer
+                self._timer = None
+            else:
+                timer = None
+        if timer is not None:
+            timer.cancel()
