@@ -1,3 +1,9 @@
+## Stage 3-I — preflight Docker без изменения REST API (01.12.2026)
+
+Windows SHA `4835689`: `--full` остановился **до тестов** на Docker preflight; это не REST/SQL/S3 FAIL, причину доступности daemon старый `cmd | findstr` не раскрывает. Новый Python preflight и Docker-free `--local` реализованы, Windows NOT RUN. Схема API и серверная бизнес-логика **не менялись**. Настоящий PG17 cancelled GET FAIL на прежнем `014c8b7` остаётся открытым до нового прогона; SILO/S3 также не проверен на новом SHA. [План и команды](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — GET cancel PostgreSQL FAIL и расширенный HTTP integrity gate (01.12.2026)
 
 **Факт Windows SHA `014c8b7`:** SQLite HTTP/TCP весь PASS; PG17 incomplete POST и lost 201/dedup PASS, но отмена длительного GET **FAIL**; SILO не выполнялся; backend 319/22 PASS. Контракт REST не изменялся. Новый клиент PySide6 теперь удерживает сокет HTTP/1.0-ответа за пределами `HTTPConnection.sock`, поддерживает deadline в blocking recv и независимый watchdog для slow-drip; реальные тесты теперь включают concurrent duplicate upload, short GET body и timeout. **CODE / WINDOWS NOT RUN** после изменений. Проверки consistency PG/S3 должны выполняться заново; клиентский cancel не гарантирует rollback server POST. [Текущий план](stage3_i_batch_plan.md).

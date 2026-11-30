@@ -1,3 +1,9 @@
+## Stage 3-I — Windows Docker preflight BLOCKED, не тестовый FAIL (01.12.2026)
+
+SHA `4835689`: `--full` остановился до испытаний. Новый независимый Python preflight, явный режим `--local` и 8 unit guards опубликованы, **Windows NOT RUN**. Предыдущий PG17 GET cancel FAIL на `014c8b7` OPEN; прогноз 38 PySide6 и 331 backend passed/22 skipped не приёмочный результат. Вопросы курса 2.8-C locks, 2.8-D CI (Actions отложены), 2.8-E public/LMS, 2.8-F CD остаются отдельно. [Пакетный план](stage3_i_batch_plan.md).
+
+---
+
 ## Уточнение Stage 3-I, 01.12.2026: более крупная проверочная итерация
 
 Новый watchdog для абсолютного дедлайна slow-drip добавлен к HTTP/1.0 socket fix; 4 дополнительные локальные HTTP-проверки, backend guard tests и общий `scripts/test_stage3_i_extended_matrix.cmd` готовы, **Windows NOT RUN после нового кода**. Ожидаются 38 desktop PySide6 и 323/22 backend, числа не являются приёмочным фактом. Выбирать ровно один режим `--full` или базовый; `--full` включает действующие 128MiB boundary tests, но не заменяет parallel 128MiB на 4vCPU/8GiB. [Батч-план](stage3_i_batch_plan.md).

@@ -1,3 +1,9 @@
+## Stage 3-I — независимый Docker preflight и локальный GUI gate (01.12.2026)
+
+Windows SHA `4835689`: остановка `--full` **до старта тестов**, прежний CMD `docker info | findstr` подавлял ошибку; это не доказательство поломки Docker Engine или приложения. В новом runner `scripts/stage3_docker_preflight.py` использован `subprocess.run` с аргументами без shell, отчётливо различаются CLI missing, daemon unavailable, Windows container mode, timeout и unexpected output. `--local` запускает изолированные SQLite TCP + локальные Qt + React Chromium SQLite + backend без Docker; `--full` сохраняет строгий Linux Engine gate для PostgreSQL/SILO и 128MiB boundary. 8 новых guards, Windows NOT RUN. REST, StorageRepository, рабочие базы и тома не менялись. [Крупный план](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — фиксация отключённого response socket и крупная тестовая матрица (01.12.2026)
 
 Проблема: после `getresponse()` у HTTP/1.0 `Connection: close` `HTTPConnection.sock` может быть `None` при активном `HTTPResponse.read()`; отмена Qt worker не прерывала I/O до socket timeout. На Windows SHA `014c8b7` этим симптомом завершилась реальная PG17 fault-матрица; серверные incomplete POST и lost-201 reconciliation прошли. В новом `TransferControl.track_socket()` сохраняется socket после GET request / POST endheaders и перед чтением ответа; `cancel()` делает shutdown именно удержанного socket; общее ограничение времени применяется к блокирующему recv, а watchdog прерывает даже slow-drip поток, сбрасывающий socket timeout. Добавлены delayed HTTP/1.0 tests, truncated GET/deadline и реальная concurrent dedup для всех 3 provider TCP; единая матрица Qt+React+backend+NFR (explicit `--full`). **Новый код не проверен Windows.** Следующие крупные пакеты: S3 intent/recovery и PG security/races, parallel 128MiB и ограничения ресурсов. [Текущий архитектурный/испытательный план](stage3_i_batch_plan.md).
