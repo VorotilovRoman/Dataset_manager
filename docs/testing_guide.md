@@ -1,3 +1,26 @@
+## Stage3-H PG/S3 load corrected Windows commands — rerun required (30.11.2026)
+
+The Windows log from tested SHA `4b11c6b8182aa967135c68e4cbbd5f6a9ceac0dd` shows **6/6 provider runner unit tests PASS** and full backend **285 passed/19 skipped**, but *all four* PostgreSQL/SILO smoke/full commands stopped immediately before Docker start due to a typo in .cmd: `scripts/run_stage3_provider_load.py` does not exist. Actual entrypoint is `scripts/run_stage3_h_provider_load.py`. This has been corrected in both wrappers; each now checks the Python path. Two new parameterized regression test instances verify the wrapper target and arguments (new code **NOT RUN Windows**). NFR p50/p95 and resource metrics were not measured by the failed attempts.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# Optional one-time check of the corrected Python runner path:
+Test-Path .\scripts\run_stage3_h_provider_load.py
+# PG17 then SILO: both default to 5 genuine PNG Assets:
+.\scripts\test_stage3_h_postgres_load.cmd
+.\scripts\test_stage3_h_s3_load.cmd
+# Only after both small tests succeed, and Docker space is sufficient:
+.\scripts\test_stage3_h_postgres_load.cmd --full
+.\scripts\test_stage3_h_s3_load.cmd --full
+.\scripts\test_backend.cmd
+```
+
+Expect the new unit suite **8 passed** and full backend **287 passed / 19 skipped**, only if measured. Individual full runs add 1000 unique genuine >=1MiB PNGs, 5 warmups, 30 first-page latency samples, p50/p95, original SHA checks, and server/container resource reporting; no working databases, containers or GitHub Actions touched. Send the actual final markers and JSON reports for each provider to establish acceptance.
+
+---
+
 ## Stage 3-H — new real PostgreSQL17 and SILO 1000-Asset NFR-04 benchmark (Windows gate NOT RUN)
 
 Use the same verified deterministic PNG/Asset first-page HTTP workload for each real provider. Default scripts are **5 real PNG Assets**; explicit `--full` means **1000 Assets of ~1MiB**, 5 warmups, 30 GET samples, pagination of all Asset IDs and SHA+WebP checks. Each test spawns its own disposable PostgreSQL17 or SILO container with **random 127.0.0.1** port, its own Uvicorn, temporary DB/bucket, and never uses active project data or Compose. The SILO image may need downloading; for full 1000-Asset runs ensure several GiB free in Docker VM and host temp space. The benchmark records measured backend CPU/peak working set, p50/p95, provider one-time `docker stats`, and PostgreSQL/SILO footprint. The `docker stats` numbers are **not provider peak RSS** and full performance requires a separate 4vCPU/8GiB/SSD baseline. NFR-04 p95 gate=2000ms. No CSV, no GitHub Actions.
