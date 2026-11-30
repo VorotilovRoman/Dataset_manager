@@ -1,3 +1,11 @@
+## Stage 3-H — PG17/SILO 1000 Asset NFR-04 Windows acceptance recorded (30.11.2026)
+
+**Observed source SHA `5a823747e70ca07fc958e5deaaa5144b2dda0cfd`:** both provider 5-Asset smoke scripts PASS, PG p95 **16.818ms** / SILO p95 **12.670ms** (5 samples each); both explicit 1000 genuine 1MiB PNG full scripts PASS with page 50 / five warmups / 30 samples, PG p50 **18.299ms** p95 **20.329ms** and SILO p50 **12.746ms** p95 **13.956ms**; SHA integrity and complete pagination PASS. Backend peak WS PG **105.58MiB**, SILO **97.50MiB**; full regression **287 passed / 19 skipped**. 1000-Asset DB/storage footprint PG **1065.09MiB**, SILO **1074.95MiB**. Each source had temporary Docker + Uvicorn, no named volumes. **NFR-04 ≤ 2s p95 accepted on that Windows host**; container stats are only one-time snapshots, 4vCPU/8GiB/SSD and NFR-05 128MiB not claimed. Corrected wrapper entrypoint `run_stage3_h_provider_load.py` verified by 8/8 unit tests.
+
+The next 3-H provider gates are dedicated PostgreSQL17/SILO 128MiB uploads and +1 413, SHA-verifying GET and resource profiling, provider faults/restart and concurrency; do not infer them from this 1MiB NFR-04 run. The instructor has approved the course's own Image Dataset Manager topic, confirmed by project owner; no repeat topic confirmation is necessary. Public Git and LMS link remain separate. GitHub Actions disabled and not part of these tests.
+
+---
+
 ## Stage3-H PG/S3 load corrected Windows commands — rerun required (30.11.2026)
 
 The Windows log from tested SHA `4b11c6b8182aa967135c68e4cbbd5f6a9ceac0dd` shows **6/6 provider runner unit tests PASS** and full backend **285 passed/19 skipped**, but *all four* PostgreSQL/SILO smoke/full commands stopped immediately before Docker start due to a typo in .cmd: `scripts/run_stage3_provider_load.py` does not exist. Actual entrypoint is `scripts/run_stage3_h_provider_load.py`. This has been corrected in both wrappers; each now checks the Python path. Two new parameterized regression test instances verify the wrapper target and arguments (new code **NOT RUN Windows**). NFR p50/p95 and resource metrics were not measured by the failed attempts.
