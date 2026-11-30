@@ -78,10 +78,21 @@ def request(base: str, token: str, path: str, *, method: str = "GET",
                 raise RuntimeError("Unexpectedly large response")
             return response.status, result
     except HTTPError as exc:
-        # Do not echo response bodies: they might contain sensitive metadata.
-        raise RuntimeError(f"Isolated HTTP request returned {exc.code}") from None
-    except (URLError, OSError, TimeoutError):
-        raise RuntimeError("Isolated HTTP request failed") from None
+        # Report status and route, never request headers, token, body or URL.
+        raise RuntimeError(
+            f"Isolated HTTP {exc.code} during {method} {path.split('?')[0]}"
+        ) from None
+    except (URLError, OSError, TimeoutError) as exc:
+        reason = exc.reason if isinstance(exc, URLError) else exc
+        kind = type(reason).__name__
+        winerror = getattr(reason, "winerror", None)
+        errno = getattr(reason, "errno", None)
+        numeric = (f" WinError={winerror}" if winerror is not None else
+                   f" errno={errno}" if errno is not None else "")
+        raise RuntimeError(
+            f"Isolated transport error: {method} {path.split('?')[0]}: "
+            f"{kind}{numeric}"
+        ) from None
 
 
 def json_request(base: str, token: str, path: str, *,
@@ -178,6 +189,29 @@ def clean_test_directory(path: Path, *, attempts: int = 12,
     return False
 
 
+
+def print_sanitized_backend_tail(logfile: Path, token: str, temp: Path) -> None:
+    """Expose bounded, redacted backend diagnostics before deleting the temp DB."""
+    try:
+        with logfile.open("rb") as handle:
+            handle.seek(0, 2)
+            handle.seek(max(0, handle.tell() - 6000))
+            tail = handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return
+    if not tail.strip():
+        return
+    # Replace the disposable DB and project locations; never print bearer tokens.
+    for secret in (token, str(temp), str(ROOT), str(BACKEND)):
+        if secret:
+            tail = tail.replace(secret, "[REDACTED]")
+    # Backend tracebacks can contain local source/site-packages paths.
+    import re
+    tail = re.sub(r'[A-Za-z]:\\[^\s"\']+|/(?:home|tmp|mnt)/[^\s"\']+', "[PATH]", tail)
+    print("[STAGE3-H] Redacted backend log tail:\n" + tail[-6000:],
+          file=sys.stderr, flush=True)
+
+
 def git_sha() -> str:
     result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
                             capture_output=True, text=True, check=False, timeout=5)
@@ -185,11 +219,14 @@ def git_sha() -> str:
 
 
 def run_load(base: str, token: str, project: str, *, count: int,
-                image_mib: int, iterations: int, seed: int) -> dict:
+             image_mib: int, iterations: int, seed: int,
+             progress: dict | None = None) -> dict:
     first: tuple[str, bytes] | None = None
     last: tuple[str, bytes] | None = None
     ids: set[str] = set()
     for index in range(count):
+        if progress is not None:
+            progress.update(phase="upload", image_index=index + 1)
         original = image_bytes(seed, index, image_mib)
         outcome = upload_png(base, token, project, index, original)
         asset = outcome.get("asset", {})
@@ -200,15 +237,21 @@ def run_load(base: str, token: str, project: str, *, count: int,
                 or asset.get("byte_size") != len(original) or not aid or aid in ids):
             raise RuntimeError(f"Invalid upload/dedup result at index {index}")
         ids.add(aid)
+        if progress is not None:
+            progress["uploaded"] = len(ids)
         if index == 0:
             first = (aid, sha)
         if index == count - 1:
             last = (aid, sha)
-        if (index + 1) % 100 == 0 or index + 1 == count:
+        if (index + 1) % 10 == 0 or index + 1 == count:
             print(f"[STAGE3-H] Uploaded {index + 1}/{count} genuine PNG Assets",
                   flush=True)
 
+    if progress is not None:
+        progress["phase"] = "pagination integrity"
     validate_all_pages(base, token, ids)
+    if progress is not None:
+        progress["phase"] = "original/preview SHA checks"
     for aid, digest in (first, last):
         status, raw = request(base, token, f"/api/v1/assets/{aid}/file",
                               limit=10 * MIB + 64 * 1024)
@@ -219,6 +262,8 @@ def run_load(base: str, token: str, project: str, *, count: int,
         with Image.open(io.BytesIO(thumb)) as image:
             if status != 200 or image.format != "WEBP":
                 raise RuntimeError("Invalid WebP preview")
+    if progress is not None:
+        progress["phase"] = "latency measurement"
     durations = measure(base, token, iterations=iterations)
     full = count >= 1000 and iterations >= 30 and 1 <= image_mib <= 10
     p95 = percentile(durations, 95)
@@ -264,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     passed = False
     report = None
+    progress = {"phase": "startup", "image_index": 0, "uploaded": 0}
     with tempfile.TemporaryDirectory(prefix=PREFIX, ignore_cleanup_errors=True) as folder:
         temp = Path(folder).resolve()
         db = temp / "load.sqlite3"
@@ -288,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
             _ready(base + "/api/v1/health/ready", process=backend, name="backend")
             verify_fresh_storage(base, token, backend=backend)
             print("[STAGE3-H] Isolated empty SQLite confirmed", flush=True)
+            progress["phase"] = "creating disposable project"
             project = json_request(base, token, "/api/v1/projects",
                                    method="POST", payload=json.dumps({
                                        "name": "Temporary Stage 3-H load",
@@ -296,16 +343,25 @@ def main(argv: list[str] | None = None) -> int:
             project_id = project["id"]
             report = run_load(base, token, project_id, count=args.count,
                               image_mib=args.image_mib,
-                              iterations=args.iterations, seed=args.seed)
+                              iterations=args.iterations, seed=args.seed,
+                              progress=progress)
             print("[STAGE3-H] " + json.dumps(report, ensure_ascii=False), flush=True)
             passed = report["status"] != "NFR_FAIL"
         except (RuntimeError, ValueError, OSError, KeyError, TypeError,
                 json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
             # Never echo bearer token or underlying HTTP bodies.
-            print(f"[STAGE3-H FAIL] {type(exc).__name__}: {str(exc).replace(token, '[REDACTED]')}",
-                  file=sys.stderr, flush=True)
+            backend_rc = None if backend is None else backend.poll()
+            print(
+                f"[STAGE3-H FAIL] phase={progress['phase']}; "
+                f"image={progress['image_index']}/{args.count}; "
+                f"uploaded={progress['uploaded']}; backend_returncode={backend_rc}; "
+                f"{type(exc).__name__}: {str(exc).replace(token, '[REDACTED]')}",
+                file=sys.stderr, flush=True,
+            )
         finally:
             stopped = _stop(backend)
+            if not passed:
+                print_sanitized_backend_tail(temp / "backend.log", token, temp)
             cleanup = stopped and clean_test_directory(temp)
             if not cleanup:
                 print("[STAGE3-H FAIL] Temporary process/file cleanup unconfirmed",

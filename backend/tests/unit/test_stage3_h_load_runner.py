@@ -54,3 +54,47 @@ def test_cleanup_only_own_disposable_temp_directory(tmp_path):
         (ours / "dummy").write_text("test")
         assert clean_test_directory(ours, attempts=1)
         assert not ours.exists()
+
+def test_transport_error_diagnostics_do_not_leak_token(monkeypatch):
+    from urllib.error import URLError
+    from run_stage3_load import request
+
+    def broken(*_args, **_kwargs):
+        raise URLError(ConnectionResetError(10054, "user-sensitive-details"))
+
+    monkeypatch.setattr("run_stage3_load.urlopen", broken)
+    with pytest.raises(RuntimeError) as failure:
+        request("http://127.0.0.1:12345", "secret-bearer",
+                "/api/v1/assets?filter=hidden", method="GET")
+    text = str(failure.value)
+    assert "GET /api/v1/assets" in text
+    assert "ConnectionResetError" in text
+    assert "secret-bearer" not in text
+    assert "user-sensitive-details" not in text
+    assert "filter=hidden" not in text
+
+
+def test_progress_identifies_first_failing_upload(monkeypatch):
+    import hashlib
+    from run_stage3_load import run_load
+
+    monkeypatch.setattr("run_stage3_load.image_bytes",
+                        lambda *_args: b"dummy source")
+    hits = []
+
+    def fake_upload(_base, _token, _project, index, original):
+        hits.append(index)
+        if index == 1:
+            raise RuntimeError("simulated disconnect")
+        return {"asset": {"id": "unique-0",
+                           "sha256": hashlib.sha256(original).hexdigest(),
+                           "byte_size": len(original)},
+                "asset_created": True, "link_created": True}
+
+    monkeypatch.setattr("run_stage3_load.upload_png", fake_upload)
+    progress = {"phase": "startup", "image_index": 0, "uploaded": 0}
+    with pytest.raises(RuntimeError, match="simulated disconnect"):
+        run_load("unused", "unused", "unused", count=10,
+                 image_mib=1, iterations=5, seed=1, progress=progress)
+    assert hits == [0, 1]
+    assert progress == {"phase": "upload", "image_index": 2, "uploaded": 1}
