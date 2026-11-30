@@ -1,0 +1,72 @@
+"""Safety and provider attestation for React Stage3-I runner. No Docker."""
+from pathlib import Path
+import sys
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from run_stage3_react_provider_e2e import (
+    assert_empty_provider_status, parse_args,
+)
+
+
+def test_provider_requires_explicit_known_type():
+    assert parse_args(["--provider", "postgres"]).provider == "postgres"
+    assert parse_args(["--provider", "s3"]).provider == "s3"
+    for bad in ([], ["--provider", "sqlite"],
+                ["--provider", "postgres", "--all"]):
+        with pytest.raises(SystemExit):
+            parse_args(bad)
+
+
+def test_postgres_attestation_disallows_nonempty_and_wrong_provider():
+    status = {
+        "mode": "sql", "provider": "postgresql",
+        "state": "ready", "records_count": 0, "blobs_count": 0,
+    }
+    assert_empty_provider_status(status, "postgres", bucket="", prefix="")
+    with pytest.raises(RuntimeError):
+        assert_empty_provider_status(
+            {**status, "records_count": 1},
+            "postgres", bucket="", prefix="")
+    with pytest.raises(RuntimeError):
+        assert_empty_provider_status(
+            {**status, "provider": "sqlite"},
+            "postgres", bucket="", prefix="")
+    with pytest.raises(RuntimeError):
+        assert_empty_provider_status(
+            {**status, "records_count": False},
+            "postgres", bucket="", prefix="")
+
+
+def test_silo_attestation_requires_exact_unique_bucket_and_prefix():
+    bucket = "idm-stage3-h-silo-123456789abc"
+    prefix = "idm/stage3h/" + "a" * 32
+    status = {
+        "mode": "s3", "provider": "s3-compatible",
+        "state": "ready", "records_count": 0, "blobs_count": 0,
+        "details": {"bucket": bucket, "prefix": prefix},
+    }
+    assert_empty_provider_status(status, "s3",
+                                 bucket=bucket, prefix=prefix)
+    for wrong in (
+        {**status, "details": {"bucket": "production", "prefix": prefix}},
+        {**status, "details": {"bucket": bucket, "prefix": "other"}},
+        {**status, "blobs_count": 2},
+    ):
+        with pytest.raises(RuntimeError):
+            assert_empty_provider_status(
+                wrong, "s3", bucket=bucket, prefix=prefix)
+
+
+def test_windows_wrapper_calls_each_provider_after_existing_sqlite():
+    cmd = ROOT / "scripts" / "test_stage3_react_three_providers.cmd"
+    runner = ROOT / "scripts" / "run_stage3_react_provider_e2e.py"
+    assert cmd.is_file() and runner.is_file()
+    body = cmd.read_text(encoding="utf-8")
+    assert 'if not exist "scripts\\run_stage3_react_provider_e2e.py"' in body
+    assert "call scripts\\test_stage3_react_browser.cmd" in body
+    assert "scripts\\run_stage3_react_provider_e2e.py --provider postgres" in body
+    assert "scripts\\run_stage3_react_provider_e2e.py --provider s3" in body
+    assert body.count("if errorlevel 1 exit /b 1") >= 4
