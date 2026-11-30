@@ -1,3 +1,11 @@
+## Stage 3-H — optimized PostgreSQL 128MiB GET Windows PASS (30.11.2026)
+
+Exact tested SHA: `bc281fede0b094d8714840b52fd09f1994dfb997`. PG 4MiB and 128MiB +1 HTTP413, SHA and SQL row-count tests PASS; 5/5 real PG integration PASS twice, SILO live 6/6 PASS, full backend 296 passed/22 skipped. Full PG download 128MiB **1.897s / 67.48MiB/s**, peak Uvicorn Working Set before and after GET **365.26MiB**, 0 additional *lifetime high-water*, versus pre-optimization **1115.27MiB**. HTTP 503 corrupted original and HTTP 507 injected temp ENOSPC were observed in the real PG integration test. Same hardware 24 logical CPU, not target 4vCPU/8GiB/SSD. Resource peak for provider Docker not sampled, no concurrent 128MiB requests.
+
+The new bounded verified PostgreSQL original reader is now **Windows accepted for one-client 128MiB**, not merely implemented. No need to rerun the 128MiB PG test unless the original route or backend memory behavior changes. Next live tests should run React and PySide6 UI on fresh SQLite, PG17 and SILO, then repeat full Stage3-I matrix and constrained resource checks. Test scripts remain isolated and must never use active developer data or fixed production ports.
+
+---
+
 **New download throughput fields (NOT RUN Windows):** both PG and SILO NFR-05 reports include download_wall_seconds and download_mib_per_second, alongside upload_wall_seconds, CPU and peak RSS. The 128MiB HTTP GET includes server-side SHA prevalidation and client-side SHA verification. Compare speed as well as memory after PostgreSQL chunked-bytea change; repeated server-side TOAST reads may cost time.
 
 ## Stage 3-H: Windows PG/SILO 128MiB evidence, PostgreSQL GET recheck commands
