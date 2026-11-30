@@ -1,3 +1,9 @@
+## Stage 3-H — SQLite load runner implemented, Windows NOT RUN (30.11.2026)
+
+Branch `stage3`: added `scripts/run_stage3_load.py`, `scripts/test_stage3_h_load.cmd` and `backend/tests/unit/test_stage3_h_load_runner.py`. Safe default: five genuine deterministic PNG Assets, isolated localhost uvicorn and fresh SQLite, SHA-checked first/last original, WebP inspection, complete 50-item page traversal, HTTP latency samples, bounded cleanup. Explicit `--full`: at least 1000 different 1–10 MiB originals and at least 30 first-page GET latency samples after five warmups; nearest-rank p50/p95/max; fail if p95 > 2000 ms. Report JSON is opt-in; no CSV. No user DB/ports/Docker touched. **No Windows smoke or full NFR benchmark result has been supplied; do not mark 3-H accepted.** SQLite only in this slice; PostgreSQL/S3, CPU/RSS instrumentation, 128 MiB upload, extensive security/fault injection and real GUI matrix remain OPEN. Local Stage 3-G Qt gate: 4 HTTP + 4 UI + complete 28 desktop regression passed; backend 248 passed/19 skipped (user's PowerShell log). This verifies local Qt only, not live 3-store GUI E2E.
+
+---
+
 ## Stage 3-F — React browser ACCEPTED Windows; Stage 3-G PySide6 gallery code NOT RUN
 
 **Фактический журнал Вставленный текст(20261130-092544).txt**: PySide6/backend dependencies repaired using scripts/fix_test_dependencies.cmd; pip check clean; 32 Stage3 image unit PASSED. Backend regression **248 passed, 19 skipped** (18.68 s), повторно **248 passed, 19 skipped** (15.43 s). Stage3 React isolated browser runner: **10 unit passed / 0.04s**, backend and Vite proxy verified, Chromium **1 passed / 1.9s**, временная SQLite очищена на второй попытке (после WinError 32); напечатаны оба маркера STAGE 3-F REACT ISOLATED BROWSER ACCEPTANCE PASSED и STAGE 3-F REACT BROWSER GATE PASSED. Ранее TypeScript/Vite production build также PASS. **3-F ACCEPTED по тестированному функциональному сценарию**.

@@ -1,3 +1,9 @@
+## Stage 3-H — isolated SQLite Asset load (code prepared, Windows NOT RUN)
+
+From repo root: `scripts\test_stage3_h_load.cmd` performs 4 deterministic unit tests and a 5-Asset smoke; it does **not** certify NFR-04. Explicit `scripts\test_stage3_h_load.cmd --full` prepares 1000 real unique >=1 MiB PNG originals on a new temporary SQLite backend, checks full pagination and SHA/WebP, warms five times and measures >=30 HTTP GET pages of 50, then exits FAIL if nearest-rank p95 exceeds 2000ms. Reserve >=3.5 GiB free disk and allow significant processing/disk writes. The script starts only its own loopback backend, never the developer's 8000/5173 processes, .env, Docker or existing storage; cleanup must succeed. For machine-readable JSON use `.venv\Scripts\python.exe scripts\run_stage3_load.py --full --report-json reports\stage3_h_sqlite.json` only after creating `reports` manually. No CSV created. This is one SQLite NFR slice; not equivalent to full 3-H or 3-I.
+
+---
+
 ## Stage 3-F accepted; Stage 3-G PySide6 — новый код, Windows NOT RUN
 
 Принятый Windows журнал 20261130-092544: React 10 runner unit PASS, Chromium 1 PASS, temporary SQLite cleanup attempt2 success, 248 backend passed/19 skipped twice, 32 Stage3 image unit passed, pip check clean. 3-F ACCEPTED в проверенном объёме.

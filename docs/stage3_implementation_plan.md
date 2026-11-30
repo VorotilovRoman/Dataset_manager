@@ -1,3 +1,24 @@
+## Current Stage 3 handoff — Windows Qt accepted locally; Stage 3-H first slice pending measurements
+
+**Stage 3-G local gate**: user Windows log confirms 4/4 HTTP asset tests, 4/4 offscreen Qt gallery tests, complete PySide6 suite 28/28, and backend 248 passed/19 skipped. Full live Qt E2E on SQLite/PostgreSQL/S3, thread cancellation/close lifecycle, attach/unlink, integrity jobs are still open; local test PASS is not full 3-G acceptance.
+
+**Stage 3-H implementation slice:** `scripts/run_stage3_load.py` creates an isolated temporary SQLite, locally managed uvicorn and token; requires empty SQLite attestation; uploads real deterministic 1–10 MiB unique PNG originals, verifies source SHA and preview, traverses every catalogue page with no duplicate/missing IDs, then measures first-page GET (limit=50) after 5 warmups and computes nearest-rank p50/p95/max. `scripts/test_stage3_h_load.cmd` runs 4 safety/data tests then 5-Asset smoke; explicit `--full` runs >=1000 files and >=30 measured requests and exits nonzero for p95 > 2 s. JSON output only with explicit `--report-json`; no CSV. This implementation **has not been tested on Windows yet** and must not be presented as a load PASS.
+
+**Acceptance still required:** run on specified 4 vCPU/8 GiB/SSD; record CPU/RSS and actual provider/storage size separately; perform independent PostgreSQL17 and live S3/SILO load, verify original BLOB/S3 GET budget, 128 MiB RSS, negative security/fault injection, Qt live E2E for all providers; Stage 3-I full matrix remains OPEN. Existing historical sections below preserve past as-of-commit statuses only.
+
+### Windows verification command (isolated, no Docker)
+
+```powershell
+ git switch stage3
+ git pull --ff-only origin stage3
+ .\scripts\test_stage3_h_load.cmd
+ # Only after checking available free disk (>=3.5 GiB for default 1000 x 1 MiB):
+ .\scripts\test_stage3_h_load.cmd --full
+ .\scripts\test_backend.cmd
+```
+
+---
+
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
 **Статус документа:** IN PROGRESS. 3-A/B/C/D/E REST accepted. 3-F React ACCEPTED Windows: Vite build, 10 runner unit + 1 Chromium E2E, cleanup retry2 success; backend 248 passed/19 skipped twice. 3-G Qt gallery code prepared but Windows NOT RUN; 4 HTTP+4 Qt tests pending. Stage2 React regression, 3-H load, 3-I full matrix, 2.8-C/D/E/F remain OPEN; prodis Git pull auth issue unresolved.

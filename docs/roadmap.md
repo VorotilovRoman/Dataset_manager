@@ -1,3 +1,5 @@
+> **Stage 3 status addendum (30.11.2026):** 3-G PySide6 local Windows gate accepted from supplied log (4 HTTP, 4 Qt, 28 full desktop tests, backend 248 passed/19 skipped); live 3-provider Qt integration remains open. 3-H first SQLite load/latency runner committed, **NOT RUN Windows**; `scripts/test_stage3_h_load.cmd` (5-Asset smoke) or explicit `scripts/test_stage3_h_load.cmd --full` (1000+ genuine PNG uploads and 30+ p95 samples). NFR-04 whole stage remains OPEN. See `docs/stage3_implementation_plan.md` and `docs/acceptance.md`.
+
 # Дорожная карта Image Dataset Manager — учебная сдача и расширенный MVP
 
 **Редакция:** 3.3 (30.11.2026). Stage 3-F React ACCEPTED Windows: 10 runner tests, 1 Chromium E2E PASS, SQLite cleanup retry2 success, backend 248 passed/19 skipped twice; 32 image unit PASS. Stage 3-G PySide6 standalone gallery added with streaming API, viewer and 8 tests, NOT RUN Windows. prodis git pull repository not found (credentials/access issue open). 3-H/3-I and 2.8-C/D/E/F open; master unchanged.
