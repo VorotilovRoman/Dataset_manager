@@ -28,6 +28,7 @@ from urllib.request import Request, urlopen
 
 from PIL import Image
 
+from stage3_h_resources import read_process_resources, sqlite_file_size
 from run_stage3_react_e2e import (
     BACKEND, ROOT, _ready, _spawn, _stop, free_port, isolated_env,
 )
@@ -221,8 +222,8 @@ def git_sha() -> str:
 def run_load(base: str, token: str, project: str, *, count: int,
              image_mib: int, iterations: int, seed: int,
              progress: dict | None = None) -> dict:
-    first: tuple[str, bytes] | None = None
-    last: tuple[str, bytes] | None = None
+    first: tuple[str, str] | None = None
+    last: tuple[str, str] | None = None
     ids: set[str] = set()
     for index in range(count):
         if progress is not None:
@@ -341,10 +342,36 @@ def main(argv: list[str] | None = None) -> int:
                                        "slug": f"stage3-h-{args.seed:x}",
                                    }).encode())
             project_id = project["id"]
+            # OS process peak working-set is tracked by the kernel, so
+            # snapshots do not need a polling thread or extra dependency.
+            before = read_process_resources(backend.pid)
+            load_started = time.perf_counter()
             report = run_load(base, token, project_id, count=args.count,
                               image_mib=args.image_mib,
                               iterations=args.iterations, seed=args.seed,
                               progress=progress)
+            load_elapsed = time.perf_counter() - load_started
+            after = read_process_resources(backend.pid)
+            report["backend_resources"] = {
+                "sampling": "OS process counters, peak since server start",
+                "available": before is not None and after is not None,
+                "peak_working_set_mib": (
+                    round(after["peak_working_set_bytes"] / MIB, 2)
+                    if after is not None else None
+                ),
+                "working_set_end_mib": (
+                    round(after["working_set_bytes"] / MIB, 2)
+                    if after is not None else None
+                ),
+                "cpu_seconds_during_load": (
+                    round(max(0.0, after["cpu_seconds"] -
+                              before["cpu_seconds"]), 3)
+                    if before is not None and after is not None else None
+                ),
+                "load_wall_seconds": round(load_elapsed, 3),
+            }
+            report["sqlite_file_size_mib"] = round(
+                sqlite_file_size(db) / MIB, 2)
             print("[STAGE3-H] " + json.dumps(report, ensure_ascii=False), flush=True)
             passed = report["status"] != "NFR_FAIL"
         except (RuntimeError, ValueError, OSError, KeyError, TypeError,

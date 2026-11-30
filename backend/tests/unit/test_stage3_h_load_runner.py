@@ -98,3 +98,27 @@ def test_progress_identifies_first_failing_upload(monkeypatch):
                  image_mib=1, iterations=5, seed=1, progress=progress)
     assert hits == [0, 1]
     assert progress == {"phase": "upload", "image_index": 2, "uploaded": 1}
+
+
+def test_sqlite_size_counts_only_database_sidecars(tmp_path):
+    from stage3_h_resources import sqlite_file_size
+    db = tmp_path / "load.sqlite3"
+    db.write_bytes(b"base")
+    (tmp_path / "load.sqlite3-wal").write_bytes(b"wal")
+    (tmp_path / "unrelated.txt").write_bytes(b"unrelated")
+    assert sqlite_file_size(db) == 7
+
+
+def test_process_resource_snapshot_is_nonnegative():
+    import os
+    from stage3_h_resources import read_process_resources
+
+    assert read_process_resources(0) is None
+    snapshot = read_process_resources(os.getpid())
+    if sys.platform == "win32" or sys.platform.startswith("linux"):
+        assert snapshot is not None
+        assert snapshot["working_set_bytes"] > 0
+        assert snapshot["peak_working_set_bytes"] >= snapshot["working_set_bytes"]
+        assert snapshot["cpu_seconds"] >= 0.0
+    else:
+        assert snapshot is None
