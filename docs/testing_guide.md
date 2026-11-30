@@ -7,7 +7,7 @@ git switch stage3
 git pull --ff-only origin stage3
 git rev-parse HEAD
 # Simulated ASGI cancellation and existing integration tests:
-.\ .venv\Scripts\python.exe -m pytest backend\tests\integration\test_asset_api.py -v
+.\.venv\Scripts\python.exe -m pytest backend\tests\integration\test_asset_api.py -v
 # Small isolated temporary SQLite and actual HTTP stream:
 .\scripts\test_stage3_h_large_upload.cmd
 # Full 128MiB integrity, SHA, RSS and cleanup:
