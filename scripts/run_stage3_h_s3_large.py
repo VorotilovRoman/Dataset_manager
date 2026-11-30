@@ -244,7 +244,9 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             backend_stopped = _stop(backend)
             if not passed:
-                print_sanitized_backend_tail(root / "backend.log", token, root)
+                print_sanitized_backend_tail(
+                    root / "backend.log", token, root,
+                    extra_secrets=(access, secret))
             if cid is not None:
                 try:
                     stopped = pg._docker(

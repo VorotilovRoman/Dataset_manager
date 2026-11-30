@@ -167,3 +167,29 @@ def test_child_pid_is_actual_python_interpreter():
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
+
+
+
+def test_provider_backend_tail_masks_ephemeral_pg_password_and_s3_keys(tmp_path, capsys):
+    """Never echo generated Docker credentials even on failed NFR runs."""
+    from run_stage3_load import print_sanitized_backend_tail
+
+    logfile = tmp_path / "backend.log"
+    logfile.write_text(
+        "test-only postgresql://idm_ci:random-test-password@127.0.0.1 "
+        "key=random-test-access secret=random-test-secret "
+        "bearer=random-test-token",
+        encoding="utf-8",
+    )
+    print_sanitized_backend_tail(
+        logfile, "random-test-token", tmp_path,
+        extra_secrets=("random-test-password", "random-test-access",
+                       "random-test-secret"),
+    )
+    output = capsys.readouterr()
+    for sensitive in (
+        "random-test-token", "random-test-password",
+        "random-test-access", "random-test-secret",
+    ):
+        assert sensitive not in output.err
+    assert "[REDACTED]" in output.err

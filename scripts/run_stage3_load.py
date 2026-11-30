@@ -191,7 +191,10 @@ def clean_test_directory(path: Path, *, attempts: int = 12,
 
 
 
-def print_sanitized_backend_tail(logfile: Path, token: str, temp: Path) -> None:
+def print_sanitized_backend_tail(
+    logfile: Path, token: str, temp: Path, *,
+    extra_secrets: tuple[str, ...] = (),
+) -> None:
     """Expose bounded, redacted backend diagnostics before deleting the temp DB."""
     try:
         with logfile.open("rb") as handle:
@@ -203,7 +206,7 @@ def print_sanitized_backend_tail(logfile: Path, token: str, temp: Path) -> None:
     if not tail.strip():
         return
     # Replace the disposable DB and project locations; never print bearer tokens.
-    for secret in (token, str(temp), str(ROOT), str(BACKEND)):
+    for secret in (token, str(temp), str(ROOT), str(BACKEND), *extra_secrets):
         if secret:
             tail = tail.replace(secret, "[REDACTED]")
     # Backend tracebacks can contain local source/site-packages paths.
