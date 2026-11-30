@@ -30,17 +30,17 @@ if ($LASTEXITCODE -ne 0 -or $dockerOs -ne 'linux') {
     throw 'Docker Linux Engine unavailable'
 }
 
-# Всё сразу: SQLite+PG17+SILO TCP, Qt x3, Chromium x3, backend.
-.\scripts\test_stage3_i_extended_matrix.cmd
-if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended matrix FAILED' }
-
-# Дополнительная тяжёлая матрица, запускать только при свободном месте
-# и достаточных ресурсах Docker Desktop. Не запускать автоматически.
+# ВЫБРАТЬ РОВНО ОДНУ команду, чтобы не повторять GUI/TCP дважды:
+# A. Полная матрица одним прогоном (при достаточном месте и ресурсах):
 .\scripts\test_stage3_i_extended_matrix.cmd --full
-if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended NFR matrix FAILED' }
+if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended full matrix FAILED' }
+
+# B. Альтернатива для быстрого прогона без тяжёлых NFR:
+# .\scripts\test_stage3_i_extended_matrix.cmd
+# if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I functional matrix FAILED' }
 ```
 
-**Оптимальный порядок:** сначала обычная расширенная матрица; если она PASS, запускать `--full` в отдельном окне измерений. `--full` повторяет базовую матрицу перед нагрузочными сценариями и потому может занимать существенно больше времени. В каждом прогоне сохранять **точный SHA, PASS/FAIL, фазу отказа, реальные stdout/stderr и подтверждение cleanup**. Ни один тест не должен очищать рабочую БД, Compose, чужой Docker volume или bucket. При FAIL не переходить к следующему сценарию, пока не исправлена причина.
+**Оптимальный порядок:** выбирайте **один** режим на итерацию. Если достаточно места и ресурсов, сразу `--full`: он выполняет всё базовое один раз и после PASS добавляет тяжёлые испытания. Иначе обычный режим. Не запускать оба последовательно без причины — это дублирует дорогостоящие E2E. В каждом прогоне сохранять **точный SHA, PASS/FAIL, фазу отказа, реальные stdout/stderr и подтверждение cleanup**. Ни один тест не должен очищать рабочую БД, Compose, чужой Docker volume или bucket. При FAIL не переходить к следующему сценарию, пока не исправлена причина.
 
 ## D. Дальнейшие крупные пакеты работ
 
