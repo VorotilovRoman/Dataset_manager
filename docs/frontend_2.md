@@ -1,3 +1,9 @@
+## Stage 3-I PySide6 — устранение PG17 cancelled GET зависания (01.12.2026)
+
+Windows `014c8b7`: SQLite TCP PASS, PG17 partial POST/lost response PASS, реальное `Cancelled real backend GET did not stop correctly` **FAIL**, SILO NOT RUN, backend 319/22 PASS. Найдена правдоподобная причина: HTTP/1.0 connection закрывается после заголовков, а ещё читающийся response хранит FD при `HTTPConnection.sock=None`. Новая версия `TransferControl.track_socket` удерживает сам socket и ограничивает `recv` абсолютным deadline; `assets.py` применяется к GET и POST. Добавлены 3 delayed HTTP unit теста с `timeout=25`, реальные short GET/deadline и конкурентные dedup проверки. **Новый Windows PASS не получен**; ожидаются 12 HTTP / 5 Qt, всего 37 desktop tests. [Батч-план](stage3_i_batch_plan.md), [команды](testing_guide.md).
+
+---
+
 ## Stage 3-I PySide6 — TCP отказоустойчивость / PG17-SILO next (01.12.2026)
 
 Локальные клиентские socket-cancel/Qt 14/14 и desktop 34/34 ранее PASS; реальный SQLite backend TCP fault/commit-reconciliation Windows SHA `1d44ae3` **PASS**, backend 314/22. Новое расширение переиспользует существующий `run_case()` в `scripts/run_stage3_tcp_abort_provider.py` для PostgreSQL17 и SILO/S3, каждый с изолированными `docker --rm` DB/bucket/портом/token, проверкой чистого провайдера и cleanup. Команда `scripts/test_stage3_tcp_abort_three_providers.cmd`; новые 5 guard tests **WINDOWS NOT RUN**, прогноз backend 319/22. Это тест транспорта+backend, а не новая реализация GUI — повторные Qt GUI E2E уже подтверждены ранее. [Матрица и команды](stage3_transfer_cancellation.md).

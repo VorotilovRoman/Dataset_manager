@@ -1,3 +1,9 @@
+## Stage 3-I — TCP GET cancellation, provider consistency и будущие NFR (01.12.2026)
+
+Факт `014c8b7`: SQLite incompleted POST/lost response/GET cancel PASS; реальный PostgreSQL17 incomplete POST + lost commit response/dedup PASS, **GET cancel FAIL**; SILO/S3 NOT RUN из-за fail-fast. Backend 319 pass/22 skipped. Новый клиентский fix удерживает TCP socket для HTTP/1.0 response, real TCP suite добавляет concurrent dedup, truncated GET и deadline на всех storage providers. Тестовая версия **CODE / WINDOWS NOT RUN**. Опция `--full` общей матрицы запускает уже существующие реальные 128MiB boundary + PostgreSQL rollback/SILO fault, но это не параллельная передача двух 128MiB и не целевой 4vCPU/8GiB/SSD сертификат. [План проверки хранилищ](stage3_i_batch_plan.md), [протокол](acceptance.md).
+
+---
+
 ## Stage 3-I: TCP-прерывания Asset транспорта и consistency (01.12.2026)
 
 На изолированном SQLite backend real socket cut неполного multipart POST и потеря клиентского ответа после server commit прошли Windows gate SHA `1d44ae3`; SHA/dedup, прерывание GET и file cleanup PASS. Это не подтверждает транзакционную паритетность PostgreSQL17/SILO. Для этих хранилищ создан `scripts/run_stage3_tcp_abort_provider.py` с **новыми** ephemeral `postgres:17-alpine` и SILO container, отдельным DB/bucket/prefix, пустым store attestation и проверкой cleanup; текущий статус **CODE, WINDOWS NOT RUN**. Проверки S3 intent/replay после сетевой ошибки, SQL конкуренции, orphan объектов, concurrent 128MiB и 4vCPU/8GiB/SSD остаются в плане. [Нормативный чек-лист](stage3_transfer_cancellation.md); [протокол испытаний](acceptance.md).

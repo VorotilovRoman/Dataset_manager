@@ -1,3 +1,9 @@
+## Stage 3-I — фиксация отключённого response socket и крупная тестовая матрица (01.12.2026)
+
+Проблема: после `getresponse()` у HTTP/1.0 `Connection: close` `HTTPConnection.sock` может быть `None` при активном `HTTPResponse.read()`; отмена Qt worker не прерывала I/O до socket timeout. На Windows SHA `014c8b7` этим симптомом завершилась реальная PG17 fault-матрица; серверные incomplete POST и lost-201 reconciliation прошли. В новом `TransferControl.track_socket()` сохраняется socket после GET request / POST endheaders и перед чтением ответа; `cancel()` делает shutdown именно удержанного socket; общее ограничение времени применяется к блокирующему recv. Добавлены delayed HTTP/1.0 tests, truncated GET/deadline и реальная concurrent dedup для всех 3 provider TCP; единая матрица Qt+React+backend+NFR (explicit `--full`). **Новый код не проверен Windows.** Следующие крупные пакеты: S3 intent/recovery и PG security/races, parallel 128MiB и ограничения ресурсов. [Текущий архитектурный/испытательный план](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — real TCP fault provider extension (01.12.2026)
 
 Проверена на Windows реальная SQLite HTTP передача с оборванным multipart POST, потерянным ответом после успешного commit и прерванным GET: **PASS SHA `1d44ae3`**, backend 314/22. **Новый код, ещё не принятый:** `scripts/run_stage3_tcp_abort_provider.py` запускает *отдельный* `postgres:17-alpine` или SILO/MinIO `docker run --rm` с ephemeral 127.0.0.1 портами, отдельным Uvicorn и уникальным bucket/prefix, повторно проверяет все три сценария через client HTTP и TCP proxy; жёсткий empty-store preflight и fail-closed cleanup. Никаких изменений общего REST или SQL/S3 адаптера. Новый provider gate имеет статус **CODE, WINDOWS NOT RUN**. Следующий архитектурный риск — реальный S3 intent/journal interruption и восстановление при restart, SQL races/security и параллельная NFR-05 на 128 МиБ. [План](stage3_transfer_cancellation.md).

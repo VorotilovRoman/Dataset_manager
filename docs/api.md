@@ -1,3 +1,9 @@
+## Stage 3-I — GET cancel PostgreSQL FAIL и расширенный HTTP integrity gate (01.12.2026)
+
+**Факт Windows SHA `014c8b7`:** SQLite HTTP/TCP весь PASS; PG17 incomplete POST и lost 201/dedup PASS, но отмена длительного GET **FAIL**; SILO не выполнялся; backend 319/22 PASS. Контракт REST не изменялся. Новый клиент PySide6 теперь удерживает сокет HTTP/1.0-ответа за пределами `HTTPConnection.sock`, поддерживает deadline в blocking recv; реальные тесты теперь включают concurrent duplicate upload, short GET body и timeout. **CODE / WINDOWS NOT RUN** после изменений. Проверки consistency PG/S3 должны выполняться заново; клиентский cancel не гарантирует rollback server POST. [Текущий план](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — фактическая REST-согласованность при TCP-разрывах (01.12.2026)
 
 Windows SHA `1d44ae3`: SQLite REST `POST /api/v1/projects/{project_id}/assets` с неполным multipart **не создал** видимого Asset; потеря ответа после успешного 201 разрешается `GET` каталога без потери SHA и без второго link при повторе; прерванный `GET /api/v1/assets/{asset_id}/file` не повреждает существующий файл, при повторе SHA совпадает. TCP safety 4/4, backend 314 pass/22 skip. Аналогичный реальный PG17/SILO/S3 gate **подготовлен в коде, WINDOWS NOT RUN** (`scripts/test_stage3_tcp_abort_three_providers.cmd`). REST-схема и бизнес-маршруты не изменялись; отмена клиента не эквивалентна транзакционному rollback. [План](stage3_transfer_cancellation.md), [приёмка](acceptance.md).
