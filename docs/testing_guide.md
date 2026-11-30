@@ -1,3 +1,25 @@
+## Stage 3-H — next Windows gate: SQLite temp disk failures and parallel verified original readers
+
+At **`b5ea67fb5b10f9e78ee9863a0f5b3f0b2cd8ddf9`** the user's Windows logs confirm **13/13 asset API tests**, 5/5 large runner tests, 4MiB smoke/128MiB full exact-limit SHA/413 PASS, full backend **272 passed, 19 skipped**. The ASGI normal/send-cancellation temporary-spool cleanup wrapper is verified by three test instances. Latest 128MiB process peak Working Set **470.21MiB** after both POST and GET; GET added **0.0MiB to previously recorded peak**, not zero memory allocation.
+
+**New code, NOT RUN Windows:** temporary spool ENOSPC/Windows disk-full returns JSON HTTP `507 TEMP_STORAGE_FULL` *before* original bytes are sent; other temporary I/O errors return `503 TEMP_STORAGE_UNAVAILABLE`, while database BLOB SHA corruption is still `503 ASSET_INTEGRITY_ERROR`. Three added integration cases test allocation/write fault and four simultaneous verified readers with distinct closed spools (no working DB affected). Expected 16 integration tests and backend 275 passed/19 skipped if successful, not a measured result.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# Actual temporary SQLite, no Docker, no working DB:
+.\.venv\Scripts\python.exe -m pytest backend\tests\integration\test_asset_api.py -v
+.\scripts\test_stage3_h_large_upload.cmd
+# Optional full original 128MiB/GET SHA and resource recheck:
+.\scripts\test_stage3_h_large_upload.cmd --full
+.\scripts\test_backend.cmd
+```
+
+If GitHub is inaccessible (e.g. `remote: Repository not found`), a failed pull does **not** update the branch; compare `git rev-parse HEAD` against the published current `stage3` commit before interpreting tests. Test-injected disk full is deliberately not a real disk saturation experiment. Actual TCP socket disconnect and multi-client concurrent HTTP stress remain separate acceptance gates. Actions are disabled and must not be used as a substitute for local Windows testing.
+
+---
+
 ## Stage 3-H — Windows verified SQLite GET accepted; ASGI cancellation cleanup gate to run
 
 Actual evidence on Windows SHA `40ff648c465917e3ce5ebf83bf2bed39bf271466`: 10/10 API tests, 5/5 large runner unit tests, 4MiB smoke, 128MiB boundary/SHA and full backend **269 passed/19 skipped**. Process lifetime peak for 128MiB after GET **470.72MiB** vs old legacy GET peak **599.82MiB**; no increase above pre-GET high-water, but not a zero-allocation assertion. New cancellation cleanup wrapper and 3 ASGI test instances committed, **NOT RUN Windows**. For the next local validation:
