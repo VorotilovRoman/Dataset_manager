@@ -1,3 +1,23 @@
+## Stage 3-I — React SQLite/PostgreSQL17/SILO E2E: Windows PASS (30.11.2026)
+
+**Фактический Windows-прогон** `cf95c08e81a69385064b7de609e4d42b95a0da8c`: `scripts/test_stage3_react_three_providers.cmd` проверил 4 новые unit, 10 unit SQLite runner и реальный Chromium Playwright `assets.spec.ts` по одному сценарию для SQLite, PostgreSQL17 и SILO/S3 — **PASS во всех трёх**. Финальные маркеры: `STAGE 3-F REACT BROWSER GATE PASSED`, `STAGE 3-I REACT POSTGRESQL17 ISOLATED BROWSER GALLERY E2E PASSED`, `STAGE 3-I REACT REAL SILO/S3 ISOLATED BROWSER GALLERY E2E PASSED`, `STAGE 3-I REACT THREE-PROVIDER ISOLATED BROWSER E2E PASSED`. Backend **300 passed / 22 skipped за 17.68s**. SQLite cleanup потребовал две попытки из-за временного Windows file lock; завершился PASS. Runner работает только с временными БД/контейнерами и случайными loopback-портами; проверить точный SHA перед сравнением с этим протоколом.
+
+Повторять после изменения UI/API или перед окончательной приёмкой Stage 3-I:
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+.\scripts\test_stage3_react_three_providers.cmd
+if ($LASTEXITCODE -ne 0) { throw 'React tri-provider E2E FAILED' }
+.\scripts\test_backend.cmd
+if ($LASTEXITCODE -ne 0) { throw 'Backend regression FAILED' }
+```
+
+**Не путать с полным Stage 3-I:** PySide6 всё ещё требует реальной трёхпрофильной UI-интеграции; требуется отдельно проверить отмены и разрывы операций. GitHub Actions не запускать. Ранее написанное `NOT RUN Windows` относится к предыдущей версии без фактического журнала.
+
+---
+
 ## Stage 3-I — React browser E2E with SQLite, PostgreSQL17 and real SILO (code NOT RUN Windows)
 
 This new command invokes existing isolated SQLite React Playwright, then starts its **own fresh** disposable PostgreSQL17 and SILO, each with real Uvicorn, Vite, Chromium and `assets.spec.ts`. Each provider's API and Vite-proxied `/api/v1/storage/status` are checked to be ready and empty; an S3 wrong/foreign bucket/prefix or nonempty store aborts before mutating data. No working Docker Compose, persistent volumes, work DB, fixed port or GitHub Actions.

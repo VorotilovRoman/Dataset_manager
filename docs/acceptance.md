@@ -1,3 +1,22 @@
+## Stage 3-I — React GUI E2E на трёх реальных провайдерах: Windows PASS (30.11.2026)
+
+**Подтверждённый Windows-коммит:** `cf95c08e81a69385064b7de609e4d42b95a0da8c` (локальный HEAD совпал с `origin/stage3`, `git pull --ff-only` прошёл). Источник: пользовательский журнал `Вставленный текст(20261130-155724).txt`. Испытание `scripts/test_stage3_react_three_providers.cmd` завершилось точным маркером `STAGE 3-I REACT THREE-PROVIDER ISOLATED BROWSER E2E PASSED`.
+
+| Подтверждённая проверка | Windows-результат |
+|---|---|
+| Новые unit-тесты изоляции и аттестации провайдеров | **4/4 PASS** |
+| Unit-тесты существующего SQLite React E2E runner | **10/10 PASS** |
+| SQLite — реальный Chromium, `assets.spec.ts` | **1/1 PASS**, 1.6 с |
+| PostgreSQL 17 — реальный Chromium, `assets.spec.ts` | **1/1 PASS**, 1.5 с |
+| Реальный SILO/S3 — Chromium, `assets.spec.ts` | **1/1 PASS**, 1.5 с |
+| Полная стандартная регрессия backend после GUI-проверок | **300 passed / 22 skipped за 17.68 с** |
+
+Три запуска повторяют **один и тот же** пользовательский сценарий React Asset Gallery: создание проекта, загрузка PNG, защищённый WebP-preview, поиск и фильтрация, просмотр и масштабирование, скачивание оригинала и сравнение байтов, batch с одним испорченным файлом и проверка ошибок, отвязка от проекта/очистка. Перед каждым провайдером runner проверяет отдельно прямой backend и Vite API proxy, что подключены к требуемому пустому тестовому хранилищу, а в S3 — к уникальным временным bucket/prefix. Временные серверы и тестовые Docker-контейнеры очищались до финального PASS. Для SQLite отмечена штатная повторная очистка временного каталога: сначала Windows file lock, затем **успех со второй попытки**. Это не ошибка регрессии и не подтверждение возможных утечек дескрипторов во всех будущих сценариях.
+
+**Решение:** **React Stage 3-I tri-provider browser gallery E2E — ACCEPTED для проверенного сценария.** Это не подтверждает все сценарии GUI, реальную отмену запросов и ошибки сети, PySide6 на трёх провайдерах, полный Stage 3-I, ресурсные стресс-тесты или запуск на ограниченных 4 vCPU/8 ГБ. **Следующие открытые gate:** PySide6 live E2E SQLite/PG/SILO, отмена/тайм-аут в обоих GUI, углублённые S3 faults/security/SQL concurrency, параллельные 128 МиБ, объединённая Stage 3-I матрица. GitHub Actions отключены по решению владельца и не запускались. Этот раздел заменяет ранее записанное `React three-provider NOT RUN Windows`, которое описывает состояние до нового журнала.
+
+---
+
 ## Stage 3-I — React three-provider GUI E2E implementation committed, NOT RUN Windows (30.11.2026)
 
 **New code only in `stage3`, NOT ACCEPTED:** `scripts/run_stage3_react_provider_e2e.py`, `scripts/test_stage3_react_three_providers.cmd`, `backend/tests/unit/test_stage3_react_provider_e2e_runner.py`. Four new unit safety tests for parser, PG17/SILO empty-store attestation, exact S3 bucket/prefix and Windows runner references. The CMD first invokes the previously accepted disposable SQLite Playwright `assets.spec.ts` E2E, then runs the same real Chromium Asset gallery scenario against a newly created **disposable PostgreSQL17** and **disposable pgsty/SILO**. It launches only own random loopback Uvicorn/Vite and Docker `--rm` containers with unique temporary SQL DB/S3 bucket and ephemeral auth; checks both direct backend and Vite API proxy are connected to the expected **empty** provider before any browser writes. Final PASS requires successful browser run and cleanup of temporary processes/container/directory. Does **not** use working Compose/DB/buckets, fixed ports or GitHub Actions.

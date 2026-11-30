@@ -6,6 +6,8 @@
 
 **Состояние документации (30.11.2026, `stage3`):** собственная тема согласована с преподавателем (подтверждено владельцем); локальная Git HTTPS-аутентификация восстановлена. Stage 3-H: SQLite/PG17/SILO проверены по NFR-04 с 1000 Asset на каждом провайдере; для PostgreSQL p95 **20,329 мс**, SILO/S3 p95 **13,956 мс** (30 запросов, лимит 2000 мс, наблюдаемый Windows-хост), backend **287 passed / 19 skipped** на SHA `5a823747`. Это не завершает NFR-05, целевую конфигурацию 4 vCPU/8 ГБ и полную 3-I приёмку. 2.8-E: согласование темы CLOSED, публичный Git/LMS — OPEN; 2.8-C/D/F остаются открытыми. [План](docs/stage3_implementation_plan.md); `master` не изменён.
 
+**Последняя проверка Stage 3 (Windows, 30.11.2026):** на SHA `cf95c08e81a69385064b7de609e4d42b95a0da8c` реальный Chromium Playwright E2E галереи React **PASS на SQLite, PostgreSQL 17 и SILO/S3**; новая безопасность runner **4/4**, SQLite runner **10/10**, общая регрессия backend **300 passed / 22 skipped**. PostgreSQL 128 МиБ + SHA и оптимизированный GET ранее приняты (пиковый Working Set 365,26 МиБ против прежних 1115,27 МиБ). **PySide6 E2E на трёх хранилищах, отмены и полная Stage 3-I матрица остаются открытыми.** [Протокол](docs/acceptance.md), [план](docs/stage3_implementation_plan.md); GitHub Actions отключены, `master` не изменён.
+
 [![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
 **Image Dataset Manager** — приложение для управления датасетами изображений. В одном проекте находятся сервер и два независимых клиента:
