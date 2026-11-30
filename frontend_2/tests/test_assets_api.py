@@ -71,6 +71,19 @@ class AssetHandler(BaseHTTPRequestHandler):
             self._send(200, self.server.preview, "image/webp")
         elif url.path.endswith("/file"):
             content = self.server.source
+            if self.server.drip_download:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                for index in range(len(content)):
+                    try:
+                        self.wfile.write(content[index:index + 1])
+                        self.wfile.flush()
+                    except (OSError, ValueError):
+                        break
+                    time.sleep(0.06)
+                return
             if self.server.block_download:
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
@@ -127,6 +140,7 @@ def asset_server():
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
     server.block_download = False
+    server.drip_download = False
     server.block_upload = False
     server.download_started = Event()
     server.upload_started = Event()
@@ -356,6 +370,26 @@ class AssetApiTests(unittest.TestCase):
                 self.assertEqual(list(Path(tmp).glob(".idm-asset-*.part")), [])
             finally:
                 server.download_release.set()
+
+    def test_watchdog_enforces_absolute_deadline_on_slow_drip_http10(self):
+        """Frequent 1-byte reads defeat naive per-socket timeout resetting."""
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.drip_download = True
+            dest = Path(tmp) / "drip.png"
+            dest.write_bytes(b"protected")
+            control = TransferControl(max_seconds=0.40)
+            started = time.monotonic()
+            with self.assertRaises(ApiError) as cm:
+                api.download_original(
+                    ApiClient(url, TOKEN, timeout=25), ASSET,
+                    str(dest), server.asset["sha256"],
+                    len(server.source), cancel=control,
+                )
+            self.assertEqual(cm.exception.code, "TRANSFER_TIMEOUT")
+            self.assertLess(time.monotonic() - started, 2.5)
+            self.assertTrue(control.cancelled)
+            self.assertEqual(dest.read_bytes(), b"protected")
+            self.assertEqual(list(Path(tmp).glob(".idm-asset-*.part")), [])
 
     def test_cancel_stalled_upload_response_without_long_client_timeout(self):
         with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
