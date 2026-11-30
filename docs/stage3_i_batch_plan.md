@@ -1,0 +1,62 @@
+# Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
+
+**Состояние на 01.12.2026. Рабочая ветка:** `stage3`, `master` не изменяется. GitHub Actions отключены по решению владельца. Ниже разделены **ACTUAL** из Windows-логов и **CODE / NOT RUN** нового среза.
+
+## A. Факты последнего прогона, SHA `014c8b79a37e8ad0be01fcbf19f6e8599569c609`
+
+- `git pull --ff-only` без изменений, рабочее дерево чистое, Docker Linux Engine готов.
+- `scripts/test_stage3_tcp_abort_three_providers.cmd`: **9/9 safety unit PASS (0.84 с)**; SQLite real HTTP incomplete POST / lost reply after commit / cancelled GET — **PASS**.
+- Реальный **PostgreSQL 17**: incomplete POST / no phantom Asset **PASS**; потерянный ответ после подтверждённого commit / SHA / повторная дедупликация **PASS**; **FAIL при реальном cancelled GET**: `AssertionError: Cancelled real backend GET did not stop correctly`. Скрипт завершился с ненулевым кодом. **SILO/S3 NOT RUN** из-за fail-fast.
+- Backend regression `scripts/test_backend.cmd`: **319 passed / 22 skipped (54.72 с)**. Ошибка TCP gate не является ошибкой backend-regression и не меняет её результат.
+- Ранее React Chromium и PySide6 MainWindow на SQLite/PostgreSQL17/SILO прошли E2E 3/3 каждый на SHA `f859ac9`. Эти PASS остаются историческими для того SHA.
+
+## B. Текущий крупный кодовый пакет — требуется Windows-проверка
+
+1. **Исправление HTTP/1.0 socket cancellation (PySide6):** `frontend_2/app/api/transfer.py` запоминает сам TCP socket в `track_socket()` непосредственно после отправки запроса; `http.client.getresponse()` может обнулить `HTTPConnection.sock` при `Connection: close`, сохранив ещё читающий поток `HTTPResponse.fp`. `cancel()` вызывает shutdown удержанного socket и соединения; deadline также ограничивает блокирующий socket recv, не только проверку между чанками. Изменён `frontend_2/app/api/assets.py` для GET и POST.
+2. **Новые тесты транспорта:** ещё **3 delayed-loopback теста** для немедленной отмены HTTP/1.0 GET при клиентском socket timeout 25 с, абсолютного дедлайна на HTTP/1.0 body и немедленной отмены зависшего POST. Ожидается локально **12 HTTP + 5 Qt = 17**, полный PySide6 **37** (прежде 34). **Ожидание, не PASS.**
+3. **Глубокий повторяемый реальный TCP fault suite** на SQLite, PG17, SILO: к трём исходным сценариям добавлены **две одновременные повторные загрузки одного оригинала** и инвариант одного Asset/link, **усечённое Content-Length GET** и проверка неизменности destination/отсутствия `.part`, **абсолютный deadline** на stalled HTTP/1.0 read при большом socket timeout с последующей повторной byte-exact загрузкой. Два новых backend guard tests покрывают concurrent dedup result и режимы fault proxy.
+4. **Общая Windows-матрица** `scripts/test_stage3_i_extended_matrix.cmd`: проверяет чистое дерево и записывает точный Git SHA, Docker Linux Engine, выполняет 3-provider TCP, 3-provider native Qt, 3-provider React Chromium, полный backend; останавливается при первом FAIL. `--full` дополнительно запускает уже существующие **16 MiB/8 HTTP clients** и **128 МиБ boundary-upload, +1 B, SHA и provider fault/rollback** на SQLite, PostgreSQL17, SILO/S3 через отдельные disposable ресурсы. Это **не** испытание *одновременных* 128 МиБ передач. Два unit guard test проверяют состав и opt-in тяжёлого режима.
+5. **Прогноз тестов после кода:** backend **323 passed / 22 skipped** (319 + 2 TCP runner + 2 matrix guards). Не писать PASS до фактического запуска на SHA после коммита документации. GitHub Actions не запускать.
+
+## C. Один Windows-прогон вместо множества мелких
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+git status --short
+$dockerOs = docker info --format '{{.OSType}}'
+if ($LASTEXITCODE -ne 0 -or $dockerOs -ne 'linux') {
+    throw 'Docker Linux Engine unavailable'
+}
+
+# Всё сразу: SQLite+PG17+SILO TCP, Qt x3, Chromium x3, backend.
+.\scripts\test_stage3_i_extended_matrix.cmd
+if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended matrix FAILED' }
+
+# Дополнительная тяжёлая матрица, запускать только при свободном месте
+# и достаточных ресурсах Docker Desktop. Не запускать автоматически.
+.\scripts\test_stage3_i_extended_matrix.cmd --full
+if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended NFR matrix FAILED' }
+```
+
+**Оптимальный порядок:** сначала обычная расширенная матрица; если она PASS, запускать `--full` в отдельном окне измерений. `--full` повторяет базовую матрицу перед нагрузочными сценариями и потому может занимать существенно больше времени. В каждом прогоне сохранять **точный SHA, PASS/FAIL, фазу отказа, реальные stdout/stderr и подтверждение cleanup**. Ни один тест не должен очищать рабочую БД, Compose, чужой Docker volume или bucket. При FAIL не переходить к следующему сценарию, пока не исправлена причина.
+
+## D. Дальнейшие крупные пакеты работ
+
+| Пакет | Объём изменений и проверок | Критерий завершения | Статус |
+|---|---|---|---|
+| **I-1: HTTP/TCP + client GUI** | HTTP/1.0 fix, 3 новые локальные теста, 3 новые реальные fault/parallel сценария, оба GUI ×3, backend regression | Полная extended matrix PASS на одном SHA | **CODE, WINDOWS NOT RUN; прежний PG17 GET = FAIL** |
+| **I-2: SQL/S3 integrity** | PostgreSQL race/rollback и негативная auth/security матрица; SILO object faults, write-ahead intent, restart/replay, orphan detection; retry-after-failure | PG17 + SILO failure/restart tests PASS, SHA и link invariants, no silent partial success | OPEN |
+| **I-3: Parallel NFR-05** | 2–4 одновременных 128 МиБ POST/GET на 3 провайдерах, SHA, +1 B/413, latency p50/p95, RSS/peak, CPU, temp disk, leaked handles, cleanup | Реальные resource metrics, без OOM, phantom Asset, temp leaks | OPEN; existing 128MiB boundary != parallel |
+| **I-4: Target environment / consolidated acceptance** | Реальные 4vCPU/8GiB/SSD + >=1000 Assets, React/Qt parity, S3 recovery, security, retained SHA reports, документация | Сводный PASS на зафиксированном SHA и целевом профиле; `Stage 3-I ACCEPTED` | OPEN |
+
+### Что завершено и не требуется переделывать без регрессии
+
+- Stage 2 (в `master`) и прежние GUI 3-provider E2E на проверенных SHA;
+- Local PySide6 cancellation и React controlled-route cancellation на SHA `f859ac9`;
+- SQLite real incomplete POST / lost 201 / GET cancelled gate на SHA `1d44ae3`;
+- PG17 incomplete multipart и lost-response/dedup на SHA `014c8b7` (но не GET cancel);
+- Backend 319/22 на SHA `014c8b7`.
+
+**Связанные документы:** [acceptance](acceptance.md), [stage3 implementation](stage3_implementation_plan.md), [roadmap](roadmap.md), [testing guide](testing_guide.md), [transfer details](stage3_transfer_cancellation.md), [architecture](architecture.md), [storage](storage.md). Каждую следующую крупную итерацию синхронизировать с README, техническим заданием и обоими GUI README; старые статусы оставлять помеченными как `HISTORICAL SHA`.
