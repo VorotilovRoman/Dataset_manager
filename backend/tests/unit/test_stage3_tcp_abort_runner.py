@@ -8,7 +8,7 @@ import pytest
 
 from scripts.run_stage3_tcp_abort_sqlite import (
     interrupt_multipart, multipart, require_empty_sqlite, start_proxy,
-    require_deduplicated_uploads,
+    require_deduplicated_uploads, FaultProxy,
 )
 
 
@@ -80,6 +80,7 @@ def test_tcp_concurrent_reuse_rejects_duplicate_asset_or_link() -> None:
 
 
 def test_tcp_proxy_fault_modes_are_isolated_and_released() -> None:
+    assert FaultProxy.protocol_version == "HTTP/1.0"
     proxy, thread = start_proxy(1, "test-only-token", "/api/v1/projects/test/assets")
     try:
         assert proxy.download_mode == "stall"
