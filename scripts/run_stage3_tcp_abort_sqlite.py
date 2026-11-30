@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import http.client
-import io
-import json
 import secrets
 import shutil
 import sys
@@ -290,8 +288,12 @@ def main() -> int:
             run_case(base, token, temporary)
             passed = True
         except Exception as exc:
-            # Do not echo tokens, paths, complete URLs, or credential-bearing errors.
-            print(f"[STAGE3-I TCP FAIL] {type(exc).__name__}", flush=True)
+            # Diagnostics are sanitized before publication, including backend URLs.
+            message = str(exc)
+            for secret in (token, str(temporary), base):
+                message = message.replace(secret, "[REDACTED]")
+            print(f"[STAGE3-I TCP FAIL] {type(exc).__name__}: {message[:320]}",
+                  flush=True)
         finally:
             backend_clean = _stop(backend)
             if backend_clean:
