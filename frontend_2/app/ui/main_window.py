@@ -260,6 +260,7 @@ class MainWindow(QMainWindow):
         # QThread objects cannot be destroyed while their native thread is running.
         # Requests have a 10s timeout; wait only when the user closes the window.
         self._session += 1
+        self.gallery.cancel_active_transfer(announce=False)
         for thread in tuple(self._threads):
             if thread.isRunning():
                 thread.wait(11000)

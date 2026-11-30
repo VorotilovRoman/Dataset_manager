@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from frontend_2.app.api import assets as api
+from frontend_2.app.api.transfer import TransferControl
 
 PAGE_SIZE = 20
 IMAGE_FILTER = "Изображения (*.png *.jpg *.jpeg *.tif *.tiff *.webp)"
@@ -126,6 +127,7 @@ class GalleryPage(QWidget):
         self._thumbs: dict[str, bytes] = {}
         self._total = 0
         self._busy = False
+        self._transfer: TransferControl | None = None
         self._setup()
 
     def _setup(self) -> None:
@@ -151,6 +153,10 @@ class GalleryPage(QWidget):
         self.upload_btn.setObjectName("primary")
         self.upload_btn.clicked.connect(self._choose_upload)
         row.addWidget(self.upload_btn)
+        self.cancel_transfer_btn = QPushButton("Отменить передачу")
+        self.cancel_transfer_btn.setObjectName("galleryCancelTransfer")
+        self.cancel_transfer_btn.clicked.connect(self.cancel_active_transfer)
+        row.addWidget(self.cancel_transfer_btn)
         root.addLayout(row)
 
         filters = QHBoxLayout()
@@ -215,7 +221,9 @@ class GalleryPage(QWidget):
 
     def _buttons(self) -> None:
         self.refresh_btn.setEnabled(self._connected and not self._busy)
-        self.upload_btn.setEnabled(self._connected and not self._busy and bool(self.project.currentData()))
+        self.upload_btn.setEnabled(self._connected and not self._busy and
+                                   self._transfer is None and bool(self.project.currentData()))
+        self.cancel_transfer_btn.setEnabled(self._connected and self._transfer is not None)
         self.prev_btn.setEnabled(self._connected and not self._busy and self._offset > 0)
         self.next_btn.setEnabled(
             self._connected and not self._busy and self._offset + PAGE_SIZE < self._total,
@@ -229,6 +237,7 @@ class GalleryPage(QWidget):
             self.refresh_projects()
 
     def reset(self) -> None:
+        self.cancel_active_transfer(announce=False)
         self._generation += 1
         self._connected = False
         self._busy = False
@@ -244,6 +253,24 @@ class GalleryPage(QWidget):
         self.status.setText("Не подключено")
         self.page_label.setText("0 / 0")
         self._buttons()
+
+    def cancel_active_transfer(self, *, announce: bool = True) -> None:
+        """Abort the active HTTP socket, not merely the stale Qt callback.
+
+        An already-accepted POST can still commit; never claim server rollback.
+        """
+        control = self._transfer
+        if control is None:
+            return
+        self._transfer = None
+        control.cancel()
+        self._busy = False
+        self._buttons()
+        if announce:
+            self.status.setText(
+                "Передача отменена на клиенте. Сервер мог сохранить файл; "
+                "нажмите «Обновить» для сверки каталога."
+            )
 
     def _filters_changed(self, *_args) -> None:
         self._offset = 0
@@ -387,6 +414,8 @@ class GalleryPage(QWidget):
         dialog.exec()
 
     def _download(self, asset: dict) -> None:
+        if self._transfer is not None:
+            return
         name = Path(asset["original_filename"]).name
         target, _ = QFileDialog.getSaveFileName(self, "Скачать оригинал", name)
         if not target:
@@ -395,18 +424,36 @@ class GalleryPage(QWidget):
             self, "Перезапись", f"Перезаписать существующий файл?\n{target}",
         ) != QMessageBox.StandardButton.Yes:
             return
+        control = TransferControl()
+        self._transfer = control
+        self._buttons()
         self.status.setText("Скачивание и проверка SHA-256…")
+
+        def success(result: dict) -> None:
+            if self._transfer is not control:
+                return
+            self._transfer = None
+            self._buttons()
+            self.status.setText(
+                f"Оригинал сохранён: {result['path']} ({result['bytes']} байт)"
+            )
+
+        def failed(reason: str) -> None:
+            if self._transfer is control:
+                self._transfer = None
+                self._failed(reason)
+
         self.requested.emit(
             lambda client: api.download_original(
                 client, asset["id"], target, asset["sha256"], asset["byte_size"],
+                cancel=control,
             ),
-            lambda result: self.status.setText(
-                f"Оригинал сохранён: {result['path']} ({result['bytes']} байт)"
-            ),
-            self._failed,
+            success, failed,
         )
 
     def _choose_upload(self) -> None:
+        if self._transfer is not None:
+            return
         project = self.project.currentData()
         if not project:
             self._failed("Перед загрузкой выберите проект")
@@ -416,11 +463,16 @@ class GalleryPage(QWidget):
         )
         if not filenames:
             return
+        control = TransferControl()
+        self._transfer = control
         self._busy = True
         self._buttons()
         self.status.setText(f"Отправка изображений: {len(filenames)}…")
 
         def success(payload: dict) -> None:
+            if self._transfer is not control:
+                return
+            self._transfer = None
             self._busy = False
             if "items" in payload:
                 failures = [
@@ -441,11 +493,14 @@ class GalleryPage(QWidget):
             self.status.setText(result)
 
         def failed(reason: str) -> None:
+            if self._transfer is not control:
+                return
+            self._transfer = None
             self._busy = False
             self._failed(reason)
 
         self.requested.emit(
-            lambda client: api.upload(client, project, filenames),
+            lambda client: api.upload(client, project, filenames, cancel=control),
             success, failed,
         )
 

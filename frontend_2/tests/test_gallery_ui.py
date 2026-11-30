@@ -90,6 +90,34 @@ class GalleryWidgetTests(unittest.TestCase):
             finally:
                 page.close()
 
+    def test_cancel_upload_closes_transfer_and_rejects_late_callback(self):
+        page = GalleryPage()
+        self._serve(page)
+        with patch.object(api, "list_assets", return_value={
+            "items": [], "total": 0, "limit": 20, "offset": 0,
+        }), patch.object(api, "previews", return_value={}):
+            try:
+                page.set_connected(True)
+                page.project.setCurrentIndex(1)
+                page.requested.disconnect()
+                pending = []
+                page.requested.connect(lambda operation, ok, fail: pending.append((ok, fail)))
+                with patch("frontend_2.app.ui.gallery_page.QFileDialog.getOpenFileNames",
+                           return_value=(["test.png"], "")):
+                    page._choose_upload()
+                self.assertTrue(page.cancel_transfer_btn.isEnabled())
+                self.assertIsNotNone(page._transfer)
+                current = page._transfer
+                page.cancel_active_transfer()
+                self.assertTrue(current.cancelled)
+                self.assertFalse(page.cancel_transfer_btn.isEnabled())
+                self.assertIn("отменена", page.status.text())
+                pending[0][0]({"asset": dict(ASSET), "link_created": True})
+                self.assertIn("отменена", page.status.text())
+                self.assertIsNone(page._transfer)
+            finally:
+                page.close()
+
     def test_webp_viewer_and_reset_scale(self):
         dialog = ImageDialog(dict(ASSET), _webp())
         try:
