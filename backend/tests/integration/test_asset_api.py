@@ -487,3 +487,33 @@ def test_parallel_sqlite_original_reads_keep_independent_owned_spools(tmp_path, 
         response = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
         assert response.status_code == 200 and response.content == original
         assert len(owned) == 5 and all(source.closed for source in owned)
+
+
+def test_optional_mime_filter_absent_succeeds_but_explicit_empty_is_422(tmp_path):
+    """The Qt 'all formats' query must OMIT MIME, not serialize mime_type=''."""
+    from urllib.parse import urlencode
+
+    with make_client(tmp_path) as client:
+        project = new_project(client, "optional-mime-filter")
+        original = make_image()
+        result = upload(client, project, original)
+        assert result.status_code == 201
+        for endpoint in (
+            f"{API}/assets",
+            f"{API}/projects/{project}/assets",
+        ):
+            unfiltered = client.get(endpoint + "?limit=20", headers=AUTH)
+            assert unfiltered.status_code == 200, unfiltered.text
+            assert unfiltered.json()["total"] == 1
+
+            selected = client.get(
+                endpoint + "?" + urlencode({"mime_type": "image/png"}),
+                headers=AUTH,
+            )
+            assert selected.status_code == 200, selected.text
+            assert selected.json()["total"] == 1
+
+            assert_error(
+                client.get(endpoint + "?mime_type=", headers=AUTH),
+                422, "INVALID_MIME_FILTER",
+            )
