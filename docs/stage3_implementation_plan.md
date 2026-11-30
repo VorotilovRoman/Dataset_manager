@@ -1,3 +1,11 @@
+## Stage 3-H current handoff — verified SQLite GET Windows PASS, cancelled GET cleanup awaiting verification
+
+**Windows run at `40ff648c465917e3ce5ebf83bf2bed39bf271466`:** `test_asset_api.py` **10/10 PASS**, large-file runner **5/5 PASS**, 4MiB smoke and 128MiB full TIFF exact-size/+1 HTTP 413/unchanged SHA **PASS**; full backend **269 passed, 19 skipped**. For 128MiB original, actual uvicorn peak Working Set **470.72MiB after POST and 470.72MiB after GET**, pre-GET high-water **470.72MiB**, GET added **0.0MiB to process lifetime peak**, current working set after GET **344.67MiB**. Old full-BLOB HTTP GET high-water was **599.82MiB**: **129.10MiB lower peak (21.5%)** with verified SQLite `blobopen` + disk spool. This 0.0MiB is *high-water difference*, not an isolated RAM allocation measurement. No claim for standard 4vCPU/8GiB host, concurrent load, PG17/S3 or end-to-end streaming without temp disk.
+
+**New implemented Stage 3-H fault-resilience slice (NOT RUN on Windows):** verified SQLite streaming response class explicitly closes the temp spool on completion or ASGI cancellation (including before the first generator chunk). Three new ASGI-level test instances check normal completion, abort at response headers, abort on body send. No schema change or PG17/S3 change; expect backend **272 passed/19 skipped only if full regression succeeds**. Verify GET checksum/length and no leaked tempfile on interrupted transfer, followed by 128MiB resource test; later real socket disconnect/parallel transfers and temp-space exhaustion tests are still required. PostgreSQL/S3 performance, backend security/fault injection and Stage 3-I full matrix remain OPEN.
+
+---
+
 ## Stage 3-H — EXIF test fixed Windows, SQLite verified GET streaming slice pending Windows (30.11.2026)
 
 **Latest observed Windows SHA `30da85b`:** `test_image_inspection.py` **27/27 PASS**; full backend **266 passed/19 skipped**. This accepts the RGB-preview regression correction and retains prior NFR-05 upload-boundary acceptance. The 128MiB pre-GET optimization profile previously showed HTTP POST peak **470.49MiB**, after GET-phase peak **599.82MiB**; that second snapshot also included the +1-byte rejection step, so it was not a perfectly isolated GET measurement.

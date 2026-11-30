@@ -1,3 +1,24 @@
+## Stage 3-H — Windows verified SQLite GET accepted; ASGI cancellation cleanup gate to run
+
+Actual evidence on Windows SHA `40ff648c465917e3ce5ebf83bf2bed39bf271466`: 10/10 API tests, 5/5 large runner unit tests, 4MiB smoke, 128MiB boundary/SHA and full backend **269 passed/19 skipped**. Process lifetime peak for 128MiB after GET **470.72MiB** vs old legacy GET peak **599.82MiB**; no increase above pre-GET high-water, but not a zero-allocation assertion. New cancellation cleanup wrapper and 3 ASGI test instances committed, **NOT RUN Windows**. For the next local validation:
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# Simulated ASGI cancellation and existing integration tests:
+.\ .venv\Scripts\python.exe -m pytest backend\tests\integration\test_asset_api.py -v
+# Small isolated temporary SQLite and actual HTTP stream:
+.\scripts\test_stage3_h_large_upload.cmd
+# Full 128MiB integrity, SHA, RSS and cleanup:
+.\scripts\test_stage3_h_large_upload.cmd --full
+.\scripts\test_backend.cmd
+```
+
+Three ASGI response tests are added to the existing 10 API tests; expect **13 tests** if collected, not a claim of execution. The cancellation tests use simulated ASGI exceptions and verify source close; a real client-side TCP disconnect and temp-disk capacity/parallel requests are still OPEN. A failed GitHub pull (`Repository not found`) never updates the local branch, even when it prints an apparently up-to-date tracking state. GitHub Actions remain disabled.
+
+---
+
 ## Stage 3-H — SQLite incremental GET verified spool: Windows gate (new implementation, NOT RUN)
 
 The previous Windows verification of `30da85b` finished **27/27 image inspection PASS, 266 backend passed/19 skipped**, accepting the corrected EXIF test. The next change adds a SQLite-only BLOB reader using Python `sqlite3.blobopen` in ≤1MiB increments, verifies full SHA256 and length into a `SpooledTemporaryFile` that rolls to **temporary disk**, and streams the verified snapshot via HTTP with `Content-Length`. That preserves 503 for corrupt/missing originals *before* sending success headers. Legacy PostgreSQL/S3 are unchanged; no live DB, migration or external service is modified by the tests. Three new integration checks bring expected backend **269 passed/19 skipped** if successful; this number is **not** a measured result on the new commit.
