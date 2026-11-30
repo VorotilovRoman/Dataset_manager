@@ -7,6 +7,9 @@ import type { Project } from '../../shared/types/catalog'
 
 const PAGE_SIZE = 20
 const IMAGE_TYPES = 'image/png,image/jpeg,image/tiff,image/webp,.tif,.tiff'
+const TRANSFER_TIMEOUT_MS = 300_000
+// Abort stops browser I/O, not a POST already committed by the server.
+const CANCELLATION_NOTE = 'Передача отменена на клиенте. Сервер мог сохранить файл; обновите галерею.'
 const MIME_OPTIONS = [
   { value: '', text: 'Все форматы' },
   { value: 'image/png', text: 'PNG' },
@@ -58,6 +61,7 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const downloadControl = useRef<AbortController | null>(null)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
@@ -80,6 +84,8 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
       if (blobUrl) URL.revokeObjectURL(blobUrl)
     }
   }, [token, asset.id, tif])
+
+  useEffect(() => () => { downloadControl.current?.abort() }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -108,10 +114,26 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
     setPan({ x: d.panX + event.clientX - d.x, y: d.panY + event.clientY - d.y })
   }
 
+  function cancelDownload() {
+    downloadControl.current?.abort()
+    downloadControl.current = null
+    setBusy(false)
+    setError('Скачивание отменено на клиенте')
+  }
+
   async function download() {
+    if (downloadControl.current) return
+    const control = new AbortController()
+    downloadControl.current = control
+    let timedOut = false
+    const timer = window.setTimeout(() => {
+      timedOut = true
+      control.abort()
+    }, TRANSFER_TIMEOUT_MS)
     setBusy(true); setError('')
     try {
-      const blob = await assetBinary(token, asset.id, 'file')
+      const blob = await assetBinary(token, asset.id, 'file', control.signal)
+      if (control.signal.aborted) return
       const link = document.createElement('a')
       const objectUrl = URL.createObjectURL(blob)
       link.href = objectUrl
@@ -119,9 +141,19 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
       document.body.appendChild(link); link.click(); link.remove()
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
     } catch (err) {
-      setError(message(err))
+      if (control.signal.aborted) {
+        if (downloadControl.current === control) {
+          setError(timedOut ? 'Превышено время скачивания' : 'Скачивание отменено на клиенте')
+        }
+      } else {
+        setError(message(err))
+      }
     } finally {
-      setBusy(false)
+      window.clearTimeout(timer)
+      if (downloadControl.current === control) {
+        downloadControl.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -140,6 +172,9 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
           <button className="button primary" onClick={() => void download()} disabled={busy}>
             <Download size={17}/> Скачать оригинал
           </button>
+          {busy && <button className="button subtle" aria-label="Отменить скачивание" onClick={cancelDownload}>
+            <X size={17}/> Отменить скачивание
+          </button>}
           <button className="button subtle" onClick={onClose} aria-label="Закрыть просмотр"><X size={18}/></button>
         </div>
       </header>
@@ -171,12 +206,14 @@ export default function AssetsPanel({ token }: Props) {
   const [version, setVersion] = useState(0)
   const [loading, setLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const uploadControl = useRef<AbortController | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [uploadReport, setUploadReport] = useState<string[]>([])
   const [selected, setSelected] = useState<Asset | null>(null)
   const refresh = useCallback(() => setVersion(value => value + 1), [])
   const closeViewer = useCallback(() => setSelected(null), [])
+  useEffect(() => () => { uploadControl.current?.abort() }, [])
 
   useEffect(() => {
     let active = true
@@ -207,11 +244,23 @@ export default function AssetsPanel({ token }: Props) {
     setOffset(0); setSearch(searchInput.trim())
     if (search === searchInput.trim()) refresh()
   }
+  function cancelUpload() {
+    uploadControl.current?.abort()
+  }
+
   async function uploadFiles(files: FileList | null) {
-    if (!files?.length || !projectId || uploading) return
+    if (!files?.length || !projectId || uploading || uploadControl.current) return
+    const control = new AbortController()
+    uploadControl.current = control
+    let timedOut = false
+    const timer = window.setTimeout(() => {
+      timedOut = true
+      control.abort()
+    }, TRANSFER_TIMEOUT_MS)
     setUploading(true); setError(''); setNotice(''); setUploadReport([])
     try {
-      const result = await uploadAssets(token, projectId, Array.from(files))
+      const result = await uploadAssets(token, projectId, Array.from(files), control.signal)
+      if (control.signal.aborted) return
       if ('items' in result) {
         const batch = result as BatchUploadResponse
         setNotice(`Загружено: ${batch.success} · Ошибок: ${batch.failed}`)
@@ -223,9 +272,18 @@ export default function AssetsPanel({ token }: Props) {
       }
       setOffset(0); refresh()
     } catch (err) {
-      setError(message(err))
+      if (control.signal.aborted) {
+        setNotice(timedOut ? 'Превышено время передачи. Проверьте каталог: сервер мог сохранить файл.' : CANCELLATION_NOTE)
+        setOffset(0); refresh()
+      } else {
+        setError(message(err))
+      }
     } finally {
-      setUploading(false)
+      window.clearTimeout(timer)
+      if (uploadControl.current === control) {
+        uploadControl.current = null
+        setUploading(false)
+      }
     }
   }
 
@@ -259,6 +317,10 @@ export default function AssetsPanel({ token }: Props) {
                   event.target.value = ''
                 }} />
             </label>
+            {uploading && <button type="button" className="button subtle"
+              aria-label="Отменить загрузку" onClick={cancelUpload}>
+              <X size={16}/> Отменить загрузку
+            </button>}
           </div>
         </div>
         {!projectId && <div className="gallery-tip">Для загрузки сначала выберите проект. Просматривать можно и общий каталог.</div>}

@@ -17,18 +17,18 @@ export function listAssets(token: string, query: AssetQuery): Promise<AssetPage>
 }
 
 export function uploadAssets(
-  token: string, projectId: string, files: File[],
+  token: string, projectId: string, files: File[], signal?: AbortSignal,
 ): Promise<BatchUploadResponse | AssetUploadResponse> {
   const data = new FormData()
   if (files.length === 1) {
     data.append('file', files[0], files[0].name)
     return apiRequest<AssetUploadResponse>(`/projects/${projectId}/assets`, token, {
-      method: 'POST', body: data,
+      method: 'POST', body: data, signal,
     })
   }
   for (const file of files) data.append('files', file, file.name)
   return apiRequest<BatchUploadResponse>(`/projects/${projectId}/assets/batch`, token, {
-    method: 'POST', body: data,
+    method: 'POST', body: data, signal,
   })
 }
 
