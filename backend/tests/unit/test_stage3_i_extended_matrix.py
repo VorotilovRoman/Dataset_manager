@@ -85,3 +85,16 @@ def test_extended_matrix_docker_preflight_is_fail_closed_and_no_findstr_pipe() -
     assert text.index("-m scripts.stage3_docker_preflight") < text.index(
         "call scripts\\test_stage3_tcp_abort_three_providers.cmd"
     )
+
+
+def test_extended_matrix_runs_fast_http_regression_before_expensive_tcp() -> None:
+    text = (SCRIPTS / "test_stage3_i_extended_matrix.cmd").read_text(
+        encoding="utf-8",
+    ).lower()
+    prerequisite = r'frontend_2\tests\test_assets_api.py -q'
+    assert text.count(prerequisite) == 2
+    first = text.index(prerequisite)
+    assert first < text.index("test_stage3_tcp_abort_three_providers.cmd")
+    local = text.split("\n:local_matrix\n", 1)[1]
+    assert prerequisite in local
+    assert local.index(prerequisite) < local.index("test_stage3_tcp_abort_sqlite.cmd")

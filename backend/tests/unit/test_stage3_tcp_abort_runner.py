@@ -104,3 +104,13 @@ def test_tcp_cancel_requires_reading_body_phase_not_just_proxy_first_chunk() -> 
     assert control.wait_until_reading_body(0)
     control.cancel()
     assert control.cancelled
+
+
+def test_tcp_abort_reader_phase_waiting_is_explicit() -> None:
+    from frontend_2.app.api.transfer import TransferControl
+    control = TransferControl(max_seconds=5)
+    assert not control.wait_until_reading_body(0)
+    control.mark_reading_body()
+    assert control.wait_until_reading_body(0)
+    control.cancel()
+    assert control.cancelled
