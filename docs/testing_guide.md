@@ -1,3 +1,29 @@
+## Stage 3-H — NEW PG17 + real SILO NFR-05 128MiB test commands, NOT RUN Windows (30.11.2026)
+
+**Code ready in `stage3`**, new dedicated tests still require actual Windows evidence. Each default command starts a **fresh** PostgreSQL17 or pgsty/SILO Docker container and loopback Uvicorn, creates a 4MiB real TIFF, proves +1-byte rejection/immutable SHA and cleans only its own resources. `--full` explicitly uses exactly 128MiB, a temporary host file plus Docker storage and CPU/RSS measurements. `test_stage3_h_postgres_large.cmd` additionally runs the independent PG rollback acceptance; `test_stage3_h_s3_large.cmd` runs the live SILO Asset acceptance, including two new injected S3 client network-class failure/recovery tests. The latter use a real server but simulated `EndpointConnectionError`, NOT physical TCP outage mid-transfer. The tests must not operate on developer DBs, Compose, named volumes or fixed ports.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# Smoke: 4MiB TIFF and +1 byte; includes independent fault/rollback suites
+.\scripts\test_stage3_h_postgres_large.cmd
+if ($LASTEXITCODE -ne 0) { throw "PostgreSQL NFR-05 smoke FAIL" }
+.\scripts\test_stage3_h_s3_large.cmd
+if ($LASTEXITCODE -ne 0) { throw "SILO/S3 NFR-05 smoke FAIL" }
+# After both smokes PASS, check temporary host and Docker disk free space.
+# Full: exact 128MiB TIFF and +1 byte; SHA-256, CPU/RSS, cleanup
+.\scripts\test_stage3_h_postgres_large.cmd --full
+if ($LASTEXITCODE -ne 0) { throw "PostgreSQL NFR-05 128MiB FAIL" }
+.\scripts\test_stage3_h_s3_large.cmd --full
+if ($LASTEXITCODE -ne 0) { throw "SILO/S3 NFR-05 128MiB FAIL" }
+.\scripts\test_backend.cmd
+```
+
+**Expected conditional counts:** PG dedicated new runner unit **5**; S3 new runner unit **3**; real SILO live integration previously **4**, now **6**; backend **295 passed/21 skipped**, only if Windows green. Save terminal log or pass optional `--report-json` directly to the Python runners when a persistent numeric report is wanted; CSV output is not created. Full success markers: `STAGE 3-H POSTGRESQL17 NFR-05 128MIB BOUNDARY AND SHA PASSED` and `STAGE 3-H REAL SILO/S3 NFR-05 128MIB BOUNDARY AND SHA PASSED`. Each provider's Docker memory is a one-time snapshot, NOT peak. Actual process peak RSS means lifetime high-water, NOT zero-allocations. Separate 4vCPU/8GiB/SSD stress and faults remain.
+
+---
+
 ## Stage 3-H — PG17/SILO 1000 Asset NFR-04 Windows acceptance recorded (30.11.2026)
 
 **Observed source SHA `5a823747e70ca07fc958e5deaaa5144b2dda0cfd`:** both provider 5-Asset smoke scripts PASS, PG p95 **16.818ms** / SILO p95 **12.670ms** (5 samples each); both explicit 1000 genuine 1MiB PNG full scripts PASS with page 50 / five warmups / 30 samples, PG p50 **18.299ms** p95 **20.329ms** and SILO p50 **12.746ms** p95 **13.956ms**; SHA integrity and complete pagination PASS. Backend peak WS PG **105.58MiB**, SILO **97.50MiB**; full regression **287 passed / 19 skipped**. 1000-Asset DB/storage footprint PG **1065.09MiB**, SILO **1074.95MiB**. Each source had temporary Docker + Uvicorn, no named volumes. **NFR-04 ≤ 2s p95 accepted on that Windows host**; container stats are only one-time snapshots, 4vCPU/8GiB/SSD and NFR-05 128MiB not claimed. Corrected wrapper entrypoint `run_stage3_h_provider_load.py` verified by 8/8 unit tests.
