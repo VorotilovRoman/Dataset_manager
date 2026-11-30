@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -20,6 +20,7 @@ from PIL import Image
 
 from frontend_2.app.api.client import ApiClient, ApiError
 from frontend_2.app.api import assets as api
+from frontend_2.app.api.transfer import TransferControl
 
 TOKEN = "stage3-unit-token-not-secret"
 PROJECT = "22222222-2222-4222-8222-222222222222"
@@ -69,8 +70,32 @@ class AssetHandler(BaseHTTPRequestHandler):
             self._send(200, self.server.preview, "image/webp")
         elif url.path.endswith("/file"):
             content = self.server.source
+            if self.server.block_download:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content[:1])
+                self.wfile.flush()
+                self.server.download_started.set()
+                self.server.download_release.wait(timeout=8)
+                try:
+                    self.wfile.write(content[1:])
+                except (OSError, ValueError):
+                    pass
+                return
             self._send(200, content, "image/png")
         elif url.path.endswith("/assets") and self.command == "POST":
+            if self.server.block_upload:
+                self.rfile.read(1)
+                self.server.upload_started.set()
+                self.server.upload_release.wait(timeout=8)
+                try:
+                    self._send(503, b'{"error":{"code":"BUSY","message":"test only"}}',
+                               "application/json")
+                except (OSError, ValueError):
+                    pass
+                return
             data = self.rfile.read(int(self.headers["Content-Length"]))
             self.server.calls.append(("upload", self.path, data))
             fields = {
@@ -99,6 +124,13 @@ class AssetHandler(BaseHTTPRequestHandler):
 def asset_server():
     handler = type("LocalAssetHandler", (AssetHandler,), {})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
+    server.block_download = False
+    server.block_upload = False
+    server.download_started = Event()
+    server.upload_started = Event()
+    server.download_release = Event()
+    server.upload_release = Event()
     server.source = png()
     server.preview = webp()
     server.calls = []
@@ -113,6 +145,8 @@ def asset_server():
     try:
         yield f"http://127.0.0.1:{server.server_port}", server
     finally:
+        server.download_release.set()
+        server.upload_release.set()
         server.shutdown()
         server.server_close()
         worker.join(timeout=3)
@@ -182,6 +216,85 @@ class AssetApiTests(unittest.TestCase):
             query = server.calls[-1][1]
             self.assertIn("mime_type=image%2Fpng", query)
             self.assertIn("q=%D0%9F%D0%9B", query)
+
+    def test_transfer_deadline_and_cancel_have_distinct_codes(self):
+        timed = TransferControl(max_seconds=0)
+        with self.assertRaises(ApiError) as cm:
+            timed.check()
+        self.assertEqual(cm.exception.code, "TRANSFER_TIMEOUT")
+        stopped = TransferControl()
+        stopped.cancel()
+        with self.assertRaises(ApiError) as cm:
+            stopped.check()
+        self.assertEqual(cm.exception.code, "TRANSFER_CANCELLED")
+
+    def test_cancel_during_real_delayed_http_download_preserves_destination(self):
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.block_download = True
+            dest = Path(tmp) / "existing.png"
+            dest.write_bytes(b"keep existing file")
+            control = TransferControl()
+            failures = []
+            def operation():
+                try:
+                    api.download_original(ApiClient(url, TOKEN, timeout=2), ASSET,
+                                          str(dest), server.asset["sha256"],
+                                          len(server.source), cancel=control)
+                except ApiError as exc:
+                    failures.append(exc.code)
+            worker = Thread(target=operation, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(server.download_started.wait(timeout=4))
+                control.cancel()
+                worker.join(timeout=5)
+                self.assertFalse(worker.is_alive(), "Cancelled HTTP GET still blocking")
+                self.assertEqual(failures, ["TRANSFER_CANCELLED"])
+                self.assertEqual(dest.read_bytes(), b"keep existing file")
+                self.assertFalse(list(Path(tmp).glob(".idm-asset-*.part")))
+            finally:
+                server.download_release.set()
+                worker.join(timeout=4)
+
+    def test_timeout_during_real_delayed_http_download_removes_partial(self):
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.block_download = True
+            dest = Path(tmp) / "timed-out.png"
+            try:
+                with self.assertRaises(ApiError) as cm:
+                    api.download_original(ApiClient(url, TOKEN, timeout=0.2), ASSET,
+                                          str(dest), server.asset["sha256"],
+                                          len(server.source))
+                self.assertEqual(cm.exception.code, "TRANSFER_TIMEOUT")
+                self.assertFalse(dest.exists())
+                self.assertFalse(list(Path(tmp).glob(".idm-asset-*.part")))
+            finally:
+                server.download_release.set()
+
+    def test_cancel_during_real_delayed_http_upload(self):
+        with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.block_upload = True
+            source = Path(tmp) / "upload.png"
+            source.write_bytes(server.source)
+            control = TransferControl()
+            failures = []
+            def operation():
+                try:
+                    api.upload(ApiClient(url, TOKEN, timeout=2), PROJECT,
+                               [str(source)], cancel=control)
+                except ApiError as exc:
+                    failures.append(exc.code)
+            worker = Thread(target=operation, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(server.upload_started.wait(timeout=4))
+                control.cancel()
+                worker.join(timeout=5)
+                self.assertFalse(worker.is_alive(), "Cancelled HTTP POST still blocking")
+                self.assertEqual(failures, ["TRANSFER_CANCELLED"])
+            finally:
+                server.upload_release.set()
+                worker.join(timeout=4)
 
     def test_input_validation_no_upload_unsafe_filename(self):
         with asset_server() as (url, server), tempfile.TemporaryDirectory() as tmp:
