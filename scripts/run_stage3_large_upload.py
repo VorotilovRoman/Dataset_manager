@@ -174,7 +174,7 @@ def args_for(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.full and args.size_mib is not None:
         parser.error("--full always uses 128 MiB")
-    args.size_mib = 128 if args.full else (args.size_mib or 4)
+    args.size_mib = 128 if args.full else (4 if args.size_mib is None else args.size_mib)
     if not 1 <= args.size_mib <= (128 if args.full else 16) or args.seed < 0:
         parser.error("Invalid size or seed")
     return args
