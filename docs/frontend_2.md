@@ -1,3 +1,39 @@
+## Stage3-I PySide6 — MIME 422 при пустом фильтре «Все форматы» исправлен в клиенте
+
+**Фактически выполненный Windows-прогон — `2026-11-30 21:22`, SHA `bfc13b687fb48b1060cf01d250748aa7d0880dd0` (журнал `Вставленный текст(20261130-212216).txt`):** диагностические unit-тесты runner **8/8 PASS** (дважды), HTTP PySide6 **4/4 PASS**, Qt локальные **4/4 PASS**, весь `frontend_2` **28/28 PASS**, отдельная backend регрессия **308 passed / 22 skipped (54.07s)**. Live PySide6 E2E на SQLite **FAIL**; PostgreSQL 17/SILO не запускались. Диагностика: `connected=True busy=False list=0 rows=0 project_matches=True workers=0 backend_asset_total=HTTP_422`, статус UI: `Ошибка проверки данных (422): Unsupported MIME type`. Фраза `backend_asset_total=HTTP_422` возникла при **GET списка** через клиент, а не доказывает отказ самого POST-запроса.
+
+**Корневая причина подтверждена анализом исходного кода.** `frontend_2/app/api/assets.py::list_assets()` формировал параметры `q=` и `mime_type=` даже без выбранных фильтров; PostgreSQL/SQLite SQL AssetRepository и независимый SILO/S3 AssetRepository строго отвергают переданный пустой MIME фильтр с `422 INVALID_MIME_FILTER`. Поэтому первоначальная загрузка списка после подключения и refresh после загрузки могли завершаться HTTP422, независимо от действительного успеха PNG POST. Сервер правильно проверяет входные фильтры: **его контракт не ослаблялся**.
+
+**Коммиты после журнала (изменения в `stage3`, ещё НЕ прогнаны на Windows):** PySide6 `list_assets()` больше не сериализует пустые необязательные `q` и `mime_type`; выбранный `image/png` и непустой UTF-8 поиск сериализуются как прежде. В `frontend_2/tests/test_assets_api.py` новый тест HTTP-запросов к локальному fake-server проверяет обе версии URL; в `backend/tests/unit/test_stage3_qt_provider_e2e_runner.py` новый тест проверяет отсутствие пустых параметров в генерируемом URL; в `backend/tests/integration/test_asset_api.py` новый реальный SQLite ASGI contract-тест доказывает, что **отсутствующий** MIME параметр работает для обоих эндпоинтов Asset-каталога, а **явно пустой `mime_type=`** по-прежнему отклоняется 422. Таким образом добавлено **2 новых теста в стандартную backend регрессию +1 тест в frontend_2**. Новые **прогнозные**, а не подтверждённые итоги: Qt runner **9/9**, весь PySide6 **29/29**, backend **310 passed / 22 skipped** при отсутствии других изменений. Испытание live Qt SQLite/PG17/SILO по-прежнему **OPEN** до получения полного Windows PASS-маркера для каждого провайдера.
+
+**Открытые направления:** PySide6 3-provider E2E, настоящая отмена HTTP в GUI, глубокая S3 fault-injection, SQL concurrency и security, одновременные 128 МиБ, 4vCPU/8GiB/SSD, Stage3-I consolidated FULL matrix. Ранее принятые React Chromium E2E и функциональные PostgreSQL/SILO NFR-05 сохраняют статусы PASS. GitHub Actions отключены по решению владельца; `master` не менялся.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+
+# 1. Новый контракт MIME и ошибки 422, без Docker:
+.\.venv\Scripts\python.exe -m pytest backend\tests\unit\test_stage3_qt_provider_e2e_runner.py backend\tests\integration\test_asset_api.py -v
+if ($LASTEXITCODE -ne 0) { throw "MIME contract or runner unit FAIL" }
+
+# 2. Отдельно SQLite, через настоящий offscreen Qt MainWindow:
+.\.venv\Scripts\python.exe scripts\run_stage3_qt_provider_e2e.py --provider sqlite
+if ($LASTEXITCODE -ne 0) { throw "Qt SQLite E2E FAIL" }
+
+# 3. При успешном SQLite — PySide6 SQLite/PostgreSQL17/SILO:
+.\scripts\test_stage3_qt_three_providers.cmd
+if ($LASTEXITCODE -ne 0) { throw "Qt three-provider E2E FAIL" }
+
+# 4. Обязательная полная регрессия:
+.\scripts\test_backend.cmd
+if ($LASTEXITCODE -ne 0) { throw "Backend regression FAIL" }
+```
+
+**Приёмка:** `STAGE 3-I PYSIDE6 SQLITE ISOLATED LIVE GALLERY E2E PASSED`, `STAGE 3-I PYSIDE6 POSTGRESQL17 ISOLATED LIVE GALLERY E2E PASSED`, `STAGE 3-I PYSIDE6 REAL SILO/S3 ISOLATED LIVE GALLERY E2E PASSED`, итоговый `STAGE 3-I PYSIDE6 THREE-PROVIDER LIVE GALLERY E2E PASSED`, очистка временных DB/Docker и регрессия. Любой неполный набор — **Stage3-I Qt E2E OPEN**.
+
+---
+
 ## Stage 3-I PySide6: Windows PNG upload E2E не прошёл, диагностика добавлена
 
 **Windows-испытания 30.11.2026 на точном SHA \`0c832b2345bf48820ba60f6ec20f38d30e9ebc7a\` (присланный журнал \`Вставленный текст(20261130-204951).txt\`):** \`git pull --ff-only\` прошёл; PySide6 runner safety **6/6 PASS за 0.38 с**, HTTP Asset transport **4/4 PASS**, локальный Qt Gallery/MainWindow **4/4 PASS**, полный набор \`frontend_2\` **28/28 PASS за 9.963 с**; независимая полная backend регрессия **306 passed / 22 skipped за 53.99 с**. Дочерний Qt теперь действительно импортировал \`frontend_2\`, а SQLite backend запущен на временной БД. Однако **сквозной PySide6 SQLite E2E FAIL** на этапе ожидания PNG после клика «Загрузить изображения»: \`AssertionError: PySide6 E2E: Qt gallery did not upload genuine PNG\`. Поэтому до PostgreSQL17 и SILO/S3 тест **не дошёл**. В логе нет результата HTTP upload или снимка состояния галереи: он **не позволяет установить**, произошёл ли сбой POST, потеря ответа QThread или ошибка обновления UI. Нет основания считать GUI-матрицу принятыми по успешно прошедшим unit или backend tests.
