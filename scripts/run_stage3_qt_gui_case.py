@@ -114,10 +114,13 @@ def main() -> int:
             return_value=([str(source)], "PNG")
         ):
             page.upload_btn.click()
+        # GalleryPage.refresh() intentionally overwrites the temporary
+        # upload result label with the current total, so assert durable
+        # UI state rather than an ephemeral status string.
         await_ui(
             app,
             lambda: (not page._busy and page.list.count() == 1
-                     and page.status.text() == "Файл привязан к проекту"),
+                     and len(page._rows) == 1),
             "Qt gallery did not upload genuine PNG", timeout=35)
         await_ui(
             app, lambda: len(page._thumbs) == 1
@@ -178,9 +181,13 @@ def main() -> int:
             page.upload_btn.click()
         await_ui(
             app,
-            lambda: not page._busy and page.list.count() == 1
-            and page.status.text() == "Файл уже находится в проекте",
-            "Qt dedup/link idempotence failed", timeout=35)
+            lambda: (not page._busy and page.list.count() == 1
+                     and next(iter(page._rows), None) == asset_id),
+            "Qt repeated upload did not finish cleanly", timeout=35)
+        saved = asset_api.list_assets(client, project_id=project_id)
+        check(saved["total"] == 1
+              and saved["items"][0]["asset"]["id"] == asset_id,
+              "Qt repeated upload duplicated Asset membership")
 
         # A corrupted second PNG in a batch must be reported without a
         # dialog blocking the test. The real API returns partial success.
@@ -192,12 +199,17 @@ def main() -> int:
         ), patch.object(
             QMessageBox, "warning",
             return_value=QMessageBox.StandardButton.Ok,
-        ):
+        ) as warnings:
             page.upload_btn.click()
             await_ui(
                 app,
-                lambda: not page._busy and "Ошибок: 1" in page.status.text(),
+                lambda: not page._busy and page.list.count() == 1
+                and warnings.call_count == 1,
                 "Qt batch partial-error handling failed", timeout=35)
+            check("Ошибок: 1" in warnings.call_args.args[2],
+                  "Qt did not report one corrupt PNG")
+        check(asset_api.list_assets(client, project_id=project_id)["total"] == 1,
+              "Qt batch partial failure mutated existing project count")
 
         # UI error and recovery: send an actual unauthorized HTTP request
         # through the MainWindow QThread/session dispatcher.

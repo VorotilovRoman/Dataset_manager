@@ -34,6 +34,19 @@ from stage3_h_resources import python_process_invocation
 PROVIDERS = ("sqlite", "postgres", "s3")
 CHILD = ROOT / "scripts" / "run_stage3_qt_gui_case.py"
 
+# Run as a module from ROOT so Python includes the repository root on sys.path.
+# Executing an absolute scripts/*.py path instead puts scripts/ first and
+# breaks absolute 'frontend_2' imports on Windows.
+CHILD_MODULE = "scripts.run_stage3_qt_gui_case"
+
+
+def qt_child_command(python: str) -> list[str]:
+    """Use an importable module, never direct file-path execution."""
+    if not python or not CHILD.is_file():
+        raise RuntimeError("Missing Python or native Qt case")
+    return [python, "-m", CHILD_MODULE]
+
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -144,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[STAGE3-I QT] Ready: fresh {args.provider} "
                   "backend, starting real PySide6 MainWindow E2E", flush=True)
             result = subprocess.run(
-                [exe, str(CHILD)], cwd=ROOT, env=env,
+                qt_child_command(exe), cwd=ROOT, env=env,
                 timeout=180, check=False)
             passed = result.returncode == 0
             if not passed:

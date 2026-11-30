@@ -6,7 +6,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from run_stage3_qt_provider_e2e import assert_empty_store, parse_args, CHILD
+from run_stage3_qt_provider_e2e import (
+    assert_empty_store, parse_args, CHILD, CHILD_MODULE, qt_child_command,
+)
 
 
 def test_qt_three_provider_names_only():
@@ -72,3 +74,22 @@ def test_qt_windows_runner_paths_and_each_provider():
     for p in ("sqlite", "postgres", "s3"):
         assert f"run_stage3_qt_provider_e2e.py --provider {p}" in body
     assert body.count("if errorlevel 1 exit /b 1") >= 5
+
+
+def test_qt_subprocess_entrypoint_importable_from_project_root():
+    """Regression: absolute scripts/*.py child fails 'import frontend_2'."""
+    import subprocess
+
+    assert qt_child_command(sys.executable) == [
+        sys.executable, "-m", "scripts.run_stage3_qt_gui_case",
+    ]
+    assert CHILD_MODULE == "scripts.run_stage3_qt_gui_case"
+    # This does not import Qt or contact Docker: just proves Python can
+    # resolve the namespaced entrypoint when cwd is the project root.
+    result = subprocess.run(
+        [sys.executable, "-c",
+         "import importlib.util; "
+         "assert importlib.util.find_spec('scripts.run_stage3_qt_gui_case')"],
+        cwd=ROOT, capture_output=True, text=True, check=False, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
