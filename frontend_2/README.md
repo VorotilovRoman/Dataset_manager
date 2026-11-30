@@ -1,5 +1,9 @@
 # Frontend 2 — PySide6
 
+## Актуальный Stage 3-I Windows-прогон (30.11.2026)
+
+PySide6 HTTP **5/5**, offscreen Qt gallery **4/4**, весь desktop **29/29**, backend **310 passed / 22 skipped**, и реальный native SQLite MainWindow/QThread E2E **PASS дважды** на `fd469dd`. Исправление пустого MIME-фильтра подтверждено. На PostgreSQL тест остановился **перед запуском E2E**: Docker Engine недоступен; SILO/S3 не запускался. **Трёхпровайдерная приёмка ещё не закрыта.** Запустите Docker Desktop (Linux Engine), затем отдельные `--provider postgres` и `--provider s3`, после чего `scripts/test_stage3_qt_three_providers.cmd`. Полные команды — в [testing guide](../docs/testing_guide.md); результаты — в [acceptance](../docs/acceptance.md).
+
 Отдельное **настольное** приложение на Python/PySide6. Реализует API v1 независимо от React и от SQL/S3-адаптеров. Не содержит локальной БД и не запускает собственный сервер.
 
 ## Запуск из корня проекта в PyCharm (Windows)

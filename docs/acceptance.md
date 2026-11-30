@@ -1,3 +1,25 @@
+## Stage 3-I — фактический Windows PASS SQLite PySide6; Docker-blocked PostgreSQL/SILO (30.11.2026)
+
+**Подтверждённый Windows-прогон 30.11.2026 на SHA `fd469dd0b5582c8525b3443f26dfc626e9543479`**, журнал `Вставленный текст(20261130-213706).txt`: чистый `git status --short`, `git pull --ff-only` без новых изменений, `git rev-parse --short HEAD` = `fd469dd`. Совместный pytest для Qt runner + SQLite Asset REST + PySide6 HTTP — **31 passed / 16.14s**; выделенные safety unit Qt runner — **9/9 PASS / 0.40s**; локальные HTTP PySide6 — **5/5 PASS / 2.823s**; Qt gallery/widget — **4/4 PASS / 0.360s**; полный desktop PySide6 — **29/29 PASS / 10.744s**; полная backend regression — **310 passed / 22 skipped / 50.21s**. Отдельный реальный PySide6 `--provider sqlite` — **PASS**, а повторный SQLite внутри `test_stage3_qt_three_providers.cmd` — **PASS**. В обоих случаях получен точный маркер `STAGE 3-I PYSIDE6 SQLITE ISOLATED LIVE GALLERY E2E PASSED`. Проверены upload PNG, WebP preview, zoom, оригинал и SHA, поиск/MIME, dedup, batch error, HTTP 401/connection refused и recovery, cross-project link/unlink, disconnect. **Следовательно, MIME URL fix `4c938d0` и защитные тесты `7560b4b` теперь подтверждены на Windows для SQLite.**
+
+**Граница приёмки:** общий трёхпровайдерный CMD остановился **до запуска PostgreSQL E2E** с `[STAGE3-I QT FAIL] provider=postgres phase=launch new disposable provider: RuntimeError: Docker Engine is not available. Start Docker Desktop and retry.` Реальный PySide6 PostgreSQL17 E2E — **BLOCKED (Docker Engine unavailable)**, SILO/S3 PySide6 E2E — **NOT RUN**. Итогового маркера `STAGE 3-I PYSIDE6 THREE-PROVIDER LIVE GALLERY E2E PASSED` **нет**. Не трактовать это как тестовый FAIL приложения или как PostgreSQL/SILO PASS. `master` не менялся, GitHub Actions не запускались. Оставшиеся незакрытые работы: реальные HTTP cancel/outages, глубокие S3 faults/recovery, SQL concurrency/security, параллельные 128 MiB, ресурсная матрица 4 vCPU/8 GiB и consolidated Stage3-I.
+
+```powershell
+# После ручного запуска Docker Desktop и готовности Linux Engine:
+docker info --format '{{.OSType}}'
+if ($LASTEXITCODE -ne 0) { throw 'Docker Engine unavailable' }
+# Ожидаемый вывод: linux
+.\.venv\Scripts\python.exe scripts\run_stage3_qt_provider_e2e.py --provider postgres
+if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL17 PySide6 E2E FAIL' }
+.\.venv\Scripts\python.exe scripts\run_stage3_qt_provider_e2e.py --provider s3
+if ($LASTEXITCODE -ne 0) { throw 'SILO/S3 PySide6 E2E FAIL' }
+# Для общего финального маркера после успешных отдельных проверок:
+.\scripts\test_stage3_qt_three_providers.cmd
+if ($LASTEXITCODE -ne 0) { throw 'Qt tri-provider E2E FAIL' }
+```
+
+---
+
 ## Stage 3-I PySide6 SQLite: точная причина HTTP 422 установлена, исправление в коде, Windows rerun ожидается
 
 **Фактически выполненный Windows-прогон — `2026-11-30 21:22`, SHA `bfc13b687fb48b1060cf01d250748aa7d0880dd0` (журнал `Вставленный текст(20261130-212216).txt`):** диагностические unit-тесты runner **8/8 PASS** (дважды), HTTP PySide6 **4/4 PASS**, Qt локальные **4/4 PASS**, весь `frontend_2` **28/28 PASS**, отдельная backend регрессия **308 passed / 22 skipped (54.07s)**. Live PySide6 E2E на SQLite **FAIL**; PostgreSQL 17/SILO не запускались. Диагностика: `connected=True busy=False list=0 rows=0 project_matches=True workers=0 backend_asset_total=HTTP_422`, статус UI: `Ошибка проверки данных (422): Unsupported MIME type`. Фраза `backend_asset_total=HTTP_422` возникла при **GET списка** через клиент, а не доказывает отказ самого POST-запроса.
