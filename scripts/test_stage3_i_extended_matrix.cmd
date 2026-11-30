@@ -35,6 +35,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
+echo [STAGE3-I MATRIX] Preflight: targeted local HTTP cancellation tests
+".venv\Scripts\python.exe" -m pytest frontend_2\tests\test_assets_api.py -q
+if errorlevel 1 exit /b 1
 echo [STAGE3-I MATRIX] 1/4: real TCP fault / lost reply / concurrent dedup, 3 providers
 call scripts\test_stage3_tcp_abort_three_providers.cmd
 if errorlevel 1 exit /b 1
@@ -72,6 +75,9 @@ exit /b 0
 
 :local_matrix
 echo [STAGE3-I MATRIX] Docker-free local suite only; PostgreSQL/SILO NOT CHECKED.
+echo [STAGE3-I MATRIX] Preflight: targeted local HTTP cancellation tests
+".venv\Scripts\python.exe" -m pytest frontend_2\tests\test_assets_api.py -q
+if errorlevel 1 exit /b 1
 echo [STAGE3-I MATRIX] 1/4: SQLite real TCP fault/commit reconciliation
 call scripts\test_stage3_tcp_abort_sqlite.cmd
 if errorlevel 1 exit /b 1
