@@ -1,3 +1,25 @@
+## Stage 3-H — real TCP disconnect + concurrent HTTP GET, Windows verification pending (30.11.2026)
+
+**Accepted earlier Windows local SHA `49957165e1008924391e6337fc33dafe89c12851`**: Asset API **16/16 PASS** (including SQLite temporary spool exhaustion HTTP 507, four simultaneous verified SQLite readers), 4MiB isolated smoke PASS, large-upload unit 5/5 PASS; full backend **275 passed / 19 skipped**. That log contains **no 128MiB rerun**; the earlier successful 128MiB gate remains historical evidence. `git pull` `Repository not found` needs separate GitHub authentication correction.
+
+New dedicated commands after `git switch stage3` and successfully syncing the exact HEAD:
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# Unit tests + real local TCP close/4 concurrent HTTP GET smoke (4MiB):
+.\scripts\test_stage3_h_http_faults.cmd
+# Explicit heavier 16MiB / eight sockets / six early closes:
+.\scripts\test_stage3_h_http_faults.cmd --full
+# Existing regression suite, including four new runner units:
+.\scripts\test_backend.cmd
+```
+
+The new runner uses only a fresh local SQLite/Uvicorn bound to **127.0.0.1**, no Docker/Vite/working databases, and validates SHA after concurrent requests. Its TMP/TEMP/TMPDIR only affect the temporary child backend. **New code NOT RUN Windows**: expected four new unit cases; if all green full backend should reach **279 passed / 19 skipped**. A successful client-side TCP shutdown does not prove the server cancelled before completing send; an empty named-temp folder does not prove anonymous OS handles are absent. Avoid recording this as full fault-recovery acceptance until actual logs, additional constrained-disk and multi-store checks. GitHub Actions are disabled, do not run.
+
+---
+
 ## Stage 3-H — next Windows gate: SQLite temp disk failures and parallel verified original readers
 
 At **`b5ea67fb5b10f9e78ee9863a0f5b3f0b2cd8ddf9`** the user's Windows logs confirm **13/13 asset API tests**, 5/5 large runner tests, 4MiB smoke/128MiB full exact-limit SHA/413 PASS, full backend **272 passed, 19 skipped**. The ASGI normal/send-cancellation temporary-spool cleanup wrapper is verified by three test instances. Latest 128MiB process peak Working Set **470.21MiB** after both POST and GET; GET added **0.0MiB to previously recorded peak**, not zero memory allocation.
