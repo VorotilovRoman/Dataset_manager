@@ -1,3 +1,9 @@
+## Stage 3-I — крупный пакет I-1: socket fix + расширенная матрица (01.12.2026)
+
+**ОТЧЁТ Windows SHA `014c8b7`:** SQLite TCP PASS; PostgreSQL incomplete POST и lost-201-reply/dedup PASS, **cancelled original GET FAIL**; SILO NOT RUN; 9/9 runner guard PASS, backend 319/22 PASS. **Исправление готово, но WINDOWS NOT RUN:** удержание HTTP/1.0 response socket, 3 транспортных теста, усиление реального TCP runner: параллельные повторные POST/dedup, truncated GET и deadline; отдельный общий скрипт для TCP ×3, Qt ×3, React ×3 и backend, с `--full` для 128MiB boundary. Завершённые прежние Qt/React E2E оставлены историческими. **После этого** делать одним крупным I-2: SQL concurrency/security + SILO intent/restart/faults; I-3: настоящий concurrent 128 MiB и измерения; I-4: 4vCPU/8GiB/SSD, 1000 Assets, consolidated acceptance. [Канонический план задач/команды](stage3_i_batch_plan.md). Не переводить новый SHA в PASS по наличию кода.
+
+---
+
 ## Stage 3-I — SQLite real TCP ACCEPTED; PostgreSQL17 и SILO/S3: новый изолированный provider fault runner (01.12.2026)
 
 **Факт Windows / проверенный HEAD `1d44ae3b032845f467a95038da640e158f23f773`:** clean worktree и `git pull --ff-only`; `scripts/test_stage3_tcp_abort_sqlite.cmd` — **4/4 safety unit PASS (0.76 с)**, `STAGE 3-I SQLITE REAL TCP FAULT AND COMMIT RECONCILIATION PASSED`, финальный `STAGE 3-I SQLITE REAL TCP FAULT GATE PASSED`. Три положительных сценария: (1) незавершённый multipart POST с реальным обрывом сокета → **нет phantom Asset**; (2) backend подтвердил POST/201, клиентский ответ потерян → **GET сверка SHA, один Asset/link и дедупликация повтора**; (3) остановленный посреди GET поток и клиентский cancel → **сохранность destination и .part cleanup, byte-exact recovery**. Полная backend regression на этом SHA: **314 passed / 22 skipped (58.28 с)**. Это **ACCEPTED только для SQLite и размера около 3 МиБ**, не для полной NFR-05 матрицы 128 МиБ.
