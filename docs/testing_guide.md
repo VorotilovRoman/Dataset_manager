@@ -20,7 +20,7 @@ if ($LASTEXITCODE -ne 0) { throw "SILO/S3 NFR-05 128MiB FAIL" }
 .\scripts\test_backend.cmd
 ```
 
-**Expected conditional counts:** PG dedicated new runner unit **5**; S3 new runner unit **3**; real SILO live integration previously **4**, now **6**; backend **295 passed/21 skipped**, only if Windows green. Save terminal log or pass optional `--report-json` directly to the Python runners when a persistent numeric report is wanted; CSV output is not created. Full success markers: `STAGE 3-H POSTGRESQL17 NFR-05 128MIB BOUNDARY AND SHA PASSED` and `STAGE 3-H REAL SILO/S3 NFR-05 128MIB BOUNDARY AND SHA PASSED`. Each provider's Docker memory is a one-time snapshot, NOT peak. Actual process peak RSS means lifetime high-water, NOT zero-allocations. Separate 4vCPU/8GiB/SSD stress and faults remain.
+**Expected conditional counts:** PG dedicated new runner unit **5**; S3 new runner unit **3**; real SILO live integration previously **4**, now **6**; backend **296 passed/21 skipped**, only if Windows green. Save terminal log or pass optional `--report-json` directly to the Python runners when a persistent numeric report is wanted; CSV output is not created. Full success markers: `STAGE 3-H POSTGRESQL17 NFR-05 128MIB BOUNDARY AND SHA PASSED` and `STAGE 3-H REAL SILO/S3 NFR-05 128MIB BOUNDARY AND SHA PASSED`. Each provider's Docker memory is a one-time snapshot, NOT peak. Actual process peak RSS means lifetime high-water, NOT zero-allocations. Separate 4vCPU/8GiB/SSD stress and faults remain.
 
 ---
 
