@@ -1,3 +1,17 @@
+## Stage 3-H Windows 128MiB PostgreSQL/SILO accepted; PG verified-GET optimization awaiting Windows test
+
+Windows 2026-11-30, tested SHA 106c9c8965ec64ba999d211f307b15a9b3b34020: both PostgreSQL17 and real SILO/S3 passed 4MiB smoke and full exact 128MiB (134217728 bytes) RGB TIFF upload HTTP 201, +1 byte rejected HTTP 413, SHA256 verified upon full GET, one Asset and no additional SQL rows/S3 records or blobs after rejection. Original SHA c21d9549d5f8949cd7dca0f40f7a63f87fe3b8cef18b71da9f9ecd08a2a2281d. PG atomic rollback suite 4/4 PASS and real SILO integration 6/6 PASS including client-injected GET/PUT EndpointConnectionError and restart/recovery; NOT physical interruption of a 128MiB transfer. Full backend regression 296 passed / 21 skipped in 17.45s. Host Windows 11, 24 logical CPUs; standard 4vCPU/8GiB/SSD not evidenced.
+
+Actual 128MiB measurements: PG upload 9.535s, uvicorn process peak WS after POST 346.86MiB, before GET 364.23MiB, after GET 1115.27MiB (new lifetime high-water +751.05MiB), end WS 603.26MiB, CPU total 8.766s, DB 141.11MiB, provider Docker one-time snapshot 173.3MiB. SILO upload 3.471s, uvicorn peak after POST 254.66MiB, before GET 254.66MiB, after GET 341.24MiB (+86.58MiB), end WS 84.74MiB, CPU total 1.703s, data 128.22MiB, provider Docker one-time snapshot 223MiB. Docker memory metrics are current snapshots, NOT container peaks. Lifetime peak delta is not a direct allocation count.
+
+Interpretation: NFR-05 functional 128MiB cap, 413, immutable SHA and no mutation PASS on observed Windows host for PG/SILO, but PostgreSQL original GET at ~1.09GiB for a single 128MiB object is a resource/scalability warning; this did NOT breach a separately specified numerical RSS limit, as none exists. Multi-client and constrained-resource acceptance remains OPEN.
+
+POST-LOG UPDATE COMMITTED IN stage3, NOT RUN Windows: verified PG BYTEA original GET now uses up-to-1MiB SQL substring(data FROM offset FOR length) reads on one connection into an owned SpooledTemporaryFile (1MiB RAM, then disk). Entire size and SHA checked before HTTP 200, 503 for corrupt BLOB, 507 for temp ENOSPC, source closed on completion or ASGI cancellation. SQLite verified streaming preserved, S3 legacy GET unchanged. One new guarded real PostgreSQL integration case tests full-BYTEA old-read avoidance, valid bytes, corrupt original 503, temp disk 507 and cleanup; expected PG dedicated test selection 5 versus previously 4. Full backend regression would become 296 passed / 22 skipped only if new test is skipped without PG opt-in and all other tests pass. These are predictions, NOT observed results. SQL substring can repeatedly detoast on PG server, so lower uvicorn RSS might cost extra PG CPU/I/O and slower GET. No new performance claim until 128MiB Windows rerun.
+
+Remain OPEN: real large-transfer TCP outages, parallel 128MiB GET/POST, temp-disk/handle metrics, constrained 4vCPU/8GiB, multi-provider UI E2E and full Stage3-I. GitHub Actions disabled by user; master unchanged.
+
+---
+
 ## Stage 3-H — real PG17 and SILO 128MiB NFR-05 HTTP runners NEW CODE, NOT RUN Windows (30.11.2026)
 
 **No new acceptance claim:** Latest **actual** Windows NFR-04 result at `5a823747e70ca07fc958e5deaaa5144b2dda0cfd` remains: PostgreSQL17 and SILO 1000 real 1MiB PNGs each, p95 **20.329ms** / **13.956ms** for first 50, complete pages/source+WebP SHA checks, backend full **287 passed / 19 skipped**; host had 24 logical CPU, not attested 4vCPU/8GiB/SSD. The new PG/S3 NFR-05 code was committed **after** this log and has **not been tested on Windows**.
