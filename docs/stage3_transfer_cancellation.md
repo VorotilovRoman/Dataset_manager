@@ -64,11 +64,12 @@ if ($LASTEXITCODE -ne 0) { throw "Backend regression FAILED" }
 | Новый PySide6 socket cancellation/timeout | Windows 14/14 focused, 34/34 desktop, Qt three-provider 3/3 | **ACCEPTED для локального client abort и функциональной GUI-регрессии** |
 | Новый React POST/GET abort + UI | Chromium 1/1 на каждом из SQLite/PG17/SILO (route-stall + gallery) | **ACCEPTED для контролируемого client abort и функциональной GUI-регрессии** |
 | Backend regression | 310 passed / 22 skipped на `f859ac9` | **PASS** |
-| Full Stage 3-I и реальные midstream network faults | Нет полного журнала | OPEN |
+| Новый SQLite TCP fault runner: incomplete POST, lost commit reply, interrupted GET | `scripts/test_stage3_tcp_abort_sqlite.cmd`, 4 safety unit, disposable backend и proxy | **CODE / WINDOWS NOT RUN** |
+| Full Stage 3-I и 128 MiB midstream/network faults | Нет полного журнала на полном наборе провайдеров | OPEN |
 
-## Первый обязательный Windows gate — P0
+## Windows gate клиентской отмены — выполнен; сохраняется команда для регрессии
 
-Зафиксировать `git rev-parse HEAD`, чистый `git status --short`, версии Python/Node, результаты и безопасную очистку. Прогноз после добавления четырёх HTTP и одного Qt теста: **9 local HTTP + 5 Qt gallery = 34 desktop PySide6** (вместо 29); **это не измеренный PASS**. React `assets.spec.ts` по-прежнему один тест, но с новыми действиями Cancel.
+**Факт по Windows SHA `f859ac9`:** зафиксированы HEAD и чистый статус; **9/9 local HTTP, 5/5 Qt gallery, 34/34 desktop PySide6**; React `assets.spec.ts` с cancellation прошёл на всех трёх провайдерах. Команды ниже служат для **повторной регрессии после будущих изменений**, не для закрытия уже принятого gate. Для нового реального SQLite TCP gate запускать `scripts/test_stage3_tcp_abort_sqlite.cmd` по инструкции в начале документа.
 
 ```powershell
 git switch stage3
@@ -101,8 +102,8 @@ if ($LASTEXITCODE -ne 0) { throw "Backend regression FAIL" }
 
 | Приоритет | Работа | DoD | Статус |
 |---|---|---|---|
-| P0 | Реальный midstream TCP fault/cancel GET и POST | Изолированный streaming proxy + backend; часть реального 128 МиБ body, прерывание, завершение workers, cleanup `.part`, прежний destination не повреждён | OPEN |
-| P0 | Серверная семантика cancel перед/после commit | Нет видимого неполного Asset; после уже совершившегося commit повторный GET видит ровно 1 запись/link, правильный SHA; без автоматического retry POST | OPEN |
+| P0 | Реальный midstream TCP fault/cancel GET и POST | Одноразовый SQLite + proxy для ~3 МиБ реализован, **NOT RUN**; далее полноценные 128 МиБ и PostgreSQL/SILO + stop workers, cleanup `.part` | PARTIAL CODE / WINDOWS NOT RUN |
+| P0 | Серверная семантика cancel перед/после commit | SQLite runner реализует partial body abort и loss of reply after real 201; проверяет ровно 1 Asset/link, SHA и dedup. Windows подтверждение и PG17/SILO parity ещё OPEN | PARTIAL CODE / WINDOWS NOT RUN |
 | P0 | HTTP deadline/timeout и восстановление соединения | stalled/partial body, различение cancel/timeout/error; React и Qt не зависают, повторная передача после recovery возможна | PARTIAL CODE / LIVE OPEN |
 | P1 | SILO/S3 сеть/intent/recovery | PUT/GET disruption, restart/replay, S3 key audit, rollback/fail-closed, single writer | OPEN |
 | P1 | PostgreSQL17 SQL concurrency/security | parallel dedup/link, rollback/conflict, auth, statement budget | OPEN |
