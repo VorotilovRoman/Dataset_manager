@@ -20,7 +20,7 @@ def test_extended_matrix_runs_all_live_providers_both_guis_and_backend() -> None
         "test_stage3_react_three_providers.cmd",
         "test_backend.cmd",
         "if errorlevel 1 exit /b 1",
-        "docker info",
+        "stage3_docker_preflight",
     ):
         assert required in text
     assert text.index("test_stage3_tcp_abort_three_providers.cmd") < text.index(
@@ -50,3 +50,38 @@ def test_extended_matrix_128mib_is_opt_in_and_all_provider_specific() -> None:
         "docker system prune", "docker volume rm",
         "git switch master", "docker-compose down -v",
     ))
+
+
+def test_extended_matrix_offers_explicit_non_docker_local_mode() -> None:
+    text = (SCRIPTS / "test_stage3_i_extended_matrix.cmd").read_text(
+        encoding="utf-8",
+    ).lower()
+    assert 'if /i "%~1"=="--local" goto local_matrix' in text
+    assert ":local_matrix" in text
+    local = text.split(":local_matrix\n", 1)[1]
+    for expected in (
+        "test_stage3_tcp_abort_sqlite.cmd",
+        "test_stage3_qt.cmd",
+        "test_stage3_react_browser.cmd",
+        "test_backend.cmd",
+        "pg17/silo and full nfr not run",
+    ):
+        assert expected in local
+    assert "test_stage3_tcp_abort_three_providers.cmd" not in local
+    assert "test_stage3_h_postgres_large.cmd" not in local
+    assert "test_stage3_h_s3_large.cmd" not in local
+
+
+def test_extended_matrix_docker_preflight_is_fail_closed_and_no_findstr_pipe() -> None:
+    text = (SCRIPTS / "test_stage3_i_extended_matrix.cmd").read_text(
+        encoding="utf-8",
+    ).lower()
+    assert '" .venv' not in text
+    assert '"{{.ostype}}" 2>nul | findstr' not in text
+    assert '-m scripts.stage3_docker_preflight' in text
+    assert "if errorlevel 1 (" in text
+    assert "no provider e2e ran" in text
+    # Real provider suite must run only after verified preflight.
+    assert text.index("-m scripts.stage3_docker_preflight") < text.index(
+        "call scripts\\test_stage3_tcp_abort_three_providers.cmd"
+    )
