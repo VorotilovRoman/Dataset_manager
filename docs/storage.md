@@ -1,3 +1,9 @@
+## Stage 3-I — дополнение к текущей матрице хранилищ
+
+В новом клиентском коде socket удерживается отдельно при HTTP/1.0 `Connection: close`, а независимый watchdog завершает медленно поступающий ответ в абсолютный deadline. Усиленный TCP runner проверяет concurrent identical POST, truncated GET и stalled original timeout **на SQLite, PG17, SILO**; эти новые сценарии **WINDOWS NOT RUN**. Единый `scripts/test_stage3_i_extended_matrix.cmd` объединяет TCP/Qt/React/backend; `--full` опционально добавляет существующие 128MiB граничные тесты. Настоящая *параллельная* передача 128MiB, S3 intent/recovery и целевой 4vCPU/8GiB профиль остаются OPEN. [Текущий план](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — TCP GET cancellation, provider consistency и будущие NFR (01.12.2026)
 
 Факт `014c8b7`: SQLite incompleted POST/lost response/GET cancel PASS; реальный PostgreSQL17 incomplete POST + lost commit response/dedup PASS, **GET cancel FAIL**; SILO/S3 NOT RUN из-за fail-fast. Backend 319 pass/22 skipped. Новый клиентский fix удерживает TCP socket для HTTP/1.0 response, real TCP suite добавляет concurrent dedup, truncated GET и deadline на всех storage providers. Тестовая версия **CODE / WINDOWS NOT RUN**. Опция `--full` общей матрицы запускает уже существующие реальные 128MiB boundary + PostgreSQL rollback/SILO fault, но это не параллельная передача двух 128MiB и не целевой 4vCPU/8GiB/SSD сертификат. [План проверки хранилищ](stage3_i_batch_plan.md), [протокол](acceptance.md).

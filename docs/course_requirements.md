@@ -1,3 +1,9 @@
+## Уточнение Stage 3-I, 01.12.2026: более крупная проверочная итерация
+
+Новый watchdog для абсолютного дедлайна slow-drip добавлен к HTTP/1.0 socket fix; 4 дополнительные локальные HTTP-проверки, backend guard tests и общий `scripts/test_stage3_i_extended_matrix.cmd` готовы, **Windows NOT RUN после нового кода**. Ожидаются 38 desktop PySide6 и 323/22 backend, числа не являются приёмочным фактом. Выбирать ровно один режим `--full` или базовый; `--full` включает действующие 128MiB boundary tests, но не заменяет parallel 128MiB на 4vCPU/8GiB. [Батч-план](stage3_i_batch_plan.md).
+
+---
+
 ## Дополнение к курсовому статусу, 01.12.2026 — Stage 3-I
 
 Реальная Windows TCP-матрица `014c8b7`: SQLite PASS, PostgreSQL17 две POST-проверки PASS, отмена GET **FAIL**, SILO NOT RUN; backend 319 passed / 22 skipped. После этого в `stage3` сделан клиентский HTTP/1.0 fix и расширенные tests, **пока Windows NOT RUN**. Сводный Windows запуск `scripts/test_stage3_i_extended_matrix.cmd` и тяжёлый opt-in `--full` подготовлены. Завершение Stage3-I нельзя объявить до провайдерной матрицы и глубоких S3/SQL/concurrent NFR. Курс/Stage2.8-C lock, 2.8-D CI (Actions отложены), 2.8-E public/LMS, 2.8-F CD остаются отдельно. [План](stage3_i_batch_plan.md) · [фактический протокол](acceptance.md).
