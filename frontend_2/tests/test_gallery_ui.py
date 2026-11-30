@@ -126,6 +126,18 @@ class GalleryWidgetTests(unittest.TestCase):
             dialog.view.reset_zoom()
             self.assertEqual(dialog.view._factor, 1.0)
             self.assertIn("ПЛАТА.png", dialog.windowTitle())
+            self.assertFalse(dialog.cancel_download_button.isEnabled())
+            signals = []
+            dialog.cancel_requested.connect(lambda: signals.append("cancel"))
+            dialog.set_downloading(True, "Скачивание…")
+            self.assertFalse(dialog.download_button.isEnabled())
+            self.assertTrue(dialog.cancel_download_button.isEnabled())
+            dialog.cancel_download_button.click()
+            self.assertEqual(signals, ["cancel"])
+            dialog.set_downloading(False, "Отменено")
+            self.assertTrue(dialog.download_button.isEnabled())
+            self.assertFalse(dialog.cancel_download_button.isEnabled())
+            self.assertEqual(dialog.download_status.text(), "Отменено")
         finally:
             dialog.close()
 

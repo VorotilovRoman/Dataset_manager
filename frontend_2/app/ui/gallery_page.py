@@ -77,6 +77,7 @@ class ZoomView(QGraphicsView):
 
 class ImageDialog(QDialog):
     download_requested = Signal()
+    cancel_requested = Signal()
 
     def __init__(self, asset: dict, preview: bytes, parent=None):
         super().__init__(parent)
@@ -108,11 +109,24 @@ class ImageDialog(QDialog):
         download = QPushButton("Скачать оригинал")
         download.setObjectName("primary")
         download.clicked.connect(self.download_requested.emit)
+        self.download_button = download
         toolbar.addWidget(download)
+        self.cancel_download_button = QPushButton("Отменить скачивание")
+        self.cancel_download_button.setEnabled(False)
+        self.cancel_download_button.clicked.connect(self.cancel_requested.emit)
+        toolbar.addWidget(self.cancel_download_button)
         close = QPushButton("Закрыть")
         close.clicked.connect(self.accept)
         toolbar.addWidget(close)
         layout.addLayout(toolbar)
+        self.download_status = QLabel("")
+        self.download_status.setWordWrap(True)
+        layout.addWidget(self.download_status)
+
+    def set_downloading(self, active: bool, text: str = "") -> None:
+        self.download_button.setEnabled(not active)
+        self.cancel_download_button.setEnabled(active)
+        self.download_status.setText(text)
 
 
 class GalleryPage(QWidget):
@@ -128,6 +142,7 @@ class GalleryPage(QWidget):
         self._total = 0
         self._busy = False
         self._transfer: TransferControl | None = None
+        self._viewer: ImageDialog | None = None
         self._setup()
 
     def _setup(self) -> None:
@@ -265,6 +280,8 @@ class GalleryPage(QWidget):
         self._transfer = None
         control.cancel()
         self._busy = False
+        if self._viewer is not None:
+            self._viewer.set_downloading(False, "Скачивание отменено на клиенте.")
         self._buttons()
         if announce:
             self.status.setText(
@@ -411,7 +428,16 @@ class GalleryPage(QWidget):
             self._failed(str(exc))
             return
         dialog.download_requested.connect(lambda: self._download(asset))
-        dialog.exec()
+        dialog.cancel_requested.connect(lambda: self.cancel_active_transfer())
+        self._viewer = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._viewer is dialog:
+                self._viewer = None
+            # Closing a modal viewer must not leave its download alive.
+            if self._transfer is not None:
+                self.cancel_active_transfer(announce=False)
 
     def _download(self, asset: dict) -> None:
         if self._transfer is not None:
@@ -427,6 +453,8 @@ class GalleryPage(QWidget):
         control = TransferControl()
         self._transfer = control
         self._buttons()
+        if self._viewer is not None:
+            self._viewer.set_downloading(True, "Скачивание и проверка SHA-256…")
         self.status.setText("Скачивание и проверка SHA-256…")
 
         def success(result: dict) -> None:
@@ -434,13 +462,16 @@ class GalleryPage(QWidget):
                 return
             self._transfer = None
             self._buttons()
-            self.status.setText(
-                f"Оригинал сохранён: {result['path']} ({result['bytes']} байт)"
-            )
+            text = f"Оригинал сохранён: {result['path']} ({result['bytes']} байт)"
+            if self._viewer is not None:
+                self._viewer.set_downloading(False, text)
+            self.status.setText(text)
 
         def failed(reason: str) -> None:
             if self._transfer is control:
                 self._transfer = None
+                if self._viewer is not None:
+                    self._viewer.set_downloading(False, f"Ошибка: {reason}")
                 self._failed(reason)
 
         self.requested.emit(
