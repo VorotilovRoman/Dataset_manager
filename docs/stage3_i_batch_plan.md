@@ -1,4 +1,6 @@
-## E. Новейшее препятствие: Docker preflight без запуска тестов (Windows, 01.12.2026)
+# Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
+
+## Актуальный статус: Docker preflight без запуска тестов (Windows, 01.12.2026)
 
 **Последний Windows-прогон (01.12.2026, SHA `4835689d26558e2cee72abe2f7e349fe315a9601`):** `git pull --ff-only` без изменений, `git status --short` пустой. `scripts/test_stage3_i_extended_matrix.cmd --full` остановился **на Docker preflight до первого теста**: `[STAGE3-I MATRIX FAIL] Docker Desktop Linux Engine unavailable.` Реальная доступность Engine **не установлена**: прежний CMD использовал `docker info --format "{{.OSType}}" 2>nul | findstr ...`, скрывая ошибку и смешивая выход Docker с состоянием фильтра. **Никаких новых PASS/FAIL функциональных тестов на SHA `4835689` нет.** Это не доказывает поломку кода или PG17/SILO.
 
@@ -26,8 +28,6 @@ if ($LASTEXITCODE -ne 0) { throw "Stage3 full matrix FAIL" }
 `docker context show`, `docker version` и `docker info --format '{{.OSType}}'` позволяют вручную диагностировать daemon/контекст. **Выбирать один режим**, не повторять базовые E2E. Приёмочный журнал должен содержать диагностический код и все реальные маркеры PASS/FAIL.
 
 ---
-
-# Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
 
 **Состояние на 01.12.2026. Рабочая ветка:** `stage3`, `master` не изменяется. GitHub Actions отключены по решению владельца. Ниже разделены **ACTUAL** из Windows-логов и **CODE / NOT RUN** нового среза.
 
