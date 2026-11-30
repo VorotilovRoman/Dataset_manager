@@ -1,3 +1,9 @@
+## Stage 3-I — корректная отмена потокового HTTP тела на SQLite (30.11.2026)
+
+Журнал `91139c2`: Docker Linux Engine READY, 11/11 TCP guards, три SQLite POST/concurrent dedup проверки PASS, **original GET cancel FAIL** ещё до PG17/SILO. Причина окончательно не установлена. Новый клиентский `HTTPResponse.read1(CHUNK)` отдаёт уже доступные байты вместо ожидания полного 1 МиБ, даёт больше точек `TransferControl.check()`; `mark_reading_body()` синхронизирует live TCP отмену с фактической фазой чтения; ошибки классифицируются по потоку, коду и длительности. Socket shutdown/watchdog сохранены. Новый код **WINDOWS NOT RUN**; серверная архитектура, REST, SQL/S3 адаптеры не менялись. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — независимый Docker preflight и локальный GUI gate (01.12.2026)
 
 Windows SHA `4835689`: остановка `--full` **до старта тестов**, прежний CMD `docker info | findstr` подавлял ошибку; это не доказательство поломки Docker Engine или приложения. В новом runner `scripts/stage3_docker_preflight.py` использован `subprocess.run` с аргументами без shell, отчётливо различаются CLI missing, daemon unavailable, Windows container mode, timeout и unexpected output. `--local` запускает изолированные SQLite TCP + локальные Qt + React Chromium SQLite + backend без Docker; `--full` сохраняет строгий Linux Engine gate для PostgreSQL/SILO и 128MiB boundary. 8 новых guards, Windows NOT RUN. REST, StorageRepository, рабочие базы и тома не менялись. [Крупный план](stage3_i_batch_plan.md).

@@ -1,3 +1,9 @@
+## Stage 3-I — зафиксированный SQLite original GET cancellation FAIL (30.11.2026)
+
+На SHA `91139c2` Docker PASS, TCP safety 11/11, POST без полного тела, lost-201 и concurrent dedup PASS, но **SQLite GET cancel FAIL** и при `--full`, и `--local`; следующие REST/SQL/S3 проверки не выполнялись. Это пока не доказывает дефект серверного REST: клиентский `download_original` обновлён до `HTTPResponse.read1(CHUNK)` с проверкой cancellation после полученных фрагментов, а runner синхронизирован с входом в чтение тела. Новые тесты многомегабайтного original SHA и отмены **не подтверждены Windows**. REST contract и server-side StorageRepository не менялись. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — preflight Docker без изменения REST API (01.12.2026)
 
 Windows SHA `4835689`: `--full` остановился **до тестов** на Docker preflight; это не REST/SQL/S3 FAIL, причину доступности daemon старый `cmd | findstr` не раскрывает. Новый Python preflight и Docker-free `--local` реализованы, Windows NOT RUN. Схема API и серверная бизнес-логика **не менялись**. Настоящий PG17 cancelled GET FAIL на прежнем `014c8b7` остаётся открытым до нового прогона; SILO/S3 также не проверен на новом SHA. [План и команды](stage3_i_batch_plan.md).
