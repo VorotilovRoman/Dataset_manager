@@ -1,3 +1,25 @@
+## Stage 3-H — new real PostgreSQL17 and SILO 1000-Asset NFR-04 benchmark (Windows gate NOT RUN)
+
+Use the same verified deterministic PNG/Asset first-page HTTP workload for each real provider. Default scripts are **5 real PNG Assets**; explicit `--full` means **1000 Assets of ~1MiB**, 5 warmups, 30 GET samples, pagination of all Asset IDs and SHA+WebP checks. Each test spawns its own disposable PostgreSQL17 or SILO container with **random 127.0.0.1** port, its own Uvicorn, temporary DB/bucket, and never uses active project data or Compose. The SILO image may need downloading; for full 1000-Asset runs ensure several GiB free in Docker VM and host temp space. The benchmark records measured backend CPU/peak working set, p50/p95, provider one-time `docker stats`, and PostgreSQL/SILO footprint. The `docker stats` numbers are **not provider peak RSS** and full performance requires a separate 4vCPU/8GiB/SSD baseline. NFR-04 p95 gate=2000ms. No CSV, no GitHub Actions.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+# First: dedicated unit tests and two separate 5-Asset smoke runs:
+.\scripts\test_stage3_h_postgres_load.cmd
+.\scripts\test_stage3_h_s3_load.cmd
+# Only if both smokes PASS and Docker disk space is sufficient:
+.\scripts\test_stage3_h_postgres_load.cmd --full
+.\scripts\test_stage3_h_s3_load.cmd --full
+# Full local backend regression:
+.\scripts\test_backend.cmd
+```
+
+The scripts call `backend/tests/unit/test_stage3_h_provider_load_runner.py` before starting Docker. Expected dedicated suite **6 tests**, backend **285 passed/19 skipped** if everything passes; **these are predictions, not Windows results**. If a test fails, inspect the error phase and log without exposing generated credentials. Each full run consumes roughly >=1GiB in temporary Docker storage and may consume additional data space; early host free-space checks do not fully represent Docker VM free space. No user DB/volume should be overwritten; container cleanup is a mandatory gate. Next is provider-specific NFR-05 128MiB and fault tests. Functional SQLite/PG/SILO REST parity was previously confirmed; it is not a substitute for measured 1000-Asset load.
+
+---
+
 ## Stage3 — confirmed GitHub repository and functional parity; isolate local Git auth failure (30.11.2026)
 
 The private GitHub repository `VorotilovRoman/Dataset_manager` **exists**, confirmed via connected GitHub with permissions to read and push. Local Git `Repository not found` does NOT mean a nonexistent remote. It often means Git HTTPS credentials do not have access (or a URL/rewrite configuration issue). The connector's credentials do not automatically grant a Windows Git process access.
