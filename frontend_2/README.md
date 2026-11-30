@@ -1,3 +1,7 @@
+## Stage 3-I — передача с отменой (новый код, Windows NOT RUN)
+
+Для upload доступна кнопка «Отменить передачу» в Галерее, для original GET — «Отменить скачивание» непосредственно в модальном окне просмотра. При отмене `TransferControl` закрывает HTTP socket, удаляет неполный sibling `.part`, сохраняет прежний целевой файл; timeout и ручная отмена различаются. **Сервер мог успеть сохранить POST**, поэтому сверяйте список галереи перед повтором. Добавлены локальные delayed HTTP/Qt тесты; оценочные 34 desktop tests пока не выполнены. Выполнить `scripts/test_stage3_qt.cmd`, затем `scripts/test_stage3_qt_three_providers.cmd` и React/Backend матрицу. [Нормативный план и команды](../docs/stage3_transfer_cancellation.md). Исторический трипровайдерный PASS за 30.11 не является приёмкой нового кода.
+
 # Frontend 2 — PySide6
 
 ## Актуальный статус Stage 3-I (Windows, 30.11.2026)

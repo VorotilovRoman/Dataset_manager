@@ -1,4 +1,10 @@
-# API v1 — Stage 2 Domain/Project/Class и Stage 3 Asset API (SQL accepted, S3 implementation pending tests)
+## Stage 3-I — клиентская отмена бинарного HTTP (01.12.2026)
+
+Новые Cancel и deadline **не меняют REST API**: `POST /projects/{id}/assets[/batch]`, `GET /assets/{id}/file` и MIME/422 сохраняются. PySide6 прекращает свой `HTTPConnection`, React использует `AbortSignal` в `fetch`. Клиентская отмена и timeout **не гарантируют** rollback успешно завершённого POST: после отказа требуется новый GET каталога и проверка SHA доступного оригинала. Новый код ещё НЕ ПРОВЕРЕН Windows E2E; реальный TCP failure/transaction parity остаётся отдельным P0. [Нормативный план](stage3_transfer_cancellation.md).
+
+---
+
+# API v1 — Stage 2 Domain/Project/Class и Stage 3 Asset API (прошлая 3-provider GUI приёмка завершена)
 
 **Base path:** `/api/v1` · JSON · Swagger UI `/docs` · `Authorization: Bearer <API_TOKEN>` на `/storage/*`.
 
