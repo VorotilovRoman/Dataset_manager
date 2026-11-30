@@ -1,3 +1,9 @@
+## Stage 3-I — результаты real TCP на SQLite/PG17/SILO (30.11.2026)
+
+Windows `91139c2`: Docker Linux Engine READY, SQLite incomplete POST/lost HTTP reply/concurrent duplicate upload PASS; **SQLite GET cancellation FAIL**, поэтому PostgreSQL17, SILO/S3 и 128 МиБ в этом прогоне NOT RUN. Повтор `--local` показал тот же GET FAIL. Новый client-only `read1` + фаза body reader ещё не проверен на Windows; SQL/S3 репозитории не изменялись. Исторический PG17 GET FAIL на `014c8b7` остаётся OPEN; real S3 fault/recovery, parallel 128 МиБ и 4vCPU/8GiB/SSD остаются OPEN. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — Docker preflight BLOCKED, состояние провайдеров (01.12.2026)
 
 Windows `4835689`: `--full` остановился на `docker info | findstr` до попытки подключения к PostgreSQL или SILO; на этом SHA **не выполнен ни один storage тест**, состояние daemon пока неизвестно. Новый Python preflight и явная `--local` матрица реализованы, Windows NOT RUN. Предыдущие результаты PG17 incomplete POST/lost reply PASS + cancelled GET FAIL (`014c8b7`) остаются только историческими; SILO не проверялся в том TCP прогоне. PostgreSQL/SILO проверять исключительно в disposable контейнерах после подтверждения Linux Engine; `--local` не удостоверяет хранилища. [План](stage3_i_batch_plan.md).

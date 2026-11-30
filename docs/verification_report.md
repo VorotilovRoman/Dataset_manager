@@ -1,3 +1,9 @@
+## Stage 3-I — проверенный Windows SHA `91139c2` (журнал 30.11.2026)
+
+Docker Linux PASS; `--full`: 11/11 guards PASS, incomplete POST, lost 201, two concurrent duplicate POST PASS, **SQLite GET cancel FAIL**. `--local`: 6/6 guards PASS и тот же GET FAIL. Остальные TCP/Qt/React/backend/NFR в обоих прогонах не запущены из-за fail-fast. Новый код `read1` + marker body read и диагностический TCP runner, ещё 2 HTTP + 2 backend tests — **WINDOWS NOT RUN**. Прогноз: 40 PySide6 и 333 backend passed/22 skipped, не измерен. [План](stage3_i_batch_plan.md), [приёмка](acceptance.md). `master` и GitHub Actions без изменений.
+
+---
+
 ## Stage 3-I — фактический Windows stop: Docker preflight до тестов (01.12.2026)
 
 SHA `4835689d26558e2cee72abe2f7e349fe315a9601`, чистое дерево, `git pull --ff-only` уже актуален. `--full` вывел `[STAGE3-I MATRIX FAIL] Docker Desktop Linux Engine unavailable` **до старта TCP, Qt, React, backend и 128MiB**; новый тестовый PASS/FAIL отсутствует. Наличие/отсутствие daemon ещё не установлено, т.к. старый CMD подавлял Docker ошибки. Кодовый fix: Python preflight с классификацией причин, явный Docker-free `--local`, 8 дополнительных guards; **новый SHA ещё NOT RUN**. Ранее PG17 GET abort FAIL на `014c8b7` остаётся OPEN. Ожидаемый backend 331/22 и desktop PySide6 38 не измерены. [План](stage3_i_batch_plan.md), [протокол](acceptance.md). GitHub Actions отключены.

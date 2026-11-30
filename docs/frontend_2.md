@@ -1,3 +1,9 @@
+## Stage 3-I PySide6 — real GET body cancellation: фактический отказ и исправление (30.11.2026)
+
+SHA `91139c2`: Docker READY; TCP guards 11/11 PASS, SQLite incomplete POST/lost reply/concurrent dedup PASS, но **SQLite original GET cancel FAIL** и в `--full`, и в `--local`. Последующая матрица не выполнялась. Новый `download_original` использует `HTTPResponse.read1(CHUNK)` и проверку abort после доступного фрагмента, `TransferControl` сигнализирует фазу body read, а TCP runner ожидает её и печатает `thread_alive`/`codes`/`elapsed` при сбое. Тесты дополнены оригиналом >2 МиБ и отменой длинного HTTP/1.0-ответа. **CODE, WINDOWS NOT RUN**; ожидается 15 HTTP + 5 Qt = 40 PySide6, не фактический PASS. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I PySide6 — Docker-free regression после preflight blocker (01.12.2026)
 
 На Windows SHA `4835689` команда `--full` остановилась **до тестов** на Docker preflight. Реальный PostgreSQL cancelled GET FAIL на раннем `014c8b7` пока OPEN, а новая версия socket watchdog и ожидаемые 38 desktop PySide6 тестов **WINDOWS NOT RUN**. Новый `scripts/stage3_docker_preflight.py` даёт явную причину ошибки Linux Engine, а `scripts/test_stage3_i_extended_matrix.cmd --local` независимо выполняет SQLite TCP, локальные HTTP/Qt, Chromium SQLite и backend без Docker. `--full` по-прежнему требует настоящую PG17/SILO матрицу; ни `--local`, ни остановка preflight не означают трёхпровайдерный PASS/FAIL. [План](stage3_i_batch_plan.md).

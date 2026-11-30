@@ -1,3 +1,7 @@
+## Stage 3-I — HTTP original GET: подтверждённый SQLite FAIL (30.11.2026)
+
+На Windows SHA `91139c2`: Docker PASS, 11/11 TCP guard, первые 3 SQLite POST/dedup проверки PASS, **cancelled original GET FAIL**. `--local` воспроизвёл сбой с 6/6 guards, остальные тесты не выполнялись. Новый код применяет `read1(CHUNK)` и событие начала body read для точной отмены; проверяет SHA и отмену на оригинале больше 2 МиБ. **WINDOWS NOT RUN на исправленном коде.** Один большой прогон: `scripts/test_stage3_i_extended_matrix.cmd --full`; локальная диагностика `--local`. [План](../docs/stage3_i_batch_plan.md).
+
 ## Stage 3-I — два режима после Docker preflight BLOCKED (01.12.2026)
 
 На `4835689` `scripts/test_stage3_i_extended_matrix.cmd --full` остановился до запуска тестов. Новый `scripts/stage3_docker_preflight.py` выполняет отдельную проверку Docker Linux Engine, а `scripts/test_stage3_i_extended_matrix.cmd --local` запускает реальный SQLite TCP + PySide6 local + React Chromium SQLite + backend без Docker. Полный `--full` не подменяется автоматически; PG17/SILO всё ещё нужны для приёмки. **Новый код WINDOWS NOT RUN**; ожидаемые 38 PySide6 tests не подтверждены. Ранее обнаруженный PG17 cancelled GET FAIL `014c8b7` остаётся OPEN. [Актуальный план](../docs/stage3_i_batch_plan.md).
