@@ -4,7 +4,7 @@
 
 **Next implemented slice (new code, NOT RUN on Windows):** standard-library process resource snapshots from Windows PSAPI / Linux procfs during isolated uvicorn workload (peak/current working set, CPU delta); wall-time and SQLite file/sidecar footprint are added to the existing JSON result. Two new unit tests. Existing upload/benchmark behavior unchanged; `scripts/test_stage3_h_load.cmd` should now execute **8 runner tests**, then its 5-image smoke. Verify data/format and full benchmark before accepting measurements. CPU/RSS with a separate 128MiB file remains OPEN; PostgreSQL17 and live MinIO/S3 and S3 orphan/fault recovery remain OPEN. Stage3-G real Qt API E2E and Stage3-I full 3-store matrix remain OPEN.
 
-**Windows commands after synchronising branch:** ` .\\scripts\\test_stage3_h_load.cmd` then optionally explicit ` .\\scripts\\test_stage3_h_load.cmd --full`. To save evidence as JSON, pre-create reports directory and run ` .\\.venv\\Scripts\\python.exe scripts\\run_stage3_load.py --full --report-json reports\\stage3_h_sqlite_resources.json`. The runner does **not** create CSV. Do not mistake the short smoke for a load benchmark; keep new metrics as unverified until measured.
+**Windows commands after synchronising branch:** `.\scripts\test_stage3_h_load.cmd` then optionally explicit `.\scripts\test_stage3_h_load.cmd --full`. To save evidence as JSON, pre-create reports directory and run `.\.venv\Scripts\python.exe scripts\run_stage3_load.py --full --report-json reports\stage3_h_sqlite_resources.json`. The runner does **not** create CSV. Do not mistake the short smoke for a load benchmark; keep new metrics as unverified until measured.
 
 ---
 
