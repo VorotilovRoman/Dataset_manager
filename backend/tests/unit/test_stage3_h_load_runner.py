@@ -152,7 +152,7 @@ def test_child_pid_is_actual_python_interpreter():
     """Detect regressions to the Windows venv redirector's idle process."""
     import os
     import subprocess
-    from stage3_h_resources import python_process_invocation, read_process_resources
+    from stage3_h_resources import python_process_invocation
 
     executable, env = python_process_invocation(os.environ)
     proc = subprocess.Popen(

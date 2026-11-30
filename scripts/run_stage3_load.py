@@ -327,11 +327,11 @@ def main(argv: list[str] | None = None) -> int:
         # interpreter in another PID. Start that interpreter directly with
         # __PYVENV_LAUNCHER__ to preserve venv prefix/import paths. This is
         # the same mechanism CPython multiprocessing uses on Windows.
-        interpreter, backend_env = python_process_invocation(env)
         backend = None
         stopped = False
         cleanup = False
         try:
+            interpreter, backend_env = python_process_invocation(env)
             backend = _spawn(
                 [interpreter, "-m", "uvicorn", "app.main:app",
                  "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
