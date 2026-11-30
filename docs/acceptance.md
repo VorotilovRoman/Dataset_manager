@@ -1,3 +1,34 @@
+## Stage 3-I — SQLite real TCP ACCEPTED; PostgreSQL17 и SILO/S3: новый изолированный provider fault runner (01.12.2026)
+
+**Факт Windows / проверенный HEAD `1d44ae3b032845f467a95038da640e158f23f773`:** clean worktree и `git pull --ff-only`; `scripts/test_stage3_tcp_abort_sqlite.cmd` — **4/4 safety unit PASS (0.76 с)**, `STAGE 3-I SQLITE REAL TCP FAULT AND COMMIT RECONCILIATION PASSED`, финальный `STAGE 3-I SQLITE REAL TCP FAULT GATE PASSED`. Три положительных сценария: (1) незавершённый multipart POST с реальным обрывом сокета → **нет phantom Asset**; (2) backend подтвердил POST/201, клиентский ответ потерян → **GET сверка SHA, один Asset/link и дедупликация повтора**; (3) остановленный посреди GET поток и клиентский cancel → **сохранность destination и .part cleanup, byte-exact recovery**. Полная backend regression на этом SHA: **314 passed / 22 skipped (58.28 с)**. Это **ACCEPTED только для SQLite и размера около 3 МиБ**, не для полной NFR-05 матрицы 128 МиБ.
+
+**Новый следующий код, ещё без Windows PASS:** `scripts/run_stage3_tcp_abort_provider.py` с обязательным `--provider postgres|s3` и `scripts/test_stage3_tcp_abort_three_providers.cmd`. Сценарий повторяет три принятых TCP-инварианта на **реальном PostgreSQL 17** и **SILO/S3**: каждый запускается в отдельном `docker run --rm` с уникальными identity/token, локальным Uvicorn, случайными 127.0.0.1 портами, пустой DB/bucket attestation и обязательной проверкой остановки контейнера, сервера и удаления временной папки. Новый `backend/tests/unit/test_stage3_tcp_abort_provider.py` содержит **5 новых fail-closed safety tests**, их ещё **НЕ запускали**. Ожидаемый backend `319 passed / 22 skipped` — только арифметический прогноз, не результат прогона. Если какой-либо provider/cleanup FAIL, итоговый PASS запрещён.
+
+**Решение по проекту:** Stage 3-I остаётся **OPEN** для live PG17/SILO TCP, S3 intent/recovery faults, конкурентности SQL и параллельных 128 МиБ с ограничением 4 vCPU/8 ГиБ/SSD. До этого прошедшие Qt и React трехпровайдерные галереи 3/3 для каждой и локальная отмена 14/14 + desktop 34/34 остаются подтверждёнными для их ранее проверенного SHA. Не выполнять GitHub Actions; `master` не менять.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+git status --short
+
+# Сначала проверка контейнерного движка Linux
+docker info --format '{{.OSType}}'
+if ($LASTEXITCODE -ne 0) { throw "Docker Engine unavailable" }
+
+# Guard tests + реальный SQLite + PostgreSQL 17 + SILO/S3 TCP
+.\scripts\test_stage3_tcp_abort_three_providers.cmd
+if ($LASTEXITCODE -ne 0) { throw "Stage3 TCP three-provider gate FAILED" }
+
+# Полная backend-регрессия после добавления 5 guard-тестов
+.\scripts\test_backend.cmd
+if ($LASTEXITCODE -ne 0) { throw "Backend regression FAILED" }
+```
+
+**Протокол следующей приёмки:** приложить весь журнал с точным SHA; 9 защитных тестов двух TCP runner, *три* provider PASS-маркера, общий `STAGE 3-I REAL TCP THREE-PROVIDER FAULT AND COMMIT RECONCILIATION PASSED`, 319/22 backend — только если фактически получено, подтверждение cleanup Docker/temp. При любом FAIL исправить код и добавить тест; старые подтверждения не заменяют текущий прогон. Затем разрабатывать отдельные S3 intent/rollback injection, PostgreSQL security/concurrency, 128 МиБ parallel NFR с метриками и целевым железом.
+
+---
+
 ## Stage 3-I — следующий P0: настоящий TCP-разрыв с одноразовым SQLite backend (код 01.12.2026)
 
 **Предыдущая Windows-приёмка:** SHA `f859ac94d31d624b14dadeaa67e8f7dae74797d8`, локальный HTTP/Qt **14/14 PASS**, desktop PySide6 **34/34 PASS**, Qt E2E SQLite/PG17/SILO **3/3 PASS**, React Chromium E2E SQLite/PG17/SILO **3/3 PASS**, backend **310 passed / 22 skipped**. Эти результаты полностью зафиксированы ниже и не потеряли силу для проверенного SHA.
