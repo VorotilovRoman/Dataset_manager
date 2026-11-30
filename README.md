@@ -8,6 +8,8 @@
 
 **Последняя проверка Stage 3 (Windows, 30.11.2026):** на SHA `cf95c08e81a69385064b7de609e4d42b95a0da8c` реальный Chromium Playwright E2E галереи React **PASS на SQLite, PostgreSQL 17 и SILO/S3**; новая безопасность runner **4/4**, SQLite runner **10/10**, общая регрессия backend **300 passed / 22 skipped**. PostgreSQL 128 МиБ + SHA и оптимизированный GET ранее приняты (пиковый Working Set 365,26 МиБ против прежних 1115,27 МиБ). **PySide6 E2E на трёх хранилищах, отмены и полная Stage 3-I матрица остаются открытыми.** [Протокол](docs/acceptance.md), [план](docs/stage3_implementation_plan.md); GitHub Actions отключены, `master` не изменён.
 
+**Stage 3-I / PySide6 (30.11.2026):** новый реальный offscreen MainWindow + QThread gallery E2E на SQLite/PostgreSQL17/SILO реализован, но ещё НЕ запускался на Windows. Старый React Chromium E2E 3 хранилищ PASS; последнее измерение backend 300 passed/22 skipped. Новые 5 unit дают условный прогноз 305/22, а не подтверждённый PASS. Смотри [протокол](docs/acceptance.md) и [команды](docs/testing_guide.md). GitHub Actions не запускались.
+
 [![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
 **Image Dataset Manager** — приложение для управления датасетами изображений. В одном проекте находятся сервер и два независимых клиента:
