@@ -1,6 +1,6 @@
 ## Stage 3-I — исправление отмены HTTP/1.0 и общий E2E (01.12.2026)
 
-На `014c8b7` SQLite TCP PASS, PostgreSQL cancelled GET FAIL (две POST проверки PG17 PASS), SILO NOT RUN; backend 319/22 PASS. В `frontend_2/app/api/transfer.py` дополнен `track_socket()` для HTTP/1.0 detached response sockets; `assets.py` удерживает сокет до окончания GET/POST, ввёл deadline на blocked recv. Дописаны 3 дополнительных delayed HTTP tests. **Не проверено Windows после изменения**; ориентир 37 PySide6 tests. Для общего полноценного прогона используйте `scripts/test_stage3_i_extended_matrix.cmd`, опционально `--full` для 128MiB boundary. [Крупный план/DoD](../docs/stage3_i_batch_plan.md).
+На `014c8b7` SQLite TCP PASS, PostgreSQL cancelled GET FAIL (две POST проверки PG17 PASS), SILO NOT RUN; backend 319/22 PASS. В `frontend_2/app/api/transfer.py` дополнен `track_socket()` для HTTP/1.0 detached response sockets; `assets.py` удерживает сокет до окончания GET/POST, ввёл deadline на blocked recv. Дописаны 4 дополнительных delayed HTTP tests, включая slow-drip. **Не проверено Windows после изменения**; ориентир 38 PySide6 tests. Для общего полноценного прогона используйте `scripts/test_stage3_i_extended_matrix.cmd`, опционально `--full` для 128MiB boundary. [Крупный план/DoD](../docs/stage3_i_batch_plan.md).
 
 ## Stage 3-I: после принятого SQLite TCP теста (01.12.2026)
 

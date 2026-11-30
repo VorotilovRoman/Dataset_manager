@@ -1,3 +1,9 @@
+## Stage 3-I — крупный пакет после реального PostgreSQL GET failure (01.12.2026)
+
+**ACTUAL Windows SHA `014c8b7`:** TCP safety 9/9 PASS; SQLite TCP PASS; PostgreSQL incomplete POST и lost-reply reconciliation PASS, но **cancelled GET FAIL** (`Cancelled real backend GET did not stop correctly`); SILO NOT RUN; backend **319 passed / 22 skipped**. Новый код, **WINDOWS NOT RUN**: удержание HTTP/1.0 detached socket, watchdog абсолютного deadline даже при slow-drip, 4 новых local HTTP теста, concurrent duplicate POST, truncated GET и реальный deadline на трёх backend providers. Общий `scripts/test_stage3_i_extended_matrix.cmd` выполняет TCP+Qt+React×3+backend; явный `--full` добавляет 128MiB boundary и 16MiB/8 clients. Прогноз: **13 HTTP, 5 Qt, 38 full PySide6**, backend **323 passed/22 skipped** (не измерено). Full Stage3-I остаётся OPEN для PostgreSQL/SILO TCP acceptance, S3 intent/replay, SQL security/races, parallel 128MiB, 4vCPU/8GiB/SSD. [План пакетов](stage3_i_batch_plan.md), [протокол](acceptance.md). GitHub Actions отключены, master не трогать.
+
+---
+
 ## Промежуточная верификация Stage 3-I (01.12.2026, ветка stage3)
 
 На проверенном Windows SHA `1d44ae3` зафиксированы real SQLite TCP abort и lost-POST-201-response reconciliation PASS, 4/4 runner-safety, backend 314 passed / 22 skipped; раньше прошли Qt и React E2E на трёх провайдерах. **Новый provider TCP runner PG17/SILO имеет статус только CODE / WINDOWS NOT RUN**: 5 новых fail-closed unit tests и отдельные `docker --rm` для каждого провайдера; общий скрипт `scripts/test_stage3_tcp_abort_three_providers.cmd`. Открыты глубокие S3/SQL faults и параллельная NFR-05 128MiB. Это приложение к историческим отчётам, не заявление о завершённой полной приёмке Stage 3-I. [План](stage3_transfer_cancellation.md), [матрица фактов](acceptance.md).

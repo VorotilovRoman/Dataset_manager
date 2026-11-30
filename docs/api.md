@@ -1,6 +1,6 @@
 ## Stage 3-I — GET cancel PostgreSQL FAIL и расширенный HTTP integrity gate (01.12.2026)
 
-**Факт Windows SHA `014c8b7`:** SQLite HTTP/TCP весь PASS; PG17 incomplete POST и lost 201/dedup PASS, но отмена длительного GET **FAIL**; SILO не выполнялся; backend 319/22 PASS. Контракт REST не изменялся. Новый клиент PySide6 теперь удерживает сокет HTTP/1.0-ответа за пределами `HTTPConnection.sock`, поддерживает deadline в blocking recv; реальные тесты теперь включают concurrent duplicate upload, short GET body и timeout. **CODE / WINDOWS NOT RUN** после изменений. Проверки consistency PG/S3 должны выполняться заново; клиентский cancel не гарантирует rollback server POST. [Текущий план](stage3_i_batch_plan.md).
+**Факт Windows SHA `014c8b7`:** SQLite HTTP/TCP весь PASS; PG17 incomplete POST и lost 201/dedup PASS, но отмена длительного GET **FAIL**; SILO не выполнялся; backend 319/22 PASS. Контракт REST не изменялся. Новый клиент PySide6 теперь удерживает сокет HTTP/1.0-ответа за пределами `HTTPConnection.sock`, поддерживает deadline в blocking recv и независимый watchdog для slow-drip; реальные тесты теперь включают concurrent duplicate upload, short GET body и timeout. **CODE / WINDOWS NOT RUN** после изменений. Проверки consistency PG/S3 должны выполняться заново; клиентский cancel не гарантирует rollback server POST. [Текущий план](stage3_i_batch_plan.md).
 
 ---
 
