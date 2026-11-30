@@ -194,8 +194,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("Rejected S3 upload modified catalogue")
             phase = "streaming original SHA and size GET"
             before_get = read_process_resources(backend.pid)
+            download_start = time.perf_counter()
             check_original(
                 base, token, asset["id"], sha, image.stat().st_size)
+            download_elapsed = time.perf_counter() - download_start
             after_get = read_process_resources(backend.pid)
             metrics = resource_summary(
                 before, after_post, before_get, after_get, require=args.full)
@@ -216,6 +218,9 @@ def main(argv: list[str] | None = None) -> int:
                 "preview_webp_bytes": preview_size,
                 "download_sha256_verified": True,
                 "upload_wall_seconds": round(upload_elapsed, 3),
+                "download_wall_seconds": round(download_elapsed, 3),
+                "download_mib_per_second": round(
+                    (image.stat().st_size / MIB) / download_elapsed, 2),
                 "backend_resources": metrics,
                 "provider_container": provider,
                 "hardware": {

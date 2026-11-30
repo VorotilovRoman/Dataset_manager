@@ -233,8 +233,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("Rejected upload added an Asset")
             before_get = read_process_resources(backend.pid)
             phase = "stream SHA-verifying original GET"
+            download_start = time.perf_counter()
             check_original(
                 base, token, asset["id"], digest, original.stat().st_size)
+            download_elapsed = time.perf_counter() - download_start
             after_get = read_process_resources(backend.pid)
             resources = resource_summary(
                 baseline, after_post, before_get, after_get, require=args.full)
@@ -260,6 +262,9 @@ def main(argv: list[str] | None = None) -> int:
                     "large-BLOB injected database failure was performed."),
                 "original_get_sha_verified": True,
                 "upload_wall_seconds": round(post_seconds, 3),
+                "download_wall_seconds": round(download_elapsed, 3),
+                "download_mib_per_second": round(
+                    (original.stat().st_size / MIB) / download_elapsed, 2),
                 "backend_resources": resources,
                 "provider_container": store,
                 "hardware": {
