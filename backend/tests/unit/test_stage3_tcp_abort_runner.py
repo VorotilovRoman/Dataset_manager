@@ -8,6 +8,7 @@ import pytest
 
 from scripts.run_stage3_tcp_abort_sqlite import (
     interrupt_multipart, multipart, require_empty_sqlite, start_proxy,
+    require_deduplicated_uploads,
 )
 
 
@@ -63,3 +64,33 @@ def test_tcp_proxy_uses_random_loopback_listener() -> None:
         proxy.server_close()
         worker.join(timeout=3)
     assert not worker.is_alive()
+
+def test_tcp_concurrent_reuse_rejects_duplicate_asset_or_link() -> None:
+    correct = {"asset": {"id": "test-id"}, "link_created": False}
+    require_deduplicated_uploads([correct.copy(), correct.copy()], "test-id")
+    for invalid in (
+        [],
+        [correct],
+        [correct, {"asset": {"id": "other"}, "link_created": False}],
+        [correct, {"asset": {"id": "test-id"}, "link_created": True}],
+        [correct, {"asset": None, "link_created": False}],
+    ):
+        with pytest.raises(AssertionError):
+            require_deduplicated_uploads(invalid, "test-id")
+
+
+def test_tcp_proxy_fault_modes_are_isolated_and_released() -> None:
+    proxy, thread = start_proxy(1, "test-only-token", "/api/v1/projects/test/assets")
+    try:
+        assert proxy.download_mode == "stall"
+        assert proxy.download_path == ""
+        assert proxy.upload_status == 0
+        proxy.download_mode = "truncate"
+        assert proxy.download_mode == "truncate"
+        assert not proxy.download_release.is_set()
+    finally:
+        proxy.download_release.set()
+        proxy.shutdown()
+        proxy.server_close()
+        thread.join(timeout=3)
+    assert not thread.is_alive()
