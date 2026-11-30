@@ -16,6 +16,13 @@ if not exist ".venv\Scripts\python.exe" (
 )
 set "PYTHONNOUSERSITE=1"
 set "QT_QPA_PLATFORM=offscreen"
+echo [STAGE3-I MATRIX] Exact tested commit:
+git rev-parse HEAD
+if errorlevel 1 exit /b 1
+for /f "delims=" %%G in ('git status --porcelain') do (
+  echo [STAGE3-I MATRIX FAIL] Dirty Git worktree, no reproducible acceptance.
+  exit /b 1
+)
 
 echo [STAGE3-I MATRIX] Checking Docker Linux Engine...
 docker info --format "{{.OSType}}" 2>nul | findstr /R /C:"^linux$" >nul
