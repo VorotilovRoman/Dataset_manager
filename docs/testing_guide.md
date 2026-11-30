@@ -1,3 +1,35 @@
+## Stage 3-I PySide6 Windows: подробная диагностика сбоя загрузки PNG
+
+**Windows-испытания 30.11.2026 на точном SHA \`0c832b2345bf48820ba60f6ec20f38d30e9ebc7a\` (присланный журнал \`Вставленный текст(20261130-204951).txt\`):** \`git pull --ff-only\` прошёл; PySide6 runner safety **6/6 PASS за 0.38 с**, HTTP Asset transport **4/4 PASS**, локальный Qt Gallery/MainWindow **4/4 PASS**, полный набор \`frontend_2\` **28/28 PASS за 9.963 с**; независимая полная backend регрессия **306 passed / 22 skipped за 53.99 с**. Дочерний Qt теперь действительно импортировал \`frontend_2\`, а SQLite backend запущен на временной БД. Однако **сквозной PySide6 SQLite E2E FAIL** на этапе ожидания PNG после клика «Загрузить изображения»: \`AssertionError: PySide6 E2E: Qt gallery did not upload genuine PNG\`. Поэтому до PostgreSQL17 и SILO/S3 тест **не дошёл**. В логе нет результата HTTP upload или снимка состояния галереи: он **не позволяет установить**, произошёл ли сбой POST, потеря ответа QThread или ошибка обновления UI. Нет основания считать GUI-матрицу принятыми по успешно прошедшим unit или backend tests.
+
+**Новая диагностическая реализация после этого журнала — коммит в \`stage3\`, НЕ ПРОВЕРЕНА на Windows:** изменён \`scripts/run_stage3_qt_gui_case.py\` и добавлен чистый \`scripts/stage3_qt_e2e_diagnostics.py\`. При неуспешной загрузке тест теперь показывает, совпадает ли выбранный проект, состояние \`_busy\`/\`_connected\`, число элементов GUI и \`_rows\`, число ещё активных QThread, ограниченный и очищенный от токенов текст статуса, а также **фактический total Asset** из API выбранного проекта на одноразовой тестовой БД. При явной ошибке UI возвращает FAIL сразу, без полного ожидания 35 секунд; при тайм-ауте печатает тот же диагностический снимок. Не изменяет рабочий HTTP-клиент, UI, базу данных или критерии PASS, не делает автоматических повторных POST. Два новых безопасных unit-теста проверяют редактирование секретов и однострочное ограничение длины диагностики. **Ожидается 8/8 runner units и 308 passed/22 skipped backend только если новый запуск пройдёт; не путать с последними реально измеренными 6/6 и 306/22.**
+
+**Что означает новая диагностика:** \`backend_asset_total=1, list=0\` — HTTP запись, вероятно, состоялась, а проблема в UI-refresh/событиях; \`backend_asset_total=0\` и \`ui_status='Ошибка: …'\` — искать отказ HTTP/клиента; \`busy=True\` и ненулевые workers после тайм-аута — смотреть незавершённый QThread и сетевой тайм-аут. Это диагностические ориентиры, **не установленные причины**. Следующий шаг — повторить сначала **только SQLite**, приложить напечатанный диагностический снимок; лишь затем запускать полную матрицу PostgreSQL17/SILO и принимать Stage3-I. Функциональные React 3-provider и PostgreSQL/SILO NFR-05 остаются принятыми независимо. GitHub Actions отключены; \`master\` не менялся.
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+
+# 1. Быстрые проверки диагностического runner:
+.\.venv\Scripts\python.exe -m pytest backend\tests\unit\test_stage3_qt_provider_e2e_runner.py -v
+if ($LASTEXITCODE -ne 0) { throw "Qt diagnostics unit FAIL" }
+
+# 2. Сначала воспроизвести только SQLite, не тратя время на Docker:
+.\.venv\Scripts\python.exe scripts\run_stage3_qt_provider_e2e.py --provider sqlite
+if ($LASTEXITCODE -ne 0) { throw "Qt SQLite live E2E FAIL - inspect gallery gate diagnostics" }
+
+# 3. Если SQLite прошёл — вся матрица реального Qt UI с PostgreSQL/SILO:
+.\scripts\test_stage3_qt_three_providers.cmd
+if ($LASTEXITCODE -ne 0) { throw "Qt three-provider E2E FAIL" }
+
+# 4. Повторная общая регрессия только после исправления выявленных дефектов:
+.\scripts\test_backend.cmd
+if ($LASTEXITCODE -ne 0) { throw "Backend regression FAIL" }
+```
+
+---
+
 ### Последнее уточнение PySide6 Windows E2E runner (до повторного прогона)
 
 **Дополнительная профилактическая коррекция, НЕ проверенная Windows:** в новом Qt E2E вызов POST `/projects/{project_id}/assets/{asset_id}` для межпроектной связи теперь передаёт пустой JSON `{}`. REST endpoint объявляет обязательное тело `AssetLinkRequest` (его поле `display_name` необязательно); POST без тела потенциально получает HTTP 422 и прерывает ещё не пройденную часть теста. Уточнение внесено после фикса импортов. Ожидаемый backend count остаётся **306 passed / 22 skipped**, но до следующего Windows-прогона это только прогноз. Это не новое свидетельство PASS.
