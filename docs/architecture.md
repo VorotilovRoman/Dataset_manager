@@ -1,6 +1,12 @@
+## Stage 3-I — управление отменой бинарных передач (новый код, 01.12.2026)
+
+**Архитектурное изменение находится только в клиентах; server REST/SQL/S3 contracts не менялись.** У PySide6 отдельный `frontend_2/app/api/transfer.py::TransferControl` управляет `HTTPConnection`, shutdown активного сокета, событием отмены и deadline. `GalleryPage` инвалидирует поздние Qt callbacks, а `ImageDialog` предоставляет Cancel непосредственно в модальном окне. У React индивидуальные `AbortController` управляют POST и GET original; при unmount Viewer загрузка оригинала отменяется. После отмены download целевой файл не заменяется без проверки SHA, temp `.part` удаляется. Отмена POST — **клиентская**, не гарантирует rollback в SQL/S3; необходим отдельный server reconciliation/fault runner. Новый код **WINDOWS NOT RUN**. [Подробный план и NFR](stage3_transfer_cancellation.md).
+
+---
+
 # Архитектура и размещение модулей
 
-## Stage 3-D — автономный AssetRepository в S3 (текущий код, требуется Windows приёмка)
+## Stage 3-D — автономный AssetRepository в S3 (историческое описание раннего среза)
 
 В режиме `storage_mode=s3` FastAPI использует `S3Backend` и независимые `S3CatalogRepository` и `S3AssetRepository`. Оба компонента **разделяют один RLock в процессе**; другой экземпляр сервера для того же bucket/prefix как второй writer **не поддерживается**. Никакие SQLite или PostgreSQL для S3 Asset не открываются. Оригинал immutable SHA-keyed binary object, preview отдельный WEBP, metadata/link/audit JSON в том же bucket.
 
