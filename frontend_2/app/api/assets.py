@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 from uuid import UUID
 
 from frontend_2.app.api.client import ApiClient, ApiError
+from frontend_2.app.api.transfer import TransferControl
 
 CHUNK = 1024 * 1024
 MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -80,39 +81,71 @@ def previews(client: ApiClient, asset_ids: list[str]) -> dict[str, bytes]:
 
 
 def download_original(client: ApiClient, asset_id: str, destination: str,
-                      sha256: str, byte_size: int) -> dict:
-    """Download into a temp sibling, validate SHA/length, then atomic replace."""
+                      sha256: str, byte_size: int,
+                      cancel: TransferControl | None = None) -> dict:
+    """Download to a sibling .part, cancel real socket I/O, verify SHA before replace."""
     dest = Path(destination).resolve()
     if not dest.parent.is_dir() or byte_size <= 0 or len(sha256) != 64:
         raise ApiError("Неверные параметры сохранения оригинала")
-    url = f"{client.base_url}/api/v1/assets/{valid_id(asset_id)}/file"
+    control = cancel or TransferControl()
+    control.check()
+    aid = valid_id(asset_id)
+    parsed = urlsplit(client.base_url)
+    connection = (
+        http.client.HTTPSConnection if parsed.scheme == "https"
+        else http.client.HTTPConnection
+    )(parsed.hostname, parsed.port, timeout=max(1.0, client.timeout))
+    route = f"/api/v1/assets/{aid}/file"
     temp: Path | None = None
+    response = None
     hasher = hashlib.sha256()
     size = 0
     try:
-        with urlopen(Request(url, headers={"Authorization": f"Bearer {client.token}"}),
-                     timeout=client.timeout) as response:
-            fd, name = tempfile.mkstemp(prefix=".idm-asset-", suffix=".part",
-                                        dir=str(dest.parent))
-            temp = Path(name)
-            with os.fdopen(fd, "wb") as output:
-                while block := response.read(CHUNK):
-                    size += len(block)
-                    if size > byte_size:
-                        raise ApiError("Размер оригинала превышает заявленный")
-                    hasher.update(block)
-                    output.write(block)
+        control.bind(connection)
+        control.check()
+        connection.request("GET", route, headers={"Authorization": f"Bearer {client.token}"})
+        response = connection.getresponse()
+        control.check()
+        if response.status != 200:
+            raw = response.read(65536)
+            raise client._failure(HTTPError(
+                route, response.status, response.reason, response.headers, io.BytesIO(raw),
+            ))
+        fd, name = tempfile.mkstemp(prefix=".idm-asset-", suffix=".part",
+                                    dir=str(dest.parent))
+        temp = Path(name)
+        with os.fdopen(fd, "wb") as output:
+            while True:
+                control.check()
+                block = response.read(CHUNK)
+                control.check()
+                if not block:
+                    break
+                size += len(block)
+                if size > byte_size:
+                    raise ApiError("Размер оригинала превышает заявленный")
+                hasher.update(block)
+                output.write(block)
+        control.check()
         if size != byte_size or hasher.hexdigest() != sha256:
             raise ApiError("SHA-256 или размер оригинала не совпадает")
+        control.check()
         os.replace(temp, dest)
         temp = None
         return {"path": str(dest), "bytes": size}
-    except HTTPError as exc:
-        with exc:
-            raise client._failure(exc) from None
-    except (OSError, URLError, TimeoutError):
+    except ApiError:
+        raise
+    except (socket.timeout, TimeoutError):
+        control.check()
+        raise ApiError("Тайм-аут скачивания оригинала", code="TRANSFER_TIMEOUT") from None
+    except (OSError, URLError, http.client.HTTPException):
+        control.check()
         raise ApiError("Не удалось сохранить оригинал") from None
     finally:
+        if response is not None:
+            response.close()
+        control.release(connection)
+        connection.close()
         if temp is not None:
             try:
                 temp.unlink(missing_ok=True)
@@ -120,8 +153,11 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
                 pass
 
 
-def upload(client: ApiClient, project_id: str, filenames: list[str]) -> dict:
+def upload(client: ApiClient, project_id: str, filenames: list[str],
+           cancel: TransferControl | None = None) -> dict:
     """Stream multipart with Content-Length, never buffering source images."""
+    control = cancel or TransferControl()
+    control.check()
     if not 1 <= len(filenames) <= 100:
         raise ApiError("Для загрузки выберите от 1 до 100 файлов")
     paths = [Path(name).resolve() for name in filenames]
@@ -152,24 +188,34 @@ def upload(client: ApiClient, project_id: str, filenames: list[str]) -> dict:
     connection = (
         http.client.HTTPSConnection if parsed.scheme == "https"
         else http.client.HTTPConnection
-    )(parsed.hostname, parsed.port, timeout=max(client.timeout, 30))
+    )(parsed.hostname, parsed.port, timeout=max(1.0, client.timeout))
     route = (f"/api/v1/projects/{pid}/assets" +
              ("/batch" if len(paths) > 1 else ""))
     try:
+        control.bind(connection)
+        control.check()
         connection.putrequest("POST", route)
         connection.putheader("Authorization", f"Bearer {client.token}")
         connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
         connection.putheader("Content-Length", str(size))
         connection.endheaders()
         for path, head in entries:
+            control.check()
             connection.send(head)
             with path.open("rb") as stream:
                 while chunk := stream.read(CHUNK):
+                    control.check()
                     connection.send(chunk)
             connection.send(b"\r\n")
+        control.check()
         connection.send(tail)
         result = connection.getresponse()
-        raw = result.read(CHUNK + 1)
+        control.check()
+        try:
+            raw = result.read(CHUNK + 1)
+        finally:
+            result.close()
+        control.check()
         if len(raw) > CHUNK:
             raise ApiError("Ответ загрузки превышает 1 МиБ")
         if result.status >= 400:
@@ -181,12 +227,18 @@ def upload(client: ApiClient, project_id: str, filenames: list[str]) -> dict:
                 len(paths) > 1 and not isinstance(payload.get("items"), list)) or (
                 len(paths) == 1 and not isinstance(payload.get("asset"), dict)):
             raise ApiError("Некорректный ответ загрузки")
+        control.check()
         return payload
     except ApiError:
         raise
-    except (OSError, TimeoutError, socket.timeout, http.client.HTTPException):
+    except (socket.timeout, TimeoutError):
+        control.check()
+        raise ApiError("Тайм-аут загрузки", code="TRANSFER_TIMEOUT") from None
+    except (OSError, http.client.HTTPException):
+        control.check()
         raise ApiError("Загрузка прервана или backend недоступен") from None
     except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
         raise ApiError("Backend вернул некорректный JSON после загрузки") from None
     finally:
+        control.release(connection)
         connection.close()
