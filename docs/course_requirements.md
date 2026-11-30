@@ -1,3 +1,9 @@
+## Stage 3 дополнение (01.12.2026) — успешная локальная приёмка, новые fault gates
+
+Подтверждённые Windows-тесты клиентской отмены/timeout на SHA `f859ac9`: PySide6 14 focused, 34 full desktop, PySide6 и React E2E по трём хранилищам, backend 310 pass / 22 skip. Добавлена изолированная проверка серверной согласованности при TCP abort / lost reply, **её код ещё NOT RUN на Windows**. Ни новый код, ни успешные Stage 3 UI проверки **не меняют учебный статус** 2.8-C dependency locks, 2.8-D CI (Actions отключены по решению владельца), 2.8-E public/LMS и 2.8-F CD. [План TCP/NFR](stage3_transfer_cancellation.md) · [лог приёмки](acceptance.md).
+
+---
+
 ## Дополнение 01.12.2026 — Stage 3-I, без подмены требований курса
 
 В отдельной ветке `stage3` опубликована новая клиентская функция отмены бинарных HTTP запросов (PySide6 socket shutdown, React AbortController), **Windows-регрессия нового кода ещё НЕ запускалась**. Принятая ранее React/PySide6 tri-provider E2E имеет только историческое доказательство на предыдущем SHA. Открытые учебные задачи **2.8-C dependency locks**, **2.8-D итоговый CI (GitHub Actions отложены по решению владельца)**, **2.8-E public Git/LMS** и **2.8-F CD/release** не закрываются вследствие появления новых Stage 3 функций. [План HTTP cancellation и NFR](stage3_transfer_cancellation.md); [фактические испытания](acceptance.md).

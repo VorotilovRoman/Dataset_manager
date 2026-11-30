@@ -1,3 +1,7 @@
+## Stage 3-I — Windows PASS отмены + новый изолированный TCP fault gate (01.12.2026)
+
+На подтверждённом SHA `f859ac9`: отмена/timeout PySide6 HTTP+Qt **14/14**, весь desktop **34/34**, Qt и React E2E **по 3/3 SQLite/PG17/SILO**, backend **310 passed / 22 skipped**. **Следующий кодовый срез:** `scripts/test_stage3_tcp_abort_sqlite.cmd` и `scripts/run_stage3_tcp_abort_sqlite.py` проверяют настоящий обрыв multipart POST до commit, потерю ответа после commit и повтор с дедупликацией, управляемый TCP stall GET и сохранность файла/SHA на отдельном disposable SQLite backend. Новый gate и его 4 safety unit **ещё НЕ запускались на Windows**; backend 314/22 — ориентир, не измеренный PASS. [Нормативный план](docs/stage3_transfer_cancellation.md), [приёмка](docs/acceptance.md), [запуск](docs/testing_guide.md). Stage3-I остаётся OPEN для PG17/SILO faults, parallel 128 MiB и 4vCPU/8GiB; `master` и Actions не трогать.
+
 ## Stage 3-I — Windows acceptance отмены/тайм-аутов и обеих GUI-матриц (30.11.2026, `f859ac94d31d624b14dadeaa67e8f7dae74797d8`)
 
 **Фактический источник:** Windows-журнал `Вставленный текст(20261130-224004).txt`; `git status --short` пуст, `git pull --ff-only origin stage3` без изменений, точный `git rev-parse HEAD` указан выше; Python 3.12.10, pytest 9.2.0, AnyIO 4.16.0 и httpx2 2.16.2.

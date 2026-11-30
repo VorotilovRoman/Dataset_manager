@@ -1,3 +1,7 @@
+## Stage 3-I — подтверждённая отмена и следующий TCP gate
+
+Windows SHA `f859ac9`: локальные HTTP/Qt отмена/timeout **14/14 PASS**, полный PySide6 **34/34 PASS**, повторный живой E2E на SQLite, PostgreSQL17, SILO/S3 **3/3 PASS**. Для нового реального backend fault test реализован `scripts/test_stage3_tcp_abort_sqlite.cmd`: незаконченный POST, подтверждённый commit с потерянным ответом, проверка идемпотентного повтора, отменённый оригинальный GET и `.part` cleanup. Этот новый сценарий **пока NOT RUN на Windows**, существующие PASS на SHA `f859ac9` не распространять автоматически. [План и критерии](../docs/stage3_transfer_cancellation.md). Серверный commit после отмены клиента по-прежнему возможен — проверять список каталога перед повтором.
+
 ## Stage 3-I — передача с отменой (новый код, Windows NOT RUN)
 
 Для upload доступна кнопка «Отменить передачу» в Галерее, для original GET — «Отменить скачивание» непосредственно в модальном окне просмотра. При отмене `TransferControl` закрывает HTTP socket, удаляет неполный sibling `.part`, сохраняет прежний целевой файл; timeout и ручная отмена различаются. **Сервер мог успеть сохранить POST**, поэтому сверяйте список галереи перед повтором. Добавлены локальные delayed HTTP/Qt тесты; оценочные 34 desktop tests пока не выполнены. Выполнить `scripts/test_stage3_qt.cmd`, затем `scripts/test_stage3_qt_three_providers.cmd` и React/Backend матрицу. [Нормативный план и команды](../docs/stage3_transfer_cancellation.md). Исторический трипровайдерный PASS за 30.11 не является приёмкой нового кода.

@@ -1,3 +1,9 @@
+## Stage 3-I — Windows PASS отмены PySide6 и следующий живой TCP fault (01.12.2026)
+
+Код `TransferControl` и Qt cancel после проверки на SHA `f859ac9`: focused HTTP/Qt **14/14 PASS**, полный desktop **34/34 PASS**, MainWindow E2E SQLite/PG17/SILO **3/3 PASS**. Тесты подтвердили отмену на локальном сервере с задержкой, SHA, целостность ранее существовавшего файла, удаление частичного `.part` и защиту от late Qt callback. **Серверные fault-инварианты не покрыты этим результатом:** опубликован новый `scripts/run_stage3_tcp_abort_sqlite.py` с собственным реальным backend и TCP proxy; сценарии incomplete POST / committed POST lost-reply / GET abort, затем reconciliation/dedup. Новый runner **WINDOWS NOT RUN**; его 4 safety unit также не запускались. Последующие PG17/SILO сценарии и 128MiB concurrency — OPEN. [План](stage3_transfer_cancellation.md).
+
+---
+
 ## Stage 3-I PySide6 — отменяемые бинарные передачи (CODE, WINDOWS NOT RUN; 01.12.2026)
 
 `frontend_2/app/api/transfer.py`: thread-safe `TransferControl` + активный `HTTPConnection` + `shutdown/close` + 300s deadline. `assets.py` проверяет abort между блоками; original сохраняется через временный файл, до `os.replace` проверяются SHA/size, `.part` удаляется при ошибке/отмене. `GalleryPage` отключает активную передачу, отсеивает опоздавшие callback, при disconnect/close отменяет запрос; `ImageDialog` содержит отдельные Cancel/Status **внутри модального окна**. GUI предупреждает: клиентская отмена upload не доказывает rollback POST сервером, требуется refresh. Локальные delayed HTTP, timeout и modal тесты добавлены, **Windows PASS пока нет**. Ожидаются 34 desktop tests против прежних 29; после этого Qt E2E на SQLite/PG17/SILO. [Подробный план](stage3_transfer_cancellation.md).

@@ -1,3 +1,9 @@
+## Stage 3-I — HTTP cancellation подтверждена на Windows; серверная TCP-согласованность — следующий gate
+
+Для проверенного SHA `f859ac9`: PySide6 socket cancellation/timeout + React AbortController успешно прошли локальные тесты и 3-provider GUI E2E; backend 310 passed / 22 skipped. Теперь в `scripts/run_stage3_tcp_abort_sqlite.py` добавлен **отдельный fail-closed одноразовый** SQLite backend + тестовый TCP proxy для двух границ POST (обрыв multipart до завершения тела и потеря ответа после успешного commit), проверок GET/SHA/дедупликации и остановки клиента посреди оригинального GET. Proxy никогда не подключается к рабочему профилю: новый порт, token, SQLite-файл и отдельное подмножество путей. **Скрипт ещё не выполнялся на Windows, его результаты не являются доказательством отказоустойчивости.** Дальше PG17 SQL race, SILO intent/recovery и нагрузка 128MiB на целевой системе. [Критерии приёмки](stage3_transfer_cancellation.md).
+
+---
+
 ## Stage 3-I — управление отменой бинарных передач (новый код, 01.12.2026)
 
 **Архитектурное изменение находится только в клиентах; server REST/SQL/S3 contracts не менялись.** У PySide6 отдельный `frontend_2/app/api/transfer.py::TransferControl` управляет `HTTPConnection`, shutdown активного сокета, событием отмены и deadline. `GalleryPage` инвалидирует поздние Qt callbacks, а `ImageDialog` предоставляет Cancel непосредственно в модальном окне. У React индивидуальные `AbortController` управляют POST и GET original; при unmount Viewer загрузка оригинала отменяется. После отмены download целевой файл не заменяется без проверки SHA, temp `.part` удаляется. Отмена POST — **клиентская**, не гарантирует rollback в SQL/S3; необходим отдельный server reconciliation/fault runner. Новый код **WINDOWS NOT RUN**. [Подробный план и NFR](stage3_transfer_cancellation.md).

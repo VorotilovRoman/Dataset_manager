@@ -1,3 +1,9 @@
+## Stage 3-I — TCP cancellation, серверный commit и REST-семантика (01.12.2026)
+
+Windows на `f859ac9` подтвердил клиентские отмены, Qt/React gallery на SQLite/PG17/SILO и backend 310/22. REST API **не менялся**. Код нового изолированного теста `scripts/run_stage3_tcp_abort_sqlite.py` проверяет, что незавершённый multipart POST не публикует Asset, а после уже подтверждённого сервером POST и потерянного ответа каталог восстанавливается до одного Asset/link с исходным SHA, а повторная отправка дедуплицируется. GET original после клиентского TCP abort должен сохранять прежний файл и не оставлять `.part`. **Новый runner пока CODE / WINDOWS NOT RUN**; провайдерная parity и реальный 128MiB fault остаются OPEN. [План](stage3_transfer_cancellation.md).
+
+---
+
 ## Stage 3-I — клиентская отмена бинарного HTTP (01.12.2026)
 
 Новые Cancel и deadline **не меняют REST API**: `POST /projects/{id}/assets[/batch]`, `GET /assets/{id}/file` и MIME/422 сохраняются. PySide6 прекращает свой `HTTPConnection`, React использует `AbortSignal` в `fetch`. Клиентская отмена и timeout **не гарантируют** rollback успешно завершённого POST: после отказа требуется новый GET каталога и проверка SHA доступного оригинала. Новый код ещё НЕ ПРОВЕРЕН Windows E2E; реальный TCP failure/transaction parity остаётся отдельным P0. [Нормативный план](stage3_transfer_cancellation.md).
