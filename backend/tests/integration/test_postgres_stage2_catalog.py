@@ -587,6 +587,30 @@ def test_postgres_stage3_verified_original_stream_http_and_failure(pg_schema, mo
         assert downloaded.headers["X-Content-SHA256"] == hashlib.sha256(payload).hexdigest()
         assert downloaded.headers["Content-Length"] == str(len(payload))
 
+        # Simulate a full temporary spool: no partial 200, close the source,
+        # and prove an unmodified PostgreSQL Asset remains downloadable.
+        import errno
+
+        created = []
+
+        class FullSpool(BytesIO):
+            def write(self, data):
+                raise OSError(errno.ENOSPC, "test-only temporary disk full")
+
+        with monkeypatch.context() as local:
+            def cannot_write():
+                stream = FullSpool()
+                created.append(stream)
+                return stream
+
+            local.setattr(repo, "_verified_download_spool", cannot_write)
+            assert_error(
+                client.get(f"{API}/assets/{aid}/file", headers=AUTH),
+                507, "TEMP_STORAGE_FULL",
+            )
+        assert len(created) == 1 and created[0].closed
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == payload
+
         with pg_schema.engine.begin() as conn:
             conn.execute(update(asset_blobs).where(
                 asset_blobs.c.asset_id == str(aid),
