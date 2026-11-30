@@ -209,3 +209,80 @@ def test_real_minio_stage3_asset_rest_parity(settings, monkeypatch):
         )
         with TestClient(create_app(settings)) as client:
             exercise_asset_rest_parity(client)
+
+
+
+def test_real_minio_injected_s3_transport_error_on_get_recovers(settings, monkeypatch):
+    """Network-class S3 GET failure returns 503; restored real GET verifies SHA."""
+    from botocore.exceptions import EndpointConnectionError
+
+    original = _png()
+    with TestClient(create_app(settings)) as client:
+        project_id = new_project(client, "stage3-silo-get-fault")
+        response = upload(client, project_id, original)
+        assert response.status_code == 201
+        asset_id = response.json()["asset"]["id"]
+        s3 = client.app.state.storage.client
+        original_get = s3.get_object
+        fired = {"value": False}
+
+        def disconnect_on_original(**kwargs):
+            if "/blobs/assets/" in kwargs.get("Key", ""):
+                fired["value"] = True
+                raise EndpointConnectionError(endpoint_url=settings.s3_endpoint_url)
+            return original_get(**kwargs)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(s3, "get_object", disconnect_on_original)
+            assert_error(
+                client.get(f"{API}/assets/{asset_id}/file", headers=AUTH),
+                503, "ASSET_INTEGRITY_ERROR",
+            )
+        assert fired["value"]
+        ok = client.get(f"{API}/assets/{asset_id}/file", headers=AUTH)
+        assert ok.status_code == 200
+        assert ok.content == original
+        assert ok.headers["X-Content-SHA256"] == hashlib.sha256(original).hexdigest()
+
+
+def test_real_minio_injected_s3_transport_error_on_put_requires_restart(settings, monkeypatch):
+    """An uncertain S3 PUT fails closed, then startup permits safe retry."""
+    from botocore.exceptions import EndpointConnectionError
+
+    original = _png()
+    with TestClient(create_app(settings)) as client:
+        project_id = new_project(client, "stage3-silo-put-fault")
+        s3 = client.app.state.storage.client
+        original_put = s3.put_object
+        fired = {"value": False}
+
+        def disconnect_original_put(**kwargs):
+            if "/blobs/assets/" in kwargs.get("Key", ""):
+                fired["value"] = True
+                raise EndpointConnectionError(endpoint_url=settings.s3_endpoint_url)
+            return original_put(**kwargs)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(s3, "put_object", disconnect_original_put)
+            assert_error(
+                upload(client, project_id, original), 503,
+                "ASSET_WRITE_UNCERTAIN",
+            )
+        assert fired["value"]
+        assert_error(
+            client.get(f"{API}/assets", headers=AUTH),
+            503, "ASSET_RECOVERY_REQUIRED",
+        )
+
+    # Fresh app, same temporary real SILO objects: uncertain first PUT
+    # never published an Asset/link, then a normal retry works.
+    with TestClient(create_app(settings)) as restarted:
+        page = restarted.get(f"{API}/assets", headers=AUTH)
+        assert page.status_code == 200
+        assert page.json()["total"] == 0
+        retry = upload(restarted, project_id, original)
+        assert retry.status_code == 201
+        asset_id = retry.json()["asset"]["id"]
+        downloaded = restarted.get(f"{API}/assets/{asset_id}/file", headers=AUTH)
+        assert downloaded.status_code == 200 and downloaded.content == original
+        assert downloaded.headers["X-Content-SHA256"] == hashlib.sha256(original).hexdigest()
