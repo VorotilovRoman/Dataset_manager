@@ -122,3 +122,48 @@ def test_process_resource_snapshot_is_nonnegative():
         assert snapshot["cpu_seconds"] >= 0.0
     else:
         assert snapshot is None
+
+
+def test_direct_interpreter_command_preserves_venv_on_windows(tmp_path):
+    from stage3_h_resources import python_process_invocation
+
+    base = tmp_path / "real_python.exe"
+    redirector = tmp_path / "venv_python.exe"
+    base.write_bytes(b"stub")
+    redirector.write_bytes(b"stub")
+    original = {"PYTHONNOUSERSITE": "1", "API_TOKEN": "private-token"}
+    executable, child_env = python_process_invocation(
+        original, executable=str(redirector), base_executable=str(base),
+        platform_name="win32",
+    )
+    assert executable == str(base)
+    assert child_env["__PYVENV_LAUNCHER__"] == str(redirector)
+    assert child_env["API_TOKEN"] == "private-token"
+    assert "__PYVENV_LAUNCHER__" not in original
+    normal, normal_env = python_process_invocation(
+        original, executable=str(redirector), base_executable=str(base),
+        platform_name="linux",
+    )
+    assert normal == str(redirector)
+    assert normal_env == original
+
+
+def test_child_pid_is_actual_python_interpreter():
+    """Detect regressions to the Windows venv redirector's idle process."""
+    import os
+    import subprocess
+    from stage3_h_resources import python_process_invocation, read_process_resources
+
+    executable, env = python_process_invocation(os.environ)
+    proc = subprocess.Popen(
+        [executable, "-c", "import os; print(os.getpid())"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=15)
+        assert proc.returncode == 0, stderr.decode(errors="replace")
+        assert int(stdout.strip()) == proc.pid
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)

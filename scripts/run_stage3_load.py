@@ -28,7 +28,7 @@ from urllib.request import Request, urlopen
 
 from PIL import Image
 
-from stage3_h_resources import read_process_resources, sqlite_file_size
+from stage3_h_resources import python_process_invocation, read_process_resources, sqlite_file_size
 from run_stage3_react_e2e import (
     BACKEND, ROOT, _ready, _spawn, _stop, free_port, isolated_env,
 )
@@ -323,14 +323,19 @@ def main(argv: list[str] | None = None) -> int:
         port = free_port()
         base = f"http://127.0.0.1:{port}"
         env = isolated_env(db, token, port)
+        # Windows venv python.exe is a redirector: it launches the *actual*
+        # interpreter in another PID. Start that interpreter directly with
+        # __PYVENV_LAUNCHER__ to preserve venv prefix/import paths. This is
+        # the same mechanism CPython multiprocessing uses on Windows.
+        interpreter, backend_env = python_process_invocation(env)
         backend = None
         stopped = False
         cleanup = False
         try:
             backend = _spawn(
-                [sys.executable, "-m", "uvicorn", "app.main:app",
+                [interpreter, "-m", "uvicorn", "app.main:app",
                  "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
-                cwd=BACKEND, env=env, log=temp / "backend.log",
+                cwd=BACKEND, env=backend_env, log=temp / "backend.log",
             )
             _ready(base + "/api/v1/health/ready", process=backend, name="backend")
             verify_fresh_storage(base, token, backend=backend)
@@ -352,21 +357,31 @@ def main(argv: list[str] | None = None) -> int:
                               progress=progress)
             load_elapsed = time.perf_counter() - load_started
             after = read_process_resources(backend.pid)
+            delta_cpu = (max(0.0, after["cpu_seconds"] - before["cpu_seconds"])
+                         if before is not None and after is not None else None)
+            # No CPU consumed while decoding, checksumming and writing five
+            # or more PNG files is an invalid sample, never a zero-RSS PASS.
+            credible = (before is not None and after is not None
+                        and delta_cpu is not None and delta_cpu > 0)
             report["backend_resources"] = {
-                "sampling": "OS process counters, peak since server start",
-                "available": before is not None and after is not None,
+                "sampling": "OS process counters of actual uvicorn interpreter",
+                "available": credible,
+                "process_pid": backend.pid,
+                "invalid_reason": (
+                    None if credible else
+                    "Counters unavailable or CPU unchanged during real uploads"
+                ),
                 "peak_working_set_mib": (
                     round(after["peak_working_set_bytes"] / MIB, 2)
-                    if after is not None else None
+                    if credible else None
                 ),
                 "working_set_end_mib": (
                     round(after["working_set_bytes"] / MIB, 2)
-                    if after is not None else None
+                    if credible else None
                 ),
                 "cpu_seconds_during_load": (
-                    round(max(0.0, after["cpu_seconds"] -
-                              before["cpu_seconds"]), 3)
-                    if before is not None and after is not None else None
+                    round(delta_cpu, 3)
+                    if credible else None
                 ),
                 "load_wall_seconds": round(load_elapsed, 3),
             }

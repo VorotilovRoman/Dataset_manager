@@ -99,6 +99,40 @@ def _linux_process_counters(pid: int) -> dict[str, float | int] | None:
     }
 
 
+
+def python_process_invocation(
+    env: dict[str, str],
+    *,
+    executable: str | None = None,
+    base_executable: str | None = None,
+    platform_name: str | None = None,
+) -> tuple[str, dict[str, str]]:
+    """Launch the real Windows interpreter, never the venv redirector PID.
+
+    CPython's Windows multiprocessing uses this same convention: run
+    sys._base_executable with __PYVENV_LAUNCHER__=sys.executable so that
+    the child retains the virtual environment's sys.prefix/site-packages.
+    Otherwise Popen.pid may identify the ~4 MiB idle redirector, making
+    peak RSS/CPU appear tiny while the real backend does all the work.
+
+    The helper only changes the private child environment. It does not
+    change the parent environment or Python's normal Linux/macOS path.
+    """
+    current = executable if executable is not None else sys.executable
+    base = (base_executable if base_executable is not None else
+            getattr(sys, "_base_executable", current))
+    platform_value = platform_name if platform_name is not None else sys.platform
+    isolated = env.copy()
+    if (platform_value == "win32" and base and
+            os.path.normcase(os.path.abspath(base)) !=
+            os.path.normcase(os.path.abspath(current))):
+        if not Path(base).is_file():
+            raise RuntimeError("Windows base Python executable is missing")
+        isolated["__PYVENV_LAUNCHER__"] = current
+        return base, isolated
+    return current, isolated
+
+
 def read_process_resources(pid: int) -> dict[str, float | int] | None:
     """Current RSS, kernel-recorded peak RSS and cumulative CPU time."""
     if pid <= 0:
