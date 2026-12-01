@@ -125,6 +125,19 @@ def test_qt_gallery_gate_status_is_bounded_and_single_line():
     assert len(report) < 400
 
 
+def test_qt_live_gallery_tests_real_tcp_cancel_and_byte_exact_recovery():
+    """Guard against replacing physical HTTP cancellation with a stub."""
+    body = CHILD.read_text(encoding="utf-8")
+    assert "from scripts.run_stage3_tcp_abort_sqlite import start_proxy" in body
+    assert "proxy.download_started.is_set()" in body
+    assert "page._transfer.wait_until_reading_body(timeout=0)" in body
+    assert "page.cancel_transfer_btn.click()" in body
+    assert "not window._threads" in body
+    assert 'root.glob(".idm-asset-*.part")' in body
+    assert "recovered_after_cancel.read_bytes() == original" in body
+    assert "window._client = client" in body
+
+
 def test_qt_asset_api_omits_blank_optional_mime_and_query():
     """Stop regressions where initial gallery GET returns 422 INVALID_MIME_FILTER."""
     from frontend_2.app.api.assets import list_assets
