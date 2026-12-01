@@ -5,7 +5,9 @@ No SQL/Qt/S3/external service. Multipart bytes and original SHA are checked.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
+import socket
 import tempfile
 import time
 import unittest
@@ -70,6 +72,7 @@ class AssetHandler(BaseHTTPRequestHandler):
         elif url.path.endswith("/thumbnail"):
             self._send(200, self.server.preview, "image/webp")
         elif url.path.endswith("/file"):
+            self.server.get_connections.append(self.headers.get("Connection", ""))
             content = self.server.source
             if self.server.drip_download:
                 self.send_response(200)
@@ -135,8 +138,9 @@ class AssetHandler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def asset_server():
-    handler = type("LocalAssetHandler", (AssetHandler,), {})
+def asset_server(*, http11: bool = False):
+    handler = type("LocalAssetHandler", (AssetHandler,),
+                   {"protocol_version": "HTTP/1.1"} if http11 else {})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
     server.block_download = False
@@ -149,6 +153,7 @@ def asset_server():
     server.source = png()
     server.preview = webp()
     server.calls = []
+    server.get_connections = []
     server.asset = {
         "id": ASSET, "original_filename": "плата.png",
         "sha256": hashlib.sha256(server.source).hexdigest(),
@@ -335,6 +340,107 @@ class AssetApiTests(unittest.TestCase):
             self.assertEqual(result["bytes"], len(server.source))
             self.assertEqual(dest.read_bytes(), server.source)
             self.assertEqual(list(Path(tmp).glob(".idm-asset-*.part")), [])
+
+    def test_select_poll_cancelled_without_stalled_recv(self):
+        """Socket readability wait must notice explicit Cancel within a poll."""
+        sock, peer = socket.socketpair()
+        connection = http.client.HTTPConnection("127.0.0.1")
+        connection.sock = sock
+        control = TransferControl(max_seconds=25)
+        errors = []
+        started = Event()
+
+        def operation():
+            started.set()
+            try:
+                control.wait_for_body_data()
+            except ApiError as exc:
+                errors.append(exc.code)
+
+        try:
+            control.bind(connection)
+            control.track_socket(connection)
+            worker = Thread(target=operation, daemon=True)
+            worker.start()
+            self.assertTrue(started.wait(timeout=1))
+            time.sleep(0.05)
+            control.cancel()
+            worker.join(timeout=1.5)
+            self.assertFalse(worker.is_alive(), "Windows select poll ignored cancellation")
+            self.assertEqual(errors, ["TRANSFER_CANCELLED"])
+        finally:
+            control.cancel()
+            control.release(connection)
+            peer.close()
+            connection.close()
+
+    def test_select_poll_responds_to_socket_readability(self):
+        sock, peer = socket.socketpair()
+        connection = http.client.HTTPConnection("127.0.0.1")
+        connection.sock = sock
+        control = TransferControl(max_seconds=5)
+        try:
+            control.bind(connection)
+            control.track_socket(connection)
+            peer.sendall(b"one byte")
+            control.wait_for_body_data()
+            self.assertFalse(control.cancelled)
+            self.assertEqual(sock.recv(8), b"one byte")
+        finally:
+            control.cancel()
+            control.release(connection)
+            peer.close()
+            connection.close()
+
+    def test_http11_original_connection_close_multi_megabyte_integrity(self):
+        """Buffered HTTP/1.1 body must drain after peer closes the response."""
+        with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.source = b"HTTP11 original" * (2 * api.CHUNK // 15 + 25)
+            server.asset["sha256"] = hashlib.sha256(server.source).hexdigest()
+            target = Path(tmp) / "http11.png"
+            result = api.download_original(
+                ApiClient(url, TOKEN, timeout=10), ASSET, str(target),
+                server.asset["sha256"], len(server.source),
+            )
+            self.assertEqual(result["bytes"], len(server.source))
+            self.assertEqual(target.read_bytes(), server.source)
+            self.assertEqual(server.get_connections, ["close"])
+
+    def test_http11_stalled_body_cancel_without_socket_timeout(self):
+        with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.block_download = True
+            server.source = b"content" * (2 * api.CHUNK // 7 + 29)
+            server.asset["sha256"] = hashlib.sha256(server.source).hexdigest()
+            target = Path(tmp) / "protected.png"
+            target.write_bytes(b"preserve original")
+            control = TransferControl(max_seconds=35)
+            errors = []
+
+            def operation():
+                try:
+                    api.download_original(
+                        ApiClient(url, TOKEN, timeout=25), ASSET,
+                        str(target), server.asset["sha256"], len(server.source),
+                        cancel=control,
+                    )
+                except ApiError as exc:
+                    errors.append(exc.code)
+
+            worker = Thread(target=operation, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(server.download_started.wait(timeout=3))
+                self.assertTrue(control.wait_until_reading_body(timeout=3))
+                control.cancel()
+                worker.join(timeout=2)
+                self.assertFalse(worker.is_alive(), "HTTP/1.1 body ignored cancellation")
+                self.assertEqual(errors, ["TRANSFER_CANCELLED"])
+                self.assertEqual(target.read_bytes(), b"preserve original")
+                self.assertFalse(list(Path(tmp).glob(".idm-asset-*.part")))
+                self.assertEqual(server.get_connections, ["close"])
+            finally:
+                server.download_release.set()
+                worker.join(timeout=3)
 
     def test_cancel_stalled_http10_original_without_waiting_for_socket_timeout(self):
         """Regression: getresponse() detaches HTTP/1.0 socket before body read.
