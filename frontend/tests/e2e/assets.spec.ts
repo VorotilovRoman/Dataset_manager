@@ -86,6 +86,47 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     const downloadedFile = await originalDownload.path()
     expect(downloadedFile).toBeTruthy()
     expect(await readFile(downloadedFile!)).toEqual(png)
+
+    // A deliberately corrupted browser response must NEVER be published as
+    // a download, even if its byte count equals the immutable Asset metadata.
+    // This negative test deliberately substitutes transport bytes; all
+    // positive flows above/below use the genuine isolated provider.
+    const fileRoute = `**/api/v1/assets/${assetId}/file`
+    const damaged = Buffer.from(png)
+    damaged[damaged.length - 1] ^= 1
+    await page.route(fileRoute, route => route.fulfill({
+      status: 200, contentType: 'image/png', body: damaged,
+    }))
+    try {
+      await dialog.getByRole('button', { name: 'Скачать оригинал' }).click()
+      await expect(dialog.getByRole('alert')).toContainText('SHA-256 оригинала не совпадает с каталогом')
+      await expect(dialog.getByRole('button', { name: 'Скачать оригинал' })).toBeEnabled()
+    } finally {
+      await page.unroute(fileRoute)
+    }
+
+    // Length mismatch is a distinct integrity error and cannot be excused
+    // by an HTTP 200 response or a copied checksum response header.
+    await page.route(fileRoute, route => route.fulfill({
+      status: 200, contentType: 'image/png', body: Buffer.from('short'),
+      headers: { 'X-Content-SHA256': 'tampered-untrusted-header' },
+    }))
+    try {
+      await dialog.getByRole('button', { name: 'Скачать оригинал' }).click()
+      await expect(dialog.getByRole('alert')).toContainText('Размер оригинала не совпадает с каталогом')
+      await expect(dialog.getByRole('button', { name: 'Скачать оригинал' })).toBeEnabled()
+    } finally {
+      await page.unroute(fileRoute)
+    }
+
+    // Recover via the REAL backend and prove that a valid download still
+    // produces exactly the original bytes after the two rejected responses.
+    const validAgain = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Скачать оригинал' }).click()
+    const recoveredDownload = await validAgain
+    const recoveredPath = await recoveredDownload.path()
+    expect(recoveredPath).toBeTruthy()
+    expect(await readFile(recoveredPath!)).toEqual(png)
     await dialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
 
     await page.getByRole('textbox', { name: 'Поиск изображений' }).fill(filename)
