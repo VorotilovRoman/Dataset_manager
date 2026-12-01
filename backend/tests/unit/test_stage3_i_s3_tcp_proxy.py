@@ -175,6 +175,28 @@ def test_s3_proxy_physically_drops_targeted_delete_before_upstream():
         worker.join(timeout=3)
 
 
+def test_s3_fault_gate_new_asset_metadata_does_not_cut_link_or_intent():
+    gate = S3FaultGate()
+    gate.arm("PUT", after_bytes=1, path_contains="records/assets/")
+    assert gate.for_request("PUT", "/isolated/records/assets/asset.json") == 1
+    assert gate.for_request(
+        "PUT", "/isolated/records/asset_links/project/asset.json") == 0
+    assert gate.for_request(
+        "PUT", "/isolated/system/assets/transactions/intent.json") == 0
+    assert gate.for_request(
+        "PUT", "/isolated/blobs/assets/1234") == 0
+
+
+def test_s3_live_runner_requires_new_asset_recovery_two_audit_gate():
+    script = (Path(__file__).resolve().parents[3] /
+              "scripts/run_stage3_i_s3_tcp_live.py").read_text(encoding="utf-8")
+    assert 'path_contains="records/assets/"' in script
+    assert 'len(intent_doc.get("audits", [])) != 2' in script
+    assert 'audit_before_new + 2' in script
+    assert '"journal_new_asset_metadata_tcp_fault": new_asset_journal' in script
+    assert 'if page.get("total") != 2:' in script
+
+
 def test_s3_tcp_proxy_rejects_nonloopback_or_invalid_port():
     for host, port in (("example.com", 9000), ("0.0.0.0", 9000),
                        ("127.0.0.1", 0), ("localhost", 9000)):
