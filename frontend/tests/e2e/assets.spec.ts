@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { deflateSync } from 'node:zlib'
 
 /** Real browser + real backend + no fake network responses.
  * Assets are globally content-addressed and have no physical delete route.
@@ -12,6 +13,55 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAJCAIAAACJ2loDAAAAGElEQVR4nGOUC8hjIASYCKoYVcTAwMAAACk1AO52Sa8BAAAAAElFTkSuQmCC',
   'base64',
 )
+
+/** A valid, deterministic ~0.75 MiB RGB PNG. Random-looking pixels
+ * defeat compression: the browser must receive several real TCP chunks.
+ * The test never touches project/user datasets and requires a disposable
+ * provider asserted by the enclosing Stage 3 runner.
+ */
+function pngChunk(kind: string, body: Buffer): Buffer {
+  const tag = Buffer.from(kind, 'ascii')
+  const size = Buffer.alloc(4)
+  size.writeUInt32BE(body.length)
+  const bytes = Buffer.concat([tag, body])
+  let crc = 0xffffffff
+  for (const byte of bytes) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
+    }
+  }
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0)
+  return Buffer.concat([size, bytes, checksum])
+}
+
+function physicalTransferPng(): Buffer {
+  const width = 512
+  const height = 512
+  const scanlines = Buffer.alloc(height * (1 + width * 3))
+  let state = 0x13579bdf
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + width * 3)
+    for (let i = 0; i < width * 3; i++) {
+      state ^= state << 13
+      state ^= state >>> 17
+      state ^= state << 5
+      scanlines[row + i + 1] = state & 255
+    }
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // 8 bit
+  header[9] = 2 // RGB
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(scanlines, { level: 1 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
 
 test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', async ({ page, request }) => {
   test.skip(!isolated, 'Only enable on a disposable database/bucket: global Asset blobs are persistent')
@@ -192,6 +242,117 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await expect(page.getByText('Изображений нет.', { exact: false })).toBeVisible()
     await page.getByLabel('Проект галереи').selectOption(project.id)
     await expect(tile).toBeVisible()
+
+    // A distinct non-compressible PNG exercises PHYSICAL browser I/O.
+    // Unlike the route-mocked AbortController tests below, this download
+    // travels from the live isolated provider via its backend and Vite.
+    // Chromium throttles the actual connection, CDP observes response body
+    // bytes, and the user-facing Cancel button interrupts the in-flight GET.
+    const largePng = physicalTransferPng()
+    expect(largePng.length).toBeGreaterThan(700 * 1024)
+    const largeName = `real-tcp-cancel-${suffix}.png`
+    await page.getByLabel('Файлы для загрузки').setInputFiles({
+      name: largeName, mimeType: 'image/png', buffer: largePng,
+    })
+    await expect(page.getByText('Изображение сохранено в проекте')).toBeVisible()
+    const largeTile = page.getByRole('button', { name: `Просмотреть ${largeName}` })
+    await expect(largeTile).toBeVisible()
+
+    const largePageResponse = await request.get(
+      `${base}/api/v1/projects/${project.id}/assets`, {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    )
+    expect(largePageResponse.status()).toBe(200)
+    const largePage = await largePageResponse.json() as {
+      items: { asset: { id: string; original_filename: string } }[]
+    }
+    const largeId = largePage.items.find(
+      item => item.asset.original_filename === largeName,
+    )?.asset.id
+    expect(largeId).toBeTruthy()
+
+    await largeTile.click()
+    const largeDialog = page.getByRole('dialog', { name: `Просмотр ${largeName}` })
+    // Viewer may fetch the original for display; do so BEFORE throttling.
+    await expect.poll(async () => largeDialog.locator('img').evaluate(
+      element => (element as HTMLImageElement).naturalWidth,
+    )).toBe(512)
+
+    const cdp = await page.context().newCDPSession(page)
+    const realPath = `/api/v1/assets/${largeId}/file`
+    let downloadRequestId: string | null = null
+    let observedBodyBytes = 0
+    let completedBeforeCancel = false
+    let releaseBodyObserved: (() => void) | undefined
+    const partialBodyObserved = new Promise<void>(resolve => {
+      releaseBodyObserved = resolve
+    })
+    const onRealRequest = (event: {
+      requestId: string; request: { url: string }
+    }) => {
+      if (event.request.url.endsWith(realPath)) downloadRequestId = event.requestId
+    }
+    const onRealBytes = (event: { requestId: string; dataLength: number }) => {
+      if (event.requestId !== downloadRequestId) return
+      observedBodyBytes += event.dataLength
+      if (observedBodyBytes >= 16 * 1024) releaseBodyObserved?.()
+    }
+    const onRealFinished = (event: { requestId: string }) => {
+      if (event.requestId === downloadRequestId) completedBeforeCancel = true
+    }
+    cdp.on('Network.requestWillBeSent', onRealRequest)
+    cdp.on('Network.dataReceived', onRealBytes)
+    cdp.on('Network.loadingFinished', onRealFinished)
+    try {
+      await cdp.send('Network.enable')
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false, latency: 0,
+        downloadThroughput: 32 * 1024,
+        uploadThroughput: -1,
+      })
+      await largeDialog.getByRole('button', { name: 'Скачать оригинал' }).click()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          partialBodyObserved,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(
+              'Live Chromium download did not receive partial TCP body')), 30_000)
+          }),
+        ])
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+      expect(downloadRequestId).toBeTruthy()
+      expect(observedBodyBytes).toBeGreaterThanOrEqual(16 * 1024)
+      expect(observedBodyBytes).toBeLessThan(largePng.length)
+      expect(completedBeforeCancel).toBe(false)
+      await largeDialog.getByRole('button', { name: 'Отменить скачивание' }).click()
+      await expect(largeDialog.getByText('Скачивание отменено на клиенте')).toBeVisible()
+      console.log(`[STAGE3-I REACT TCP] ${process.env.IDM_E2E_PROFILE}: ` +
+        `real backend HTTP body received ${observedBodyBytes} bytes before UI Cancel`)
+    } finally {
+      cdp.removeListener('Network.requestWillBeSent', onRealRequest)
+      cdp.removeListener('Network.dataReceived', onRealBytes)
+      cdp.removeListener('Network.loadingFinished', onRealFinished)
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+      })
+      await cdp.detach()
+    }
+
+    // No route interception is installed here. Download the same bytes after
+    // user cancellation and verify full payload + application SHA checks.
+    const recoveredPhysical = page.waitForEvent('download')
+    await largeDialog.getByRole('button', { name: 'Скачать оригинал' }).click()
+    const recoveredPhysicalFile = await recoveredPhysical
+    const recoveredPhysicalPath = await recoveredPhysicalFile.path()
+    expect(recoveredPhysicalPath).toBeTruthy()
+    expect(await readFile(recoveredPhysicalPath!)).toEqual(largePng)
+    await largeDialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
+    console.log(`[STAGE3-I REACT TCP] ${process.env.IDM_E2E_PROFILE}: ` +
+      'physical browser Cancel and byte-exact recovery PASS')
 
     // A controlled stalled *browser route* checks AbortController wiring.
     // It is not a real backend mid-transfer fault-injection acceptance test.
