@@ -1,3 +1,9 @@
+## Stage3-I — фактический Windows `--full` PASS и следующий кодовый пакет (01.12.2026)
+
+**ACTUAL SHA `518db73ce4722df5eda49b3ef9772105c8945048`:** HTTP 23/23; PySide6 48/48 и live MainWindow SQLite/PG17/SILO 3/3; React Chromium 3/3; TCP fault/reconcile 3/3; backend 334 passed/22 skipped; 16MiB HTTP/8 clients/6 closes, SQLite/PG17/SILO single TIFF 128MiB+1B/413/SHA, PG17 5 real checks и SILO 6 real SDK fault/restart checks PASS. Финальный маркер `STAGE 3-I EXTENDED FULL EXISTING NFR05 BOUNDARY MATRIX PASSED`. CPU/RSS замеры относятся к uvicorn на фактическом Windows-хосте, не к 4vCPU/8GiB target. **NEXT CODE / WINDOWS NOT RUN:** `test_stage3_i_integrity_parallel.cmd --full`, distinct 2×128MiB ×3 providers + 10 new guards, прогноз backend 344/22 (НЕ измерено). [План и критерии](stage3_i_parallel_128.md), [acceptance](acceptance.md).
+
+---
+
 ## Stage 3-I — фактическая Windows регрессия `9e240db` и кодовое исправление (01.12.2026)
 
 В журнале `git pull` без изменений, worktree чист, Docker Linux READY; быстрый HTTP preflight **14 passed / 1 failed** (`HTTP/1.0 cancelled original GET`), дальнейшие TCP/PG17/SILO/Qt/React/backend/128MiB NOT RUN. Новый срез: короткий `select` polling для GET/POST headers и body, manual cancel, idle и total deadlines, `Connection: close`, `isclosed()`, Content-Length guard; 8 новых HTTP regression tests (ожидание **23 HTTP/48 PySide6**, backend ориентир **334 pass/22 skip**). **Новый код не проверен на Windows**. [План](stage3_i_batch_plan.md), [приёмка](acceptance.md); GitHub Actions выключены.

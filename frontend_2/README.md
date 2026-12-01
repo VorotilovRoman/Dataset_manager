@@ -1,3 +1,7 @@
+## Stage3-I — текущая Windows-приёмка PySide6 (01.12.2026)
+
+Windows SHA `518db73`: HTTP 23/23, Qt gallery 5/5, full PySide6 48/48, live GUI E2E SQLite/PG17/SILO 3/3 PASS. Прежний GET cancel FAIL устранён в проверенном полном прогоне. Следующий большой `scripts/test_stage3_i_integrity_parallel.cmd --full` проверяет PG rollback, SILO fault/replay, **2 одновременных отдельных 128MiB POST/GET** на трёх провайдерах без повторения принятых GUI; новый тест **NOT RUN**. Целевой 4vCPU/8GiB/SSD ещё OPEN. [План](../docs/stage3_i_parallel_128.md).
+
 ## Stage 3-I — независимая отмена GET/POST на Windows (01.12.2026)
 
 Windows SHA `9e240db`: быстрые HTTP **14 PASS / 1 FAIL** — cancel HTTP/1.0 GET не разбудил поток; остальные E2E не начинались. Исправление: short `select()` до HTTP headers/body, отдельный тайм-аут сетевого простоя и total deadline, `Connection: close`, защита от polling закрытого socket после `Content-Length`; SHA/atomic save не изменены. Добавлены 8 HTTP тестов (всего **23 ожидаемых**, **48 PySide6 всего**). **WINDOWS NOT RUN**. Для проверки один `scripts/test_stage3_i_extended_matrix.cmd --full` (либо `--local` без Docker). [План](../docs/stage3_i_batch_plan.md).

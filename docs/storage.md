@@ -1,3 +1,9 @@
+## Stage3-I — storage acceptance vs новая parallel нагрузка (01.12.2026)
+
+Windows SHA `518db73`: настоящий TCP abort/commit/dedup GET на SQLite/PG17/SILO 3/3, одиночный NFR05 128MiB+1/413/SHA ×3, PG17 real rollback и 6 SILO real MinIO SDK fault/replay tests **PASS**. **Новый CODE / WINDOWS NOT RUN:** два разных TIFF 128MiB одновременно POST/GET ×3, SHA, два Asset/link без phantom, повторный dedup, CPU/peak RSS и очищенный disposable store. *Реальный* S3 TCP outage **посреди** 128MiB PUT/GET, SQL concurrency/security matrix, target 4vCPU/8GiB/SSD остаются OPEN. [План](stage3_i_parallel_128.md).
+
+---
+
 ## Stage 3-I — HTTP transport correctness не равно StorageRepository acceptance (01.12.2026)
 
 Windows `9e240db`: 14/15 HTTP с GET cancel FAIL, после fail-fast PG17/SILO TCP, Qt/React и NFR NOT RUN. Новый client-side `select` readiness и idle/total timeouts + `Connection: close`/Content-Length/sha checks опубликованы, **WINDOWS NOT RUN**, прогноз 23 HTTP/48 PySide6. SQL/S3 репозитории и REST API не менялись. Продолжают быть OPEN: реальная parity TCP faults SQLite/PG17/SILO на новом SHA, S3 intent/recovery, SQL concurrency/security, parallel 128 МиБ и 4vCPU/8GiB/SSD. [План](stage3_i_batch_plan.md).

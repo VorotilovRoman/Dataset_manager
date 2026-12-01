@@ -1,3 +1,9 @@
+## Stage3-I PySide6 — Windows E2E ACCEPTED, next parallel NFR (01.12.2026)
+
+На проверенном SHA `518db73` клиент HTTP 23/23, Qt gallery 5/5, full PySide6 **48/48** и real MainWindow SQLite/PG17/SILO **3/3 PASS**; отмена GET закрыта проверенными сценариями. Новый `test_stage3_i_integrity_parallel.cmd --full` **не повторяет Qt/React E2E**: отдельные SQL/S3 integrity и concurrent 2×128MiB ×3 providers, ещё WINDOWS NOT RUN. Target 4vCPU/8GiB/SSD OPEN. [План](stage3_i_parallel_128.md).
+
+---
+
 ## Stage 3-I PySide6 — HTTP/1.0 GET cancel Windows regression (01.12.2026)
 
 Windows `9e240db`: Docker PASS, локальные HTTP 14/15, `test_cancel_stalled_http10_original_without_waiting_for_socket_timeout` FAIL; real TCP/PG17/SILO/GUI/backend/NFR NOT RUN. Новый `TransferControl` до `getresponse` и `read1` опрашивает socket через short `select`, сохраняя отдельно idle timeout `client.timeout`, абсолютный deadline и manual cancel. GET/POST `Connection: close`; original проверяет `isclosed()`, Content-Length, SHA, `.part` и atomic replace. Новые HTTP/1.1, socketpair, header-hold и mismatch тесты: ожидаются **23 HTTP и 48 PySide6**, новый Windows PASS отсутствует. [План](stage3_i_batch_plan.md).
