@@ -243,6 +243,16 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await page.getByLabel('Проект галереи').selectOption(project.id)
     await expect(tile).toBeVisible()
 
+    // Earlier search tests select the FIRST image by filename. Restore
+    // an unfiltered gallery before exercising a SECOND, differently named
+    // image. Otherwise its upload succeeds but the active q= filter hides
+    // its tile, causing a false E2E failure before the TCP test starts.
+    await page.getByRole('textbox', { name: 'Поиск изображений' }).fill('')
+    await page.getByRole('button', { name: 'Найти' }).click()
+    await page.getByLabel('Формат изображений').selectOption('image/png')
+    await expect(page.getByRole('textbox', { name: 'Поиск изображений' })).toHaveValue('')
+    await expect(tile).toBeVisible()
+
     // A distinct non-compressible PNG exercises PHYSICAL browser I/O.
     // Unlike the route-mocked AbortController tests below, this download
     // travels from the live isolated provider via its backend and Vite.
@@ -255,9 +265,10 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
       name: largeName, mimeType: 'image/png', buffer: largePng,
     })
     await expect(page.getByText('Изображение сохранено в проекте')).toBeVisible()
-    const largeTile = page.getByRole('button', { name: `Просмотреть ${largeName}` })
-    await expect(largeTile).toBeVisible()
 
+    // Prove provider committed the second file independently of React
+    // rendering. If the UI later fails, distinguish a query/filter error
+    // from upload or database integrity failure.
     const largePageResponse = await request.get(
       `${base}/api/v1/projects/${project.id}/assets`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -267,11 +278,15 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     const largePage = await largePageResponse.json() as {
       items: { asset: { id: string; original_filename: string } }[]
     }
+    expect(largePage.items).toHaveLength(2)
     const largeId = largePage.items.find(
       item => item.asset.original_filename === largeName,
     )?.asset.id
     expect(largeId).toBeTruthy()
 
+    const largeTile = page.getByRole('button', { name: `Просмотреть ${largeName}` })
+    await expect(page.locator('.gallery-grid .gallery-tile')).toHaveCount(2)
+    await expect(largeTile).toBeVisible()
     await largeTile.click()
     const largeDialog = page.getByRole('dialog', { name: `Просмотр ${largeName}` })
     // Viewer may fetch the original for display; do so BEFORE throttling.
