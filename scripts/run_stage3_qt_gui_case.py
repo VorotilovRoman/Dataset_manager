@@ -280,6 +280,10 @@ def main() -> int:
                   "Qt GUI recovery download SHA/bytes differ from original")
             check(not list(root.glob(".idm-asset-*.part")),
                   "Qt GUI recovery left an incomplete original")
+            print(
+                f"[STAGE3-I QT TCP] {provider}: native Cancel during actual "
+                "backend GET body stall; destination preserved, no partial, "
+                "worker released, byte-exact recovery PASS", flush=True)
         finally:
             dialog.close()
 
