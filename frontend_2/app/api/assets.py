@@ -108,7 +108,7 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
             "Connection": "close",
         })
         control.track_socket(connection)
-        control.wait_for_body_data()
+        control.wait_for_body_data(idle_seconds=max(1.0, client.timeout))
         response = connection.getresponse()
         control.check()
         if response.status != 200:
@@ -132,7 +132,7 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
                 if response.isclosed():
                     break
                 control.mark_reading_body()
-                control.wait_for_body_data()
+                control.wait_for_body_data(idle_seconds=max(1.0, client.timeout))
                 # read(CHUNK) waits for a full 1 MiB block on Content-Length
                 # responses even if the peer delivered just 1 KiB. read1()
                 # gives back available data after one raw recv, allowing
@@ -235,7 +235,7 @@ def upload(client: ApiClient, project_id: str, filenames: list[str],
             connection.send(b"\r\n")
         control.check()
         connection.send(tail)
-        control.wait_for_body_data()
+        control.wait_for_body_data(idle_seconds=max(1.0, client.timeout))
         result = connection.getresponse()
         control.check()
         try:
