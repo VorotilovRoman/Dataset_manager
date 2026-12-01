@@ -120,6 +120,61 @@ def test_s3_gate_rejects_untargeted_delete_and_nonzero_delete_cutoff():
             gate.arm("DELETE", **kwargs)
 
 
+def test_s3_proxy_physically_drops_targeted_delete_before_upstream():
+    reached_upstream = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_args):
+            return
+
+        def do_DELETE(self):
+            reached_upstream.set()
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=upstream.serve_forever, daemon=True)
+    worker.start()
+    try:
+        with s3_fault_proxy(upstream.server_address[1]) as (port, gate):
+            target = "/bucket/system/assets/transactions/journal.json"
+            gate.arm("DELETE", after_bytes=0,
+                     path_contains="system/assets/transactions/")
+            connection = http.client.HTTPConnection(
+                "127.0.0.1", port, timeout=8)
+            try:
+                connection.request("DELETE", target)
+                with pytest.raises((http.client.RemoteDisconnected,
+                                    http.client.HTTPException, OSError)):
+                    connection.getresponse()
+            finally:
+                connection.close()
+            assert gate.fired.wait(timeout=2)
+            assert gate.snapshot().cut_count == 1
+            assert gate.snapshot().cut_bytes == 0
+            assert not reached_upstream.is_set()
+
+            gate.disarm()
+            connection = http.client.HTTPConnection(
+                "127.0.0.1", port, timeout=8)
+            try:
+                connection.request("DELETE", target)
+                response = connection.getresponse()
+                assert response.status == 204
+                response.read()
+                assert reached_upstream.wait(timeout=2)
+            finally:
+                connection.close()
+    finally:
+        upstream.shutdown()
+        upstream.server_close()
+        worker.join(timeout=3)
+
+
 def test_s3_tcp_proxy_rejects_nonloopback_or_invalid_port():
     for host, port in (("example.com", 9000), ("0.0.0.0", 9000),
                        ("127.0.0.1", 0), ("localhost", 9000)):
