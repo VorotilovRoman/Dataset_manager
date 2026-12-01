@@ -258,6 +258,28 @@ def main() -> int:
                 proxy_thread.join(timeout=4)
                 check(not proxy_thread.is_alive(),
                       "Qt GUI TCP fault proxy failed to stop")
+
+            # Recover with the original real backend after cancelling the
+            # stalled relay. The *same Qt download button* must succeed
+            # without stale worker callbacks or a leaked transfer control.
+            recovered_after_cancel = root / f"recovered-after-cancel-{suffix}.png"
+            with patch.object(
+                QFileDialog, "getSaveFileName",
+                return_value=(str(recovered_after_cancel), "PNG")
+            ):
+                download.click()
+            await_ui(
+                app, lambda: (
+                    page._transfer is None
+                    and recovered_after_cancel.is_file()
+                    and page.status.text().startswith("Оригинал сохранён:")
+                ),
+                "Qt GUI did not recover after real transport cancellation",
+                timeout=35)
+            check(recovered_after_cancel.read_bytes() == original,
+                  "Qt GUI recovery download SHA/bytes differ from original")
+            check(not list(root.glob(".idm-asset-*.part")),
+                  "Qt GUI recovery left an incomplete original")
         finally:
             dialog.close()
 
