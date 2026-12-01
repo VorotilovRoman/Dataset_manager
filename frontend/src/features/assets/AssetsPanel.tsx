@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { allProjects } from '../../shared/api/catalog'
-import { assetBinary, listAssets, uploadAssets } from '../../shared/api/assets'
+import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal } from '../../shared/api/assets'
 import type { Asset, AssetListItem, AssetPage, AssetQuery, BatchUploadResponse } from '../../shared/types/assets'
 import type { Project } from '../../shared/types/catalog'
 
@@ -132,7 +132,7 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
     }, TRANSFER_TIMEOUT_MS)
     setBusy(true); setError('')
     try {
-      const blob = await assetBinary(token, asset.id, 'file', control.signal)
+      const blob = await verifiedAssetOriginal(token, asset, control.signal)
       if (control.signal.aborted) return
       const link = document.createElement('a')
       const objectUrl = URL.createObjectURL(blob)
