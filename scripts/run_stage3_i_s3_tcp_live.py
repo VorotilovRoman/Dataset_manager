@@ -340,6 +340,99 @@ def main(argv: list[str] | None = None) -> int:
                 if page.get("total") != 1:
                     raise RuntimeError("Journal recovery created phantom Asset")
 
+                # Finish the S3 journal phase matrix with two additional
+                # physical failures. Each test uses a fresh project and a
+                # clean journal, never an existing/production provider.
+                journal_followups = {}
+                for fault_name, fault_method, target, cutoff in (
+                    ("audit_put", "PUT", "records/audit/", 1),
+                    ("intent_delete", "DELETE",
+                     "system/assets/transactions/", 0),
+                ):
+                    phase = f"{fault_name}: create isolated linked-project contender"
+                    extra_project = json_request(
+                        base, token, "/api/v1/projects", method="POST",
+                        payload=json.dumps({
+                            "name": f"S3 journal {fault_name} fault contender",
+                            "slug": "stage3-i-" + fault_name.replace("_", "-")
+                                    + "-" + uuid4().hex[:10],
+                        }).encode(),
+                    )["id"]
+                    audits_before = s3_key_count(direct, name, audit_prefix)
+                    if s3_key_count(direct, name, intent_prefix):
+                        raise RuntimeError(
+                            f"{fault_name}: previous S3 intent not cleaned")
+
+                    phase = f"{fault_name}: inject physical backend-to-SILO TCP failure"
+                    gate.arm(fault_method, after_bytes=cutoff,
+                             path_contains=target)
+                    try:
+                        failed_status, failed_doc = link_status(
+                            base, token, extra_project, aid)
+                        fault_snapshot = gate.snapshot()
+                        if not gate.fired.is_set():
+                            raise RuntimeError(f"{fault_name}: TCP gate did not fire")
+                        assert_s3_failure(
+                            failed_status, failed_doc,
+                            code="ASSET_WRITE_UNCERTAIN")
+                    finally:
+                        gate.disarm()
+
+                    phase = f"{fault_name}: assert fail-closed and persisted intent"
+                    blocked_status, blocked_doc = get_status(
+                        base, token, "/api/v1/assets?limit=100")
+                    assert_s3_failure(
+                        blocked_status, blocked_doc,
+                        code="ASSET_RECOVERY_REQUIRED")
+                    if s3_key_count(direct, name, intent_prefix) != 1:
+                        raise RuntimeError(
+                            f"{fault_name}: expected one durable intent")
+                    audit_during = s3_key_count(direct, name, audit_prefix)
+                    if fault_name == "audit_put" and audit_during != audits_before:
+                        raise RuntimeError(
+                            "Audit PUT fault unexpectedly committed audit")
+                    if fault_name == "intent_delete" and audit_during != audits_before + 1:
+                        raise RuntimeError(
+                            "Intent DELETE fault did not reach committed audit phase")
+
+                    phase = f"{fault_name}: restart and replay persisted intent"
+                    if not _stop(backend):
+                        raise RuntimeError(f"{fault_name}: could not stop backend")
+                    backend = None
+                    backend = start_backend(
+                        env, port, root / f"backend-{fault_name}-restart.log")
+                    initial = read_process_resources(backend.pid)
+                    if s3_key_count(direct, name, intent_prefix) != 0:
+                        raise RuntimeError(
+                            f"{fault_name}: replay left pending S3 intent")
+                    if s3_key_count(direct, name, audit_prefix) != audits_before + 1:
+                        raise RuntimeError(
+                            f"{fault_name}: audit replay missing or duplicated")
+                    status_after, linked_after = link_status(
+                        base, token, extra_project, aid)
+                    if (status_after != 200
+                            or linked_after.get("asset_created") is not False
+                            or linked_after.get("link_created") is not False):
+                        raise RuntimeError(
+                            f"{fault_name}: replayed link not idempotent")
+                    if s3_key_count(direct, name, audit_prefix) != audits_before + 1:
+                        raise RuntimeError(
+                            f"{fault_name}: retry duplicated immutable audit")
+                    page = json_request(base, token, "/api/v1/assets?limit=100")
+                    if page.get("total") != 1:
+                        raise RuntimeError(
+                            f"{fault_name}: replay created a phantom Asset")
+                    check_original(base, token, aid, sha, image.stat().st_size)
+                    journal_followups[fault_name] = {
+                        "connections_cut": fault_snapshot.cut_count,
+                        "forwarded_body_bytes_last_cut": fault_snapshot.cut_bytes,
+                        "intent_before_restart": 1,
+                        "intent_after_restart": 0,
+                        "audit_count_added_after_replay": 1,
+                        "link_retry_http_200": True,
+                        "original_sha256_verified": True,
+                    }
+
                 after = read_process_resources(backend.pid)
                 if backend.poll() is not None:
                     raise RuntimeError("Backend crashed in real S3 fault test")
@@ -373,6 +466,7 @@ def main(argv: list[str] | None = None) -> int:
                         "idempotent_link_after_replay": True,
                         "sha256_preserved": True,
                     },
+                    "journal_followup_tcp_faults": journal_followups,
                     "backend_resources": ({
                         "available": True,
                         "peak_working_set_mib":
