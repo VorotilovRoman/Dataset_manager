@@ -284,6 +284,11 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     let downloadRequestId: string | null = null
     let observedBodyBytes = 0
     let completedBeforeCancel = false
+    let abortedAtNetwork = false
+    let releaseNetworkAborted: (() => void) | undefined
+    const networkAborted = new Promise<void>(resolve => {
+      releaseNetworkAborted = resolve
+    })
     let releaseBodyObserved: (() => void) | undefined
     const partialBodyObserved = new Promise<void>(resolve => {
       releaseBodyObserved = resolve
@@ -301,11 +306,20 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     const onRealFinished = (event: { requestId: string }) => {
       if (event.requestId === downloadRequestId) completedBeforeCancel = true
     }
+    const onRealFailed = (event: { requestId: string }) => {
+      if (event.requestId !== downloadRequestId) return
+      abortedAtNetwork = true
+      releaseNetworkAborted?.()
+    }
     cdp.on('Network.requestWillBeSent', onRealRequest)
     cdp.on('Network.dataReceived', onRealBytes)
     cdp.on('Network.loadingFinished', onRealFinished)
+    cdp.on('Network.loadingFailed', onRealFailed)
     try {
       await cdp.send('Network.enable')
+      // The viewer already fetched this URL, but the negative test must
+      // contact the real backend again instead of using an HTTP cache hit.
+      await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
       await cdp.send('Network.emulateNetworkConditions', {
         offline: false, latency: 0,
         downloadThroughput: 32 * 1024,
@@ -330,15 +344,31 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
       expect(completedBeforeCancel).toBe(false)
       await largeDialog.getByRole('button', { name: 'Отменить скачивание' }).click()
       await expect(largeDialog.getByText('Скачивание отменено на клиенте')).toBeVisible()
+      let abortTimer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          networkAborted,
+          new Promise<never>((_, reject) => {
+            abortTimer = setTimeout(() => reject(new Error(
+              'Chromium did not terminate the in-flight HTTP GET after UI Cancel')), 10_000)
+          }),
+        ])
+      } finally {
+        if (abortTimer) clearTimeout(abortTimer)
+      }
+      expect(abortedAtNetwork).toBe(true)
+      expect(completedBeforeCancel).toBe(false)
       console.log(`[STAGE3-I REACT TCP] ${process.env.IDM_E2E_PROFILE}: ` +
-        `real backend HTTP body received ${observedBodyBytes} bytes before UI Cancel`)
+        `real backend HTTP body received ${observedBodyBytes} bytes and browser network abort PASS`)
     } finally {
       cdp.removeListener('Network.requestWillBeSent', onRealRequest)
       cdp.removeListener('Network.dataReceived', onRealBytes)
       cdp.removeListener('Network.loadingFinished', onRealFinished)
+      cdp.removeListener('Network.loadingFailed', onRealFailed)
       await cdp.send('Network.emulateNetworkConditions', {
         offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
       })
+      await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
       await cdp.detach()
     }
 
