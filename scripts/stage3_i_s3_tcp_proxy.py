@@ -53,7 +53,7 @@ class S3FaultGate:
                     not isinstance(path_contains, str)
                     or not 4 <= len(path_contains) <= 256
                     or any(char in path_contains for char in "\r\n?%")))):
-            raise ValueError("S3 fault needs PUT/GET, valid byte limit and optional path")
+            raise ValueError("S3 fault needs PUT/GET body cutoff or targeted DELETE pre-dispatch")
         with self._lock:
             self._method = method
             self._limit = after_bytes
