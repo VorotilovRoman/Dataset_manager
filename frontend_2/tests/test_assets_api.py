@@ -74,6 +74,14 @@ class AssetHandler(BaseHTTPRequestHandler):
         elif url.path.endswith("/file"):
             self.server.get_connections.append(self.headers.get("Connection", ""))
             content = self.server.source
+            if self.server.hold_get_headers:
+                self.server.get_headers_requested.set()
+                self.server.get_headers_release.wait(timeout=8)
+                try:
+                    self._send(200, content, "image/png")
+                except (OSError, ValueError):
+                    pass
+                return
             if self.server.drip_download:
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
@@ -145,6 +153,9 @@ def asset_server(*, http11: bool = False):
     server.daemon_threads = True
     server.block_download = False
     server.drip_download = False
+    server.hold_get_headers = False
+    server.get_headers_requested = Event()
+    server.get_headers_release = Event()
     server.block_upload = False
     server.download_started = Event()
     server.upload_started = Event()
@@ -166,6 +177,7 @@ def asset_server(*, http11: bool = False):
         yield f"http://127.0.0.1:{server.server_port}", server
     finally:
         server.download_release.set()
+        server.get_headers_release.set()
         server.upload_release.set()
         server.shutdown()
         server.server_close()
@@ -405,6 +417,58 @@ class AssetApiTests(unittest.TestCase):
             self.assertEqual(result["bytes"], len(server.source))
             self.assertEqual(target.read_bytes(), server.source)
             self.assertEqual(server.get_connections, ["close"])
+
+    def test_cancel_get_before_response_headers_is_bounded(self):
+        with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.hold_get_headers = True
+            destination = Path(tmp) / "previous.png"
+            destination.write_bytes(b"protected")
+            control = TransferControl(max_seconds=40)
+            failures = []
+
+            def operation():
+                try:
+                    api.download_original(
+                        ApiClient(url, TOKEN, timeout=25), ASSET,
+                        str(destination), server.asset["sha256"],
+                        len(server.source), cancel=control,
+                    )
+                except ApiError as exc:
+                    failures.append(exc.code)
+
+            thread = Thread(target=operation, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(server.get_headers_requested.wait(timeout=3))
+                control.cancel()
+                thread.join(timeout=2)
+                self.assertFalse(thread.is_alive(), "GET status/header wait ignored cancel")
+                self.assertEqual(failures, ["TRANSFER_CANCELLED"])
+                self.assertEqual(destination.read_bytes(), b"protected")
+                self.assertFalse(list(Path(tmp).glob(".idm-asset-*.part")))
+            finally:
+                server.get_headers_release.set()
+                thread.join(timeout=3)
+
+    def test_get_before_headers_honors_absolute_deadline(self):
+        with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
+            server.hold_get_headers = True
+            destination = Path(tmp) / "timedout.png"
+            control = TransferControl(max_seconds=0.45)
+            started = time.monotonic()
+            try:
+                with self.assertRaises(ApiError) as exc:
+                    api.download_original(
+                        ApiClient(url, TOKEN, timeout=25), ASSET,
+                        str(destination), server.asset["sha256"],
+                        len(server.source), cancel=control,
+                    )
+                self.assertEqual(exc.exception.code, "TRANSFER_TIMEOUT")
+                self.assertLess(time.monotonic() - started, 2.5)
+                self.assertFalse(destination.exists())
+                self.assertFalse(list(Path(tmp).glob(".idm-asset-*.part")))
+            finally:
+                server.get_headers_release.set()
 
     def test_server_content_length_mismatch_preserves_previous_file(self):
         with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
