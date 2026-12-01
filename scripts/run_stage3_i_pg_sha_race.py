@@ -239,7 +239,9 @@ def main(argv: list[str] | None = None) -> int:
             aid_a = assert_one_global_sha(
                 outcomes_same, expected_sha=sha_a,
                 workers=args.workers, same_project=True)
-            assert_exact_sql_counts(sql_counts(docker, cid), (1, 1, 1, 1, 2))
+            # Project creation writes its own audit row. One new Asset
+            # additionally writes CREATE and LINK: 1 + 2 = 3.
+            assert_exact_sql_counts(sql_counts(docker, cid), (1, 1, 1, 1, 3))
             check_original(base, token, aid_a, sha_a, first.stat().st_size)
 
             phase = "different SHA, same content all contenders across projects"
@@ -260,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
             if aid_a == aid_b:
                 raise RuntimeError("Two genuinely different SHA reused one Asset")
             assert_exact_sql_counts(sql_counts(docker, cid),
-                                    (2, 2, 2, 1 + args.workers, 3 + args.workers))
+                                    (2, 2, 2, 1 + args.workers, 4 + 2 * args.workers))
             check_original(base, token, aid_b, sha_b, second.stat().st_size)
             page = json_request(base, token, "/api/v1/assets?limit=100")
             if page.get("total") != 2:
@@ -289,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
                         or result.get("link_created") is not False):
                     raise RuntimeError("Repeated concurrent SQL link created duplicate")
             assert_exact_sql_counts(sql_counts(docker, cid),
-                                    (2, 2, 2, 1 + args.workers, 3 + args.workers))
+                                    (2, 2, 2, 1 + args.workers, 4 + 2 * args.workers))
 
             phase = "collect resource evidence"
             after = read_process_resources(backend.pid)
