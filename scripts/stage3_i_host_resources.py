@@ -170,7 +170,9 @@ def workload_commands(full: bool, directory: Path):
                       "run_stage3_load" if provider == "sqlite" else
                       "run_stage3_h_provider_load")
             path = directory / f"{provider}-{kind}.json"
-            cmd = [sys.executable, "-m", "scripts." + module]
+            cmd = ([sys.executable, "-m", "scripts." + module]
+                   if kind == "parallel" else
+                   [sys.executable, str(ROOT / "scripts" / (module + ".py"))])
             if kind == "parallel" or provider != "sqlite":
                 cmd += ["--provider", provider]
             if full:

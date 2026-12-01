@@ -71,3 +71,9 @@ Chromium и чистый Git. Не запускать несколько мат�
 Добавлены два режима current/target, общий монитор и unit/self-test, smoke/full
 на трёх провайдерах для NFR-04 и NFR-05. [Инструкция и ограничения](stage3_i_host_resources.md).
 CODE / WINDOWS NOT RUN. Финальная девятигрупповая матрица остаётся независимой.
+
+## 02.12.2026 — фактический Windows прогон c34855c
+
+SHA `c34855c69b1ab08879d613a9393d84bb1356b9dd`, Windows 20 logical CPUs / 33968644096 bytes RAM / TEMP SSD. Final **6/9 PASS**: 02–05, 07, 09; 01 FAIL (48 Qt tests OK, process exit 3221226356 / 0xC0000374, later same 48 PASS in group 03), 06 FAIL (SQLite POST #250, 249 confirmed, WinError 10060), 08 FAIL (S3 POST after >=130, WinError 10060). Backend 404/22; real Qt/React E2E and all exact 128MiB boundary and parallel tests PASS. PG17 catalog 1000, p95 64.943 ms. CURRENT self-test + TARGET self-test each 16/16 unit + native sampling PASS. CURRENT full: all three parallel workloads PASS; SQLite/PG/S3 catalog launcher import failures before load, overall FAIL. TARGET correctly rejected 20 CPU/31.64 GiB host before load; target workload NOT RUN. Whole-host sampled RAM peaks for parallel SQLite/PG/S3: 26955452416/27266740224/27078393856 bytes; CPU peaks 62.90/100/87.69 percent; minimum commit headroom 3601924096/1694519296/2596319232 bytes. Not an attribution of all host use to IDM. Logs supplied by user: stage3_final.log, stage3_resources_current.log, stage3_resources_target.log.
+
+Correction: use existing direct-file entrypoints for catalog and retain module entrypoint for parallel. New subprocess --help regression checks actual imports without workload. Add HTTP phase/elapsed and provider upload index/backend tail diagnostics, no retry or timeout relaxation. Native heap corruption and catalog timeout root causes remain OPEN. Windows verification of correction NOT RUN; no claims of new PASS. Re-run failed groups and CURRENT, target separately on suitable host.

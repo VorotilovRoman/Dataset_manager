@@ -72,8 +72,11 @@ def request(base: str, token: str, path: str, *, method: str = "GET",
     if payload is not None:
         headers["Content-Type"] = content_type
     req = Request(base + path, data=payload, method=method, headers=headers)
+    started = time.perf_counter()
+    phase = "open/send/wait headers"
     try:
         with urlopen(req, timeout=120 if payload is not None else 20) as response:
+            phase = "read response body"
             result = response.read(limit + 1)
             if len(result) > limit:
                 raise RuntimeError("Unexpectedly large response")
@@ -92,7 +95,8 @@ def request(base: str, token: str, path: str, *, method: str = "GET",
                    f" errno={errno}" if errno is not None else "")
         raise RuntimeError(
             f"Isolated transport error: {method} {path.split('?')[0]}: "
-            f"{kind}{numeric}"
+            f"{kind}{numeric}; phase={phase}; "
+            f"elapsed={time.perf_counter() - started:.3f}s"
         ) from None
 
 

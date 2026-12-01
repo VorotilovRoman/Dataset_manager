@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import subprocess
 
 import pytest
 
@@ -78,3 +79,14 @@ def test_counter_failure_cannot_pass():
                      read=read, interval=0.01)
     assert not result["pass"]
     assert result["sampling_errors"]
+
+
+def test_all_runner_entrypoints_import_and_parse_help(tmp_path):
+    from scripts.stage3_i_host_resources import ROOT
+
+    for _, kind, _, cmd in workload_commands(True, tmp_path):
+        entrypoint = cmd[:3] if kind == "parallel" else cmd[:2]
+        result = subprocess.run(entrypoint + ["--help"], cwd=ROOT,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        assert "--report-json" in result.stdout

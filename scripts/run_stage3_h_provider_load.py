@@ -27,7 +27,7 @@ import run_stage3_minio_acceptance as silo_runner
 import run_stage3_postgres_acceptance as pg_runner
 from run_stage3_load import (
     MIB, PREFIX, clean_test_directory, git_sha, json_request,
-    percentile, run_load,
+    percentile, run_load, print_sanitized_backend_tail,
 )
 from run_stage3_react_e2e import (
     BACKEND, _ready, _spawn, _stop, free_port, isolated_env,
@@ -208,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     cid = None
     backend = None
     phase = "validate Docker"
+    progress = {"phase": "startup", "image_index": 0, "uploaded": 0}
     password = secrets.token_hex(20)
     access = "idm3_" + secrets.token_hex(8)
     secret = secrets.token_hex(24)
@@ -270,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
             run_report = run_load(
                 base, token, project["id"], count=args.count,
                 image_mib=args.image_mib, iterations=args.iterations,
-                seed=args.seed)
+                seed=args.seed, progress=progress)
             wall = time.perf_counter() - started
             after = read_process_resources(backend.pid)
             delta = (after["cpu_seconds"] - start_resources["cpu_seconds"]
@@ -329,8 +330,15 @@ def main(argv: list[str] | None = None) -> int:
             for sensitive in (token, password, access, secret, str(temp)):
                 msg = msg.replace(sensitive, "[REDACTED]")
             print(f"[STAGE3-H PROVIDER FAIL] provider={args.provider} "
-                  f"phase={phase}: {type(exc).__name__}: {msg[:600]}",
+                  f"phase={phase}; load_phase={progress['phase']}; "
+                  f"image={progress['image_index']}/{args.count}; "
+                  f"uploaded={progress['uploaded']}; "
+                  f"backend_returncode={None if backend is None else backend.poll()}; "
+                  f"{type(exc).__name__}: {msg[:600]}",
                   file=sys.stderr, flush=True)
+            if backend is not None:
+                print_sanitized_backend_tail(temp / "backend.log", token, temp,
+                                             extra_secrets=(password, access, secret))
         finally:
             stopped = _stop(backend)
             if cid is not None:
