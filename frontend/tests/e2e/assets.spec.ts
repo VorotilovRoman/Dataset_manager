@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { deflateSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 
 /** Real browser + real backend + no fake network responses.
  * Assets are globally content-addressed and have no physical delete route.
@@ -36,11 +37,11 @@ function pngChunk(kind: string, body: Buffer): Buffer {
   return Buffer.concat([size, bytes, checksum])
 }
 
-function physicalTransferPng(): Buffer {
+function physicalTransferPng(seed = 0x13579bdf): Buffer {
   const width = 512
   const height = 512
   const scanlines = Buffer.alloc(height * (1 + width * 3))
-  let state = 0x13579bdf
+  let state = seed
   for (let y = 0; y < height; y++) {
     const row = y * (1 + width * 3)
     for (let i = 0; i < width * 3; i++) {
@@ -468,6 +469,122 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await largeDialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
     console.log(`[STAGE3-I REACT TCP] ${process.env.IDM_E2E_PROFILE}: ` +
       'physical browser Cancel and byte-exact recovery PASS')
+
+    // Physical Chromium POST interruption. Unlike page.route below, this
+    // sends the FULL genuine FormData to the disposable backend via Vite.
+    // CDP slows outgoing bytes, proves that the upload request and HTTP
+    // headers entered Chromium's network pipeline, then observes a real
+    // loadingFailed after the USER presses Cancel. CDP does not report
+    // partial POST body bytes, so we never claim an exact server receive
+    // count. The backend can still commit if cancellation races completion.
+    const physicalPost = physicalTransferPng(0x2468ace1)
+    expect(physicalPost.length).toBeGreaterThan(700 * 1024)
+    const physicalPostName = `physical-post-cancel-${suffix}.png`
+    const physicalPostHash = createHash('sha256').update(physicalPost).digest('hex')
+    const physicalPostPath = `/api/v1/projects/${project.id}/assets`
+    const uploadCdp = await page.context().newCDPSession(page)
+    const extraHeaders = new Set<string>()
+    let uploadRequestId: string | null = null
+    let uploadFailed = false
+    let uploadFinished = false
+    let uploadResponded = false
+    let uploadErrorText = ''
+    const onPostRequest = (event: {
+      requestId: string; request: { url: string; method: string }
+    }) => {
+      if (event.request.method === 'POST' &&
+          new URL(event.request.url).pathname === physicalPostPath) {
+        uploadRequestId = event.requestId
+      }
+    }
+    const onPostHeaders = (event: { requestId: string }) => {
+      extraHeaders.add(event.requestId)
+    }
+    const onPostFailed = (event: { requestId: string; errorText: string }) => {
+      if (event.requestId !== uploadRequestId) return
+      uploadFailed = true
+      uploadErrorText = event.errorText
+    }
+    const onPostFinished = (event: { requestId: string }) => {
+      if (event.requestId === uploadRequestId) uploadFinished = true
+    }
+    const onPostResponse = (event: { requestId: string }) => {
+      if (event.requestId === uploadRequestId) uploadResponded = true
+    }
+    uploadCdp.on('Network.requestWillBeSent', onPostRequest)
+    uploadCdp.on('Network.requestWillBeSentExtraInfo', onPostHeaders)
+    uploadCdp.on('Network.loadingFailed', onPostFailed)
+    uploadCdp.on('Network.loadingFinished', onPostFinished)
+    uploadCdp.on('Network.responseReceived', onPostResponse)
+    try {
+      await uploadCdp.send('Network.enable')
+      await uploadCdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+      await uploadCdp.send('Network.emulateNetworkConditions', {
+        offline: false, latency: 0,
+        downloadThroughput: -1, uploadThroughput: 16 * 1024,
+      })
+      await page.getByLabel('Файлы для загрузки').setInputFiles({
+        name: physicalPostName, mimeType: 'image/png', buffer: physicalPost,
+      })
+      await expect(page.getByRole('button', { name: 'Отменить загрузку' })).toBeVisible()
+      await expect.poll(() =>
+        uploadRequestId !== null && extraHeaders.has(uploadRequestId),
+      { timeout: 10_000, intervals: [100, 250, 500] }).toBe(true)
+      expect(uploadFinished).toBe(false)
+      expect(uploadResponded).toBe(false)
+      // Upload throttling makes completion impossible at this point for
+      // the 750KiB body. Do not confuse request started with body ACK.
+      await page.getByRole('button', { name: 'Отменить загрузку' }).click()
+      await expect(page.getByText('Передача отменена на клиенте.', { exact: false })).toBeVisible()
+      await expect.poll(() => uploadFailed, { timeout: 10_000 }).toBe(true)
+      expect(uploadFinished).toBe(false)
+      console.log(`[STAGE3-I REACT POST TCP] ${process.env.IDM_E2E_PROFILE}: ` +
+        `genuine network POST headers observed, UI Cancel, ${uploadErrorText}, network abort PASS`)
+    } finally {
+      uploadCdp.removeListener('Network.requestWillBeSent', onPostRequest)
+      uploadCdp.removeListener('Network.requestWillBeSentExtraInfo', onPostHeaders)
+      uploadCdp.removeListener('Network.loadingFailed', onPostFailed)
+      uploadCdp.removeListener('Network.loadingFinished', onPostFinished)
+      uploadCdp.removeListener('Network.responseReceived', onPostResponse)
+      await uploadCdp.send('Network.emulateNetworkConditions', {
+        offline: false, latency: 0,
+        downloadThroughput: -1, uploadThroughput: -1,
+      })
+      await uploadCdp.send('Network.setCacheDisabled', { cacheDisabled: false })
+      await uploadCdp.detach()
+    }
+
+    // Abort is not rollback. Reconcile immutable catalog records rather than
+    // claiming the upload did not commit; either outcome is acceptable if
+    // the resulting Asset, when present, has the exact original SHA/size.
+    // Check twice to detect a late server-side commit after UI completion.
+    type ReconcileItem = {
+      asset: { id: string; original_filename: string; byte_size: number; sha256: string }
+    }
+    const reconcilePhysicalPost = async () => {
+      const result = await request.get(
+        `${base}/api/v1/projects/${project.id}/assets?limit=100`, {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      )
+      expect(result.status()).toBe(200)
+      const listing = await result.json() as { items: ReconcileItem[] }
+      const matching = listing.items.filter(item =>
+        item.asset.original_filename === physicalPostName)
+      expect(matching.length).toBeLessThanOrEqual(1)
+      if (matching.length) {
+        expect(matching[0].asset.sha256).toBe(physicalPostHash)
+        expect(matching[0].asset.byte_size).toBe(physicalPost.length)
+      }
+      return matching.length
+    }
+    await reconcilePhysicalPost()
+    await page.waitForTimeout(600)
+    const postReconciledCount = await reconcilePhysicalPost()
+    await page.getByRole('button', { name: 'Обновить галерею' }).click()
+    await expect(tile).toBeVisible()
+    console.log(`[STAGE3-I REACT POST TCP] ${process.env.IDM_E2E_PROFILE}: ` +
+      `catalog reconciliation PASS; committed_membership=${postReconciledCount}`)
 
     // A controlled stalled *browser route* checks AbortController wiring.
     // It is not a real backend mid-transfer fault-injection acceptance test.
