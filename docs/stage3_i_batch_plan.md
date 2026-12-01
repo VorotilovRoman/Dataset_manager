@@ -1,5 +1,15 @@
 # Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
 
+## Актуальная приёмка и следующий крупный пакет — 01.12.2026
+
+**ACTUAL Windows SHA `518db73ce4722df5eda49b3ef9772105c8945048`:**
+`test_stage3_i_extended_matrix.cmd --full` **PASS от начала до конца**:
+Docker Linux, HTTP **23/23**, PySide6 **48/48**, Qt live E2E и React Chromium E2E **по 3/3 SQLite/PG17/SILO**, реальные TCP abort/commit-reconciliation **3/3 providers**, backend **334 passed / 22 skipped**, отдельные SQLite/PG17/SILO **128 МиБ +1 байт/413 + SHA**, SQLite HTTP 16 МиБ/8 клиентов/6 TCP closes, PostgreSQL real rollback и SILO real integration fault/restart-replay. Команда выдала `STAGE 3-I EXTENDED FULL EXISTING NFR05 BOUNDARY MATRIX PASSED`. Старые FAIL и «WINDOWS NOT RUN» ниже — **история прежних SHA**, не текущая неисправность.
+
+**NEXT CODE COMMITTED / WINDOWS NOT RUN:** `scripts/run_stage3_i_parallel_nfr.py` — два **разных** 128 МиБ TIFF отправляются одновременно и затем одновременно скачиваются на SQLite/PostgreSQL17/SILO; проверяются SHA-256, каталог, ссылки, dedup повтора, CPU/peak RSS uvicorn, disposable cleanup. Новые **10 unit guards**, общее число backend ожидается **344 passed / 22 skipped** (не измерено). Главный следующий gate — `scripts/test_stage3_i_integrity_parallel.cmd --full`: SQL/S3 fault/recovery + parallel три провайдера + backend regression, **без повторного запуска уже принятого React/PySide6**. Старый `test_stage3_i_extended_matrix.cmd --full` **не проверяет** одновременные 128 МиБ. Отдельный план: [parallel 128 МиБ и метрики](stage3_i_parallel_128.md). Подтверждение именно целевой системы **4vCPU/8ГиБ/SSD**, настоящих S3 mid-transfer outages при 128 МиБ и полной SQL race/security matrix остаётся **OPEN**. Нельзя переносить PASS с прошлой версии на новые скрипты. `master` и GitHub Actions без изменений.
+
+---
+
 **Актуализация исправления после Windows FAIL (01.12.2026; NEW CODE / WINDOWS NOT RUN):** помимо короткого `select()` перед GET/POST заголовками и блоками `HTTPResponse.read1()`, добавлен **тайм-аут сетевого простоя** на каждом ожидании (`max(1.0, client.timeout)`) независимо от полного deadline `TransferControl`. Иначе новый polling мог бы неограниченно ожидать незаконченный ответ при общем лимите 300 с; существующий тест с `client.timeout=0.2` должен по-прежнему выдавать `TRANSFER_TIMEOUT` без повреждения файла. Новые тесты также проверяют TCP readiness, Windows cancellation, HTTP/1.1 `Connection: close`, корректное завершение `HTTPResponse.isclosed()` после точного Content-Length, несовпадение длины каталога и HTTP, отсутствие заголовков GET, и idle timeout на `socketpair`. **Текущий прогноз: 23 HTTP-теста, 5 Qt gallery, всего 48 PySide6; backend 334 passed / 22 skipped**, но ни один новый PASS на Windows пока не получен. Предыдущий проверенный SHA `9e240db` — **14/15 HTTP (1 FAIL)**; ни три провайдера, ни backend/NFR на нём не запускались из-за fail-fast. [Единый план](docs/stage3_i_batch_plan.md) (для документа из `docs/`: [план](stage3_i_batch_plan.md)). `master` и Actions не трогать.
 
 ## Stage 3-I — Windows GET cancellation: 14/15, новый poll-before-read пакет (01.12.2026)
@@ -97,13 +107,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended full matrix FAILED' }
 
 **Оптимальный порядок:** выбирайте **один** режим на итерацию. Если достаточно места и ресурсов, сразу `--full`: он выполняет всё базовое один раз и после PASS добавляет тяжёлые испытания. Иначе обычный режим. Не запускать оба последовательно без причины — это дублирует дорогостоящие E2E. В каждом прогоне сохранять **точный SHA, PASS/FAIL, фазу отказа, реальные stdout/stderr и подтверждение cleanup**. Ни один тест не должен очищать рабочую БД, Compose, чужой Docker volume или bucket. При FAIL не переходить к следующему сценарию, пока не исправлена причина.
 
-## D. Дальнейшие крупные пакеты работ
+## D. Матрица крупных пакетов: выполнено и открыто
 
 | Пакет | Объём изменений и проверок | Критерий завершения | Статус |
 |---|---|---|---|
-| **I-1: HTTP/TCP + client GUI** | HTTP/1.0 fix, 3 новые локальные теста, 3 новые реальные fault/parallel сценария, оба GUI ×3, backend regression | Полная extended matrix PASS на одном SHA | **CODE, WINDOWS NOT RUN; прежний PG17 GET = FAIL** |
-| **I-2: SQL/S3 integrity** | PostgreSQL race/rollback и негативная auth/security матрица; SILO object faults, write-ahead intent, restart/replay, orphan detection; retry-after-failure | PG17 + SILO failure/restart tests PASS, SHA и link invariants, no silent partial success | OPEN |
-| **I-3: Parallel NFR-05** | 2–4 одновременных 128 МиБ POST/GET на 3 провайдерах, SHA, +1 B/413, latency p50/p95, RSS/peak, CPU, temp disk, leaked handles, cleanup | Реальные resource metrics, без OOM, phantom Asset, temp leaks | OPEN; existing 128MiB boundary != parallel |
+| **I-1: HTTP/TCP + client GUI** | HTTP/1.0+1.1 cancel, 23 local HTTP, Qt 48, оба GUI ×3, real TCP ×3, backend 334/22 | Полная `--full` матрица на SHA `518db73` | **ACCEPTED / Windows PASS** |
+| **I-2: SQL/S3 integrity** | PG17 rollback и реальные SILO fault-injection/restart-replay уже PASS на `518db73`; остаются настоящие mid-transfer S3 128MiB outages, SQL race/security/EXPLAIN | Расширенная негативная матрица и orphan/recovery под конкурентной нагрузкой | **PARTIAL ACCEPTED / ещё OPEN** |
+| **I-3: Parallel NFR-05** | Создан новый 2×128MiB concurrent POST/GET ×3, SHA/dedup, CPU/RSS и cleanup, 10 guards. Не включён в прежний `--full` | Windows PASS нового `test_stage3_i_integrity_parallel.cmd --full`; отдельно остаются p95/handles/целевой профиль | **CODE / WINDOWS NOT RUN** |
 | **I-4: Target environment / consolidated acceptance** | Реальные 4vCPU/8GiB/SSD + >=1000 Assets, React/Qt parity, S3 recovery, security, retained SHA reports, документация | Сводный PASS на зафиксированном SHA и целевом профиле; `Stage 3-I ACCEPTED` | OPEN |
 
 ### Что завершено и не требуется переделывать без регрессии
@@ -112,6 +122,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended full matrix FAILED' }
 - Local PySide6 cancellation и React controlled-route cancellation на SHA `f859ac9`;
 - SQLite real incomplete POST / lost 201 / GET cancelled gate на SHA `1d44ae3`;
 - PG17 incomplete multipart и lost-response/dedup на SHA `014c8b7` (но не GET cancel);
-- Backend 319/22 на SHA `014c8b7`.
+- Backend 319/22 на SHA `014c8b7` (исторический результат); **более новый PASS 334/22 на `518db73`**.
+- Полная прежняя `--full` матрица на `518db73` — ACCEPTED; заново требуется проверить только новую параллельную и расширенную fault-нагрузку.
 
 **Связанные документы:** [acceptance](acceptance.md), [stage3 implementation](stage3_implementation_plan.md), [roadmap](roadmap.md), [testing guide](testing_guide.md), [transfer details](stage3_transfer_cancellation.md), [architecture](architecture.md), [storage](storage.md). Каждую следующую крупную итерацию синхронизировать с README, техническим заданием и обоими GUI README; старые статусы оставлять помеченными как `HISTORICAL SHA`.
