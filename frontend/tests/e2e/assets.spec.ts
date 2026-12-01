@@ -527,9 +527,18 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
         name: physicalPostName, mimeType: 'image/png', buffer: physicalPost,
       })
       await expect(page.getByRole('button', { name: 'Отменить загрузку' })).toBeVisible()
-      await expect.poll(() =>
-        uploadRequestId !== null && extraHeaders.has(uploadRequestId),
-      { timeout: 10_000, intervals: [100, 250, 500] }).toBe(true)
+      try {
+        await expect.poll(() =>
+          uploadRequestId !== null && extraHeaders.has(uploadRequestId),
+        { timeout: 10_000, intervals: [100, 250, 500] }).toBe(true)
+      } catch {
+        throw new Error('Live POST network headers not confirmed: ' +
+          JSON.stringify({
+            requestSeen: uploadRequestId !== null,
+            headersSeen: uploadRequestId !== null && extraHeaders.has(uploadRequestId),
+            finished: uploadFinished, responded: uploadResponded,
+          }))
+      }
       expect(uploadFinished).toBe(false)
       expect(uploadResponded).toBe(false)
       // Upload throttling makes completion impossible at this point for
