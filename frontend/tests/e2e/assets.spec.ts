@@ -25,8 +25,18 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
   })
   expect(create.status()).toBe(201)
   const project = await create.json() as { id: string; revision: number }
+  let secondaryProject: { id: string; revision: number } | null = null
 
   try {
+    // Create the second project BEFORE rendering the UI: no mocked
+    // provider data, and the native project selector must list both.
+    const second = await request.post(`${base}/api/v1/projects`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { name: `Stage3 linked UI ${suffix}`, slug: `stage3-linked-ui-${suffix}` },
+    })
+    expect(second.status()).toBe(201)
+    secondaryProject = await second.json() as { id: string; revision: number }
+
     await page.goto('/')
     await page.getByLabel('API Token').fill(token)
     await page.getByRole('button', { name: 'Подключиться' }).last().click()
@@ -55,6 +65,12 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     const assetId = imagePage.items[0].asset.id
     const protectedPreview = await page.request.get(`${base}/api/v1/assets/${assetId}/thumbnail`)
     expect(protectedPreview.status()).toBe(401)
+    const deniedList = await request.get(
+      `${base}/api/v1/projects/${project.id}/assets`, {
+        headers: { Authorization: 'Bearer invalid-stage3-e2e-token' },
+      },
+    )
+    expect(deniedList.status()).toBe(401)
 
     await tile.click()
     const dialog = page.getByRole('dialog', { name: `Просмотр ${filename}` })
@@ -87,6 +103,54 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await expect(page.getByText('Загружено: 1 · Ошибок: 1')).toBeVisible()
     await page.getByText('Результат загрузки по файлам').click()
     await expect(page.getByText(/INVALID_IMAGE/)).toBeVisible()
+
+    // Repeating an exact image through the REAL React upload control must
+    // not create another global SHA Asset or project membership.
+    await page.getByLabel('Файлы для загрузки').setInputFiles({
+      name: filename, mimeType: 'image/png', buffer: png,
+    })
+    await expect(page.getByText('Изображение уже привязано к проекту')).toBeVisible()
+    const dedup = await request.get(
+      `${base}/api/v1/projects/${project.id}/assets`, {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    )
+    expect(dedup.status()).toBe(200)
+    const dedupPage = await dedup.json() as {
+      total: number; items: { asset: { id: string } }[]
+    }
+    expect(dedupPage.total).toBe(1)
+    expect(dedupPage.items[0].asset.id).toBe(assetId)
+
+    // Cross-project link/unlink runs against the same provider. The actual
+    // React project selector and gallery refresh must reflect membership,
+    // with the immutable original still available from the first project.
+    const linked = await request.post(
+      `${base}/api/v1/projects/${secondaryProject.id}/assets/${assetId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: {},
+      },
+    )
+    expect(linked.status()).toBe(201)
+    expect((await linked.json() as { link_created: boolean }).link_created).toBe(true)
+    await page.getByLabel('Проект галереи').selectOption(secondaryProject.id)
+    await expect(tile).toBeVisible()
+    const repeatLink = await request.post(
+      `${base}/api/v1/projects/${secondaryProject.id}/assets/${assetId}`, {
+        headers: { Authorization: `Bearer ${token}` }, data: {},
+      },
+    )
+    expect(repeatLink.status()).toBe(200)
+    const unlinked = await request.delete(
+      `${base}/api/v1/projects/${secondaryProject.id}/assets/${assetId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    )
+    expect(unlinked.status()).toBe(204)
+    await page.getByRole('button', { name: 'Обновить галерею' }).click()
+    await expect(page.getByText('Изображений нет.', { exact: false })).toBeVisible()
+    await page.getByLabel('Проект галереи').selectOption(project.id)
+    await expect(tile).toBeVisible()
 
     // A controlled stalled *browser route* checks AbortController wiring.
     // It is not a real backend mid-transfer fault-injection acceptance test.
@@ -152,5 +216,15 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await request.delete(`${base}/api/v1/projects/${project.id}`, {
       headers: { Authorization: `Bearer ${token}`, 'If-Match': `"rev-${project.revision}"` },
     })
+    if (secondaryProject) {
+      // The test cleans up only its own disposable project. Do not try to
+      // delete global Asset blobs: they are owned by the isolated provider.
+      await request.delete(`${base}/api/v1/projects/${secondaryProject.id}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'If-Match': `"rev-${secondaryProject.revision}"`,
+        },
+      })
+    }
   }
 })
