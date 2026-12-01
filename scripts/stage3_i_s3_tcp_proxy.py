@@ -3,6 +3,7 @@
 This proxy is a test fixture, never a public relay. The upstream is an
 attested ephemeral SILO/MinIO container published on 127.0.0.1. It supports
 controlled socket loss *inside* a PUT request body or GET response body,
+or before an explicitly targeted journal DELETE reaches the provider,
 after a configurable number of BODY bytes (excluding HTTP headers). It never edits S3 object data.
 
 Every accepted connection handles one request. The proxy asks the upstream
@@ -43,8 +44,11 @@ class S3FaultGate:
     def arm(self, method: str, *, after_bytes: int,
             path_contains: str | None = None) -> None:
         minimum = 1 if path_contains is not None else 1024
-        if (method not in ("PUT", "GET")
-                or not minimum <= after_bytes <= 128 * 1024 * 1024
+        if (method not in ("PUT", "GET", "DELETE")
+                or (method == "DELETE" and (
+                    after_bytes != 0 or path_contains is None))
+                or (method != "DELETE"
+                    and not minimum <= after_bytes <= 128 * 1024 * 1024)
                 or (path_contains is not None and (
                     not isinstance(path_contains, str)
                     or not 4 <= len(path_contains) <= 256
@@ -69,6 +73,22 @@ class S3FaultGate:
             return self._limit if (self._method == method
                 and (self._path_contains is None
                      or self._path_contains in path)) else 0
+
+    def cut_before_request(self, method: str, path: str) -> bool:
+        """Drop targeted journal DELETE before dispatch to S3.
+
+        The intent must remain on the provider, because the crash/replay
+        test verifies the metadata+audit phase has already committed.
+        """
+        with self._lock:
+            match = (self._method == "DELETE" and method == "DELETE"
+                     and self._path_contains is not None
+                     and self._path_contains in path)
+            if match:
+                self._cuts += 1
+                self._last_bytes = 0
+                self.fired.set()
+            return match
 
     def cut(self, n: int) -> None:
         with self._lock:
@@ -131,6 +151,8 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
         try:
             header, remainder, method = _read_headers(client)
             request_path = header.split(b" ", 2)[1].decode("ascii")
+            if server.gate.cut_before_request(method, request_path):
+                return
             threshold = server.gate.for_request(method, request_path)
             target = socket.create_connection(("127.0.0.1", server.upstream_port),
                                               timeout=30)
