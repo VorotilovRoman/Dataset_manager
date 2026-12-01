@@ -1,3 +1,9 @@
+## Stage 3-I — подтверждённый GET FAIL и новый HTTP regression gate (01.12.2026)
+
+На `9e240db` Docker READY; быстрый HTTP 14/15 с cancelled GET FAIL, PG17/SILO/Qt/React/backend/NFR NOT RUN. Новый `select` readiness/idle/total timeout и 23 HTTP-теста в коде, ожидаются 48 PySide6 и backend 334/22, **WINDOWS NOT RUN**. Самостоятельные учебные этапы 2.8-C locks, 2.8-D CI (Actions отключены), 2.8-E public/LMS и 2.8-F CD не закрываются. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — последний Windows SHA `91139c2` (30.11.2026)
 
 Docker Linux READY; TCP guards 11/11 PASS, три SQLite POST/concurrent dedup сценария PASS, **SQLite GET cancelled FAIL** при `--full` и `--local`. Дальнейшие PG17/SILO/Qt/React/backend/NFR на этом SHA не запускались. Новый исправляющий пакет `read1` + сигнал body read + 2 HTTP и 2 backend tests **WINDOWS NOT RUN**. Ожидаемые 40 PySide6 и 334 backend passed/22 skipped не подтверждены. Отдельные требования курса 2.8-C locks, 2.8-D CI (Actions отключены), 2.8-E public/LMS, 2.8-F CD остаются отдельно. [Текущий план](stage3_i_batch_plan.md).

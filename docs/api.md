@@ -1,3 +1,9 @@
+## Stage 3-I — HTTP GET/POST polling, server REST unchanged (01.12.2026)
+
+Windows SHA `9e240db`: Docker PASS, HTTP 14/15 (GET cancel FAIL), всё последующее NOT RUN. Новый клиентский `TransferControl.wait_for_body_data` делает короткий `select()` до чтения GET/POST response, отличает idle timeout от total deadline. `assets.py`: `Connection: close`, корректная проверка `HTTPResponse.isclosed()`, HTTP Content-Length перед `.part`, SHA и атомарная замена. **CODE / WINDOWS NOT RUN**, прогноз 23 HTTP, 48 PySide6. Серверная схема REST и StorageRepository не менялись. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — зафиксированный SQLite original GET cancellation FAIL (30.11.2026)
 
 На SHA `91139c2` Docker PASS, TCP safety 11/11, POST без полного тела, lost-201 и concurrent dedup PASS, но **SQLite GET cancel FAIL** и при `--full`, и `--local`; следующие REST/SQL/S3 проверки не выполнялись. Это пока не доказывает дефект серверного REST: клиентский `download_original` обновлён до `HTTPResponse.read1(CHUNK)` с проверкой cancellation после полученных фрагментов, а runner синхронизирован с входом в чтение тела. Новые тесты многомегабайтного original SHA и отмены **не подтверждены Windows**. REST contract и server-side StorageRepository не менялись. [План](stage3_i_batch_plan.md).
