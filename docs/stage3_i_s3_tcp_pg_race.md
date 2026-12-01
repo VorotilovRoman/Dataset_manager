@@ -68,8 +68,7 @@ physical backend→S3 mid-object socket fault. Прокси передаёт б�
   project_links=1+N, audit=3+N.
 - Волна 3: одновременный повтор из первого проекта — все HTTP 200 и ни
   одного нового Asset/link/audit.
-- SHA-256 GET каждого оригинала, проверка каталога 2 Asset, измерение
-  uvicorn CPU/peak RSS, контейнерный snapshot, удаление изолированных ресурсов.
+- SHA-256 GET каждого оригинала, проверка каталога 2 Asset; отрицательная авторизация HTTP 401, параметризованный поисковый запрос с SQL-метасимволами (должен вернуть 0, не изменив БД), `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` и проверка наличия SHA-индекса без необоснованного требования `Index Scan` на маленькой таблице; измерение uvicorn CPU/peak RSS, контейнерный snapshot, удаление изолированных ресурсов.
 
 По умолчанию — 4 конкурирующих клиента по 1 МиБ. `--full` —
 **8 клиентов по 4 МиБ**, чтобы одновременно нагрузить уникальные SQL
@@ -91,10 +90,10 @@ if ($LASTEXITCODE -ne 0) {
 }
 ```
 
-Этот сценарий выполняет один пакет: **16 локальных unit-tests**
-(9 S3-proxy + 7 PG-race), Docker preflight, реальный SILO PUT/GET
+Этот сценарий выполняет один пакет: **19 локальных unit-tests**
+(9 S3-proxy + 10 PG-race), Docker preflight, реальный SILO PUT/GET
 128МиБ fault/recovery, PG17 восьмиклиентную SHA/link race и полную
-backend regression. Ориентир backend **360 passed / 22 skipped**,
+backend regression. Ориентир backend **363 passed / 22 skipped**,
 **НЕ ИЗМЕРЕН**. `--full` явно включает большой TIFF, без него только
 smoke 4 МиБ SILO и 1 МиБ PG17. Сохранять **точный SHA, stdout/stderr
 и ресурсные метрики**. После FAIL не продолжать следующую фазу.
