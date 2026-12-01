@@ -1,4 +1,4 @@
-> **Stage 3-I — 01.12.2026:** I-2k React SHA и GUI 6/6 PASS на `f00341b` (backend 389/22). Новый I-2l PySide6 реальный TCP Cancel/Recovery — WINDOWS NOT RUN. Target NFR 4 CPU/8 GiB/SSD и React physical cancel остаются OPEN. [Текущий протокол Stage 3-I](stage3_i_acceptance_current.md). Исторические результаты ниже сохранены.
+> **Stage 3-I, 01.12.2026:** I-2l PySide6 реальный TCP Cancel/Recovery и GUI E2E **6/6 PASS** на `7c29c2d` (backend 390 passed / 22 skipped). Новый I-2m Chromium GET physical cancel — **WINDOWS NOT RUN**. NFR-05 4 CPU/8 GiB/SSD OPEN. [Текущий протокол](stage3_i_acceptance_current.md).
 
 ---
 
