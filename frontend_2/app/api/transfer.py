@@ -108,12 +108,12 @@ class TransferControl:
         self.check()
 
     def wait_for_body_data(self, *, interval: float = 0.1) -> None:
-        """Poll the socket before each HTTPResponse.read1().
+        """Poll the socket before blocking HTTP response header/body I/O.
 
         On Windows, shutdown() from another thread is not a portable
         guarantee that an already blocked BufferedReader.recv() wakes promptly.
-        Keep the actual read out of a stalled socket and poll cancellation
-        independently instead. HTTP GETs must request Connection: close:
+        Poll first and check cancellation independently before a stalled read
+        or before waiting for a POST response. Requests use Connection: close:
         buffered bytes left over from header parsing still drain when the peer
         closes, even if select() cannot see BufferedReader's private buffer.
         """
