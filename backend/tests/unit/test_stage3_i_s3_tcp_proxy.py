@@ -1,0 +1,186 @@
+"""Isolated unit tests for actual raw TCP cuts between uvicorn and S3.
+
+Only localhost fake HTTP servers are used here; no Docker/real S3 needed.
+The separately opt-in integration runner uses a disposable SILO container.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from pathlib import Path
+import socket
+import threading
+
+import pytest
+
+from scripts.stage3_i_s3_tcp_proxy import (
+    S3FaultGate, _read_headers, require_loopback_upstream, s3_fault_proxy,
+)
+from scripts.run_stage3_i_s3_tcp_live import (
+    assert_s3_failure, parse_args,
+)
+
+PAYLOAD = b"x" * (2 * 1024 * 1024)
+
+
+@contextmanager
+def fake_s3():
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_args):
+            return
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(PAYLOAD)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                self.wfile.write(PAYLOAD)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_PUT(self):
+            size = int(self.headers.get("Content-Length", "-1"))
+            self.connection.settimeout(4)
+            try:
+                received = self.rfile.read(size)
+                if len(received) == size:
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+            except (OSError, ConnectionError):
+                pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=3)
+
+
+def test_s3_tcp_proxy_rejects_nonloopback_or_invalid_port():
+    for host, port in (("example.com", 9000), ("0.0.0.0", 9000),
+                       ("127.0.0.1", 0), ("localhost", 9000)):
+        with pytest.raises(ValueError):
+            require_loopback_upstream(host, port)
+    require_loopback_upstream("127.0.0.1", 9000)
+
+
+def test_s3_fault_gate_requires_explicit_method_and_byte_threshold():
+    gate = S3FaultGate()
+    for method, n in (("HEAD", 2048), ("POST", 2048), ("GET", 100),
+                      ("PUT", 129 * 1024 * 1024)):
+        with pytest.raises(ValueError):
+            gate.arm(method, after_bytes=n)
+    gate.arm("GET", after_bytes=4096)
+    assert gate.for_request("PUT") == 0
+    assert gate.for_request("GET") == 4096
+    gate.cut(4096)
+    assert gate.fired.is_set() and gate.snapshot().cut_count == 1
+    gate.disarm()
+    assert gate.for_request("GET") == 0
+
+
+def test_s3_proxy_pass_through_get_preserves_exact_bytes():
+    with fake_s3() as upstream:
+        with s3_fault_proxy(upstream) as (port, gate):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+            try:
+                connection.request("GET", "/originals/sha")
+                response = connection.getresponse()
+                assert response.status == 200
+                assert response.read() == PAYLOAD
+                assert gate.snapshot().cut_count == 0
+            finally:
+                connection.close()
+
+
+def test_s3_proxy_cuts_get_inside_full_http_body():
+    with fake_s3() as upstream:
+        with s3_fault_proxy(upstream) as (port, gate):
+            gate.arm("GET", after_bytes=32768)
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+            try:
+                connection.request("GET", "/originals/sha")
+                response = connection.getresponse()
+                try:
+                    received = response.read()
+                except (http.client.IncompleteRead, ConnectionResetError, OSError):
+                    received = b""
+                assert len(received) != len(PAYLOAD)
+                assert gate.fired.wait(timeout=2)
+                assert gate.snapshot().cut_count >= 1
+                assert gate.snapshot().cut_bytes == 32768
+            finally:
+                connection.close()
+
+
+def test_s3_proxy_cuts_put_inside_body_and_never_returns_200():
+    with fake_s3() as upstream:
+        with s3_fault_proxy(upstream) as (port, gate):
+            gate.arm("PUT", after_bytes=65536)
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+            status = None
+            try:
+                connection.request("PUT", "/originals/sha", body=PAYLOAD,
+                                   headers={"Content-Type": "application/octet-stream"})
+                status = connection.getresponse().status
+            except (http.client.HTTPException, OSError, ConnectionError):
+                pass
+            finally:
+                connection.close()
+            assert status != 200
+            assert gate.fired.wait(timeout=2)
+            assert gate.snapshot().cut_bytes == 65536
+
+
+def test_s3_proxy_header_parser_preserves_body_and_close_is_explicit():
+    left, right = socket.socketpair()
+    try:
+        left.sendall(b"PUT /bucket/sha HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                     b"Content-Length: 3\r\n\r\nabc")
+        header, body, method = _read_headers(right)
+        assert method == "PUT"
+        assert body == b"abc"
+        assert b"Connection: close\r\n" in header
+    finally:
+        left.close()
+        right.close()
+
+
+def test_s3_tcp_integration_requires_opt_in_for_exact_128mib():
+    assert parse_args([]).size_mib == 4
+    assert parse_args(["--full"]).size_mib == 128
+    for args in (["--size-mib", "128"], ["--full", "--size-mib", "128"],
+                 ["--size-mib", "17"], ["--size-mib", "0"]):
+        with pytest.raises(SystemExit):
+            parse_args(args)
+
+
+def test_s3_tcp_fault_accepts_only_explicit_integrity_errors():
+    assert_s3_failure(503, {"error": {"code": "ASSET_WRITE_UNCERTAIN"}},
+                      code="ASSET_WRITE_UNCERTAIN")
+    for status, code in ((200, "ASSET_WRITE_UNCERTAIN"),
+                         (500, "ASSET_WRITE_UNCERTAIN"),
+                         (503, "OTHER")):
+        with pytest.raises(RuntimeError):
+            assert_s3_failure(status, {"error": {"code": code}},
+                              code="ASSET_WRITE_UNCERTAIN")
+
+
+def test_s3_tcp_runner_refuses_to_print_pass_before_cleanup():
+    source = (Path(__file__).resolve().parents[3] /
+              "scripts/run_stage3_i_s3_tcp_live.py").read_text(encoding="utf-8")
+    assert "cleanup_ok = passed and backend_stopped and container_stopped and temp_cleaned" in source
+    assert "if cleanup_ok:" in source
+    assert '"target_4vcpu_8gib_ssd_attested": False' in source
+    assert 'env["S3_ENDPOINT_URL"]' not in source or "s3_fault_proxy" in source
