@@ -15,6 +15,8 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import boto3
+from botocore.config import Config
 import os
 import platform
 import secrets
@@ -83,6 +85,46 @@ def get_status(base: str, token: str, route: str) -> tuple[int, dict]:
         return response.status, doc
     finally:
         connection.close()
+
+
+def link_status(base: str, token: str, project_id: str,
+                asset_id: str) -> tuple[int, dict]:
+    """Bounded REST POST to an existing global Asset."""
+    connection = _connection(base, timeout=60)
+    try:
+        body = b'{"display_name":null}'
+        connection.request("POST",
+                           f"/api/v1/projects/{project_id}/assets/{asset_id}",
+                           body=body, headers={
+                               "Authorization": f"Bearer {token}",
+                               "Content-Type": "application/json",
+                               "Connection": "close",
+                           })
+        response = connection.getresponse()
+        payload = response.read(128 * 1024 + 1)
+        if len(payload) > 128 * 1024:
+            raise RuntimeError("Unexpectedly large S3 link response")
+        parsed = json.loads(payload)
+        if not isinstance(parsed, dict):
+            raise RuntimeError("Invalid S3 link response JSON")
+        return response.status, parsed
+    finally:
+        connection.close()
+
+
+def s3_key_count(client, bucket: str, prefix: str) -> int:
+    """Count provider objects under one known, isolated test prefix."""
+    count = 0
+    marker = None
+    while True:
+        opts = {"Bucket": bucket, "Prefix": prefix}
+        if marker is not None:
+            opts["ContinuationToken"] = marker
+        page = client.list_objects_v2(**opts)
+        count += len(page.get("Contents", []))
+        if not page.get("IsTruncated"):
+            return count
+        marker = page["NextContinuationToken"]
 
 
 def assert_s3_failure(status: int, body: dict, *, code: str) -> None:
@@ -229,6 +271,72 @@ def main(argv: list[str] | None = None) -> int:
                 page = json_request(base, token, "/api/v1/assets?limit=100")
                 if page.get("total") != 1 or len(page.get("items", [])) != 1:
                     raise RuntimeError("S3 GET fault altered Asset index")
+                # A second physical fault must target JSON metadata after
+                # durable intent has already been stored by S3AssetRepository.
+                phase = "create second project for physical journal fault"
+                target_project = json_request(
+                    base, token, "/api/v1/projects", method="POST",
+                    payload=json.dumps({
+                        "name": "S3 durable journal fault contender",
+                        "slug": "stage3-i-journal-" + uuid4().hex[:10],
+                    }).encode(),
+                )["id"]
+                direct = boto3.client(
+                    "s3", endpoint_url=f"http://127.0.0.1:{upstream_port}",
+                    aws_access_key_id=access, aws_secret_access_key=secret,
+                    config=Config(signature_version="s3v4",
+                                  s3={"addressing_style": "path"},
+                                  retries={"max_attempts": 1}),
+                )
+                audit_prefix = prefix + "/records/audit/"
+                intent_prefix = prefix + "/system/assets/transactions/"
+                audit_before = s3_key_count(direct, name, audit_prefix)
+                if s3_key_count(direct, name, intent_prefix):
+                    raise RuntimeError("Unexpected pre-existing S3 Asset journal intent")
+
+                phase = "cut link JSON PUT after durable journal intent"
+                gate.arm("PUT", after_bytes=1,
+                         path_contains="records/asset_links/")
+                try:
+                    failed_link_status, failed_link = link_status(
+                        base, token, target_project, aid)
+                    metadata_fault = gate.snapshot()
+                    if not gate.fired.is_set():
+                        raise RuntimeError("Targeted link metadata TCP cut did not fire")
+                    assert_s3_failure(failed_link_status, failed_link,
+                                      code="ASSET_WRITE_UNCERTAIN")
+                finally:
+                    gate.disarm()
+
+                phase = "uncertain S3 metadata blocks further reads"
+                blocked_status, blocked = get_status(
+                    base, token, "/api/v1/assets?limit=100")
+                assert_s3_failure(blocked_status, blocked,
+                                  code="ASSET_RECOVERY_REQUIRED")
+                if s3_key_count(direct, name, intent_prefix) != 1:
+                    raise RuntimeError("Durable S3 intent missing after metadata fault")
+
+                phase = "replay real durable S3 intent after backend restart"
+                if not _stop(backend):
+                    raise RuntimeError("Could not stop uncertain S3 backend")
+                backend = None
+                backend = start_backend(env, port, root / "backend-journal-restart.log")
+                if s3_key_count(direct, name, intent_prefix):
+                    raise RuntimeError("Recovered S3 intent was not removed")
+                if s3_key_count(direct, name, audit_prefix) != audit_before + 1:
+                    raise RuntimeError("Journal recovery created wrong audit count")
+                relink_status, relink = link_status(
+                    base, token, target_project, aid)
+                if (relink_status != 200 or relink.get("asset_created") is not False
+                        or relink.get("link_created") is not False):
+                    raise RuntimeError("Recovered Project-Asset link is not idempotent")
+                if s3_key_count(direct, name, audit_prefix) != audit_before + 1:
+                    raise RuntimeError("Idempotent link created duplicate S3 audit")
+                check_original(base, token, aid, sha, image.stat().st_size)
+                page = json_request(base, token, "/api/v1/assets?limit=100")
+                if page.get("total") != 1:
+                    raise RuntimeError("Journal recovery created phantom Asset")
+
                 after = read_process_resources(backend.pid)
                 if backend.poll() is not None:
                     raise RuntimeError("Backend crashed in real S3 fault test")
@@ -253,6 +361,15 @@ def main(argv: list[str] | None = None) -> int:
                     "post_fault_restart_no_phantom": True,
                     "post_fault_orphan_blob_count": blobs_before,
                     "verified_original_after_get_retry": True,
+                    "journal_link_tcp_fault": {
+                        "connections_cut": metadata_fault.cut_count,
+                        "forwarded_body_bytes_last_cut": metadata_fault.cut_bytes,
+                        "durable_intent_before_restart": 1,
+                        "durable_intent_after_restart": 0,
+                        "audit_count_added_after_replay": 1,
+                        "idempotent_link_after_replay": True,
+                        "sha256_preserved": True,
+                    },
                     "backend_resources": ({
                         "available": True,
                         "peak_working_set_mib":
