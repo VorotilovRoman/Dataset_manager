@@ -16,7 +16,8 @@ import threading
 import pytest
 
 from scripts.stage3_i_s3_tcp_proxy import (
-    S3FaultGate, _read_headers, require_loopback_upstream, s3_fault_proxy,
+    S3FaultGate, _GetResponseBodyRelay, _read_headers,
+    require_loopback_upstream, s3_fault_proxy,
 )
 from scripts.run_stage3_i_s3_tcp_live import (
     assert_s3_failure, parse_args,
@@ -122,6 +123,58 @@ def test_s3_proxy_cuts_get_inside_full_http_body():
                 assert gate.snapshot().cut_bytes == 32768
             finally:
                 connection.close()
+
+
+def test_s3_get_cut_is_exact_body_offset_not_response_headers():
+    class FakeSocket:
+        def __init__(self):
+            self.buf = bytearray()
+        def sendall(self, data):
+            self.buf.extend(data)
+
+    client = FakeSocket()
+    gate = S3FaultGate()
+    gate.arm("GET", after_bytes=1024)
+    relay = _GetResponseBodyRelay(client, 1024, gate)
+    head = b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nX-Test: padding\r\n\r\n"
+    assert relay.feed(head[:9])
+    assert relay.feed(head[9:-3])
+    assert relay.feed(head[-3:] + b"x" * 100)
+    assert relay.feed(b"x" * 300)
+    assert relay.feed(b"x" * 623)
+    assert not relay.feed(b"x" * 10)
+    assert bytes(client.buf) == head + b"x" * 1024
+    assert relay.body_forwarded == gate.snapshot().cut_bytes == 1024
+    assert gate.snapshot().cut_count == 1
+
+
+def test_s3_get_cut_with_headers_and_body_in_one_tcp_packet():
+    class FakeSocket:
+        def __init__(self):
+            self.sent = bytearray()
+        def sendall(self, data):
+            self.sent.extend(data)
+
+    gate = S3FaultGate()
+    gate.arm("GET", after_bytes=1024)
+    sock = FakeSocket()
+    relay = _GetResponseBodyRelay(sock, 1024, gate)
+    head = b"HTTP/1.1 200 OK\r\nContent-Length: 8192\r\n\r\n"
+    assert not relay.feed(head + b"a" * 8192)
+    assert sock.sent == head + b"a" * 1024
+    assert gate.snapshot().cut_bytes == 1024
+
+
+def test_s3_get_headers_bounded_without_body_forwarding():
+    class FakeSocket:
+        def sendall(self, data):
+            pytest.fail("Unexpected forwarding of incomplete S3 headers")
+
+    gate = S3FaultGate()
+    relay = _GetResponseBodyRelay(FakeSocket(), 1024, gate)
+    assert relay.feed(b"HTTP/1.1 200 OK\r\n" + b"X-Pad: " + b"x" * 64000)
+    with pytest.raises(ConnectionError, match="64 KiB"):
+        relay.feed(b"x" * 4000)
 
 
 def test_s3_proxy_cuts_put_inside_body_and_never_returns_200():

@@ -3,7 +3,7 @@
 This proxy is a test fixture, never a public relay. The upstream is an
 attested ephemeral SILO/MinIO container published on 127.0.0.1. It supports
 controlled socket loss *inside* a PUT request body or GET response body,
-after a configurable number of raw bytes. It never edits S3 object data.
+after a configurable number of BODY bytes (excluding HTTP headers). It never edits S3 object data.
 
 Every accepted connection handles one request. The proxy asks the upstream
 for Connection: close to force fresh connections between independent S3
@@ -133,6 +133,9 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
                 if sent < 0:
                     return
             idle_start = time.monotonic()
+            # GET cut limits count response BODY only. Preserve full HTTP
+            # status and headers regardless of recv() fragmentation.
+            get_relay = _GetResponseBodyRelay(client, threshold, server.gate) if method == "GET" else None
             upstream_bytes = 0
             while not server.stopping.is_set():
                 ready, _, _ = select.select([client, target], [], [], 0.15)
@@ -152,11 +155,14 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
                         if sent < 0:
                             return
                     else:
-                        upstream_bytes = self._forward(target, client, data,
-                                                       threshold if method == "GET" else 0,
-                                                       upstream_bytes, server.gate)
-                        if upstream_bytes < 0:
-                            return
+                        if get_relay is not None:
+                            if not get_relay.feed(data):
+                                return
+                        else:
+                            upstream_bytes = self._forward(
+                                target, client, data, 0, upstream_bytes, server.gate)
+                            if upstream_bytes < 0:
+                                return
         except (OSError, ConnectionError, ValueError):
             return
         finally:
@@ -184,6 +190,55 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
             return -1
         dest.sendall(data)
         return previous + len(data)
+
+
+class _GetResponseBodyRelay:
+    """Exact HTTP-body byte gate, independent of response header length.
+
+    Split header delimiters across recv() calls are supported. Buffer only
+    up to 64 KiB of response headers; do not alter S3 payload or HTTP bytes.
+    """
+
+    def __init__(self, client: socket.socket, cutoff: int,
+                 gate: S3FaultGate) -> None:
+        self.client = client
+        self.cutoff = cutoff
+        self.gate = gate
+        self._headers = bytearray()
+        self._headers_done = False
+        self.body_forwarded = 0
+
+    def feed(self, data: bytes) -> bool:
+        if not self._headers_done:
+            self._headers.extend(data)
+            marker = self._headers.find(b"\r\n\r\n")
+            if marker < 0:
+                if len(self._headers) > 65536:
+                    raise ConnectionError("S3 response headers exceed 64 KiB")
+                return True
+            marker += 4
+            if marker > 65536:
+                raise ConnectionError("S3 response headers exceed 64 KiB")
+            headers = bytes(self._headers[:marker])
+            body = bytes(self._headers[marker:])
+            self._headers.clear()
+            if not headers.startswith(b"HTTP/1."):
+                raise ConnectionError("Invalid S3 response status line")
+            self.client.sendall(headers)
+            self._headers_done = True
+        else:
+            body = data
+
+        if self.cutoff and self.body_forwarded + len(body) >= self.cutoff:
+            remaining = self.cutoff - self.body_forwarded
+            if remaining > 0:
+                self.client.sendall(body[:remaining])
+            self.body_forwarded += max(0, remaining)
+            self.gate.cut(self.body_forwarded)
+            return False
+        self.client.sendall(body)
+        self.body_forwarded += len(body)
+        return True
 
 
 class _LoopbackS3Server(socketserver.ThreadingTCPServer):
