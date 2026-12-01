@@ -35,16 +35,25 @@ class S3FaultGate:
         self._lock = threading.Lock()
         self._method = ""
         self._limit = 0
+        self._path_contains = None
         self._cuts = 0
         self._last_bytes = 0
         self.fired = threading.Event()
 
-    def arm(self, method: str, *, after_bytes: int) -> None:
-        if method not in ("PUT", "GET") or not 1024 <= after_bytes <= 128 * 1024 * 1024:
-            raise ValueError("S3 fault must be PUT or GET after 1KiB..128MiB")
+    def arm(self, method: str, *, after_bytes: int,
+            path_contains: str | None = None) -> None:
+        minimum = 1 if path_contains is not None else 1024
+        if (method not in ("PUT", "GET")
+                or not minimum <= after_bytes <= 128 * 1024 * 1024
+                or (path_contains is not None and (
+                    not isinstance(path_contains, str)
+                    or not 4 <= len(path_contains) <= 256
+                    or any(char in path_contains for char in "\r\n?%")))):
+            raise ValueError("S3 fault needs PUT/GET, valid byte limit and optional path")
         with self._lock:
             self._method = method
             self._limit = after_bytes
+            self._path_contains = path_contains
             self._cuts = 0
             self._last_bytes = 0
             self.fired.clear()
@@ -53,10 +62,13 @@ class S3FaultGate:
         with self._lock:
             self._method = ""
             self._limit = 0
+            self._path_contains = None
 
-    def for_request(self, method: str) -> int:
+    def for_request(self, method: str, path: str = "") -> int:
         with self._lock:
-            return self._limit if self._method == method else 0
+            return self._limit if (self._method == method
+                and (self._path_contains is None
+                     or self._path_contains in path)) else 0
 
     def cut(self, n: int) -> None:
         with self._lock:
@@ -118,7 +130,8 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
         target = None
         try:
             header, remainder, method = _read_headers(client)
-            threshold = server.gate.for_request(method)
+            request_path = header.split(b" ", 2)[1].decode("ascii")
+            threshold = server.gate.for_request(method, request_path)
             target = socket.create_connection(("127.0.0.1", server.upstream_port),
                                               timeout=30)
             target.settimeout(120)
