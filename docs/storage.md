@@ -1,3 +1,11 @@
+## Stage 3-I — результаты Windows parallel 128 МиБ приняты (01.12.2026)
+
+**Точный проверенный SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` PASS. SQLite contracts **12/12**, S3 fake faults **17/17**, PG17 real **5/5**, SILO real **6/6**, unit параллельной передачи **7/7**, на каждом из 3 storage одновременно отправлены и загружены **два разных файла по 128 МиБ** (SHA, 2 Asset/link, dedup, cleanup), backend **344 passed / 22 skipped**. Исторический пик RAM uvicorn SQLite/PG17/SILO **729,46 / 651,16 / 426,47 МиБ**, времена циклов **2,836 / 21,956 / 9,336 с**; target 4vCPU/8GiB/SSD **НЕ аттестован**.
+
+**Незакрыто:** physical TCP abort между uvicorn и S3 во время 128MiB PUT/GET, journal/replay/orphan validation; PG17 dedup concurrency, SQL negative security и EXPLAIN; после них target 4vCPU/8GiB/SSD gate. Старые `CODE/WINDOWS NOT RUN` ниже относятся к прежним SHA и сохранены как история. [План](stage3_i_parallel_128.md). `master`/Actions не менять.
+
+---
+
 ## Stage3-I — storage acceptance vs новая parallel нагрузка (01.12.2026)
 
 Windows SHA `518db73`: настоящий TCP abort/commit/dedup GET на SQLite/PG17/SILO 3/3, одиночный NFR05 128MiB+1/413/SHA ×3, PG17 real rollback и 6 SILO real MinIO SDK fault/replay tests **PASS**. **Новый CODE / WINDOWS NOT RUN:** два разных TIFF 128MiB одновременно POST/GET ×3, SHA, два Asset/link без phantom, повторный dedup, CPU/peak RSS и очищенный disposable store. *Реальный* S3 TCP outage **посреди** 128MiB PUT/GET, SQL concurrency/security matrix, target 4vCPU/8GiB/SSD остаются OPEN. [План](stage3_i_parallel_128.md).

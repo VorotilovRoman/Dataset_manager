@@ -1,3 +1,11 @@
+## Stage 3-I — результаты Windows parallel 128 МиБ приняты (01.12.2026)
+
+**Точный проверенный SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` PASS. SQLite contracts **12/12**, S3 fake faults **17/17**, PG17 real **5/5**, SILO real **6/6**, unit параллельной передачи **7/7**, на каждом из 3 storage одновременно отправлены и загружены **два разных файла по 128 МиБ** (SHA, 2 Asset/link, dedup, cleanup), backend **344 passed / 22 skipped**. Исторический пик RAM uvicorn SQLite/PG17/SILO **729,46 / 651,16 / 426,47 МиБ**, времена циклов **2,836 / 21,956 / 9,336 с**; target 4vCPU/8GiB/SSD **НЕ аттестован**.
+
+**Незакрыто:** physical TCP abort между uvicorn и S3 во время 128MiB PUT/GET, journal/replay/orphan validation; PG17 dedup concurrency, SQL negative security и EXPLAIN; после них target 4vCPU/8GiB/SSD gate. Старые `CODE/WINDOWS NOT RUN` ниже относятся к прежним SHA и сохранены как история. [План](stage3_i_parallel_128.md). `master`/Actions не менять.
+
+---
+
 ## Stage3-I — фактический Windows `--full` PASS и следующий кодовый пакет (01.12.2026)
 
 **ACTUAL SHA `518db73ce4722df5eda49b3ef9772105c8945048`:** HTTP 23/23; PySide6 48/48 и live MainWindow SQLite/PG17/SILO 3/3; React Chromium 3/3; TCP fault/reconcile 3/3; backend 334 passed/22 skipped; 16MiB HTTP/8 clients/6 closes, SQLite/PG17/SILO single TIFF 128MiB+1B/413/SHA, PG17 5 real checks и SILO 6 real SDK fault/restart checks PASS. Финальный маркер `STAGE 3-I EXTENDED FULL EXISTING NFR05 BOUNDARY MATRIX PASSED`. CPU/RSS замеры относятся к uvicorn на фактическом Windows-хосте, не к 4vCPU/8GiB target. **NEXT CODE / WINDOWS NOT RUN:** `test_stage3_i_integrity_parallel.cmd --full`, distinct 2×128MiB ×3 providers + 10 new guards, прогноз backend 344/22 (НЕ измерено). [План и критерии](stage3_i_parallel_128.md), [acceptance](acceptance.md).
