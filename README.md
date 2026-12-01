@@ -1,4 +1,8 @@
-> **Stage 3-I — актуальный статус 01.12.2026:** GUI E2E 6/6 и backend 389/22 PASS на `1999231`; I-2k React SHA verification WINDOWS NOT RUN; целевые 4 CPU/8 GiB/SSD OPEN. Текущий план и точная матрица: [Stage 3-I — актуальная приёмка](docs/stage3_i_acceptance_current.md). Исторический текст ниже сохранён как журнал.\n\n---\n\n## Stage 3-I — I-2i actual Windows result and next GUI E2E strengthening (01.12.2026)
+> **Stage 3-I — 01.12.2026:** I-2k React SHA и GUI 6/6 PASS на `f00341b` (backend 389/22). Новый I-2l PySide6 реальный TCP Cancel/Recovery — WINDOWS NOT RUN. Target NFR 4 CPU/8 GiB/SSD и React physical cancel остаются OPEN. [Текущий протокол Stage 3-I](docs/stage3_i_acceptance_current.md). Исторические результаты ниже сохранены.
+
+---
+
+## Stage 3-I — I-2i actual Windows result and next GUI E2E strengthening (01.12.2026)
 
 **FACTUALLY OBSERVED Windows host, SHA `f7c823fe9ba82fe50dfd33bfd9415c990bed3aa2`:** new hardware-profile unit guards **4 passed**; backend regression **389 passed, 22 skipped** (23.93 s); hardware snapshot: 24 logical CPUs, 136763199488 physical RAM bytes (about 127.37 GiB), OS temp-drive SSD reported; `cpu_exactly_4=false`, `ram_7_to_9_gib=false`, `host_profile_pass=false`, `full_nfr_attested=false`. Executing `scripts/test_stage3_i_target_profile.cmd --full` correctly exited before starting the workload with `NO TARGET ATTESTATION; full workload not started`. **This is expected FAIL-CLOSED for target hardware, NOT a failed unit/backend regression nor an accepted 4 CPU/8 GiB workload**.
 
