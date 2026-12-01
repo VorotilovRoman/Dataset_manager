@@ -1,5 +1,5 @@
 import { ApiError, apiRequest } from './client'
-import type { AssetPage, AssetQuery, AssetUploadResponse, BatchUploadResponse } from '../types/assets'
+import type { Asset, AssetPage, AssetQuery, AssetUploadResponse, BatchUploadResponse } from '../types/assets'
 
 function queryString(query: AssetQuery): string {
   const params = new URLSearchParams()
@@ -57,4 +57,41 @@ export async function assetBinary(
     throw new ApiError(response.status, code, message, requestId)
   }
   return response.blob()
+}
+
+
+/** Verify the complete original before exposing it as a browser download.
+
+ * A successful HTTP 200 (or even X-Content-SHA256) is not evidence that
+ * received bytes match the immutable catalog. WebCrypto hashes the Blob
+ * in browser memory: this does not claim streaming/low-memory SHA.
+ * Cancellation is rechecked after the asynchronous digest so no stale
+ * download can be published.
+ */
+export async function verifiedAssetOriginal(
+  token: string,
+  asset: Pick<Asset, 'id' | 'byte_size' | 'sha256'>,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const aborted = () => {
+    if (signal?.aborted) throw new DOMException('Передача отменена', 'AbortError')
+  }
+  aborted()
+  const blob = await assetBinary(token, asset.id, 'file', signal)
+  aborted()
+  if (!Number.isSafeInteger(asset.byte_size) || asset.byte_size <= 0 ||
+      blob.size !== asset.byte_size) {
+    throw new Error('Размер оригинала не совпадает с каталогом')
+  }
+  if (!/^[a-f0-9]{64}$/.test(asset.sha256)) {
+    throw new Error('Некорректная контрольная сумма оригинала в каталоге')
+  }
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+  aborted()
+  const sha = Array.from(new Uint8Array(digest), byte =>
+    byte.toString(16).padStart(2, '0')).join('')
+  if (sha !== asset.sha256) {
+    throw new Error('SHA-256 оригинала не совпадает с каталогом')
+  }
+  return blob
 }
