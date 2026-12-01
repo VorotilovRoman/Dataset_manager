@@ -1,0 +1,119 @@
+# Stage 3-I — реальные S3 TCP-обрывы и PostgreSQL SHA/link race
+
+**Дата:** 01.12.2026. **Рабочая ветка:** `stage3`, `master` без изменений,
+GitHub Actions отключены. **Новые тесты: CODE COMMITTED / WINDOWS NOT RUN.**
+
+## Подтверждённая контрольная точка
+
+Предыдущая полная Windows-приёмка на SHA
+`bac3fe1736976480801b06a3eba51502286c0d08` завершилась PASS:
+
+- SQLite SQL contracts 12/12, S3 fake fault/replay contracts 17/17;
+- PostgreSQL17 real integrations 5/5, SILO/MinIO real integrations 6/6;
+- **параллельные два разных файла по 128 МиБ на каждом** из SQLite,
+  PostgreSQL17 и SILO/S3, SHA/Asset/link/dedup/cleanup 3/3;
+- backend **344 passed, 22 skipped**;
+- uvicorn peak working set SQLite 729,46 МиБ, PG17 651,16 МиБ,
+  SILO 426,47 МиБ; общий wall каждого цикла 2,836 / 21,956 / 9,336 с.
+
+Это доказывает одновременные **разные** SHA на испытанном 24-CPU
+Windows-хосте. Не доказывает PostgreSQL гонки **одного SHA**, обрыв именно
+S3-транспорта во время большого PUT/GET, 4vCPU/8GiB/SSD или полный SQL
+negative/security gate.
+
+## Пакет I-2a — физический TCP fault между uvicorn и SILO
+
+**Код:** `scripts/stage3_i_s3_tcp_proxy.py`,
+`scripts/run_stage3_i_s3_tcp_live.py`,
+`backend/tests/unit/test_stage3_i_s3_tcp_proxy.py`.
+
+Прямой endpoint boto3 в этом тесте заменяется на собственный ephemeral
+прокси `127.0.0.1:random`, который переправляет запросы только в новый
+SILO `docker run --rm`, опубликованный на случайном loopback-порту.
+Ключи, bucket и prefix генерируются заново; заранее подтверждается пустое
+хранилище. Никакой production endpoint, Compose или Docker volume не
+используются.
+
+| Шаг | Наблюдаемый критерий |
+| --- | --- |
+| Preflight | Только loopback, новый bucket/prefix, `state=ready`, пустой backend |
+| PUT original | Реальный 128 МиБ TIFF (`--full`), прервать TCP от backend к SILO после 2 МиБ исходящего body; счётчик обрывов ≥1 |
+| API fail-closed | HTTP 503 с кодом `ASSET_WRITE_UNCERTAIN`; последующие операции блокируются `ASSET_RECOVERY_REQUIRED` |
+| Restart | Перезапуск только собственного uvicorn с **тем же** bucket/prefix, каталог 0 Asset и **0 orphan S3 blob** |
+| Retry | Принять исходный TIFF 201 с точным SHA и размером, вернуть полный GET с проверкой SHA |
+| GET original | Прервать **ответ S3→backend** внутри большого оригинала; HTTP 503 `ASSET_INTEGRITY_ERROR` |
+| Recovery GET | Без инъекции восстановить оригинал по SHA, каталог по-прежнему содержит ровно 1 Asset |
+| Cleanup | Только после остановки backend, собственного SILO-контейнера и очистки temp разрешён PASS |
+
+**Отличия от прошлой приёмки:** старый клиентский TCP fault gate
+обрывал HTTP **client→backend**, а реальный MinIO integration подменял
+SDK `EndpointConnectionError`; ни один из них не обеспечивал
+physical backend→S3 mid-object socket fault. Прокси передаёт бинарное тело
+без преобразования и просит `Connection: close` для независимых
+запросов. При неудаче соответствующая фаза фиксируется FAIL и остальные
+проверки НЕ выполняются.
+
+## Пакет I-2b — реальная PostgreSQL17 гонка дедупликации
+
+**Код:** `scripts/run_stage3_i_pg_sha_race.py`,
+`backend/tests/unit/test_stage3_i_pg_sha_race.py`.
+
+- Два независимых файла с разными SHA, каждый — валидный TIFF.
+- Волна 1: N клиентов через barrier одновременно отправляют **один и
+  тот же TIFF в один проект**. Должно быть ровно одно HTTP 201, остальные
+  HTTP 200; один Asset, один blob, один preview, одна link, два audit.
+- Волна 2: N клиентов одновременно отправляют **новый один и тот же**
+  TIFF в N разных проектов. Один новый глобальный Asset, N новых link.
+  Финальные SQL-таблицы: Assets=2, blob=2, preview=2,
+  project_links=1+N, audit=3+N.
+- Волна 3: одновременный повтор из первого проекта — все HTTP 200 и ни
+  одного нового Asset/link/audit.
+- SHA-256 GET каждого оригинала, проверка каталога 2 Asset, измерение
+  uvicorn CPU/peak RSS, контейнерный snapshot, удаление изолированных ресурсов.
+
+По умолчанию — 4 конкурирующих клиента по 1 МиБ. `--full` —
+**8 клиентов по 4 МиБ**, чтобы одновременно нагрузить уникальные SQL
+ограничения, не дублируя принятый NFR-05 2×128 МиБ. Коды 500/409,
+разный Asset ID для одного SHA, лишняя запись audit, неполная очистка
+или отсутствие реальных метрик на `--full` — FAIL.
+
+## Новый единый Windows-прогон
+
+```powershell
+git switch stage3
+git pull --ff-only origin stage3
+git rev-parse HEAD
+git status --short
+
+.\scripts\test_stage3_i_store_tcp_and_sql_race.cmd --full
+if ($LASTEXITCODE -ne 0) {
+    throw "Stage3-I physical S3 TCP and PG17 concurrency FAILED"
+}
+```
+
+Этот сценарий выполняет один пакет: **16 локальных unit-tests**
+(9 S3-proxy + 7 PG-race), Docker preflight, реальный SILO PUT/GET
+128МиБ fault/recovery, PG17 восьмиклиентную SHA/link race и полную
+backend regression. Ориентир backend **360 passed / 22 skipped**,
+**НЕ ИЗМЕРЕН**. `--full` явно включает большой TIFF, без него только
+smoke 4 МиБ SILO и 1 МиБ PG17. Сохранять **точный SHA, stdout/stderr
+и ресурсные метрики**. После FAIL не продолжать следующую фазу.
+
+Новые проверки пока не проходили Windows acceptance. Успешные 344/22
+на прежнем `bac3fe1` остаются принятыми, но не заменяют проверку
+новых кодовых файлов.
+
+## После I-2a/I-2b
+
+- Дополнительная PostgreSQL security/auth negative matrix, конкурентные
+  unlink/relink и проверка query plans через `EXPLAIN (ANALYZE, BUFFERS)`
+  на собственном наполняемом экземпляре (без заявления об индексном
+  сканировании по маленьким таблицам).
+- Расширение S3 fault injection на время после durable intent и
+  несколько одновременных транзакций, orphan replay; не удалять
+  неизвестные объекты или чужие buckets.
+- Измерения на фактически ограниченном **4 vCPU / 8 ГиБ / SSD** стенде:
+  полный host + backend + storage peak CPU, RSS, temp disk, descriptors,
+  фатальный OOM и cleanup.
+- Только после этого — актуальный консолидированный Stage 3-I
+  acceptance, без преждевременного слияния в `master`.
