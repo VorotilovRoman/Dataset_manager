@@ -404,6 +404,26 @@ class AssetApiTests(unittest.TestCase):
             peer.close()
             connection.close()
 
+    def test_select_poll_enforces_idle_timeout_before_long_total_deadline(self):
+        sock, peer = socket.socketpair()
+        connection = http.client.HTTPConnection("127.0.0.1")
+        connection.sock = sock
+        control = TransferControl(max_seconds=30)
+        try:
+            control.bind(connection)
+            control.track_socket(connection)
+            started = time.monotonic()
+            with self.assertRaises(ApiError) as failure:
+                control.wait_for_body_data(idle_seconds=0.2)
+            self.assertEqual(failure.exception.code, "TRANSFER_TIMEOUT")
+            self.assertLess(time.monotonic() - started, 1.5)
+            self.assertTrue(control.cancelled)
+        finally:
+            control.cancel()
+            control.release(connection)
+            peer.close()
+            connection.close()
+
     def test_http11_original_connection_close_multi_megabyte_integrity(self):
         """Buffered HTTP/1.1 body must drain after peer closes the response."""
         with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
