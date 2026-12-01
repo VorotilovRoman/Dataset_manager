@@ -419,7 +419,12 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
           networkAborted,
           new Promise<never>((_, reject) => {
             abortTimer = setTimeout(() => reject(new Error(
-              'Chromium did not terminate the in-flight HTTP GET after UI Cancel')), 10_000)
+              'Chromium did not terminate the in-flight HTTP GET after UI Cancel: ' +
+              JSON.stringify({
+                trackedRequest: Boolean(downloadRequestId),
+                cdpBytes: observedBodyBytes, browserBytes: browserProgress.bytes,
+                completedBeforeCancel, abortedAtNetwork,
+              }))), 10_000)
           }),
         ])
       } finally {
