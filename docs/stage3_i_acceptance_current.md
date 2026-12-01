@@ -20,50 +20,48 @@ CDP-телеметрия) исправлены и перепроверены: п
 только к `01de8f5`. Начальное PowerShell `NativeCommandError` для
 `unittest` — вывод stderr при `2>&1`; тесты закончились `OK`, exit 0.
 
-## Новый I-2n — Windows NOT RUN
+## I-2n — Windows PASS (01.12.2026)
 
-`frontend/tests/e2e/assets.spec.ts` расширен **живым POST upload Cancel**
-на SQLite/PG17/SILO. Используется новый детерминированный PNG с другим SHA,
-FormData через настоящий браузерный `fetch` и Vite proxy, без
-`page.route`/подмены тела. Chromium CDP ограничивает исходящий
-трафик до 16 КиБ/с и требует наблюдения `Network.requestWillBeSent`
-и `Network.requestWillBeSentExtraInfo` для нужного POST до нажатия
-«Отменить загрузку». После нажатия требуется `Network.loadingFailed`,
-без `loadingFinished` и `responseReceived`. Затем тест дважды
-сверяет каталог: `AbortController` **не гарантирует откат**;
-если новая связь всё же создана, метаданные SHA-256 и размер обязаны
-совпадать с исходным PNG, без дубликатов. Новый unit guard защищает
-проверку от перехода на `page.route`.
+Испытанный SHA `f1f82f597ebb9bad59c15f6e7751a97373d5b083`.
+Логи `stage3_i_post_cancel_sqlite.log` и `stage3_i_post_cancel_full.log`.
+Подтверждены TypeScript, 6/6 GUI E2E, Qt local 48/48, React safety 6/6,
+backend **392 passed / 22 skipped (24.33 s)**, exit 0.
+React POST: SQLite, PostgreSQL 17 и SILO/S3 — настоящие HTTP-запросы,
+`net::ERR_ABORTED`, UI Cancel, reconciliation PASS,
+`committed_membership=0` у всех трёх. React GET и Qt GET также PASS.
+CDP не измеряет количество байтов, фактически принятых сервером в POST;
+не считать его доказательством этой величины. I-2n CLOSED в проверенном объёме.
 
-**Граница доказательства:** CDP подтверждает реальный POST-запрос,
-HTTP-заголовки и сетевой Abort. Сколько байтов POST *получил backend*,
-CDP в этом сценарии не измеряет. Строгая доказательная аттестация
-физического обрыва *в середине принятых backend байтов* требует отдельного
-upstream ingress-телеметрирования. Не обозначать такой пункт PASS по
-одним только CDP-событиям.
+## Финальная матрица — единый запуск
 
-**I-2n НЕ запускался на Windows.** Ожидаемый backend ориентир:
-**392 passed / 22 skipped** (прогноз, новый unit +1).
-Ожидается 6/6 GUI E2E; по одному
-`[STAGE3-I REACT POST TCP]` на каждый провайдер, включая reconciliation
-и итоговый exit 0. Тесты запускаются в disposable SQLite/PG17/SILO,
-не в пользовательских хранилищах.
+`scripts/test_stage3_final.cmd` — последовательный запуск 9 независимых
+групп: Stage 1/2 (Stage 2 full seed/catalog включает проверки Stage 1
+на тех же изолированных Compose-профилях), React build, Stage 3 extended
+GUI/TCP/HTTP fault + 128MiB boundary, integrity/parallel 2x128MiB,
+S3 physical journal/PG race, три полных каталожных нагрузочных прогона,
+Git audit. Каждая группа использует существующие сценарии; никаких новых
+функциональных требований не добавлено. Отдельные группы могут повторять
+backend regression; их результаты не суммировать как уникальные тесты.
+Новый wrapper ещё не запускался на Windows. Записывать точный HEAD,
+все PASS/FAIL, итог 9/9 и exit code. Независимые группы продолжаются
+после отдельного FAIL, но финальная матрица не получает PASS при любом FAIL.
+Требуются существующие зависимости, запущенный Docker Linux Engine, Node,
+Chromium и чистый Git. Не запускать несколько матриц одновременно.
 
-## Только открытые задачи
+## Оставшиеся критерии
 
-1. **P0 — I-2n Windows PASS или диагностика FAIL:** новый браузерный
-   POST Cancel/reconciliation на SQLite, PG17 и SILO; регрессия Qt/React
-   и backend, отсутствие некорректных committed Asset.
-2. **P0 — NFR-05 target hardware:** фактические **4 vCPU / 8 GiB / SSD**
-   с 2×128 МиБ и пиками CPU/RAM/I/O **всей системы**, включая provider
-   и Docker; текущий хост с 24 CPU не соответствует аппаратному профилю.
-3. **P1 — дополнительная server-side POST partial-byte telemetry:**
-   независимое доказательство количества фактически принятых байтов
-   до отмены HTTP, с проверкой cleanup/orphan при неполной передаче.
-4. **P1 — итоговая приёмка:** консолидировать полный Stage 3 acceptance
-   после последних изменений, включая Stage 1/2 regression, cleanup,
-   ограничения NFR и точные SHA коммитов.
+- **Обязательный:** финальный Windows development-host прогон единой матрицы.
+- **Обязательный NFR-05:** выделенный 4 vCPU/8GiB/SSD стенд и ресурсные
+  пики всей системы при 2x128MiB. Текущий 24-CPU/127GiB хост не подходит.
+  `test_stage3_i_target_profile.cmd --full` проверяет профиль и workload,
+  но сам по себе не подтверждает whole-system peaks. Отдельная аттестация OPEN.
+- **Дополнительный:** server-ingress счётчик реально принятых POST bytes
+  непосредственно для React UI Cancel. Отдельный существующий
+  `test_stage3_tcp_abort_three_providers.cmd` уже проверяет неполный
+  multipart, отсутствие phantom Asset и lost-response reconciliation
+  на всех трёх провайдерах; browser POST Cancel подтверждён I-2n.
+  Новую расширенную инструментацию не включать в обязательную
+  функциональную регрессию без отдельного требования.
 
-Закрытые S3 journal, PG17 race, React/PySide6 GET Cancel, React SHA и
-шесть GUI E2E не возвращать в backlog. Изменять только `stage3`:
-`master` не трогать, GitHub Actions отключены.
+Не добавлять новые необязательные функциональные этапы перед приёмкой.
+`master` не менять; GitHub Actions не запускать.
