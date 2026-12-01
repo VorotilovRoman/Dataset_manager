@@ -1,3 +1,9 @@
+## Stage3-I — HTTP/TCP принят, параллельный REST NFR следующий (01.12.2026)
+
+Windows SHA `518db73`: TCP/GET cancellation+SHA 3 providers PASS, HTTP 23/23, backend 334/22. Новый batch двух одновременных разных TIFF 128MiB по SQLite/PG17/SILO и subsequent dedup/status проверки — **WINDOWS NOT RUN**. API endpoints и контракт не менялись, клиентская отмена не равна серверному rollback. [План](stage3_i_parallel_128.md).
+
+---
+
 ## Stage 3-I — HTTP GET/POST polling, server REST unchanged (01.12.2026)
 
 Windows SHA `9e240db`: Docker PASS, HTTP 14/15 (GET cancel FAIL), всё последующее NOT RUN. Новый клиентский `TransferControl.wait_for_body_data` делает короткий `select()` до чтения GET/POST response, отличает idle timeout от total deadline. `assets.py`: `Connection: close`, корректная проверка `HTTPResponse.isclosed()`, HTTP Content-Length перед `.part`, SHA и атомарная замена. **CODE / WINDOWS NOT RUN**, прогноз 23 HTTP, 48 PySide6. Серверная схема REST и StorageRepository не менялись. [План](stage3_i_batch_plan.md).

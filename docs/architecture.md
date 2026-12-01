@@ -1,3 +1,9 @@
+## Stage3-I — архитектура parallel NFR и состояние проверок (01.12.2026)
+
+Предыдущий полный Windows `--full` на SHA `518db73` **PASS**: HTTP, Qt, React, TCP ×3; одиночные 128MiB+1/413/SHA ×3; backend 334/22. Новый `run_stage3_i_parallel_nfr.py` — два barrier-синхронизированных разных 128MiB POST и одновременно два GET, проверка distinct Asset/link/sha и repeat dedup; отдельные disposable backend/provider, metrics uvicorn CPU/peak RSS, fail-closed cleanup. **CODE / WINDOWS NOT RUN**. Установленный 4vCPU/8GiB/SSD target не симулируется, S3 mid-128MiB TCP outage и SQL races остаются OPEN. [План](stage3_i_parallel_128.md).
+
+---
+
 ## Stage 3-I — отменяемый HTTP socket polling на Windows (01.12.2026)
 
 Факт `9e240db`: 14/15 HTTP, cancelled HTTP/1.0 GET FAIL, дальнейшие E2E не выполнялись. Новый `TransferControl` сохраняет socket, запрашивает через `select.select` readiness с шагом до 100 мс и проверяет отмену до `getresponse()` и каждого `read1()`; раздельно ограничивает idle timeout и общий watchdog deadline, учитывает SSL pending. GET/POST `Connection: close` для полного опустошения BufferedReader, `isclosed()` перед следующим polling, проверка Content-Length/SHA до записи. **Windows NOT RUN**, ожидается 23 HTTP/48 PySide6. [План](stage3_i_batch_plan.md).
