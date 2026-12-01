@@ -321,6 +321,9 @@ def main(argv: list[str] | None = None) -> int:
                     raise RuntimeError("Could not stop uncertain S3 backend")
                 backend = None
                 backend = start_backend(env, port, root / "backend-journal-restart.log")
+                # Compare CPU measurements within the SAME backend process.
+                # The preceding restart changes PID and resets CPU counters.
+                initial = read_process_resources(backend.pid)
                 if s3_key_count(direct, name, intent_prefix):
                     raise RuntimeError("Recovered S3 intent was not removed")
                 if s3_key_count(direct, name, audit_prefix) != audit_before + 1:
