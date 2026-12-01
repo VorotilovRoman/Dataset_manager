@@ -91,6 +91,35 @@ def test_s3_fault_gate_requires_safe_path_target_and_bounded_cutoff():
     assert gate.snapshot().cut_count == 0
 
 
+def test_s3_gate_targeted_journal_delete_is_pre_dispatch_only():
+    gate = S3FaultGate()
+    gate.arm("DELETE", after_bytes=0,
+             path_contains="system/assets/transactions/")
+    assert not gate.cut_before_request(
+        "DELETE", "/bucket/records/assets/other.json")
+    assert not gate.cut_before_request(
+        "PUT", "/bucket/system/assets/transactions/one.json")
+    assert gate.snapshot().cut_count == 0
+    assert gate.cut_before_request(
+        "DELETE", "/bucket/system/assets/transactions/one.json")
+    assert gate.snapshot().cut_count == 1
+    assert gate.snapshot().cut_bytes == 0
+    gate.disarm()
+    assert not gate.cut_before_request(
+        "DELETE", "/bucket/system/assets/transactions/one.json")
+
+
+def test_s3_gate_rejects_untargeted_delete_and_nonzero_delete_cutoff():
+    gate = S3FaultGate()
+    for kwargs in (
+        {"after_bytes": 0},
+        {"after_bytes": 1, "path_contains": "system/assets/transactions/"},
+        {"after_bytes": 1024, "path_contains": "system/assets/transactions/"},
+    ):
+        with pytest.raises(ValueError):
+            gate.arm("DELETE", **kwargs)
+
+
 def test_s3_tcp_proxy_rejects_nonloopback_or_invalid_port():
     for host, port in (("example.com", 9000), ("0.0.0.0", 9000),
                        ("127.0.0.1", 0), ("localhost", 9000)):
