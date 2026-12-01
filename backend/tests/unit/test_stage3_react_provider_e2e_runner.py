@@ -86,7 +86,7 @@ def test_react_live_browser_download_cancel_has_real_network_body_gate():
     assert "expect(largePage.items).toHaveLength(2)" in text
     assert "expect(page.locator('.gallery-grid .gallery-tile')).toHaveCount(2)" in text
     for marker in (
-        "function physicalTransferPng()",
+        "function physicalTransferPng(seed = 0x13579bdf)",
         "downloadThroughput: 32 * 1024",
         "Network.dataReceived",
         "Network.loadingFailed",
@@ -106,3 +106,28 @@ def test_react_live_browser_download_cancel_has_real_network_body_gate():
         "expect(await readFile(recoveredPhysicalPath!)).toEqual(largePng)",
     ):
         assert marker in text, f"Real Chromium transport guard missing: {marker}"
+
+
+def test_react_post_cancel_uses_live_network_and_reconciles_late_commit():
+    """Physical POST tests must never regress to a route-only cancel mock."""
+    spec = ROOT / "frontend" / "tests" / "e2e" / "assets.spec.ts"
+    text = spec.read_text(encoding="utf-8")
+    begin = text.index("const physicalPost = physicalTransferPng(0x2468ace1)")
+    end = text.index("const uploadGate:", begin)
+    live = text[begin:end]
+    assert "await page.route(" not in live, "Live POST must not fulfill or abort a route"
+    for marker in (
+        "uploadThroughput: 16 * 1024",
+        "Network.requestWillBeSentExtraInfo",
+        "Network.requestWillBeSent",
+        "Network.loadingFailed",
+        "expect(uploadFinished).toBe(false)",
+        "expect(uploadResponded).toBe(false)",
+        "await page.getByRole('button', { name: 'Отменить загрузку' }).click()",
+        "const reconcilePhysicalPost = async () =>",
+        "expect(matching[0].asset.sha256).toBe(physicalPostHash)",
+        "expect(matching[0].asset.byte_size).toBe(physicalPost.length)",
+        "await reconcilePhysicalPost()",
+        "await page.waitForTimeout(600)",
+    ):
+        assert marker in live, f"Live POST cancellation guard missing: {marker}"
