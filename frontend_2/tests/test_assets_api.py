@@ -406,6 +406,20 @@ class AssetApiTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), server.source)
             self.assertEqual(server.get_connections, ["close"])
 
+    def test_server_content_length_mismatch_preserves_previous_file(self):
+        with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "important-existing.png"
+            dest.write_bytes(b"original must survive")
+            # Valid SHA and actual source, but catalogue byte count is stale.
+            with self.assertRaises(ApiError) as failure:
+                api.download_original(
+                    ApiClient(url, TOKEN, timeout=5), ASSET,
+                    str(dest), server.asset["sha256"], len(server.source) + 1,
+                )
+            self.assertIn("Длина HTTP", str(failure.exception))
+            self.assertEqual(dest.read_bytes(), b"original must survive")
+            self.assertFalse(list(Path(tmp).glob(".idm-asset-*.part")))
+
     def test_http11_stalled_body_cancel_without_socket_timeout(self):
         with asset_server(http11=True) as (url, server), tempfile.TemporaryDirectory() as tmp:
             server.block_download = True
