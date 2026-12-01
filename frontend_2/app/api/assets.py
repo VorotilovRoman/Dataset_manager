@@ -116,6 +116,10 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
             raise client._failure(HTTPError(
                 route, response.status, response.reason, response.headers, io.BytesIO(raw),
             ))
+        # Reject a server-declared size different from catalog metadata before
+        # opening the destination temp file. Supports chunked replies (None).
+        if response.length is not None and response.length != byte_size:
+            raise ApiError("Длина HTTP-оригинала не совпадает с каталогом")
         fd, name = tempfile.mkstemp(prefix=".idm-asset-", suffix=".part",
                                     dir=str(dest.parent))
         temp = Path(name)
