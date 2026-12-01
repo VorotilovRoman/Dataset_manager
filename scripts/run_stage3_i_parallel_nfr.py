@@ -301,8 +301,8 @@ def main(argv: list[str] | None = None) -> int:
                         "Docker metrics are instantaneous, not provider peak. "
                         "No CPU affinity, 8GiB hard limit or SSD proof.",
             }
-            print("[STAGE3-I PARALLEL] " + json.dumps(report, ensure_ascii=False),
-                  flush=True)
+            # A successful transfer is NOT acceptance until shutdown, Docker
+            # removal and owned temporary files have all been confirmed.
             passed = True
         except (RuntimeError, ValueError, OSError, KeyError, TypeError,
                 json.JSONDecodeError, subprocess.TimeoutExpired,
@@ -337,7 +337,17 @@ def main(argv: list[str] | None = None) -> int:
                 print("[STAGE3-I PARALLEL FAIL] Temp cleanup unconfirmed",
                       file=sys.stderr, flush=True)
 
-    if args.report_json is not None and report is not None:
+    cleanup_ok = passed and backend_stopped and provider_stopped and directory_cleaned
+    if cleanup_ok and report is not None:
+        report["cleanup"] = {
+            "backend_stopped": backend_stopped,
+            "provider_stopped": provider_stopped,
+            "owned_temp_cleaned": directory_cleaned,
+        }
+        print("[STAGE3-I PARALLEL] " + json.dumps(report, ensure_ascii=False),
+              flush=True)
+
+    if args.report_json is not None and cleanup_ok and report is not None:
         output = args.report_json.resolve()
         if output.suffix.lower() != ".json" or not output.parent.is_dir():
             print("[STAGE3-I PARALLEL FAIL] Report must be .json in existing directory",
@@ -346,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                           encoding="utf-8")
 
-    if passed and backend_stopped and provider_stopped and directory_cleaned:
+    if cleanup_ok:
         label = ("POSTGRESQL17" if args.provider == "postgres" else
                  "SILO/S3" if args.provider == "s3" else "SQLITE")
         print("STAGE 3-I " + label + " PARALLEL "
