@@ -99,3 +99,51 @@ def test_pg_race_full_report_requires_cleanup_and_disposable_container():
     assert "verify_empty_provider(base, token, \"postgres\")" in script
     assert "if cleanup_ok:" in script
     assert '"target_4vcpu_8gib_ssd_attested": False' in script
+
+
+def test_pg_race_explain_rejects_unsafe_sha_before_docker(monkeypatch):
+    monkeypatch.setattr(runner.pg, "_docker", lambda *a, **k: pytest.fail("Docker used"))
+    for invalid in ("", "x" * 64, "' OR 1=1 --", "A" * 64):
+        with pytest.raises(ValueError, match="SHA"):
+            runner.postgres_explain_and_index("docker", "testcid", invalid)
+
+
+def test_pg_race_explain_reads_plan_and_sha_indexes_without_forced_index_scan(monkeypatch):
+    from types import SimpleNamespace
+    queries = []
+
+    def fake_docker(docker, *args, **kwargs):
+        assert args[0:3] == ("exec", "testcid", "psql")
+        sql = args[-1]
+        queries.append(sql)
+        if sql.startswith("EXPLAIN"):
+            return SimpleNamespace(returncode=0, stdout=(
+                '[{"Plan":{"Node Type":"Seq Scan"},'
+                '"Planning Time":0.1,"Execution Time":0.2}]'))
+        return SimpleNamespace(returncode=0, stdout="ix_assets_sha256\n")
+
+    monkeypatch.setattr(runner.pg, "_docker", fake_docker)
+    result = runner.postgres_explain_and_index("docker", "testcid", "a" * 64)
+    assert result["plan_node_type"] == "Seq Scan"
+    assert result["index_names"] == ["ix_assets_sha256"]
+    assert len(queries) == 2
+    assert "ANALYZE, BUFFERS" in queries[0]
+    assert "pg_indexes" in queries[1]
+
+
+def test_pg_race_explain_fails_closed_on_missing_index_or_invalid_json(monkeypatch):
+    from types import SimpleNamespace
+    for explain_stdout, index_stdout in (
+        ('[{"Plan":{"Node Type":"Seq Scan"}}]', ""),
+        ("not JSON", "ix_sha"),
+        ('[{"other":"invalid"}]', "ix_sha"),
+    ):
+        def fake_docker(docker, *args, **kwargs):
+            sql = args[-1]
+            return SimpleNamespace(
+                returncode=0, stdout=(
+                    explain_stdout if sql.startswith("EXPLAIN")
+                    else index_stdout))
+        monkeypatch.setattr(runner.pg, "_docker", fake_docker)
+        with pytest.raises((RuntimeError, ValueError)):
+            runner.postgres_explain_and_index("docker", "testcid", "b" * 64)
