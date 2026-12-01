@@ -63,11 +63,14 @@ def test_pg_race_fail_closed_on_status_sha_and_link_conflicts():
 
 
 def test_pg_race_sql_counts_are_exact_not_minimum():
-    runner.assert_exact_sql_counts((2, 2, 2, 5, 7), (2, 2, 2, 5, 7))
-    for actual in ((2, 2, 3, 5, 7), (2, 2, 2, 6, 7),
-                   (2, 2, 2, 5, 8)):
+    # Five projects were created (1 original + 4 concurrent contenders);
+    # every project create adds its own audit. Asset A adds 2 audits,
+    # Asset B adds 2, and the 3 additional links add another 3 -> 12.
+    runner.assert_exact_sql_counts((2, 2, 2, 5, 12), (2, 2, 2, 5, 12))
+    for actual in ((2, 2, 3, 5, 12), (2, 2, 2, 6, 12),
+                   (2, 2, 2, 5, 13), (2, 2, 2, 5, 7)):
         with pytest.raises(RuntimeError):
-            runner.assert_exact_sql_counts(actual, (2, 2, 2, 5, 7))
+            runner.assert_exact_sql_counts(actual, (2, 2, 2, 5, 12))
 
 
 def test_pg_race_concurrent_clients_use_real_barrier(monkeypatch):
