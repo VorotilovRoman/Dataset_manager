@@ -68,6 +68,29 @@ def fake_s3():
         worker.join(timeout=3)
 
 
+def test_s3_fault_gate_targeted_metadata_put_only_matches_path():
+    gate = S3FaultGate()
+    gate.arm("PUT", after_bytes=1, path_contains="records/asset_links/")
+    assert gate.for_request("PUT", "/bucket/records/asset_links/p/a.json") == 1
+    assert gate.for_request("PUT", "/bucket/system/assets/transactions/x.json") == 0
+    assert gate.for_request("GET", "/bucket/records/asset_links/p/a.json") == 0
+    gate.disarm()
+    assert gate.for_request("PUT", "/bucket/records/asset_links/p/a.json") == 0
+
+
+def test_s3_fault_gate_requires_safe_path_target_and_bounded_cutoff():
+    gate = S3FaultGate()
+    for target in ("", "a", "bad?query", "bad%key", "x" * 300):
+        with pytest.raises(ValueError):
+            gate.arm("PUT", after_bytes=1, path_contains=target)
+    with pytest.raises(ValueError):
+        gate.arm("PUT", after_bytes=0, path_contains="records/asset_links/")
+    with pytest.raises(ValueError):
+        gate.arm("PUT", after_bytes=1)
+    gate.arm("PUT", after_bytes=1, path_contains="records/asset_links/")
+    assert gate.snapshot().cut_count == 0
+
+
 def test_s3_tcp_proxy_rejects_nonloopback_or_invalid_port():
     for host, port in (("example.com", 9000), ("0.0.0.0", 9000),
                        ("127.0.0.1", 0), ("localhost", 9000)):
