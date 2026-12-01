@@ -1,3 +1,7 @@
+## Stage 3-I — независимая отмена GET/POST на Windows (01.12.2026)
+
+Windows SHA `9e240db`: быстрые HTTP **14 PASS / 1 FAIL** — cancel HTTP/1.0 GET не разбудил поток; остальные E2E не начинались. Исправление: short `select()` до HTTP headers/body, отдельный тайм-аут сетевого простоя и total deadline, `Connection: close`, защита от polling закрытого socket после `Content-Length`; SHA/atomic save не изменены. Добавлены 8 HTTP тестов (всего **23 ожидаемых**, **48 PySide6 всего**). **WINDOWS NOT RUN**. Для проверки один `scripts/test_stage3_i_extended_matrix.cmd --full` (либо `--local` без Docker). [План](../docs/stage3_i_batch_plan.md).
+
 ## Stage 3-I — HTTP original GET: подтверждённый SQLite FAIL (30.11.2026)
 
 На Windows SHA `91139c2`: Docker PASS, 11/11 TCP guard, первые 3 SQLite POST/dedup проверки PASS, **cancelled original GET FAIL**. `--local` воспроизвёл сбой с 6/6 guards, остальные тесты не выполнялись. Новый код применяет `read1(CHUNK)` и событие начала body read для точной отмены; проверяет SHA и отмену на оригинале больше 2 МиБ. **WINDOWS NOT RUN на исправленном коде.** Один большой прогон: `scripts/test_stage3_i_extended_matrix.cmd --full`; локальная диагностика `--local`. [План](../docs/stage3_i_batch_plan.md).

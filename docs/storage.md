@@ -1,3 +1,9 @@
+## Stage 3-I — HTTP transport correctness не равно StorageRepository acceptance (01.12.2026)
+
+Windows `9e240db`: 14/15 HTTP с GET cancel FAIL, после fail-fast PG17/SILO TCP, Qt/React и NFR NOT RUN. Новый client-side `select` readiness и idle/total timeouts + `Connection: close`/Content-Length/sha checks опубликованы, **WINDOWS NOT RUN**, прогноз 23 HTTP/48 PySide6. SQL/S3 репозитории и REST API не менялись. Продолжают быть OPEN: реальная parity TCP faults SQLite/PG17/SILO на новом SHA, S3 intent/recovery, SQL concurrency/security, parallel 128 МиБ и 4vCPU/8GiB/SSD. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I — результаты real TCP на SQLite/PG17/SILO (30.11.2026)
 
 Windows `91139c2`: Docker Linux Engine READY, SQLite incomplete POST/lost HTTP reply/concurrent duplicate upload PASS; **SQLite GET cancellation FAIL**, поэтому PostgreSQL17, SILO/S3 и 128 МиБ в этом прогоне NOT RUN. Повтор `--local` показал тот же GET FAIL. Новый client-only `read1` + фаза body reader ещё не проверен на Windows; SQL/S3 репозитории не изменялись. Исторический PG17 GET FAIL на `014c8b7` остаётся OPEN; real S3 fault/recovery, parallel 128 МиБ и 4vCPU/8GiB/SSD остаются OPEN. [План](stage3_i_batch_plan.md).

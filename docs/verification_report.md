@@ -1,3 +1,9 @@
+## Stage 3-I — фактическая Windows регрессия `9e240db` и кодовое исправление (01.12.2026)
+
+В журнале `git pull` без изменений, worktree чист, Docker Linux READY; быстрый HTTP preflight **14 passed / 1 failed** (`HTTP/1.0 cancelled original GET`), дальнейшие TCP/PG17/SILO/Qt/React/backend/128MiB NOT RUN. Новый срез: короткий `select` polling для GET/POST headers и body, manual cancel, idle и total deadlines, `Connection: close`, `isclosed()`, Content-Length guard; 8 новых HTTP regression tests (ожидание **23 HTTP/48 PySide6**, backend ориентир **334 pass/22 skip**). **Новый код не проверен на Windows**. [План](stage3_i_batch_plan.md), [приёмка](acceptance.md); GitHub Actions выключены.
+
+---
+
 ## Stage 3-I — проверенный Windows SHA `91139c2` (журнал 30.11.2026)
 
 Docker Linux PASS; `--full`: 11/11 guards PASS, incomplete POST, lost 201, two concurrent duplicate POST PASS, **SQLite GET cancel FAIL**. `--local`: 6/6 guards PASS и тот же GET FAIL. Остальные TCP/Qt/React/backend/NFR в обоих прогонах не запущены из-за fail-fast. Новый код `read1` + marker body read и диагностический TCP runner, ещё 2 HTTP + 2 backend tests — **WINDOWS NOT RUN**. Прогноз: 40 PySide6 и 334 backend passed/22 skipped, не измерен. [План](stage3_i_batch_plan.md), [приёмка](acceptance.md). `master` и GitHub Actions без изменений.

@@ -1,3 +1,9 @@
+## Stage 3-I PySide6 — HTTP/1.0 GET cancel Windows regression (01.12.2026)
+
+Windows `9e240db`: Docker PASS, локальные HTTP 14/15, `test_cancel_stalled_http10_original_without_waiting_for_socket_timeout` FAIL; real TCP/PG17/SILO/GUI/backend/NFR NOT RUN. Новый `TransferControl` до `getresponse` и `read1` опрашивает socket через short `select`, сохраняя отдельно idle timeout `client.timeout`, абсолютный deadline и manual cancel. GET/POST `Connection: close`; original проверяет `isclosed()`, Content-Length, SHA, `.part` и atomic replace. Новые HTTP/1.1, socketpair, header-hold и mismatch тесты: ожидаются **23 HTTP и 48 PySide6**, новый Windows PASS отсутствует. [План](stage3_i_batch_plan.md).
+
+---
+
 ## Stage 3-I PySide6 — real GET body cancellation: фактический отказ и исправление (30.11.2026)
 
 SHA `91139c2`: Docker READY; TCP guards 11/11 PASS, SQLite incomplete POST/lost reply/concurrent dedup PASS, но **SQLite original GET cancel FAIL** и в `--full`, и в `--local`. Последующая матрица не выполнялась. Новый `download_original` использует `HTTPResponse.read1(CHUNK)` и проверку abort после доступного фрагмента, `TransferControl` сигнализирует фазу body read, а TCP runner ожидает её и печатает `thread_alive`/`codes`/`elapsed` при сбое. Тесты дополнены оригиналом >2 МиБ и отменой длинного HTTP/1.0-ответа. **CODE, WINDOWS NOT RUN**; ожидается 15 HTTP + 5 Qt = 40 PySide6, не фактический PASS. [План](stage3_i_batch_plan.md).
