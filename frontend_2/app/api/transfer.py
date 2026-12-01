@@ -107,7 +107,8 @@ class TransferControl:
             timer.start()
         self.check()
 
-    def wait_for_body_data(self, *, interval: float = 0.1) -> None:
+    def wait_for_body_data(self, *, interval: float = 0.1,
+                           idle_seconds: float | None = None) -> None:
         """Poll the socket before blocking HTTP response header/body I/O.
 
         On Windows, shutdown() from another thread is not a portable
@@ -117,6 +118,8 @@ class TransferControl:
         buffered bytes left over from header parsing still drain when the peer
         closes, even if select() cannot see BufferedReader's private buffer.
         """
+        idle_deadline = (time.monotonic() + max(0.001, idle_seconds)
+                         if idle_seconds is not None else None)
         with self._lock:
             sock = self._socket
         if sock is None:
@@ -126,6 +129,8 @@ class TransferControl:
         while True:
             self.check()
             remaining = self._deadline - time.monotonic()
+            if idle_deadline is not None:
+                remaining = min(remaining, idle_deadline - time.monotonic())
             if remaining <= 0:
                 self.cancel(timeout=True)
                 self.check()
