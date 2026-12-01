@@ -12,6 +12,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButto
 
 from frontend_2.app.api import assets as asset_api
 from scripts.stage3_qt_e2e_diagnostics import format_gallery_gate
+from scripts.run_stage3_tcp_abort_sqlite import start_proxy
 from frontend_2.app.api.client import ApiClient, ApiError
 from frontend_2.app.qt_runtime import configure_font_directory
 from frontend_2.app.ui.gallery_page import ImageDialog
@@ -198,6 +200,64 @@ def main() -> int:
                 "Qt original streaming download did not complete", timeout=35)
             check(destination.read_bytes() == original,
                   "Qt streamed download bytes differ")
+
+            # Physical TCP cancellation through the REAL Qt button:
+            # an isolated local proxy forwards the verified original from
+            # this live provider, sends its first bytes and then stalls.
+            # The gallery transfer Cancel button must close the socket,
+            # preserve the existing destination, and clean its .part file.
+            # This is NOT a simulated QThread callback or Playwright route.
+            proxy, proxy_thread = start_proxy(
+                urlsplit(base).port, token,
+                f"/api/v1/projects/{project_id}/assets")
+            proxy.download_path = f"/api/v1/assets/{asset_id}/file"
+            proxy.original_size = len(original)
+            proxy_client = ApiClient(
+                f"http://127.0.0.1:{proxy.server_port}", token, timeout=12)
+            try:
+                window._client = proxy_client
+                with patch.object(
+                    QFileDialog, "getSaveFileName",
+                    return_value=(str(destination), "PNG")
+                ), patch.object(
+                    QMessageBox, "question",
+                    return_value=QMessageBox.StandardButton.Yes
+                ):
+                    download.click()
+                await_ui(
+                    app, lambda: (
+                        proxy.download_started.is_set()
+                        and page._transfer is not None
+                        and page.cancel_transfer_btn.isEnabled()
+                        and page._transfer.wait_until_reading_body(timeout=0)
+                    ),
+                    "Qt transfer did not reach real stalled HTTP body",
+                    timeout=12)
+                active_control = page._transfer
+                check(active_control is not None, "Qt transfer disappeared before Cancel")
+                page.cancel_transfer_btn.click()
+                await_ui(
+                    app, lambda: (
+                        active_control.cancelled
+                        and page._transfer is None
+                        and not window._threads
+                    ),
+                    "Qt GUI Cancel did not release real HTTP transfer worker",
+                    timeout=12)
+                check(page.status.text().startswith("Передача отменена на клиенте"),
+                      "Qt GUI Cancel did not announce client-only cancellation")
+                check(destination.read_bytes() == original,
+                      "Qt GUI Cancel overwrote existing verified original")
+                check(not list(root.glob(".idm-asset-*.part")),
+                      "Qt GUI Cancel leaked a partial original")
+            finally:
+                window._client = client
+                proxy.download_release.set()
+                proxy.shutdown()
+                proxy.server_close()
+                proxy_thread.join(timeout=4)
+                check(not proxy_thread.is_alive(),
+                      "Qt GUI TCP fault proxy failed to stop")
         finally:
             dialog.close()
 
