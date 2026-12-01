@@ -1,4 +1,4 @@
-> **Stage 3-I, 01.12.2026:** I-2l PySide6 GUI 6/6 PASS на `7c29c2d`, backend **390/22**. I-2m дважды **FAIL** на Windows: `480aae5` (скрытая плитка из-за поиска), `fed91bc` (CDP не сообщил частичные байты GET). Новый независимый Fetch telemetry gate **WINDOWS NOT RUN**. Целевой NFR 4 CPU/8 GiB/SSD OPEN. [Актуальная приёмка](stage3_i_acceptance_current.md).
+> **Stage 3-I, 01.12.2026:** I-2m real React/Qt GET Cancel **6/6 PASS**, backend **391/22**, exit 0 на `01de8f5`. I-2n live React POST Abort/reconciliation **WINDOWS NOT RUN**, прогноз 392/22; target NFR 4 CPU/8 GiB/SSD **OPEN**. [Единый актуальный протокол и незавершённые задачи](stage3_i_acceptance_current.md). Исторический журнал ниже не является текущим backlog.
 
 ---
 

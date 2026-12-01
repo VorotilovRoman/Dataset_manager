@@ -1,4 +1,4 @@
-> **Stage 3-I, 01.12.2026:** I-2m **PASS** на `01de8f51c21839f448d844b823a4f5e2d3148399`: TypeScript, 6/6 real GUI E2E (Qt + React × SQLite/PG17/SILO) включая фактический браузерный GET Cancel, backend **391 passed / 22 skipped**, exit 0. Открыты React POST Cancel/reconciliation и 4 vCPU/8 GiB/SSD NFR. [Актуальная приёмка](stage3_i_acceptance_current.md).
+> **Stage 3-I, 01.12.2026:** I-2m real React/Qt GET Cancel **6/6 PASS**, backend **391/22**, exit 0 на `01de8f5`. I-2n live React POST Abort/reconciliation **WINDOWS NOT RUN**, прогноз 392/22; target NFR 4 CPU/8 GiB/SSD **OPEN**. [Единый актуальный протокол и незавершённые задачи](stage3_i_acceptance_current.md). Исторический журнал ниже не является текущим backlog.
 
 ---
 
