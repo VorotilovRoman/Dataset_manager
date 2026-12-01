@@ -433,6 +433,112 @@ def main(argv: list[str] | None = None) -> int:
                         "original_sha256_verified": True,
                     }
 
+                # New-Asset metadata commit is a different durable
+                # transaction from linking an already committed global Asset.
+                # Stage a distinct 128MiB source, then cut ONLY the Asset
+                # metadata JSON PUT; original and thumbnail were saved first.
+                phase = "generate distinct original for new-Asset journal recovery"
+                second_image = root / "new-asset-journal-fault.tif"
+                second_sha, _, _ = write_rgb_tiff(
+                    second_image, size_mib=args.size_mib, seed=41697)
+                if second_sha == sha:
+                    raise RuntimeError("Second S3 journal image SHA unexpectedly identical")
+                second_project = json_request(
+                    base, token, "/api/v1/projects", method="POST",
+                    payload=json.dumps({
+                        "name": "New S3 Asset journal fault contender",
+                        "slug": "stage3-i-new-asset-" + uuid4().hex[:10],
+                    }).encode(),
+                )["id"]
+                audit_before_new = s3_key_count(direct, name, audit_prefix)
+                if s3_key_count(direct, name, intent_prefix):
+                    raise RuntimeError("New Asset fault requires clean journal")
+
+                phase = "new Asset record JSON PUT TCP fault after durable intent"
+                gate.arm("PUT", after_bytes=1, path_contains="records/assets/")
+                try:
+                    new_status, new_response = post_file(
+                        base, token, second_project, second_image)
+                    new_asset_fault = gate.snapshot()
+                    if not gate.fired.is_set():
+                        raise RuntimeError("New Asset metadata TCP fault did not fire")
+                    assert_s3_failure(
+                        new_status, new_response, code="ASSET_WRITE_UNCERTAIN")
+                finally:
+                    gate.disarm()
+
+                phase = "verify new Asset intent and staged blob before restart"
+                blocked_status, blocked_response = get_status(
+                    base, token, "/api/v1/assets?limit=100")
+                assert_s3_failure(
+                    blocked_status, blocked_response,
+                    code="ASSET_RECOVERY_REQUIRED")
+                pending = direct.list_objects_v2(
+                    Bucket=name, Prefix=intent_prefix).get("Contents", [])
+                if len(pending) != 1:
+                    raise RuntimeError("New Asset journal must persist exactly one intent")
+                intent_obj = direct.get_object(Bucket=name, Key=pending[0]["Key"])
+                try:
+                    intent_doc = json.loads(intent_obj["Body"].read())
+                finally:
+                    intent_obj["Body"].close()
+                asset_after = intent_doc.get("asset_after")
+                if (not isinstance(asset_after, dict)
+                        or asset_after.get("facts", {}).get("sha256") != second_sha
+                        or intent_doc.get("project_id") != second_project
+                        or len(intent_doc.get("audits", [])) != 2):
+                    raise RuntimeError("New Asset journal missing create+link intents")
+                recovered_asset_id = intent_doc["asset_id"]
+                if asset_after.get("id") != recovered_asset_id:
+                    raise RuntimeError("New Asset journal Asset ID mismatch")
+                # The original is immutable and already staged before the
+                # metadata commit begins; verify it exists on real S3.
+                if s3_key_count(
+                        direct, name, prefix + "/blobs/assets/" + second_sha) != 1:
+                    raise RuntimeError("New Asset staged original is missing")
+
+                phase = "restart and recover new Asset metadata+link+two audits"
+                if not _stop(backend):
+                    raise RuntimeError("Could not stop new-Asset uncertain backend")
+                backend = None
+                backend = start_backend(
+                    env, port, root / "backend-new-asset-restart.log")
+                initial = read_process_resources(backend.pid)
+                if s3_key_count(direct, name, intent_prefix):
+                    raise RuntimeError("New Asset intent remains after recovery")
+                if s3_key_count(direct, name, audit_prefix) != audit_before_new + 2:
+                    raise RuntimeError("New Asset journal did not emit exactly two audits")
+                recovered_status, recovered = get_status(
+                    base, token, f"/api/v1/assets/{recovered_asset_id}")
+                if (recovered_status != 200
+                        or recovered.get("sha256") != second_sha
+                        or recovered.get("byte_size") != second_image.stat().st_size):
+                    raise RuntimeError("Recovered new Asset metadata is incorrect")
+                check_original(
+                    base, token, recovered_asset_id, second_sha,
+                    second_image.stat().st_size)
+                linked_status, linked_outcome = link_status(
+                    base, token, second_project, recovered_asset_id)
+                if (linked_status != 200
+                        or linked_outcome.get("asset_created") is not False
+                        or linked_outcome.get("link_created") is not False):
+                    raise RuntimeError("Recovered new Asset/link not idempotent")
+                if s3_key_count(direct, name, audit_prefix) != audit_before_new + 2:
+                    raise RuntimeError("New Asset/link retry duplicated S3 audit")
+                page = json_request(base, token, "/api/v1/assets?limit=100")
+                if page.get("total") != 2:
+                    raise RuntimeError("New Asset metadata recovery produced wrong Asset count")
+                new_asset_journal = {
+                    "cut_connections": new_asset_fault.cut_count,
+                    "cut_body_bytes": new_asset_fault.cut_bytes,
+                    "pending_intent_before_restart": 1,
+                    "pending_intent_after_restart": 0,
+                    "audits_after_replay": 2,
+                    "asset_count": 2,
+                    "sha256_preserved": True,
+                    "replay_link_idempotent": True,
+                }
+
                 after = read_process_resources(backend.pid)
                 if backend.poll() is not None:
                     raise RuntimeError("Backend crashed in real S3 fault test")
@@ -467,6 +573,7 @@ def main(argv: list[str] | None = None) -> int:
                         "sha256_preserved": True,
                     },
                     "journal_followup_tcp_faults": journal_followups,
+                    "journal_new_asset_metadata_tcp_fault": new_asset_journal,
                     "backend_resources": ({
                         "available": True,
                         "peak_working_set_mib":
