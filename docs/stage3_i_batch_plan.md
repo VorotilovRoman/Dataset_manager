@@ -1,8 +1,8 @@
+# Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
+
 ## E. Следующий пакет — реальные S3 store TCP и PostgreSQL SHA/race
 
 `scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full` использует disposable SILO и PG17 для двух новых проверок: обрыв между uvicorn и SILO внутри 128MiB original PUT/GET с restart/sha и гонка 8 клиентов за одним PostgreSQL SHA + проверка 401/SQL/EXPLAIN. **CODE, WINDOWS NOT RUN**, 19 guards, backend ожидается 363/22. [Полный план](stage3_i_s3_tcp_pg_race.md).
-
-# Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
 
 ## Stage 3-I — next: физический SILO TCP fault и PostgreSQL SHA/link race (01.12.2026)
 
