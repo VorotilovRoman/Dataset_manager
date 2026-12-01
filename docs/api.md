@@ -1,3 +1,11 @@
+## Stage 3-I — фактическая приёмка параллельных 128 МиБ (Windows, 01.12.2026)
+
+**ACCEPTED на SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` — 12/12 SQLite SQL contracts, 17/17 S3 fault contracts, real PG17 5/5, real SILO 6/6, parallel runners 7/7 unit и 2 × 128 МиБ **на каждом из трёх хранилищ** (SHA, два независимых Asset/link, dedup, cleanup), backend **344 passed / 22 skipped**. Циклы SQLite/PG17/SILO **2,836 / 21,956 / 9,336 с**, пик RSS отдельного uvicorn **729,46 / 651,16 / 426,47 МиБ**. **Проверено на Windows-хосте с 24 логическими CPU; не аттестовано на 4 vCPU / 8 ГиБ / SSD.**
+
+**Остаётся OPEN:** реальный TCP-обрыв между backend и SILO непосредственно при 128MiB S3 PUT/GET + restart/replay/orphan; расширенная PostgreSQL race/security/EXPLAIN матрица; ограниченная целевая аппаратная конфигурация. Новые проверки не считать PASS до запуска. Предыдущие `CODE/NOT RUN` ниже — история других SHA. `master` и GitHub Actions не менять. [Подробный план](stage3_i_parallel_128.md).
+
+---
+
 ## Stage3-I — HTTP/TCP принят, параллельный REST NFR следующий (01.12.2026)
 
 Windows SHA `518db73`: TCP/GET cancellation+SHA 3 providers PASS, HTTP 23/23, backend 334/22. Новый batch двух одновременных разных TIFF 128MiB по SQLite/PG17/SILO и subsequent dedup/status проверки — **WINDOWS NOT RUN**. API endpoints и контракт не менялись, клиентская отмена не равна серверному rollback. [План](stage3_i_parallel_128.md).

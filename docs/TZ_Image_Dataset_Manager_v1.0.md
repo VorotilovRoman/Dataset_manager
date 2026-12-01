@@ -1,3 +1,11 @@
+## Stage 3-I — фактическая приёмка параллельных 128 МиБ (Windows, 01.12.2026)
+
+**ACCEPTED на SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` — 12/12 SQLite SQL contracts, 17/17 S3 fault contracts, real PG17 5/5, real SILO 6/6, parallel runners 7/7 unit и 2 × 128 МиБ **на каждом из трёх хранилищ** (SHA, два независимых Asset/link, dedup, cleanup), backend **344 passed / 22 skipped**. Циклы SQLite/PG17/SILO **2,836 / 21,956 / 9,336 с**, пик RSS отдельного uvicorn **729,46 / 651,16 / 426,47 МиБ**. **Проверено на Windows-хосте с 24 логическими CPU; не аттестовано на 4 vCPU / 8 ГиБ / SSD.**
+
+**Остаётся OPEN:** реальный TCP-обрыв между backend и SILO непосредственно при 128MiB S3 PUT/GET + restart/replay/orphan; расширенная PostgreSQL race/security/EXPLAIN матрица; ограниченная целевая аппаратная конфигурация. Новые проверки не считать PASS до запуска. Предыдущие `CODE/NOT RUN` ниже — история других SHA. `master` и GitHub Actions не менять. [Подробный план](stage3_i_parallel_128.md).
+
+---
+
 > **Статус Stage3-I / 01.12.2026, FR/NFR неизменны.** Windows SHA `518db73` — полный `--full` PASS: HTTP 23/23, PySide6 48/48, TCP/Qt/React ×3 providers, backend 334 passed/22 skipped, одиночные 128MiB/413/SHA ×3, PG17 rollback, SILO injected fault/replay. Новый `test_stage3_i_integrity_parallel.cmd --full` проверит **2 одновременных разных TIFF по 128MiB** ×3, CPU/RSS и cleanup; **CODE / WINDOWS NOT RUN**, 10 guards, прогноз backend 344/22. Остались actual S3 midtransfer outage, SQL race/security и целевой 4vCPU/8GiB/SSD. [План](stage3_i_parallel_128.md). `master`/Actions не менять.
 
 > **Актуальное состояние Stage 3-I (01.12.2026, FR/NFR неизменны):** Windows SHA `9e240db`: Docker PASS, быстрый HTTP **14 PASSED / 1 FAILED** (`HTTP/1.0 cancelled GET`), далее реальные TCP/Qt/React/backend/128 МиБ NOT RUN. Новый клиентский код применяет short `select()` перед GET/POST headers и body, независимый idle timeout и полный deadline, `Connection: close`, `HTTPResponse.isclosed()` и Content-Length/SHA integrity. Добавлены HTTP/1.1, socketpair, header stall/cancel и несоответствие длины. Прогноз: **23 HTTP, 48 PySide6, backend 334 passed/22 skipped**, но **WINDOWS NOT RUN**. [Пакетный план](stage3_i_batch_plan.md), [протокол](acceptance.md). `master`/Actions не менять.

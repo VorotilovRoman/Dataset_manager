@@ -1,3 +1,11 @@
+## Stage 3-I — фактическая приёмка параллельных 128 МиБ (Windows, 01.12.2026)
+
+**ACCEPTED на SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` — 12/12 SQLite SQL contracts, 17/17 S3 fault contracts, real PG17 5/5, real SILO 6/6, parallel runners 7/7 unit и 2 × 128 МиБ **на каждом из трёх хранилищ** (SHA, два независимых Asset/link, dedup, cleanup), backend **344 passed / 22 skipped**. Циклы SQLite/PG17/SILO **2,836 / 21,956 / 9,336 с**, пик RSS отдельного uvicorn **729,46 / 651,16 / 426,47 МиБ**. **Проверено на Windows-хосте с 24 логическими CPU; не аттестовано на 4 vCPU / 8 ГиБ / SSD.**
+
+**Остаётся OPEN:** реальный TCP-обрыв между backend и SILO непосредственно при 128MiB S3 PUT/GET + restart/replay/orphan; расширенная PostgreSQL race/security/EXPLAIN матрица; ограниченная целевая аппаратная конфигурация. Новые проверки не считать PASS до запуска. Предыдущие `CODE/NOT RUN` ниже — история других SHA. `master` и GitHub Actions не менять. [Подробный план](stage3_i_parallel_128.md).
+
+---
+
 ## Stage3-I — архитектура parallel NFR и состояние проверок (01.12.2026)
 
 Предыдущий полный Windows `--full` на SHA `518db73` **PASS**: HTTP, Qt, React, TCP ×3; одиночные 128MiB+1/413/SHA ×3; backend 334/22. Новый `run_stage3_i_parallel_nfr.py` — два barrier-синхронизированных разных 128MiB POST и одновременно два GET, проверка distinct Asset/link/sha и repeat dedup; отдельные disposable backend/provider, metrics uvicorn CPU/peak RSS, fail-closed cleanup. **CODE / WINDOWS NOT RUN**. Установленный 4vCPU/8GiB/SSD target не симулируется, S3 mid-128MiB TCP outage и SQL races остаются OPEN. [План](stage3_i_parallel_128.md).
