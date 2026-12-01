@@ -16,7 +16,15 @@
 `NativeCommandError` при объединении `stderr` стандартного `unittest`
 не являлось ошибкой: тесты завершились `OK`, exit code 0.
 
-## Новый код I-2m — WINDOWS NOT RUN
+## I-2m — Windows FAIL, corrected scenario not yet verified
+
+**I-2m Windows FAIL 01.12.2026, SHA `480aae59b1689442c7566f4c433dab6aaafb26cf`:** TypeScript PASS, Qt 3/3 PASS, 10 Qt runner units PASS, 5 React provider units PASS; React SQLite Playwright FAILED at `assets.spec.ts:259` because prior search `q=ui-image-*.png` remained applied and hid `real-tcp-cancel-*.png`. React PostgreSQL/SILO and backend regression were NOT RUN; exit code 1. Trailing PowerShell text `STAGE 3-I REACT TCP VERIFICATION PASSED` is NOT evidence of PASS: it was manually printed after `throw`. **Correction committed, Windows NOT RUN**: clear React filename search before second upload; check provider has 2 Assets and gallery shows 2 tiles; protect precondition with existing unit test. 6/6 GUI E2E, 391/22 backend, exit 0 remain forecasts, not measurements. Target NFR 4 CPU/8 GiB/SSD OPEN.
+
+### Исправление перед повторной приёмкой
+
+E2E сбрасывает активный поисковый фильтр `q` до загрузки второго PNG, проверяет HTTP-метаданные и ровно 2 Asset в проекте, затем ожидает 2 React-плитки. Так сбой сохранения данных отделяется от сбоя фильтра/рендеринга. Проверка CDP `Network.dataReceived`, пользовательской кнопки `Отменить скачивание`, `Network.loadingFailed` и повторного SHA-сверенного скачивания по-прежнему обязательна. Положительные результаты для физического GET в React не заявлять до Windows-лога.
+
+## Ранее запланированный сценарий I-2m (исправленный; Windows NOT RUN)
 
 `frontend/tests/e2e/assets.spec.ts` теперь проверяет *физическую* сетевую
 отмену скачивания через React UI. Тест создаёт детерминированный действительный

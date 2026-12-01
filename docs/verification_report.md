@@ -1,4 +1,4 @@
-> **Stage 3-I, 01.12.2026:** I-2l PySide6 реальный TCP Cancel/Recovery и GUI E2E **6/6 PASS** на `7c29c2d` (backend 390 passed / 22 skipped). Новый I-2m Chromium GET physical cancel — **WINDOWS NOT RUN**. NFR-05 4 CPU/8 GiB/SSD OPEN. [Текущий протокол](stage3_i_acceptance_current.md).
+> **Stage 3-I — 01.12.2026:** I-2l GUI 6/6 PASS на `7c29c2d` (390/22). I-2m Windows **FAIL** на `480aae5`: React E2E search-state error before TCP stage, code 1. Исправление в `stage3` **WINDOWS NOT RUN**. [Точный протокол](stage3_i_acceptance_current.md). NFR target 4 CPU/8 GiB/SSD OPEN.
 
 ---
 
