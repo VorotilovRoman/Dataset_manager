@@ -122,6 +122,11 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
         with os.fdopen(fd, "wb") as output:
             while True:
                 control.check()
+                # A fixed Content-Length response closes HTTPResponse.fp as
+                # soon as the final byte is consumed. Never select() on the
+                # subsequently closed socket merely to ask for another EOF.
+                if response.isclosed():
+                    break
                 control.mark_reading_body()
                 control.wait_for_body_data()
                 # read(CHUNK) waits for a full 1 MiB block on Content-Length
