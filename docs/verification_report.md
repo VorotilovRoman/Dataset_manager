@@ -1,4 +1,4 @@
-> **Stage 3-I, 01.12.2026:** I-2l PySide6 GUI 6/6 PASS на `7c29c2d`, backend **390/22**. I-2m дважды **FAIL** на Windows: `480aae5` (скрытая плитка из-за поиска), `fed91bc` (CDP не сообщил частичные байты GET). Новый независимый Fetch telemetry gate **WINDOWS NOT RUN**. Целевой NFR 4 CPU/8 GiB/SSD OPEN. [Актуальная приёмка](stage3_i_acceptance_current.md).
+> **Stage 3-I, 01.12.2026:** I-2m **PASS** на `01de8f51c21839f448d844b823a4f5e2d3148399`: TypeScript, 6/6 real GUI E2E (Qt + React × SQLite/PG17/SILO) включая фактический браузерный GET Cancel, backend **391 passed / 22 skipped**, exit 0. Открыты React POST Cancel/reconciliation и 4 vCPU/8 GiB/SSD NFR. [Актуальная приёмка](stage3_i_acceptance_current.md).
 
 ---
 

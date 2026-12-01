@@ -16,7 +16,16 @@
 `NativeCommandError` при объединении `stderr` стандартного `unittest`
 не являлось ошибкой: тесты завершились `OK`, exit code 0.
 
-## I-2m — вторая Windows-проверка FAIL, разработан новый диагностический gate
+## I-2m — Windows acceptance PASS (01.12.2026)
+
+**SHA `01de8f51c21839f448d844b823a4f5e2d3148399`, Windows 11, exit code 0.**
+React SQLite (отдельный прогон) **1/1 Playwright PASS**, Chrome Fetch/CDP: **27 686** байт получено до реального `Network.loadingFailed`; затем байт-в-байт корректный повторный GET. На полной GUI-матрице повторно PASS **6/6**: PySide6 SQLite/PostgreSQL17/SILO реальный Qt TCP Cancel + SHA recovery 3/3, React Chromium SQLite/PostgreSQL17/SILO реальный Fetch/CDP TCP Cancel 3/3. Реальные тела, зафиксированные CDP/браузером: SQLite Fetch **26 186** (CDP 27 686); PG17 Fetch **26 186** (CDP 26 186); SILO Fetch **27 686** (CDP 29 186) байт. Все три Chrome сессии зарегистрировали `Network.loadingFailed`, отсутствие раннего `loadingFinished` и восстановление оригинала после Cancel. TypeScript PASS, Docker Linux Engine PASS, React safety 5/5, runner 10/10, Qt unit 10/10, PySide6 local 48/48; backend **391 passed / 22 skipped in 22.18 s**, exit 0.
+
+**I-2m CLOSED** на испытанном Windows-хосте. Два предыдущих I-2m FAIL на `480aae5` (старый UI search filter) и `fed91bc` (недостаточная CDP-телеметрия) сохранены в истории и заменены подтверждённым PASS только для SHA `01de8f5`. Сообщение PowerShell `NativeCommandError` в начале вывода unittest — stderr процесса, не отказ; окончательный exit 0.
+
+**Remaining Stage 3:** реальный network in-flight POST Cancel из React UI с reconciliation результата и целевая ресурсная аттестация 4 vCPU / 8 ГиБ / SSD (с ресурсными метриками всей системы); финальная приёмка после последних изменений. `master` не трогать; GitHub Actions не запускать.
+
+## Архив I-2m — вторая Windows-проверка FAIL (в дальнейшем исправлено)
 
 **Windows SHA `fed91bc85f0f6001ccf615fcc2fd2e92b1ae66a2`:** 01.12.2026, TypeScript PASS, PySide6/Qt GUI E2E **3/3 PASS**, Qt TCP cancel+recovery PASS на SQLite, PG17 и S3, Qt unit **10/10**, React safety unit **5/5** и runner unit **10/10**. Новый React E2E на **SQLite** дошёл до CDP-проверки физического GET, однако завершился **FAIL** через 30 секунд: `Live Chromium download did not receive partial TCP body`, `assets.spec.ts:349`. Итого **exit 1**; React PostgreSQL/S3 и полная backend-регрессия **не выполнялись**. Это не свидетельствует ни о правильной отмене HTTP, ни о дефекте самого backend: CDP `Network.dataReceived` не обеспечил требуемое измерение. Последний успешный полный backend-прогон остаётся **390 passed / 22 skipped** на `7c29c2d415c70ef96843139d6e4033524396a090`.
 
