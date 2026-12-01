@@ -11,11 +11,17 @@ from scripts import run_stage3_i_pg_sha_race as runner
 
 
 def _results(sha: str, n: int, *, same_project: bool):
-    return [(201 if i == 0 else 200, {
-        "asset": {"id": "only-one-asset", "sha256": sha},
-        "asset_created": i == 0,
-        "link_created": (i == 0 or not same_project),
-    }) for i in range(n)]
+    # HTTP 201 signals a newly created PROJECT LINK, not necessarily a
+    # newly created global SHA Asset.
+    results = []
+    for i in range(n):
+        linked = i == 0 or not same_project
+        results.append((201 if linked else 200, {
+            "asset": {"id": "only-one-asset", "sha256": sha},
+            "asset_created": i == 0,
+            "link_created": linked,
+        }))
+    return results
 
 
 def test_pg_race_full_requires_explicit_flag_and_limits_client_count():
@@ -37,10 +43,41 @@ def test_pg_race_same_project_winner_and_idempotent_losers():
 
 
 def test_pg_race_cross_project_unique_sha_winner_multiple_links():
+    outcomes = _results("sha2", 4, same_project=False)
+    assert all(status == 201 for status, _ in outcomes)
+    assert sum(int(result["asset_created"]) for _, result in outcomes) == 1
     assert runner.assert_one_global_sha(
-        _results("sha2", 4, same_project=False), expected_sha="sha2",
-        workers=4, same_project=False,
+        outcomes, expected_sha="sha2", workers=4, same_project=False,
     ) == "only-one-asset"
+
+
+def test_pg_race_rejects_status_link_mismatch_across_projects():
+    valid = _results("sha", 4, same_project=False)
+    # The duplicate Asset still creates a fresh cross-project link => 201.
+    # Returning 200 for such a request violates the published endpoint contract.
+    mutated = [valid[0], (200, valid[1][1]), *valid[2:]]
+    with pytest.raises(RuntimeError, match="status disagrees"):
+        runner.assert_one_global_sha(
+            mutated, expected_sha="sha", workers=4, same_project=False)
+
+
+def test_pg_race_rejects_global_asset_without_initial_link():
+    valid = _results("sha", 4, same_project=True)
+    bad = [(
+        200, {**valid[0][1], "link_created": False},
+    ), *valid[1:]]
+    with pytest.raises(RuntimeError, match="initial project link"):
+        runner.assert_one_global_sha(
+            bad, expected_sha="sha", workers=4, same_project=True)
+
+
+def test_pg_race_asserts_same_project_duplicate_is_http_200():
+    valid = _results("sha", 4, same_project=True)
+    assert [status for status, _ in valid] == [201, 200, 200, 200]
+    bad = [valid[0], (201, valid[1][1]), *valid[2:]]
+    with pytest.raises(RuntimeError, match="status disagrees"):
+        runner.assert_one_global_sha(
+            bad, expected_sha="sha", workers=4, same_project=True)
 
 
 def test_pg_race_fail_closed_on_status_sha_and_link_conflicts():

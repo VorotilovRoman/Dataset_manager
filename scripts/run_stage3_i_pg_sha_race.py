@@ -79,10 +79,12 @@ def assert_one_global_sha(responses: list[tuple[int, dict]], *,
         link = result.get("link_created")
         if type(new) is not bool or type(link) is not bool:
             raise RuntimeError("Concurrent Asset/link flags are not boolean")
-        if status == 201 and not new:
-            raise RuntimeError("HTTP 201 without created Asset")
-        if status == 200 and new:
-            raise RuntimeError("HTTP 200 unexpectedly created Asset")
+        # API responds 201 when a NEW project link is created, even if
+        # the global SHA Asset already exists (cross-project dedup).
+        if status != (201 if link else 200):
+            raise RuntimeError("HTTP status disagrees with project link creation")
+        if new and not link:
+            raise RuntimeError("New global Asset has no initial project link")
         created += int(new)
         linked += int(link)
         ids.append(item["id"])
@@ -293,6 +295,20 @@ def main(argv: list[str] | None = None) -> int:
             assert_exact_sql_counts(sql_counts(docker, cid),
                                     (2, 2, 2, 1 + args.workers, 4 + 2 * args.workers))
 
+            # A fourth wave replays the cross-project link creation against
+            # already committed links. All requests must now return 200 and
+            # must not produce additional links, metadata or audit entries.
+            phase = "cross-project replay must be entirely idempotent"
+            cross_replay, wall_cross_replay = concurrent_uploads(
+                base, token, second, projects)
+            for status, result in cross_replay:
+                if (status != 200 or result.get("asset", {}).get("id") != aid_b
+                        or result.get("asset_created") is not False
+                        or result.get("link_created") is not False):
+                    raise RuntimeError("Cross-project replay mutated existing Asset/link")
+            assert_exact_sql_counts(sql_counts(docker, cid),
+                                    (2, 2, 2, 1 + args.workers, 4 + 2 * args.workers))
+
             phase = "collect resource evidence"
             after = read_process_resources(backend.pid)
             measured = bool(start_resources is not None and after is not None
@@ -311,10 +327,12 @@ def main(argv: list[str] | None = None) -> int:
                 "bytes_each": args.size_mib * MIB,
                 "same_project_wall_seconds": round(wall_same, 3),
                 "cross_project_wall_seconds": round(wall_cross, 3),
+                "cross_project_replay_wall_seconds": round(wall_cross_replay, 3),
                 "exactly_one_asset_per_sha": True,
                 "same_project_one_link": True,
                 "cross_project_one_link_per_project": True,
                 "repeat_dedup_no_new_audit": True,
+                "cross_project_replay_no_new_link_or_audit": True,
                 "postgres_asset_blob_preview_link_audit_counts":
                     list(sql_counts(docker, cid)),
                 "original_sha256_verified": [sha_a, sha_b],

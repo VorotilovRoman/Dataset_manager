@@ -1,3 +1,14 @@
+## Windows Stage 3-I — фактический прогон f2eaf11 и исправление SQL link-status (01.12.2026)
+
+**Windows observed SHA `f2eaf11c30e3857735dc35add74e4bcbed9fe3c0`:**
+19/19 новых unit guards PASS; Docker Linux Engine PASS; **реальный SILO/S3 128 МиБ PUT+GET TCP fault/restart/recovery PASS**. TIFF 134217728 байт, SHA `9fd9de8f2fcb9573dcd98748dae355524551057acc5f6e75005e887a8f8cdd90`; PUT обрывался 4 раза, GET 1 раз, 2097152 проксированных байт до последнего обрыва каждого типа; восстановление после перезапуска, 0 phantom Asset, 0 orphan S3 blob, повторный SHA и cleanup PASS. Пик uvicorn working set 340,4 МиБ, CPU delta 1,359 с; Windows 11, 24 logical CPUs. **Целевой профиль 4 vCPU / 8 ГиБ / SSD НЕ аттестован.**
+
+**PG17:** волна same-project SHA прошла, во время cross-project SHA/link волны runner завершился `HTTP 201 without created Asset`. Причина — **ошибка контракта тестового runner**, где 201 ошибочно трактовался как создание глобального Asset. Реальный API возвращает 201 при создании новой связи Project–Asset, включая повторное использование глобального Asset в новом проекте. Это не доказательство сбоя транзакций PostgreSQL. Фаза 4/4 backend regression **NOT RUN** (fail-fast), общий Windows gate **FAIL**.
+
+**Новый исправляющий код / WINDOWS NOT RUN:** runner сопоставляет 201 с `link_created=True` и 200 с `link_created=False`, отдельно требует начальную ссылку для нового Asset; unit guards усилены проверками cross-project 201, статуса 200 при idempotent повторе и запретом Asset без ссылки. Добавлена четвёртая волна concurrent cross-project replay: строго 200, без новых Asset/link/audit. После нового commit повторить единый `scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full`; не объявлять PG17 PASS или 363/22 до фактического лога. `master`/GitHub Actions не трогать.
+
+---
+
 # Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
 
 ## E. Следующий пакет — реальные S3 store TCP и PostgreSQL SHA/race
