@@ -1,3 +1,11 @@
+## Проверенная матрица Stage 3-I / 01.12.2026 — следующий шаг
+
+**Windows SHA `bac3fe1736976480801b06a3eba51502286c0d08` — ACCEPTED:** SQLite contracts 12/12, S3 fake fault 17/17, PostgreSQL17 real 5/5 (+9 deselected), SILO real 6/6, parallel unit 7/7, simultaneous **2 × 128 МиБ** independent POST/GET по SQLite/PG17/SILO с SHA, двумя Asset/link, dedup и подтверждённой очисткой. Backend **344 passed / 22 skipped**; финал `STAGE 3-I EXTENDED INTEGRITY AND PARALLEL 128MIB MATRIX PASSED`. Пик uvicorn RSS: **729,46 / 651,16 / 426,47 МиБ**, время каждого цикла **2,836 / 21,956 / 9,336 с**. Предыдущие оценки `CODE / WINDOWS NOT RUN` ниже **исторические** для SHA до `bac3fe1`.
+
+**Открыто / план:** физический TCP outage между backend и хранилищем SILO во время S3 PUT/GET 128MiB + recovery/orphan; PG17 transaction/concurrency/dedup/negative security/EXPLAIN, затем повтор с ограничением **4 vCPU / 8 ГиБ / SSD**. Host 24 CPU; контейнерные `docker stats` snapshot, не пик. Базовый 2×128МиБ gate повторять без причины не требуется. `master` и GitHub Actions не менять. [Детали и критерии](stage3_i_parallel_128.md).
+
+---
+
 ## Stage3-I PySide6 — Windows E2E ACCEPTED, next parallel NFR (01.12.2026)
 
 На проверенном SHA `518db73` клиент HTTP 23/23, Qt gallery 5/5, full PySide6 **48/48** и real MainWindow SQLite/PG17/SILO **3/3 PASS**; отмена GET закрыта проверенными сценариями. Новый `test_stage3_i_integrity_parallel.cmd --full` **не повторяет Qt/React E2E**: отдельные SQL/S3 integrity и concurrent 2×128MiB ×3 providers, ещё WINDOWS NOT RUN. Target 4vCPU/8GiB/SSD OPEN. [План](stage3_i_parallel_128.md).

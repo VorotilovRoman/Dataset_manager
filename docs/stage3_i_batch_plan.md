@@ -1,5 +1,13 @@
 # Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
 
+## Проверенная матрица Stage 3-I / 01.12.2026 — следующий шаг
+
+**Windows SHA `bac3fe1736976480801b06a3eba51502286c0d08` — ACCEPTED:** SQLite contracts 12/12, S3 fake fault 17/17, PostgreSQL17 real 5/5 (+9 deselected), SILO real 6/6, parallel unit 7/7, simultaneous **2 × 128 МиБ** independent POST/GET по SQLite/PG17/SILO с SHA, двумя Asset/link, dedup и подтверждённой очисткой. Backend **344 passed / 22 skipped**; финал `STAGE 3-I EXTENDED INTEGRITY AND PARALLEL 128MIB MATRIX PASSED`. Пик uvicorn RSS: **729,46 / 651,16 / 426,47 МиБ**, время каждого цикла **2,836 / 21,956 / 9,336 с**. Предыдущие оценки `CODE / WINDOWS NOT RUN` ниже **исторические** для SHA до `bac3fe1`.
+
+**Открыто / план:** физический TCP outage между backend и хранилищем SILO во время S3 PUT/GET 128MiB + recovery/orphan; PG17 transaction/concurrency/dedup/negative security/EXPLAIN, затем повтор с ограничением **4 vCPU / 8 ГиБ / SSD**. Host 24 CPU; контейнерные `docker stats` snapshot, не пик. Базовый 2×128МиБ gate повторять без причины не требуется. `master` и GitHub Actions не менять. [Детали и критерии](stage3_i_parallel_128.md).
+
+---
+
 ## Актуальная приёмка и следующий крупный пакет — 01.12.2026
 
 **ACTUAL Windows SHA `518db73ce4722df5eda49b3ef9772105c8945048`:**
@@ -113,7 +121,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended full matrix FAILED' }
 |---|---|---|---|
 | **I-1: HTTP/TCP + client GUI** | HTTP/1.0+1.1 cancel, 23 local HTTP, Qt 48, оба GUI ×3, real TCP ×3, backend 334/22 | Полная `--full` матрица на SHA `518db73` | **ACCEPTED / Windows PASS** |
 | **I-2: SQL/S3 integrity** | PG17 rollback и реальные SILO fault-injection/restart-replay уже PASS на `518db73`; остаются настоящие mid-transfer S3 128MiB outages, SQL race/security/EXPLAIN | Расширенная негативная матрица и orphan/recovery под конкурентной нагрузкой | **PARTIAL ACCEPTED / ещё OPEN** |
-| **I-3: Parallel NFR-05** | Создан новый 2×128MiB concurrent POST/GET ×3, SHA/dedup, CPU/RSS и cleanup, 10 guards. Не включён в прежний `--full` | Windows PASS нового `test_stage3_i_integrity_parallel.cmd --full`; отдельно остаются p95/handles/целевой профиль | **CODE / WINDOWS NOT RUN** |
+| **I-3: Parallel NFR-05** | Реальные 2×128MiB POST/GET ×3 storage, SHA/dedup, CPU/RSS и cleanup | Windows `test_stage3_i_integrity_parallel.cmd --full` PASS на bac3fe1 | **ACCEPTED (observed host); target 4vCPU/8GiB OPEN** |
 | **I-4: Target environment / consolidated acceptance** | Реальные 4vCPU/8GiB/SSD + >=1000 Assets, React/Qt parity, S3 recovery, security, retained SHA reports, документация | Сводный PASS на зафиксированном SHA и целевом профиле; `Stage 3-I ACCEPTED` | OPEN |
 
 ### Что завершено и не требуется переделывать без регрессии
