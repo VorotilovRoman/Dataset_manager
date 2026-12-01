@@ -103,7 +103,10 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
     try:
         control.bind(connection)
         control.check()
-        connection.request("GET", route, headers={"Authorization": f"Bearer {client.token}"})
+        connection.request("GET", route, headers={
+            "Authorization": f"Bearer {client.token}",
+            "Connection": "close",
+        })
         control.track_socket(connection)
         response = connection.getresponse()
         control.check()
@@ -119,6 +122,7 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
             while True:
                 control.check()
                 control.mark_reading_body()
+                control.wait_for_body_data()
                 # read(CHUNK) waits for a full 1 MiB block on Content-Length
                 # responses even if the peer delivered just 1 KiB. read1()
                 # gives back available data after one raw recv, allowing

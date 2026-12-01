@@ -7,6 +7,7 @@ Cancellation of the client cannot roll back a server-side committed POST.
 """
 from __future__ import annotations
 
+import select
 import socket
 import time
 from http.client import HTTPConnection
@@ -105,6 +106,45 @@ class TransferControl:
         if timer is not None:
             timer.start()
         self.check()
+
+    def wait_for_body_data(self, *, interval: float = 0.1) -> None:
+        """Poll the socket before each HTTPResponse.read1().
+
+        On Windows, shutdown() from another thread is not a portable
+        guarantee that an already blocked BufferedReader.recv() wakes promptly.
+        Keep the actual read out of a stalled socket and poll cancellation
+        independently instead. HTTP GETs must request Connection: close:
+        buffered bytes left over from header parsing still drain when the peer
+        closes, even if select() cannot see BufferedReader's private buffer.
+        """
+        with self._lock:
+            sock = self._socket
+        if sock is None:
+            self.check()
+            raise ApiError("HTTP-соединение ещё не готово", code="TRANSFER_SOCKET_MISSING")
+
+        while True:
+            self.check()
+            remaining = self._deadline - time.monotonic()
+            if remaining <= 0:
+                self.cancel(timeout=True)
+                self.check()
+            try:
+                # SSLSocket may hold decrypted bytes while its FD is not ready.
+                pending = getattr(sock, "pending", None)
+                if pending is not None and pending() > 0:
+                    self.check()
+                    return
+                ready, _, _ = select.select(
+                    [sock], [], [], min(max(0.001, interval), remaining),
+                )
+            except (OSError, ValueError):
+                self.check()
+                raise ApiError("Сокет загрузки недоступен",
+                               code="TRANSFER_SOCKET_CLOSED") from None
+            if ready:
+                self.check()
+                return
 
     def release(self, connection: HTTPConnection) -> None:
         with self._lock:
