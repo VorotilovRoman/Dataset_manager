@@ -1,4 +1,4 @@
-> **Stage 3-I — 01.12.2026:** I-2l GUI 6/6 PASS на `7c29c2d` (390/22). I-2m Windows **FAIL** на `480aae5`: React E2E search-state error before TCP stage, code 1. Исправление в `stage3` **WINDOWS NOT RUN**. [Точный протокол](docs/stage3_i_acceptance_current.md). NFR target 4 CPU/8 GiB/SSD OPEN.
+> **Stage 3-I, 01.12.2026:** I-2l PySide6 GUI 6/6 PASS на `7c29c2d`, backend **390/22**. I-2m дважды **FAIL** на Windows: `480aae5` (скрытая плитка из-за поиска), `fed91bc` (CDP не сообщил частичные байты GET). Новый независимый Fetch telemetry gate **WINDOWS NOT RUN**. Целевой NFR 4 CPU/8 GiB/SSD OPEN. [Актуальная приёмка](docs/stage3_i_acceptance_current.md).
 
 ---
 
