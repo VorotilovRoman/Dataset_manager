@@ -1,4 +1,16 @@
+## E. Следующий пакет — реальные S3 store TCP и PostgreSQL SHA/race
+
+`scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full` использует disposable SILO и PG17 для двух новых проверок: обрыв между uvicorn и SILO внутри 128MiB original PUT/GET с restart/sha и гонка 8 клиентов за одним PostgreSQL SHA + проверка 401/SQL/EXPLAIN. **CODE, WINDOWS NOT RUN**, 19 guards, backend ожидается 363/22. [Полный план](stage3_i_s3_tcp_pg_race.md).
+
 # Stage 3-I — крупные пакеты разработки и комплексная Windows-матрица
+
+## Stage 3-I — next: физический SILO TCP fault и PostgreSQL SHA/link race (01.12.2026)
+
+**Windows ACCEPTED SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` PASS: 2 разных × 128 МиБ одновременно на каждом SQLite/PG17/SILO, SHA/dedup/cleanup; 12 SQLite, 17 S3 contracts, 5 PG17, 6 SILO tests PASS, backend **344 passed / 22 skipped**; uvicorn peak RSS **729,46/651,16/426,47 МиБ**, wall **2,836/21,956/9,336 с**. Host 24 CPU, target 4 vCPU / 8 ГиБ / SSD **NOT CERTIFIED**.
+
+**Next CODE COMMITTED / WINDOWS NOT RUN:** новый единый `scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full` — фактический S3 TCP break в теле 128MiB PUT и GET, 503/restart/orphan/sha; PG17 одновременно 8 загрузок одного SHA (same/cross project), проверки количества BLOB/link/audit, 401, SQL injection-safe search, `EXPLAIN (ANALYZE, BUFFERS)` и SHA-index, без недоказанных claims об индексе на двух строках. **19 unit-tests**, ожидаемый backend **363 pass / 22 skip** (не измерено). На следующем SHA каждый PASS требует нового Windows-лога. Дальнейшее OPEN: target environment, S3 многотранзакционный intent/replay, расширенная security/concurrency матрица. Старые статусы ниже — historical SHA. `master`/GitHub Actions не менять. [Приёмочные критерии](stage3_i_s3_tcp_pg_race.md).
+
+---
 
 ## Проверенная матрица Stage 3-I / 01.12.2026 — следующий шаг
 
