@@ -16,12 +16,9 @@
 
 ---
 
-**Обновлено:** 01.12.2026. **Ветка:** `stage3`. Контрольная точка предыдущей
-Windows-приёмки: `518db73ce4722df5eda49b3ef9772105c8945048`.
-Все новые скрипты этого документа: **CODE COMMITTED / WINDOWS NOT RUN**.
-`master` не менять; GitHub Actions отключены.
+**Обновлено:** 01.12.2026. **Ветка:** `stage3`. Историческая контрольная точка одиночной границы — `518db73`; параллельная 2×128 МиБ ×3 **ПРИНЯТА** на `bac3fe1736976480801b06a3eba51502286c0d08` с backend **344/22**. Разделы I-1/I-2 ниже оставлены как **история планирования на SHA `518db73`**; не отражают текущие OPEN. Новый S3-store TCP/PG race имеет отдельный [план](stage3_i_s3_tcp_pg_race.md), **CODE / WINDOWS NOT RUN**. `master`/Actions не менять.
 
-## I-1 — принятые факты одного полного Windows-прогона
+## I-1 — история предыдущего одиночного Windows-прогона `518db73`
 
 Команда `scripts/test_stage3_i_extended_matrix.cmd --full` завершилась
 `STAGE 3-I EXTENDED FULL EXISTING NFR05 BOUNDARY MATRIX PASSED`.
@@ -90,11 +87,9 @@ Windows цикл**, но без повторного запуска уже пр�
 - новые parallel 128 МиБ на SQLite, PG17 и SILO;
 - backend regression со всеми новыми guards.
 
-Все новые тесты имеют статус **NOT RUN на Windows**. В backend добавлено
-**10 unit guards** (7 для parallel runner, 3 для batch matrix), ориентир
-backend regression **344 passed / 22 skipped** (не измерено).
+**Теперь подтверждено** Windows SHA `bac3fe1`: 10 unit guards, на SQLite/PG17/SILO параллельные 2×128 МиБ SHA PASS, backend **344 passed / 22 skipped**, все own temporary resources удалены. Это исправляет прежний статус NOT RUN из исторического плана.
 
-## Один следующий Windows-прогон
+## Историческая принятая команда (повторять без причины не требуется)
 
 ```powershell
 git switch stage3
@@ -122,9 +117,7 @@ if ($LASTEXITCODE -ne 0) { throw "Stage3-I integrity/parallel matrix FAILED" }
 
 ## Следующие открытые работы
 
-После успешного I-2/I-3: разработать **реальные** mid-128MiB TCP outages
-PUT/GET на SILO, restart/replay + orphan verification, негативную матрицу
-конкурентного SQL race/de-dup/authorisation, EXPLAIN индексов. Затем
-запустить одновременные transfer на изолированном лимитированном
-**4 vCPU / 8 ГиБ / SSD** стенде с peak CPU/RSS/temp/handles и отчётом,
-свести статус и зафиксировать финальную приёмку Stage 3-I.
+**I-3 (параллельные 128 МиБ на наблюдаемом Windows-хосте) — ACCEPTED.**
+Реальный mid-128MiB S3-store PUT/GET TCP outage и PG17 конкурирующая дедупликация одного SHA/401/EXPLAIN — **код реализован, Windows ещё не запускался**: [отдельные критерии](stage3_i_s3_tcp_pg_race.md), одна команда `scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full`.
+
+Остаётся расширенное конкурентное S3 intent/replay, многотранзакционные SQL негативные сценарии и ресурсная аттестация на **фактическом 4 vCPU / 8 ГиБ / SSD** стенде с full backend/storage peak CPU/RSS/temp/handles/cleanup. После этого можно обсуждать консолидированную приёмку Stage 3-I, без преждевременного merge в `master`.
