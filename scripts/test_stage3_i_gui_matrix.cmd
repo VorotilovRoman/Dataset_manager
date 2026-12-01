@@ -50,5 +50,6 @@ echo [STAGE3-I GUI] 5/5: backend full regression...
 call scripts\test_backend.cmd
 if errorlevel 1 exit /b 1
 echo STAGE 3-I REACT AND PYSIDE6 THREE-PROVIDER GALLERY E2E PASSED
-echo [STAGE3-I GUI] Real network-mid-transfer cancellation and 4vCPU/8GiB limits are separate gates.
+echo [STAGE3-I GUI] React GET body bytes and CDP Abort validated; React POST request/headers and CDP Abort validated; POST provider-side partial-byte count is not measured.
+echo [STAGE3-I GUI] Target NFR resource profile 4vCPU/8GiB/SSD is a separate, not yet attested gate.
 exit /b 0
