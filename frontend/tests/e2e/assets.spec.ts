@@ -296,6 +296,54 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
 
     const cdp = await page.context().newCDPSession(page)
     const realPath = `/api/v1/assets/${largeId}/file`
+    // Browser-side telemetry observes a CLONE of the real Fetch response.
+    // The application still receives its original Response and verifies
+    // SHA-256 itself. No page.route interception or fulfilled fake bytes.
+    // Chrome's CDP Network.dataReceived is not guaranteed to emit events
+    // for each streamed Fetch chunk under network emulation on Windows.
+    // Requiring ONLY CDP dataReceived previously timed out without
+    // proving whether the real Fetch body had arrived at the browser.
+    await page.evaluate((target) => {
+      const targetWindow = window as Window & {
+        __stage3OriginalFetch?: typeof window.fetch
+        __stage3Progress?: {
+          requests: number; headers: number; bytes: number; readErrors: number
+        }
+      }
+      const nativeFetch = window.fetch.bind(window)
+      const progress = { requests: 0, headers: 0, bytes: 0, readErrors: 0 }
+      targetWindow.__stage3OriginalFetch = nativeFetch
+      targetWindow.__stage3Progress = progress
+      window.fetch = (...args: Parameters<typeof fetch>) => {
+        const input = args[0]
+        const url = typeof input === 'string' ? input
+          : input instanceof URL ? input.href : input.url
+        const matched = new URL(url, window.location.href).pathname === target
+        if (matched) progress.requests++
+        return nativeFetch(...args).then(response => {
+          if (matched) {
+            progress.headers++
+            const observer = response.clone().body?.getReader()
+            if (observer) {
+              void (async () => {
+                try {
+                  while (true) {
+                    const { done, value } = await observer.read()
+                    if (done) break
+                    progress.bytes += value?.byteLength ?? 0
+                  }
+                } catch {
+                  progress.readErrors++
+                } finally {
+                  observer.releaseLock()
+                }
+              })()
+            }
+          }
+          return response
+        })
+      }
+    }, realPath)
     let downloadRequestId: string | null = null
     let observedBodyBytes = 0
     let completedBeforeCancel = false
@@ -304,19 +352,14 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     const networkAborted = new Promise<void>(resolve => {
       releaseNetworkAborted = resolve
     })
-    let releaseBodyObserved: (() => void) | undefined
-    const partialBodyObserved = new Promise<void>(resolve => {
-      releaseBodyObserved = resolve
-    })
     const onRealRequest = (event: {
       requestId: string; request: { url: string }
     }) => {
-      if (event.request.url.endsWith(realPath)) downloadRequestId = event.requestId
+      if (new URL(event.request.url).pathname === realPath) downloadRequestId = event.requestId
     }
     const onRealBytes = (event: { requestId: string; dataLength: number }) => {
       if (event.requestId !== downloadRequestId) return
       observedBodyBytes += event.dataLength
-      if (observedBodyBytes >= 16 * 1024) releaseBodyObserved?.()
     }
     const onRealFinished = (event: { requestId: string }) => {
       if (event.requestId === downloadRequestId) completedBeforeCancel = true
@@ -341,21 +384,32 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
         uploadThroughput: -1,
       })
       await largeDialog.getByRole('button', { name: 'Скачать оригинал' }).click()
-      let timer: ReturnType<typeof setTimeout> | undefined
+      // Inspect actual Fetch bytes AND CDP network bytes. The second
+      // observer is independent of when Chromium flushes dataReceived.
+      let browserProgress = { requests: 0, headers: 0, bytes: 0, readErrors: 0 }
       try {
-        await Promise.race([
-          partialBodyObserved,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(
-              'Live Chromium download did not receive partial TCP body')), 30_000)
+        await expect.poll(async () => {
+          browserProgress = await page.evaluate(() =>
+            (window as Window & {
+              __stage3Progress: typeof browserProgress
+            }).__stage3Progress)
+          return Math.max(browserProgress.bytes, observedBodyBytes)
+        }, { timeout: 20_000, intervals: [100, 250, 500] }).toBeGreaterThanOrEqual(16 * 1024)
+      } catch {
+        const message = await largeDialog.locator('[role="alert"]').allTextContents()
+        throw new Error(
+          'Live Fetch partial original not observed: ' +
+          JSON.stringify({
+            expectedPath: realPath, trackedRequest: Boolean(downloadRequestId),
+            cdpBytes: observedBodyBytes, appFetch: browserProgress,
+            completedBeforeCancel, messages: message,
           }),
-        ])
-      } finally {
-        if (timer) clearTimeout(timer)
+        )
       }
       expect(downloadRequestId).toBeTruthy()
-      expect(observedBodyBytes).toBeGreaterThanOrEqual(16 * 1024)
-      expect(observedBodyBytes).toBeLessThan(largePng.length)
+      expect(browserProgress.requests).toBeGreaterThanOrEqual(1)
+      expect(browserProgress.headers).toBeGreaterThanOrEqual(1)
+      expect(Math.max(observedBodyBytes, browserProgress.bytes)).toBeLessThan(largePng.length)
       expect(completedBeforeCancel).toBe(false)
       await largeDialog.getByRole('button', { name: 'Отменить скачивание' }).click()
       await expect(largeDialog.getByText('Скачивание отменено на клиенте')).toBeVisible()
@@ -374,7 +428,7 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
       expect(abortedAtNetwork).toBe(true)
       expect(completedBeforeCancel).toBe(false)
       console.log(`[STAGE3-I REACT TCP] ${process.env.IDM_E2E_PROFILE}: ` +
-        `real backend HTTP body received ${observedBodyBytes} bytes and browser network abort PASS`)
+        `real browser Fetch body ${browserProgress.bytes} bytes, CDP body ${observedBodyBytes} bytes, network abort PASS`)
     } finally {
       cdp.removeListener('Network.requestWillBeSent', onRealRequest)
       cdp.removeListener('Network.dataReceived', onRealBytes)
@@ -385,6 +439,17 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
       })
       await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
       await cdp.detach()
+      await page.evaluate(() => {
+        const tracked = window as Window & {
+          __stage3OriginalFetch?: typeof window.fetch
+          __stage3Progress?: object
+        }
+        if (tracked.__stage3OriginalFetch) {
+          window.fetch = tracked.__stage3OriginalFetch
+          delete tracked.__stage3OriginalFetch
+        }
+        delete tracked.__stage3Progress
+      })
     }
 
     // No route interception is installed here. Download the same bytes after
