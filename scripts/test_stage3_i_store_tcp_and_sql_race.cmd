@@ -22,9 +22,10 @@ for /f "delims=" %%G in ('git status --porcelain') do (
 )
 ".venv\Scripts\python.exe" scripts\check_test_dependencies.py
 if errorlevel 1 exit /b 1
-echo [STAGE3-I STORE TCP+SQL] 1/4 fast isolated fault-proxy and PG-race unit tests...
+echo [STAGE3-I STORE TCP+SQL] 1/4 isolated S3 TCP, S3 journal and PG race unit tests...
 ".venv\Scripts\python.exe" -m pytest ^
   backend\tests\unit\test_stage3_i_s3_tcp_proxy.py ^
+  backend\tests\unit\test_stage3_i_s3_journal_recovery.py ^
   backend\tests\unit\test_stage3_i_pg_sha_race.py -v
 if errorlevel 1 exit /b 1
 echo [STAGE3-I STORE TCP+SQL] Checking Docker Linux Engine...
