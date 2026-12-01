@@ -11,6 +11,9 @@ Full NFR-05 2x128MiB is separately accepted and not repeated here.
 from __future__ import annotations
 
 import argparse
+import http.client
+import re
+from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -33,7 +36,7 @@ from run_stage3_h_provider_load import (
     configure_provider_env, start_container, verify_empty_provider, container_snapshot,
 )
 from run_stage3_h_postgres_large import sql_counts
-from run_stage3_large_upload import post_file, write_rgb_tiff, check_original
+from run_stage3_large_upload import _connection, post_file, write_rgb_tiff, check_original
 from run_stage3_load import (
     MIB, PREFIX, clean_test_directory, git_sha, json_request,
     print_sanitized_backend_tail,
@@ -111,6 +114,62 @@ def assert_exact_sql_counts(actual: tuple[int, ...], wanted: tuple[int, ...]) ->
         raise RuntimeError(
             "PostgreSQL dedup/link/audit counts mismatch; "
             f"expected {wanted}, got {actual}")
+
+
+def get_api_result(base: str, token: str, route: str) -> tuple[int, dict]:
+    """Bounded local REST read for negative authorization and query gates."""
+    conn = _connection(base, timeout=30)
+    try:
+        conn.request("GET", route, headers={
+            "Authorization": f"Bearer {token}",
+            "Connection": "close",
+        })
+        response = conn.getresponse()
+        raw = response.read(128 * 1024 + 1)
+        if len(raw) > 128 * 1024:
+            raise RuntimeError("Oversized SQL negative-gate response")
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise RuntimeError("Invalid SQL negative-gate JSON")
+        return response.status, parsed
+    finally:
+        conn.close()
+
+
+def postgres_explain_and_index(docker: str, cid: str, sha: str) -> dict:
+    """Read-only EXPLAIN/pg_indexes on the OWN disposable PG17 instance."""
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise ValueError("Only known generated lowercase SHA can be inspected")
+    sql = ("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "
+           f"SELECT id FROM assets WHERE sha256 = '{sha}';")
+    result = pg._docker(
+        docker, "exec", cid, "psql", "-X", "-U", "idm_ci",
+        "-d", "idm_stage1_ci", "-A", "-t", "-c", sql, timeout=30)
+    if result.returncode:
+        raise RuntimeError("PostgreSQL EXPLAIN failed on disposable DB")
+    explain = json.loads(result.stdout.strip())
+    if (not isinstance(explain, list) or len(explain) != 1
+            or not isinstance(explain[0], dict)
+            or not isinstance(explain[0].get("Plan"), dict)):
+        raise RuntimeError("Invalid PG EXPLAIN JSON")
+    index_sql = (
+        "SELECT indexname FROM pg_indexes WHERE schemaname='public' "
+        "AND tablename='assets' AND indexdef ILIKE '%sha256%';"
+    )
+    indexed = pg._docker(
+        docker, "exec", cid, "psql", "-X", "-U", "idm_ci",
+        "-d", "idm_stage1_ci", "-A", "-t", "-c", index_sql, timeout=30)
+    indexes = [x.strip() for x in indexed.stdout.splitlines() if x.strip()]
+    if indexed.returncode or not indexes:
+        raise RuntimeError("PostgreSQL SHA unique index not present")
+    return {
+        "plan_node_type": explain[0]["Plan"].get("Node Type"),
+        "planning_ms": explain[0].get("Planning Time"),
+        "execution_ms": explain[0].get("Execution Time"),
+        "index_names": indexes,
+        "note": "Seq Scan is allowed on a tiny two-row test table; "
+                "this proves valid EXPLAIN, not target-scale index use.",
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -207,6 +266,20 @@ def main(argv: list[str] | None = None) -> int:
             if page.get("total") != 2:
                 raise RuntimeError("Concurrent PG race produced phantom Asset")
 
+            phase = "negative auth, parameterized search and EXPLAIN"
+            before_security = sql_counts(docker, cid)
+            unauth_status, unauth = get_api_result(
+                base, "wrong-" + token, "/api/v1/assets?limit=100")
+            if unauth_status != 401 or unauth.get("error", {}).get("code") is None:
+                raise RuntimeError("PG17 negative authorization gate failed")
+            query = urlencode({"q": "' OR 1=1 --"})
+            safe_status, safe = get_api_result(
+                base, token, "/api/v1/assets?" + query)
+            if safe_status != 200 or safe.get("total") != 0:
+                raise RuntimeError("SQL search query was not treated as data")
+            explain = postgres_explain_and_index(docker, cid, sha_a)
+            assert_exact_sql_counts(sql_counts(docker, cid), before_security)
+
             phase = "repeated uploads are idempotent"
             again, _ = concurrent_uploads(base, token, first,
                                           [pid] * args.workers)
@@ -243,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
                 "postgres_asset_blob_preview_link_audit_counts":
                     list(sql_counts(docker, cid)),
                 "original_sha256_verified": [sha_a, sha_b],
+                "negative_auth_401_and_sql_filter_pass": True,
+                "explain_sha_query": explain,
                 "backend_resources": ({
                     "available": True,
                     "peak_working_set_mib":
