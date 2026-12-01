@@ -111,6 +111,62 @@ def concurrent_uploads(base: str, token: str, image: Path,
     return outcomes, time.perf_counter() - begin
 
 
+def link_action(base: str, token: str, project_id: str, asset_id: str,
+                *, unlink: bool = False) -> int:
+    """Exercise real authenticated link and unlink REST endpoints."""
+    conn = _connection(base, timeout=60)
+    try:
+        route = f"/api/v1/projects/{project_id}/assets/{asset_id}"
+        headers = {"Authorization": f"Bearer {token}", "Connection": "close"}
+        if unlink:
+            conn.request("DELETE", route, headers=headers)
+        else:
+            body = b'{"display_name":null}'
+            conn.request("POST", route, body=body, headers={
+                **headers, "Content-Type": "application/json",
+            })
+        response = conn.getresponse()
+        raw = response.read(128 * 1024 + 1)
+        if len(raw) > 128 * 1024:
+            raise RuntimeError("Unexpectedly large link/unlink response")
+        if not unlink and response.status in (200, 201):
+            parsed = json.loads(raw)
+            if (parsed.get("asset", {}).get("id") != asset_id
+                    or parsed.get("project_id") != project_id
+                    or parsed.get("asset_created") is not False
+                    or parsed.get("link_created") is not (response.status == 201)):
+                raise RuntimeError("Invalid Project-Asset link REST contract")
+        return response.status
+    finally:
+        conn.close()
+
+
+def concurrent_link_actions(base: str, token: str, project_id: str,
+                            asset_id: str, *, workers: int,
+                            unlink: bool = False) -> list[int]:
+    """Start all requests together; assess committed outcomes afterward."""
+    gate = threading.Barrier(workers + 1)
+
+    def client() -> int:
+        gate.wait(timeout=30)
+        return link_action(base, token, project_id, asset_id, unlink=unlink)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        jobs = [pool.submit(client) for _ in range(workers)]
+        gate.wait(timeout=30)
+        return [job.result(timeout=120) for job in jobs]
+
+
+def assert_link_wave(statuses: list[int], *, workers: int, unlink: bool) -> None:
+    """Exactly one winner; loser statuses must match the REST contract."""
+    winning, losing = (204, 404) if unlink else (201, 200)
+    if (len(statuses) != workers or statuses.count(winning) != 1
+            or statuses.count(losing) != workers - 1):
+        raise RuntimeError(
+            "Concurrent unlink/link must have exactly one committed winner; "
+            f"unlink={unlink} statuses={statuses}")
+
+
 def assert_exact_sql_counts(actual: tuple[int, ...], wanted: tuple[int, ...]) -> None:
     if actual != wanted:
         raise RuntimeError(
@@ -309,6 +365,36 @@ def main(argv: list[str] | None = None) -> int:
             assert_exact_sql_counts(sql_counts(docker, cid),
                                     (2, 2, 2, 1 + args.workers, 4 + 2 * args.workers))
 
+            phase = "unlink one cross-project link before concurrent relink"
+            chosen_project = projects[0]
+            if link_action(base, token, chosen_project, aid_b, unlink=True) != 204:
+                raise RuntimeError("Initial cross-project unlink failed")
+            assert_exact_sql_counts(sql_counts(docker, cid),
+                                    (2, 2, 2, args.workers, 5 + 2 * args.workers))
+
+            phase = "concurrent relink single project: one 201, other 200"
+            linked_statuses = concurrent_link_actions(
+                base, token, chosen_project, aid_b, workers=args.workers)
+            assert_link_wave(linked_statuses, workers=args.workers, unlink=False)
+            assert_exact_sql_counts(sql_counts(docker, cid),
+                                    (2, 2, 2, 1 + args.workers, 6 + 2 * args.workers))
+
+            phase = "concurrent unlink single project: one 204, other 404"
+            unlinked_statuses = concurrent_link_actions(
+                base, token, chosen_project, aid_b,
+                workers=args.workers, unlink=True)
+            assert_link_wave(unlinked_statuses, workers=args.workers, unlink=True)
+            assert_exact_sql_counts(sql_counts(docker, cid),
+                                    (2, 2, 2, args.workers, 7 + 2 * args.workers))
+
+            phase = "relink after concurrent unlink, verify original SHA"
+            if link_action(base, token, chosen_project, aid_b) != 201:
+                raise RuntimeError("Relink after concurrent unlink failed")
+            assert_exact_sql_counts(sql_counts(docker, cid),
+                                    (2, 2, 2, 1 + args.workers, 8 + 2 * args.workers))
+            check_original(base, token, aid_a, sha_a, first.stat().st_size)
+            check_original(base, token, aid_b, sha_b, second.stat().st_size)
+
             phase = "collect resource evidence"
             after = read_process_resources(backend.pid)
             measured = bool(start_resources is not None and after is not None
@@ -333,6 +419,9 @@ def main(argv: list[str] | None = None) -> int:
                 "cross_project_one_link_per_project": True,
                 "repeat_dedup_no_new_audit": True,
                 "cross_project_replay_no_new_link_or_audit": True,
+                "concurrent_link_winner_201": linked_statuses.count(201),
+                "concurrent_unlink_winner_204": unlinked_statuses.count(204),
+                "unlink_relink_original_sha_intact": True,
                 "postgres_asset_blob_preview_link_audit_counts":
                     list(sql_counts(docker, cid)),
                 "original_sha256_verified": [sha_a, sha_b],

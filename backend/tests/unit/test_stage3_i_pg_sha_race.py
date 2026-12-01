@@ -99,6 +99,58 @@ def test_pg_race_fail_closed_on_status_sha_and_link_conflicts():
                 actual, expected_sha="sha", workers=4, same_project=True)
 
 
+def test_pg_race_link_wave_one_winner_all_losers_idempotent():
+    runner.assert_link_wave([200, 201, 200, 200], workers=4, unlink=False)
+    for statuses in ([201, 201, 200, 200], [200] * 4,
+                     [500, 201, 200, 200], [201, 200]):
+        with pytest.raises(RuntimeError, match="one committed winner"):
+            runner.assert_link_wave(statuses, workers=4, unlink=False)
+
+
+def test_pg_race_unlink_wave_one_winner_remainder_not_found():
+    runner.assert_link_wave([404, 204, 404, 404], workers=4, unlink=True)
+    for statuses in ([204, 204, 404, 404], [404] * 4,
+                     [409, 204, 404, 404], [204, 404]):
+        with pytest.raises(RuntimeError, match="one committed winner"):
+            runner.assert_link_wave(statuses, workers=4, unlink=True)
+
+
+def test_pg_race_concurrent_link_actions_start_together(monkeypatch):
+    observed = []
+    lock = Lock()
+
+    def fake_action(base, token, project_id, asset_id, *, unlink=False):
+        with lock:
+            observed.append((project_id, asset_id, unlink))
+        return 404 if unlink else 200
+
+    monkeypatch.setattr(runner, "link_action", fake_action)
+    result = runner.concurrent_link_actions(
+        "http://127.0.0.1:1", "token", "project-A", "asset-B",
+        workers=4, unlink=True)
+    assert result == [404] * 4
+    assert len(observed) == 4
+    assert all(value == ("project-A", "asset-B", True) for value in observed)
+
+
+def test_pg_race_link_action_rejects_inconsistent_response(monkeypatch):
+    class FakeResponse:
+        status = 201
+        def read(self, limit):
+            return b'{"asset":{"id":"asset-B"},"project_id":"project-A","asset_created":false,"link_created":false}'
+    class FakeConnection:
+        def request(self, *args, **kwargs):
+            return None
+        def getresponse(self):
+            return FakeResponse()
+        def close(self):
+            return None
+    monkeypatch.setattr(runner, "_connection",
+                        lambda *args, **kwargs: FakeConnection())
+    with pytest.raises(RuntimeError, match="link REST contract"):
+        runner.link_action("http://127.0.0.1:1", "unit", "project-A", "asset-B")
+
+
 def test_pg_race_sql_counts_are_exact_not_minimum():
     # Five projects were created (1 original + 4 concurrent contenders);
     # every project create adds its own audit. Asset A adds 2 audits,
