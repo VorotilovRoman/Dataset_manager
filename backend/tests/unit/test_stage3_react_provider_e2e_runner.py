@@ -70,3 +70,23 @@ def test_windows_wrapper_calls_each_provider_after_existing_sqlite():
     assert "scripts\\run_stage3_react_provider_e2e.py --provider postgres" in body
     assert "scripts\\run_stage3_react_provider_e2e.py --provider s3" in body
     assert body.count("if errorlevel 1 exit /b 1") >= 4
+
+
+def test_react_live_browser_download_cancel_has_real_network_body_gate():
+    """Guard physical CDP telemetry; route.abort alone cannot satisfy I-2m."""
+    spec = ROOT / "frontend" / "tests" / "e2e" / "assets.spec.ts"
+    assert spec.is_file()
+    text = spec.read_text(encoding="utf-8")
+    for marker in (
+        "function physicalTransferPng()",
+        "downloadThroughput: 32 * 1024",
+        "Network.dataReceived",
+        "Network.loadingFailed",
+        "Network.setCacheDisabled",
+        "observedBodyBytes",
+        "completedBeforeCancel",
+        "networkAborted",
+        "Скачивание отменено на клиенте",
+        "expect(await readFile(recoveredPhysicalPath!)).toEqual(largePng)",
+    ):
+        assert marker in text, f"Real Chromium transport guard missing: {marker}"
