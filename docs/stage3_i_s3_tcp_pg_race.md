@@ -61,11 +61,11 @@ physical backend→S3 mid-object socket fault. Прокси передаёт б�
 - Два независимых файла с разными SHA, каждый — валидный TIFF.
 - Волна 1: N клиентов через barrier одновременно отправляют **один и
   тот же TIFF в один проект**. Должно быть ровно одно HTTP 201, остальные
-  HTTP 200; один Asset, один blob, один preview, одна link, два audit.
+  HTTP 200; один Asset, один blob, один preview, одна link, **три audit** (проект: create=1; Asset: create+link=2).
 - Волна 2: N клиентов одновременно отправляют **новый один и тот же**
   TIFF в N разных проектов. Один новый глобальный Asset, N новых link.
   Финальные SQL-таблицы: Assets=2, blob=2, preview=2,
-  project_links=1+N, audit=3+N.
+  project_links=1+N, **audit=4+2N** (1 начальный project create + 2 Asset A create/link + N cross-project creates + 2 Asset B create/link + N-1 additional links).
 - Волна 3: одновременный повтор из первого проекта — все HTTP 200 и ни
   одного нового Asset/link/audit.
 - SHA-256 GET каждого оригинала, проверка каталога 2 Asset; отрицательная авторизация HTTP 401, параметризованный поисковый запрос с SQL-метасимволами (должен вернуть 0, не изменив БД), `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` и проверка наличия SHA-индекса без необоснованного требования `Index Scan` на маленькой таблице; измерение uvicorn CPU/peak RSS, контейнерный snapshot, удаление изолированных ресурсов.
