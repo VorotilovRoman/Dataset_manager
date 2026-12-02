@@ -112,7 +112,10 @@ def main():
                          "color_hex":"#FF0000","kind":"both"})["id"]
                 journal_prefix = prefix + "/system/annotations/transactions/"
                 audit_prefix = prefix + "/records/audit/"
-                for phase, method, target, cutoff, pending in PHASES:
+                cases = [(phase, method, target, cutoff, pending, False) for phase, method, target, cutoff, pending in PHASES]
+                cases += [(phase + "_response", method, target, 0, 0 if method == "DELETE" else 1, True)
+                          for phase, method, target, _, _ in PHASES]
+                for phase, method, target, cutoff, pending, after_commit in cases:
                     sid = post("/api/v1/annotation-sets", {"project_id":pid,"asset_id":aid,
                                "name":phase,"task_kind":"mixed"})["id"]
                     path = f"/api/v1/annotation-sets/{sid}/revisions"
@@ -120,7 +123,11 @@ def main():
                                "image_labels":[{"class_id":cls}],"objects":[]}
                     audits = s3_key_count(direct, name, audit_prefix)
                     assert s3_key_count(direct, name, journal_prefix) == 0
-                    gate.arm(method, after_bytes=cutoff, path_contains=target)
+                    if after_commit:
+                        gate.arm_after_commit(method, path_contains=target)
+                    else:
+                        gate.arm(method, after_bytes=cutoff, path_contains=target)
+                    expected_retry = 200 if pending or after_commit else 201
                     try:
                         status, doc = raw_post(path, command)
                         assert gate.fired.is_set(), "No real TCP cut"
@@ -139,7 +146,7 @@ def main():
                     start()
                     assert s3_key_count(direct, name, journal_prefix) == 0
                     status, revision = raw_post(path, command)
-                    assert status == (200 if pending else 201), (phase, status)
+                    assert status == expected_retry, (phase, status)
                     assert revision["revision_no"] == 1
                     assert raw_post(path, command) == (200, revision)
                     history = json_request(base, token, path)
@@ -148,10 +155,11 @@ def main():
                     status, data = raw_request(base, token, f"/api/v1/assets/{aid}/file")
                     assert status == 200 and hashlib.sha256(data).digest() == hashlib.sha256(original).digest()
                     row = {"phase":phase,"cuts":cut.cut_count,"body_bytes":cut.cut_bytes,
-                           "pending_before":pending,"pending_after":0,"retry_http":200 if pending else 201}
+                           "pending_before":pending,"pending_after":0,"retry_http":expected_retry,
+                           "after_success_response":after_commit}
                     evidence.append(row)
                     print("STAGE4 PHYSICAL S3 PASS", json.dumps(row), flush=True)
-                assert len(evidence) == len(PHASES)
+                assert len(evidence) == 2 * len(PHASES)
                 passed = True
         except Exception as exc:
             msg = str(exc)
@@ -171,7 +179,7 @@ def main():
             cleaned = stopped and clean_test_directory(root)
     if passed and stopped and container and cleaned:
         print(json.dumps({"git_sha":git_sha(),"phases":evidence,"cleanup":True,"target_certified":False}))
-        print("STAGE4 S3 PHYSICAL PRE-COMMIT TCP 5/5 PASS", flush=True)
+        print("STAGE4 S3 PHYSICAL PRE/POST-COMMIT TCP 10/10 PASS", flush=True)
         return 0
     return 1
 
