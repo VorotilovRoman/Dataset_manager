@@ -297,6 +297,9 @@ def test_real_minio_stage4_annotations(settings):
         exercise_annotation_filters(client)
         from tests.support.annotation_parity import exercise_annotation_cross_operations
         exercise_annotation_cross_operations(client)
+        from tests.support.annotation_parity import exercise_annotation_security, exercise_annotation_display
+        exercise_annotation_security(client)
+        exercise_annotation_display(client)
         revision = client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json()
     with TestClient(create_app(settings)) as client:
         assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision

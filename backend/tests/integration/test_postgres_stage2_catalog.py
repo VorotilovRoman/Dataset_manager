@@ -641,4 +641,7 @@ def test_postgres_stage4_annotation_parity_and_concurrent_save(pg_schema):
         exercise_annotation_filters(client)
         from tests.support.annotation_parity import exercise_annotation_cross_operations, exercise_sql_annotation_budget
         exercise_annotation_cross_operations(client)
+        from tests.support.annotation_parity import exercise_annotation_security, exercise_annotation_display
+        exercise_annotation_security(client)
+        exercise_annotation_display(client)
         exercise_sql_annotation_budget(client)

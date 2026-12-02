@@ -194,7 +194,7 @@ def main():
         page.save_btn.click()
         await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 6, "Explicit retry")
         check(api.get_revision(client, page._base)["operation_id"] == pending, "Retry operation changed")
-        client.delete_class(second["id"], second["revision"])
+        client.archive_class(second["id"], second["revision"])
         page.cancel_btn.click()
         await_ui(app, lambda: not page._busy and not page._compatible(), "Archived class refresh")
         check(not page.save_btn.isEnabled(), "Archived object accepted for save")

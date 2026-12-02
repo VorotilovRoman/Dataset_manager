@@ -237,4 +237,19 @@ test('Stage 4 embedded annotation workspace', async ({ page, request }) => {
     expect(saved.image_labels.length).toBe(row.task_kind === 'classification' ? 1 : 0)
     expect(saved.objects.length).toBe(row.task_kind === 'detection' ? 1 : 0)
   }
+
+  const displayRoute = `**/api/v1/assets/${asset.id}/display`
+  await page.getByRole('button',{name:'Галерея',exact:true}).click()
+  await page.route(displayRoute, route=>route.fulfill({status:200, contentType:'image/png', body:'invalid PNG'}))
+  await page.getByRole('button',{name:'Аннотации',exact:true}).click()
+  await page.getByLabel('Проект аннотаций').selectOption(project.id)
+  await page.getByRole('button',{name:name,exact:false}).click()
+  await expect(page.getByRole('status')).toBeVisible()
+  await expect(canvas).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Сохранить ревизию'})).toBeDisabled()
+  await page.unroute(displayRoute)
+  await page.getByLabel('Проект аннотаций').selectOption('')
+  await page.getByLabel('Проект аннотаций').selectOption(project.id)
+  await page.getByRole('button',{name:name,exact:false}).click()
+  await expect(canvas).toBeVisible()
 })

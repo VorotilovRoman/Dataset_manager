@@ -287,3 +287,90 @@ def exercise_sql_annotation_budget(client):
         for row in rows:
             print("EXPLAIN", engine.dialect.name, row)
     print("STAGE4 SQL FILTER BUDGET PASS", engine.dialect.name, "3/4 SELECT at limits 1/20/100")
+
+
+def exercise_annotation_security(client):
+    pid = new_project(client, "annotation-security")
+    aid = upload(client, pid, make_image()).json()["asset"]["id"]
+    cid = new_class(client, pid)
+    sid = create_set(client, pid, aid)["id"]
+    command = payload(cid)
+    rev = save(client, sid, command).json()
+    rid = rev["id"]
+    path = f"{API}/annotation-sets/{sid}/revisions"
+    calls = [
+        ("GET", f"{API}/projects/{pid}/assets/{aid}/annotation-sets", None),
+        ("POST", f"{API}/annotation-sets", {"project_id": pid, "asset_id": aid, "name": "Unauthorized", "task_kind":"mixed"}),
+        ("GET", f"{API}/annotation-sets/{sid}", None),
+        ("GET", path, None),
+        ("POST", path, payload(cid, rid)),
+        ("GET", f"{API}/annotation-revisions/{rid}", None),
+    ]
+    for method, route, body in calls:
+        for headers in ({}, {"Authorization":"Bearer invalid-test-token"}):
+            kwargs = {"json":body} if body is not None else {}
+            response = client.request(method, route, headers=headers, **kwargs)
+            assert response.status_code == 401, (method, route, response.status_code)
+            assert response.json().get("request_id")
+            assert "invalid-test-token" not in response.text
+    for route in (f"{API}/annotation-sets/{sid}", f"{API}/annotation-revisions/{rid}"):
+        for method in ("PATCH", "DELETE", "PUT"):
+            response = client.request(method, route, headers=AUTH, json={})
+            assert response.status_code == 405
+    for patch in ({"extra":True}, {"base_revision_id":"invalid"}, {"operation_id":str(uuid4()), "objects":[{"kind":"polygon"}]}):
+        response = save(client, sid, {**payload(cid, rid), **patch})
+        assert response.status_code == 422, response.text
+        assert response.json().get("request_id")
+    assert client.get(path, headers=AUTH).json()["total"] == 1
+    assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == rev
+    # Preflight must be accepted without Bearer; an untrusted origin is rejected.
+    cors = {"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type"}
+    allowed = client.options(path, headers=cors)
+    assert allowed.status_code == 200
+    assert allowed.headers.get("Access-Control-Allow-Origin") == cors["Origin"]
+    denied = client.options(path, headers={**cors, "Origin": "https://untrusted.invalid"})
+    assert denied.status_code == 400 and "Access-Control-Allow-Origin" not in denied.headers
+    malformed = client.post(path, headers={**AUTH, "Content-Type": "application/json"}, content=b"{")
+    assert malformed.status_code == 422 and malformed.json().get("request_id")
+    assert client.get(path, headers=AUTH).json()["total"] == 1
+
+
+def exercise_annotation_display(client):
+    """The same protected display route used by both editors, on every provider."""
+    from io import BytesIO
+    from PIL import Image
+
+    pid = new_project(client, "annotation-display-grid")
+    cid = new_class(client, pid)
+    cases = []
+    with Image.new("RGB", (15, 9), (30, 70, 110)) as im, BytesIO() as stream:
+        im.putpixel((0, 0), (240, 20, 10))
+        exif = im.getexif()
+        exif[274] = 6  # rotate 90° for conventional viewers, not for original-pixel annotation
+        im.save(stream, "JPEG", exif=exif)
+        cases.append(("orientation.jpg", "image/jpeg", stream.getvalue()))
+    with Image.new("RGB", (15, 9), (20, 50, 100)) as first, Image.new("RGB", (15, 9), (200, 30, 10)) as second, BytesIO() as stream:
+        first.putpixel((0, 0), (1, 2, 3))
+        first.save(stream, "TIFF", save_all=True, append_images=[second])
+        cases.append(("multi.tiff", "image/tiff", stream.getvalue()))
+
+    for name, mime, original in cases:
+        response = upload(client, pid, original, filename=name, mime=mime)
+        assert response.status_code == 201, response.text
+        asset = response.json()["asset"]
+        aid = asset["id"]
+        assert (asset["width"], asset["height"]) == (15, 9)
+        display = client.get(f"{API}/assets/{aid}/display", headers=AUTH)
+        assert display.status_code == 200
+        with Image.open(BytesIO(original)) as source, Image.open(BytesIO(display.content)) as rendered:
+            source.seek(0)
+            assert rendered.format == "PNG" and rendered.size == source.size
+            assert rendered.convert("RGB").tobytes() == source.convert("RGB").tobytes()
+        sid = create_set(client, pid, aid, "Original grid")["id"]
+        command = payload(cid)
+        command["objects"][0]["geometry"] = {"x":14,"y":8,"width":1,"height":1}
+        saved = save(client, sid, command)
+        assert saved.status_code == 201 and saved.json()["objects"] == command["objects"]
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == original
+    print("STAGE4 ANNOTATION DISPLAY ORIGINAL GRID PASS", flush=True)
