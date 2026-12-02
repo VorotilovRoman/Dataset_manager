@@ -51,6 +51,7 @@ def qt_child_command(python: str) -> list[str]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=PROVIDERS, required=True)
+    parser.add_argument("--annotations", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -156,10 +157,11 @@ def main(argv: list[str] | None = None) -> int:
             phase = "offscreen Qt MainWindow and real HTTP gallery"
             print(f"[STAGE3-I QT] Ready: fresh {args.provider} "
                   "backend, starting real PySide6 MainWindow E2E", flush=True)
-            result = subprocess.run(
-                qt_child_command(exe), cwd=ROOT, env=env,
-                timeout=180, check=False)
-            passed = result.returncode == 0
+            command = [exe, "-m", "scripts.run_stage4_qt_annotation_case"] if args.annotations else qt_child_command(exe)
+            result = subprocess.run(command, cwd=ROOT, env=env, timeout=180, check=False)
+            marker = temp / "stage4-qt-annotation.pass"
+            passed = result.returncode == 0 and (not args.annotations or
+                marker.is_file() and marker.read_text(encoding="utf-8") == args.provider)
             if not passed:
                 print("[STAGE3-I QT FAIL] Offscreen gallery child failed",
                       file=sys.stderr, flush=True)
@@ -197,10 +199,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("[STAGE3-I QT FAIL] Own temporary directory cleanup "
                       "unconfirmed", file=sys.stderr, flush=True)
     if passed and backend_clean and docker_clean and files_clean:
-        print("STAGE 3-I PYSIDE6 "
+        print(("STAGE 4 PYSIDE6 " if args.annotations else "STAGE 3-I PYSIDE6 ")
               + {"sqlite": "SQLITE", "postgres": "POSTGRESQL17",
                  "s3": "REAL SILO/S3"}[args.provider]
-              + " ISOLATED LIVE GALLERY E2E PASSED", flush=True)
+              + (" ANNOTATION E2E PASSED" if args.annotations else " ISOLATED LIVE GALLERY E2E PASSED"), flush=True)
         return 0
     return 1
 
