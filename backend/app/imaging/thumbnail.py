@@ -7,7 +7,7 @@ from typing import BinaryIO
 
 from PIL import Image, ImageOps
 
-from app.domain.assets import Thumbnail
+from app.domain.assets import AssetError, Thumbnail
 from app.imaging.inspection import PreparedImage
 
 
@@ -15,11 +15,12 @@ def _display_image(image: Image.Image) -> Image.Image:
     # Pillow may report a 16-bit grayscale TIFF as I;16 or I. Normalize the
     # preview only; NEVER save the transformed data to the original stream.
     if image.mode.startswith("I;16") or image.mode in {"I", "F"}:
-        wide = image.convert("I")
-        lo, hi = wide.getextrema()
-        if lo == hi:
-            return Image.new("L", wide.size, 0)
-        return wide.point(lambda x: (x - lo) * (255.0 / (hi - lo))).convert("L")
+        with image.convert("I") as wide:
+            lo, hi = wide.getextrema()
+            if lo == hi:
+                return Image.new("L", wide.size, 0)
+            with wide.point(lambda x: (x - lo) * (255.0 / (hi - lo))) as scaled:
+                return scaled.convert("L")
     if image.mode == "P" and "transparency" in image.info:
         return image.convert("RGBA")
     if image.mode in {"RGBA", "LA"}:
@@ -75,8 +76,6 @@ def make_full_display(source: BinaryIO, *, width: int, height: int,
     High-bit-depth grayscale is normalized only for display. The result is
     temporary and caller-owned; no permanent derived full-resolution object.
     """
-    from app.domain.assets import AssetError
-
     if width * height > max_pixels:
         raise AssetError(413, "IMAGE_DECODE_LIMIT", "Image dimensions exceed configured limits")
     try:
@@ -102,3 +101,14 @@ def make_full_display(source: BinaryIO, *, width: int, height: int,
         except OSError:
             pass
         raise
+
+
+def verify_thumbnail(preview: Thumbnail) -> None:
+    """Validate actual encoding and size without altering the stored preview."""
+    try:
+        with Image.open(BytesIO(preview.data)) as image:
+            if image.format != "WEBP" or image.size != (preview.width, preview.height):
+                raise ValueError("Preview format or dimensions differ")
+            image.load()
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise AssetError(503, "PREVIEW_UNAVAILABLE", "Thumbnail is corrupt") from exc

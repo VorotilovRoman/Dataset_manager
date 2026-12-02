@@ -362,6 +362,8 @@ class GalleryPage(QWidget):
 
     def reset(self) -> None:
         self.cancel_active_transfer(announce=False)
+        if self._viewer is not None:
+            self._viewer.reject()
         self._generation += 1
         self._connected = False
         self._busy = False

@@ -6,15 +6,12 @@ The HTTP layer does not import image decoders or SQLAlchemy.
 from __future__ import annotations
 
 from typing import BinaryIO
-from io import BytesIO
-
-from PIL import Image
 from uuid import UUID
 
 from app.core.config import Settings
 from app.domain.assets import AssetError, AssetListQuery, AssetWriteResult, StoredAsset, Thumbnail
 from app.imaging.inspection import prepare_image
-from app.imaging.thumbnail import make_thumbnail, make_full_display
+from app.imaging.thumbnail import make_thumbnail, make_full_display, verify_thumbnail
 from app.storage.contracts.repositories import AssetRepository
 
 
@@ -99,14 +96,7 @@ class AssetService:
         asset = self.require_asset(asset_id)
         with self.open_verified_original_for_download(asset_id):
             pass
-        preview = self.read_thumbnail(asset_id)
-        try:
-            with Image.open(BytesIO(preview.data)) as image:
-                if image.format != "WEBP" or image.size != (preview.width, preview.height):
-                    raise ValueError("Preview format or dimensions differ")
-                image.load()
-        except (OSError, ValueError, SyntaxError) as exc:
-            raise AssetError(503, "PREVIEW_UNAVAILABLE", "Thumbnail is corrupt") from exc
+        verify_thumbnail(self.read_thumbnail(asset_id))
         memberships = self.list_memberships(asset_id)
         return {"ok": True, "asset_id": str(asset_id),
                 "sha256": asset.facts.sha256, "memberships": len(memberships)}

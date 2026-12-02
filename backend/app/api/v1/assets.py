@@ -279,7 +279,7 @@ def get_metadata(asset_id: UUID, response: Response,
                  service: AssetService = Depends(get_asset_service)):
     meta = service.get_user_metadata(asset_id)
     response.headers["ETag"] = entity_tag(meta.revision)
-    return meta
+    return AssetUserMetadataRead(**asdict(meta))
 
 
 @router.patch("/assets/{asset_id}", response_model=AssetUserMetadataRead)
@@ -288,7 +288,7 @@ def patch_metadata(asset_id: UUID, payload: AssetUserMetadataPatch, response: Re
                    service: AssetService = Depends(get_asset_service)):
     meta = service.patch_user_metadata(asset_id, payload.description, parse_entity_tag(if_match))
     response.headers["ETag"] = entity_tag(meta.revision)
-    return meta
+    return AssetUserMetadataRead(**asdict(meta))
 
 
 @router.get("/admin/assets/integrity", response_model=AssetIntegrityPage)

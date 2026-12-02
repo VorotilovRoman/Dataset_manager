@@ -344,6 +344,7 @@ export default function AssetsPanel({ token }: Props) {
   const refresh = useCallback(() => setVersion(value => value + 1), [])
   const closeViewer = useCallback(() => setSelected(null), [])
   useEffect(() => () => { uploadControl.current?.abort() }, [])
+  useEffect(() => { setSelected(null) }, [token])
 
   useEffect(() => {
     let active = true
@@ -509,6 +510,6 @@ export default function AssetsPanel({ token }: Props) {
           </div>
         </div>
       </section>}
-    {selected && <Viewer key={selected.id} token={token} asset={selected} onClose={closeViewer} projects={projects} onChanged={refresh}/>}
+    {token && selected && <Viewer key={selected.id} token={token} asset={selected} onClose={closeViewer} projects={projects} onChanged={refresh}/>}
   </div>
 }
