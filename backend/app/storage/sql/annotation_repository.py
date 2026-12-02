@@ -62,8 +62,9 @@ def _set(row) -> AnnotationSet:
                          bool(row.linked))
 
 
-def _revision_query():
-    return select(R, select(func.count()).select_from(L).where(L.c.revision_id == R.c.id)
+def _revision_query(*, detail=False):
+    columns = tuple(R.c) if detail else tuple(c for c in R.c if c.name != "classes_snapshot")
+    return select(*columns, select(func.count()).select_from(L).where(L.c.revision_id == R.c.id)
                   .correlate(R).scalar_subquery().label("image_label_count"),
                   select(func.count()).select_from(O).where(O.c.revision_id == R.c.id)
                   .correlate(R).scalar_subquery().label("object_count"))
@@ -119,12 +120,14 @@ class SQLAnnotationRepository:
         project = select(P.c.id).where(P.c.id == project_id, P.c.deleted_at.is_(None))
         if conn.execute(self._locked(project) if lock else project).first() is None:
             raise AnnotationError(404, "PROJECT_NOT_FOUND", "Project not found")
-        asset = conn.execute(select(A.c.width, A.c.height).where(
-            A.c.id == asset_id, A.c.deleted_at.is_(None))).first()
+        link = select(PA.c.asset_id).where(PA.c.project_id == project_id, PA.c.asset_id == asset_id)
+        query = select(A.c.width, A.c.height).where(A.c.id == asset_id, A.c.deleted_at.is_(None))
+        if not lock:
+            query = query.add_columns(exists(link).label("linked"))
+        asset = conn.execute(query).first()
         if asset is None:
             raise AnnotationError(404, "ASSET_NOT_FOUND", "Asset not found")
-        link = select(PA.c.asset_id).where(PA.c.project_id == project_id, PA.c.asset_id == asset_id)
-        linked = conn.execute(self._locked(link) if lock else link).first() is not None
+        linked = (conn.execute(self._locked(link)).first() is not None) if lock else bool(asset.linked)
         return asset, linked
 
     def _read_set(self, conn, set_id: UUID):
@@ -180,7 +183,7 @@ class SQLAnnotationRepository:
             return CatalogPage([_summary(row) for row in rows], total, limit, offset)
 
     def _read_revision(self, conn, revision_id: UUID):
-        row = conn.execute(_revision_query().join(S, R.c.set_id == S.c.id)
+        row = conn.execute(_revision_query(detail=True).join(S, R.c.set_id == S.c.id)
                            .join(P, S.c.project_id == P.c.id).join(A, S.c.asset_id == A.c.id)
                            .where(R.c.id == str(revision_id), P.c.deleted_at.is_(None),
                                   A.c.deleted_at.is_(None))).first()

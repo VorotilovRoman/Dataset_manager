@@ -1,6 +1,6 @@
 # Stage 4 — технический план реализации разметки и ревизий
 
-**Редакция 1.0, 02.12.2026. Статус: PLAN / NOT IMPLEMENTED.** Рабочая ветка stage4. Базовый master 893cbeee023b6d2180de7bdd2ddd4da929e6c3b6 (код принятого Stage 3, документационная ревизия после PR #4). Этот документ конкретизирует, но не изменяет нормативные требования [ТЗ 1.2](TZ_Image_Dataset_Manager_v1.0.md). Новые численные лимиты, политика исторических классов и дополнительные API-поля ниже — предлагаемые проектные решения, подлежащие проверке при 4-A; это не уже реализованный контракт. [Матрица приёмки Stage 4](stage4_test_matrix.md). TARGET и CI/CD остаются обязательными на [Stage 6.5](mvp_pre_release_plan.md). Master и stage3 не изменять в ходе Stage 4.
+**Редакция 1.1, 02.12.2026. Статус: SQL slice CODE / NOT RUN; S3/UI PLANNED.** Рабочая ветка stage4. Базовый master 893cbeee023b6d2180de7bdd2ddd4da929e6c3b6 (код принятого Stage 3, документационная ревизия после PR #4). Этот документ конкретизирует, но не изменяет нормативные требования [ТЗ 1.2](TZ_Image_Dataset_Manager_v1.0.md). Новые численные лимиты, политика исторических классов и дополнительные API-поля ниже — предлагаемые проектные решения, подлежащие проверке при 4-A; это не уже реализованный контракт. [Матрица приёмки Stage 4](stage4_test_matrix.md). TARGET и CI/CD остаются обязательными на [Stage 6.5](mvp_pre_release_plan.md). Master и stage3 не изменять в ходе Stage 4.
 
 ## 1. Результаты изучения принятого кода
 
@@ -226,3 +226,7 @@ All decisions can be reviewed before implementation; if changed update this plan
 ## UI clarification — owner approved 02.12.2026
 
 React AnnotationsPanel and PySide6 AnnotationPage are permanent application tabs «Аннотации»; no AnnotationDialog or separate editor window. Keep internal canvas, class selector, history, object properties and geometry as small modules. Independent project/image navigation within tab, Gallery «Разметить» shortcut selects project/asset, dirty-state guard on tab/project/image/set/revision navigation and disconnect. E2E must test direct tab entry, gallery shortcut, paging and dirty guard. Backend first; UI package later.
+
+## Пакет 1 — текущая реализация
+
+3583043 и последующий тестовый коммит: pure annotation domain, additive 0004, SQL append/CAS и history, snapshot, replay, шесть REST routes, bounded JSON, readiness для SQL, seed compatibility. Тесты добавлены в discovery и существующий PG runner. Фильтры галереи, S3 и GUI пока не реализованы; нет заявления о паритете или приёмке. Численные budgets, interleaving unlink/archive/delete, physical faults и полный набор 63 сценариев ещё предстоит подтвердить. API использует типизированный repository dependency (отдельный pass-through service пока не введён); domain validation общая, relational checks в транзакции. Встроенная вкладка «Аннотации» обязательна в GUI пакете. Диагностика: scripts/test_stage4_sql.cmd [--local].

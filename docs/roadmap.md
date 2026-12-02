@@ -30,3 +30,5 @@ Stage 3.5 — возможная более ранняя учебная сдач
 Рабочая ветка от принятого master. stage4 создана от f35746ed4efc965c013a22035f121eb29989d331; до начала реализации синхронизировать документацию master. Сохранять независимые SQL/S3, общий API v1, два GUI; миграции только 0004+ без правки 0001–0003. Тесты и документацию добавлять вместе с кодом, фиксировать SHA, фактический результат и cleanup. Skipped/NOT RUN не PASS. Не повторять полную нагрузку без причины. Завершённые планы: [Stage 1](stage1_status.md), [Stage 2](stage2_implementation_plan.md), [Stage 3](stage3_implementation_plan.md).
 
 Stage 4: подготовлены [технический план](stage4_implementation_plan.md) и [матрица испытаний](stage4_test_matrix.md). Статус PLAN / NOT IMPLEMENTED; следующий шаг — 4-A/B/D согласно плану после проверки проектных решений.
+
+Stage 4 packet 1: SQL slice CODE / NOT RUN (3583043 + tests). S3, filters and embedded Annotations tabs remain planned. [Current plan](stage4_implementation_plan.md).

@@ -1,0 +1,60 @@
+"""Real SQLite HTTP and repository acceptance for the first Stage 4 slice."""
+from uuid import UUID
+
+import pytest
+from sqlalchemy import func, select
+
+from app.domain.annotations import AppendRevision, ImageLabel
+from app.storage.sql import models
+from tests.integration.test_asset_api import API, AUTH, make_client, make_image, new_project, upload
+from tests.support.annotation_parity import create_set, exercise_annotation_parity, exercise_annotation_race, new_class
+
+
+def test_annotation_rest_parity_and_restart(tmp_path):
+    with make_client(tmp_path) as client:
+        sid, rid, aid = exercise_annotation_parity(client)
+        revision = client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json()
+    with make_client(tmp_path) as client:
+        assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
+        assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == rid
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
+
+
+def test_concurrent_first_save_one_winner(tmp_path):
+    with make_client(tmp_path) as client:
+        exercise_annotation_race(client)
+
+
+def test_failed_audit_rolls_back_everything(tmp_path, monkeypatch):
+    with make_client(tmp_path) as client:
+        pid = new_project(client, "annotation-rollback")
+        aid = upload(client, pid, make_image()).json()["asset"]["id"]
+        cid = new_class(client, pid)
+        sid = UUID(create_set(client, pid, aid)["id"])
+        repo = client.app.state.annotations
+
+        def failure(*args):
+            raise RuntimeError("synthetic audit failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "_audit", failure)
+            with pytest.raises(RuntimeError, match="synthetic"):
+                repo.append_revision(sid, AppendRevision(None, (ImageLabel(UUID(cid)),), ()))
+        assert repo.get_set(sid).latest_revision_id is None
+        assert repo.list_revisions(sid, 20, 0).total == 0
+        with repo.engine.connect() as conn:
+            for table in (models.annotation_revisions, models.image_labels, models.object_annotations):
+                assert conn.scalar(select(func.count()).select_from(table)) == 0
+
+
+def test_json_limit_before_route(tmp_path):
+    with make_client(tmp_path, max_annotation_json_bytes=1024) as client:
+        pid = new_project(client, "annotation-limit")
+        aid = upload(client, pid, make_image()).json()["asset"]["id"]
+        sid = create_set(client, pid, aid)["id"]
+        response = client.post(f"{API}/annotation-sets/{sid}/revisions", headers={
+            **AUTH, "Content-Type": "application/json",
+        }, content=b" " * 1025)
+        assert response.status_code == 413, response.text
+        assert response.json()["error"]["code"] == "REQUEST_TOO_LARGE"
+        assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] is None
