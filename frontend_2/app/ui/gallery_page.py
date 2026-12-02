@@ -39,8 +39,12 @@ class ZoomView(QGraphicsView):
         self._image = None
 
     def show_image(self, pixmap: QPixmap) -> None:
-        self._scene.clear()
-        self._image = self._scene.addPixmap(pixmap)
+        # Keep one scene-owned item; never retain a wrapper to an item
+        # destroyed by QGraphicsScene.clear().
+        if self._image is None:
+            self._image = self._scene.addPixmap(pixmap)
+        else:
+            self._image.setPixmap(pixmap)
         self._scene.setSceneRect(self._image.boundingRect())
         self.reset_zoom()
 
@@ -438,6 +442,8 @@ class GalleryPage(QWidget):
             # Closing a modal viewer must not leave its download alive.
             if self._transfer is not None:
                 self.cancel_active_transfer(announce=False)
+            # The parent otherwise retains every closed modal viewer.
+            dialog.deleteLater()
 
     def _download(self, asset: dict) -> None:
         if self._transfer is not None:

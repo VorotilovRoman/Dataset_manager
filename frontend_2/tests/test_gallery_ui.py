@@ -15,7 +15,10 @@ configure_font_directory()
 
 try:
     from PIL import Image
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QPixmap, QImage
     from PySide6.QtWidgets import QApplication
+    from shiboken6 import isValid
     from frontend_2.app.ui.gallery_page import GalleryPage, ImageDialog
     from frontend_2.app.ui.main_window import MainWindow
     from frontend_2.app.api import assets as api
@@ -49,6 +52,20 @@ class GalleryWidgetTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication(["test_stage3_gallery"])
 
+    def _dispose(self, widget):
+        # close() hides widgets, but does not guarantee QObject destruction.
+        # Release native resources while QApplication and Python are alive.
+        if isValid(widget):
+            self.assertTrue(widget.close())
+            widget.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            self.app.processEvents()
+            self.assertFalse(isValid(widget))
+
+    def _owned(self, widget):
+        self.addCleanup(self._dispose, widget)
+        return widget
+
     def _serve(self, page):
         client = StubClient()
         requests = []
@@ -62,7 +79,7 @@ class GalleryWidgetTests(unittest.TestCase):
         return requests
 
     def test_gallery_projects_filters_paging_and_reset(self):
-        page = GalleryPage()
+        page = self._owned(GalleryPage())
         requests = self._serve(page)
         with patch.object(api, "list_assets", return_value={
             "items": [{"asset": dict(ASSET), "display_name": None,
@@ -91,7 +108,7 @@ class GalleryWidgetTests(unittest.TestCase):
                 page.close()
 
     def test_cancel_upload_closes_transfer_and_rejects_late_callback(self):
-        page = GalleryPage()
+        page = self._owned(GalleryPage())
         self._serve(page)
         with patch.object(api, "list_assets", return_value={
             "items": [], "total": 0, "limit": 20, "offset": 0,
@@ -119,7 +136,7 @@ class GalleryWidgetTests(unittest.TestCase):
                 page.close()
 
     def test_webp_viewer_and_reset_scale(self):
-        dialog = ImageDialog(dict(ASSET), _webp())
+        dialog = self._owned(ImageDialog(dict(ASSET), _webp()))
         try:
             self.assertIsNotNone(dialog.view._image)
             dialog.view.scale(1.8, 1.8)
@@ -142,7 +159,7 @@ class GalleryWidgetTests(unittest.TestCase):
             dialog.close()
 
     def test_main_window_gallery_navigation_without_connection(self):
-        window = MainWindow(show_connect_dialog=False)
+        window = self._owned(MainWindow(show_connect_dialog=False))
         try:
             window._show_page(3)
             self.assertIs(window.stack.currentWidget(), window.gallery)
@@ -155,7 +172,7 @@ class GalleryWidgetTests(unittest.TestCase):
             window.close()
 
     def test_upload_download_are_delegated_without_gui_network(self):
-        page = GalleryPage()
+        page = self._owned(GalleryPage())
         calls = self._serve(page)
         with patch.object(api, "list_assets", return_value={
             "items": [{"asset": dict(ASSET), "display_name": None,
@@ -184,6 +201,18 @@ class GalleryWidgetTests(unittest.TestCase):
                         self.assertTrue(downloaded.called)
             self.assertGreaterEqual(len(calls), 5)
         page.close()
+
+    def test_repeated_viewer_creation_replacement_and_destruction(self):
+        preview = _webp()
+        for _ in range(20):
+            dialog = self._owned(ImageDialog(dict(ASSET), preview))
+            item = dialog.view._image
+            dialog.view.show_image(QPixmap.fromImage(QImage.fromData(preview, "WEBP")))
+            self.assertIs(dialog.view._image, item)
+            self.assertTrue(isValid(item))
+            dialog.view.reset_zoom()
+            self._dispose(dialog)
+            self.assertFalse(isValid(item))
 
 
 if __name__ == "__main__":
