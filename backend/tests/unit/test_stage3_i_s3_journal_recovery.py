@@ -46,11 +46,15 @@ class MemoryS3:
 
 def _fixture():
     client = MemoryS3()
-    catalog = SimpleNamespace(_lock=RLock(), _dirty=False,
-                              _assert_available=lambda: None)
+    # Mirror the public shared-lock contract introduced in Stage 4.
+    # Do not fall back to an independent lock in the production repository.
+    writer_lock = RLock()
+    catalog = SimpleNamespace(_lock=writer_lock, writer_lock=writer_lock,
+                              _dirty=False, _assert_available=lambda: None)
     backend = SimpleNamespace(client=client, bucket="isolated",
                               prefix="stage3-i-journal")
     repo = S3AssetRepository(backend, catalog)
+    assert repo._lock is catalog.writer_lock is catalog._lock
     repo._dirty = False
     # This fixture isolates the journal state machine from image/preview
     # schema and bytes checks, which have independent real-provider tests.
