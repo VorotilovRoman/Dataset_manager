@@ -133,4 +133,108 @@ test('Stage 4 embedded annotation workspace', async ({ page, request }) => {
   await expect(page.getByRole('button', { name: 'Ревизия 4 · актуальная' })).toBeVisible()
   const originalRevision = await (await request.get(`/api/v1/annotation-revisions/${revision.id}`, { headers })).json()
   expect(originalRevision).toEqual(revision)
+
+  // Exercise native pointer editing after the historical restore.
+  const secondResponse = await request.post(`/api/v1/projects/${project.id}/classes`, { headers,
+    data: { name: 'Alternate', code: 'ALT', color_hex: '#008844', kind: 'both' } })
+  expect(secondResponse.status()).toBe(201)
+  const second = await secondResponse.json()
+  await page.getByRole('button', { name: 'Отменить / обновить' }).click()
+  const alt = page.getByRole('checkbox', { name: 'Alternate', exact: true })
+  await expect(alt).toBeEnabled()
+  await alt.check()
+  await page.getByRole('button', { name: 'Выбор', exact: true }).click()
+  const drag = async (x1: number, y1: number, x2: number, y2: number) => {
+    const points = await canvas.evaluate((el, v) => {
+      const m = (el as unknown as SVGSVGElement).getScreenCTM()!
+      return [new DOMPoint(v[0],v[1]), new DOMPoint(v[2],v[3])].map(p => {
+        const q = p.matrixTransform(m); return {x:q.x,y:q.y}
+      })
+    }, [x1,y1,x2,y2])
+    await page.mouse.move(points[0].x, points[0].y)
+    await page.mouse.down()
+    await page.mouse.move(points[1].x, points[1].y, { steps: 5 })
+    await page.mouse.up()
+  }
+  await drag(4,4,5,5)
+  await expect(page.getByLabel('x', {exact:true})).toBeVisible()
+  const number = async (key: string) => Number(await page.getByLabel(key,{exact:true}).inputValue())
+  expect(await number('x')).toBeCloseTo(3, 0)
+  expect(await number('y')).toBeCloseTo(3, 0)
+  const moved = {x:await number('x'), y:await number('y'), width:await number('width'), height:await number('height')}
+  await drag(moved.x+moved.width, moved.y+moved.height,
+             moved.x+moved.width+1, moved.y+moved.height+1)
+  expect(await number('width')).toBeCloseTo(6,0)
+  expect(await number('height')).toBeCloseTo(5,0)
+  await page.getByLabel('Класс выбранного объекта').selectOption(second.id)
+  const geometry = {x:await number('x'),y:await number('y'),width:await number('width'),height:await number('height')}
+  await page.getByRole('checkbox',{name:'Рамки',exact:true}).uncheck()
+  await expect(canvas.locator('[data-box]')).toHaveCount(0)
+  await page.getByRole('checkbox',{name:'Рамки',exact:true}).check()
+  await page.getByRole('checkbox',{name:'Подписи',exact:true}).uncheck()
+  await expect(canvas.locator('[data-box] text')).toHaveCount(0)
+  await page.getByRole('checkbox',{name:'Подписи',exact:true}).check()
+  await expect(canvas.locator('[data-box] text')).toHaveText('Alternate')
+  await page.getByRole('button',{name:'+',exact:true}).click()
+  await page.getByRole('button',{name:'Рука',exact:true}).click()
+  const beforePan = await canvas.getAttribute('viewBox')
+  await drag(5,4,6,5)
+  expect(await canvas.getAttribute('viewBox')).not.toBe(beforePan)
+  await page.getByRole('button',{name:'Fit',exact:true}).click()
+  expect({x:await number('x'),y:await number('y'),width:await number('width'),height:await number('height')}).toEqual(geometry)
+  await page.getByRole('button',{name:'Сохранить ревизию'}).click()
+  await expect(page.getByRole('button',{name:'Ревизия 5 · актуальная'})).toBeVisible()
+  const latest = await (await request.get(`/api/v1/annotation-sets/${set.id}`,{headers})).json()
+  const fifth = await (await request.get(`/api/v1/annotation-revisions/${latest.latest_revision_id}`,{headers})).json()
+  expect(fifth.image_labels.map((l: {class_id:string})=>l.class_id).sort()).toEqual([cls.id,second.id].sort())
+  expect(fifth.objects[0]).toEqual({...revision.objects[0],class_id:second.id,geometry})
+  // Explicit retry after real commit and lost response; must return the same operation.
+  await alt.uncheck()
+  await page.route(routePattern,loseResponse)
+  await page.getByRole('button',{name:'Сохранить ревизию'}).click()
+  await expect(page.getByRole('button',{name:'Повторить ту же операцию'})).toBeEnabled()
+  await page.unroute(routePattern,loseResponse)
+  const replay = page.waitForResponse(r=>r.url().includes('/revisions') && r.request().method()==='POST')
+  await page.getByRole('button',{name:'Повторить ту же операцию'}).click()
+  const replayed = await replay
+  expect(replayed.status()).toBe(200)
+  expect(replayed.request().postDataJSON().operation_id).toBe(operation)
+  await expect(page.getByRole('button',{name:'Ревизия 6 · актуальная'})).toBeVisible()
+  // Archive a class referenced by the existing object. Refresh must keep history
+  // but disable a new incompatible save until the object is removed.
+  const archived = await request.delete(`/api/v1/classes/${second.id}`,{headers:{...headers,'If-Match':'"rev-1"'}})
+  expect(archived.status()).toBe(204)
+  await page.getByRole('button',{name:'Отменить / обновить'}).click()
+  await expect(page.getByRole('alert')).toContainText('несовместимые классы')
+  await expect(page.getByRole('button',{name:'Сохранить ревизию'})).toBeDisabled()
+  await page.getByRole('button',{name:'1. Alternate',exact:true}).click()
+  await page.getByRole('button',{name:'Удалить объект'}).click()
+  await page.getByRole('button',{name:'Сохранить ревизию'}).click()
+  await expect(page.getByRole('button',{name:'Ревизия 7 · актуальная'})).toBeVisible()
+  // Different task kinds in the same project/asset, without rewriting prior sets.
+  await page.getByLabel('Тип набора').selectOption('classification')
+  await page.getByLabel('Имя набора').fill('Classification')
+  await page.getByRole('button',{name:'Создать набор'}).click()
+  await expect(label).toBeEnabled()
+  await expect(page.getByRole('button',{name:'BBox',exact:true})).toBeDisabled()
+  await label.check()
+  await page.getByRole('button',{name:'Сохранить ревизию'}).click()
+  await expect(page.getByRole('button',{name:'Ревизия 1 · актуальная'})).toBeVisible()
+  await page.getByLabel('Тип набора').selectOption('detection')
+  await page.getByLabel('Имя набора').fill('Detection')
+  await page.getByRole('button',{name:'Создать набор'}).click()
+  await expect(label).toHaveCount(0)
+  await page.getByLabel('Класс нового объекта').selectOption(cls.id)
+  await page.getByRole('button',{name:'BBox',exact:true}).click()
+  await drag(1,1,4,4)
+  await page.getByRole('button',{name:'Сохранить ревизию'}).click()
+  await expect(page.getByRole('button',{name:'Ревизия 1 · актуальная'})).toBeVisible()
+  const allSets = await (await request.get(`/api/v1/projects/${project.id}/assets/${asset.id}/annotation-sets`,{headers})).json()
+  expect(allSets.total).toBe(3)
+  for (const row of allSets.items) {
+    if (row.task_kind === 'mixed') continue
+    const saved = await (await request.get(`/api/v1/annotation-revisions/${row.latest_revision_id}`,{headers})).json()
+    expect(saved.image_labels.length).toBe(row.task_kind === 'classification' ? 1 : 0)
+    expect(saved.objects.length).toBe(row.task_kind === 'detection' ? 1 : 0)
+  }
 })

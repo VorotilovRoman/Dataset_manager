@@ -66,3 +66,25 @@ class AnnotationPageTests(unittest.TestCase):
         page.reset()
         self.assertTrue(canvas.pixmap_item.pixmap().isNull())
         self.assertFalse(canvas._overlays)
+
+
+    def test_invalid_display_and_late_worker_result(self):
+        page = AnnotationPage()
+        self.addCleanup(self._dispose, page)
+        with self.assertRaises(ValueError):
+            page.canvas.set_image(b"not a PNG", 640, 480)
+        self.assertEqual(page.canvas.width_px, 0)
+        self.assertTrue(page.canvas.pixmap_item.pixmap().isNull())
+        self.assertFalse(page.save_btn.isEnabled())
+        page.set_connected(True)
+        received = []
+        page.requested.connect(lambda op, done, failed: received.append((done, failed)))
+        applied = []
+        page._run(lambda client: None, applied.append)
+        self.assertEqual(len(received), 1)
+        page.reset()
+        received[0][0]("late result")
+        received[0][1]("late failure")
+        self.assertEqual(applied, [])
+        self.assertEqual(page.status.text(), "Не подключено")
+        self.assertFalse(page.save_btn.isEnabled())

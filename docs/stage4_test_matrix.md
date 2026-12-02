@@ -150,3 +150,7 @@ Seven unique failures: two provider wrapper static tests failed because the expe
 ## 02.12.2026 — latest observed regression
 
 Stage 0–4 final gate 3/3 PASS, baseline 9/9, focused 4/4, exit 0 at 9f197886c27978d183734f764fd90eb94ffcb6d7. Full backend 485 passed/24 skipped, both GUI matrices 6/6, physical annotation TCP 10/10, annotated 1000-Asset loads 3/3 including maximum 1000 labels + 10000 objects. [Detailed evidence](stage4_acceptance.md). This supersedes older NOT RUN/FAILED entries as current regression status, not as proof of every individual matrix row. [Remaining audit](stage4_final_audit.md); TARGET/CI/CD Stage6.5.
+
+## Closeout coverage packet — CODE / NOT RUN
+
+Extended existing mandatory React and Qt E2E (same provider/node gates) with pointer move/resize, multi-label, reclassification, overlay toggles, pan/fit invariance, explicit same-operation retry, archived class refresh/removal and classification/detection set saves. Qt local invalid display and late callback check. Existing mandatory PG node now starts with a populated 0003 schema, verifies old readiness, rejects deliberate legacy annotation row before DDL, checks unchanged catalog/assets/blobs/previews/memberships/audit across 0004 and original bytes. Tests not executed yet. No application code/migrations changed in this packet. Remaining exact evidence and gaps still tracked; no claim of full matrix acceptance.

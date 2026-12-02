@@ -4,7 +4,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from PIL import Image
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -133,6 +133,97 @@ def main():
         page.save_btn.click()
         await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 4, "Restore as new revision")
         check(api.get_revision(client, revision["id"]) == revision, "Old revision changed")
+        second = client.create_class(pid, {"name": "Alternate", "code": "ALT",
+                                     "color_hex": "#008844", "kind": "both"})
+        page.cancel_btn.click()
+        await_ui(app, lambda: not page._busy and page.new_class.findData(second["id"]) >= 0, "Refresh classes")
+        user = Qt.ItemDataRole.UserRole
+        def label_item(cid):
+            return next(page.labels.item(i) for i in range(page.labels.count())
+                        if page.labels.item(i).data(user) == cid)
+        label_item(second["id"]).setCheckState(Qt.CheckState.Checked)
+        page.mode.setCurrentIndex(page.mode.findData("select"))
+        canvas.fit()
+        app.processEvents()
+        def drag(x1, y1, x2, y2):
+            a = canvas.mapFromScene(QPointF(x1, y1))
+            b = canvas.mapFromScene(QPointF(x2, y2))
+            QTest.mousePress(canvas.viewport(), Qt.MouseButton.LeftButton, pos=a)
+            QTest.mouseMove(canvas.viewport(), b)
+            QTest.mouseRelease(canvas.viewport(), Qt.MouseButton.LeftButton, pos=b)
+        drag(120, 100, 160, 130)
+        g = dict(page._boxes[0]["geometry"])
+        check(abs(g["x"]-80)<5 and abs(g["y"]-80)<5, "Native move did not change original coordinates")
+        drag(g["x"]+g["width"], g["y"]+g["height"],
+             g["x"]+g["width"]+40, g["y"]+g["height"]+30)
+        g = dict(page._boxes[0]["geometry"])
+        check(abs(g["width"]-240)<5 and abs(g["height"]-200)<5, "Native resize failed")
+        page.object_class.setCurrentIndex(page.object_class.findData(second["id"]))
+        check(page._boxes[0]["class_id"] == second["id"], "Reclassification failed")
+        page.show_boxes.setChecked(False)
+        check(not canvas._overlays, "Hidden boxes still rendered")
+        page.show_boxes.setChecked(True)
+        page.show_names.setChecked(False)
+        check(len(canvas._overlays) == 2, "Expected rectangle and handle without label")
+        page.show_names.setChecked(True)
+        check(len(canvas._overlays) == 3, "Missing label overlay")
+        canvas.zoom(3)
+        app.processEvents()
+        page.mode.setCurrentIndex(page.mode.findData("pan"))
+        canvas.horizontalScrollBar().setValue(canvas.horizontalScrollBar().maximum()//2)
+        start = canvas.horizontalScrollBar().value()
+        center = canvas.viewport().rect().center()
+        QTest.mousePress(canvas.viewport(), Qt.MouseButton.LeftButton, pos=center)
+        QTest.mouseMove(canvas.viewport(), center + QPoint(30, 0))
+        QTest.mouseRelease(canvas.viewport(), Qt.MouseButton.LeftButton, pos=center + QPoint(30, 0))
+        check(canvas.horizontalScrollBar().value() != start, "Native pan failed")
+        canvas.fit()
+        check(page._boxes[0]["geometry"] == g, "Viewport altered original geometry")
+        page.save_btn.click()
+        await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 5, "Save native edits")
+        fifth = api.get_revision(client, page._base)
+        check({l["class_id"] for l in fifth["image_labels"]} == {cls["id"],second["id"]}, "Multi-label mismatch")
+        check(fifth["objects"][0] == {**revision["objects"][0], "class_id":second["id"], "geometry":g},
+              "Pointer geometry or identity changed in storage")
+        label_item(second["id"]).setCheckState(Qt.CheckState.Unchecked)
+        seen.clear()
+        with patch.object(api, "save_revision", side_effect=lose_response):
+            page.save_btn.click()
+            await_ui(app, lambda: not page._busy and page._pending is not None, "Retry pending")
+        pending = page._pending["operation_id"]
+        page.save_btn.click()
+        await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 6, "Explicit retry")
+        check(api.get_revision(client, page._base)["operation_id"] == pending, "Retry operation changed")
+        client.delete_class(second["id"], second["revision"])
+        page.cancel_btn.click()
+        await_ui(app, lambda: not page._busy and not page._compatible(), "Archived class refresh")
+        check(not page.save_btn.isEnabled(), "Archived object accepted for save")
+        page.objects.setCurrentRow(0)
+        page.delete_btn.click()
+        page.save_btn.click()
+        await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 7, "Remove archived object")
+        for kind in ("classification", "detection"):
+            page.kind.setCurrentIndex(page.kind.findData(kind))
+            page.name.setText(kind)
+            page.create_btn.click()
+            await_ui(app, lambda: not page._busy and page._set and page._set["task_kind"] == kind, "Create " + kind)
+            if kind == "classification":
+                check(not canvas.can_draw, "Classification permits bbox")
+                label_item(cls["id"]).setCheckState(Qt.CheckState.Checked)
+            else:
+                check(page.labels.count() == 0, "Detection permits image labels")
+                page.new_class.setCurrentIndex(page.new_class.findData(cls["id"]))
+                page.mode.setCurrentIndex(page.mode.findData("draw"))
+                canvas.fit()
+                app.processEvents()
+                drag(50, 60, 150, 160)
+                check(len(page._boxes) == 1, "Detection draw failed")
+            page.save_btn.click()
+            await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 1, "Save " + kind)
+            saved = api.get_revision(client, page._base)
+            check(len(saved["image_labels"]) == (1 if kind == "classification" else 0), "Wrong task labels")
+            check(len(saved["objects"]) == (1 if kind == "detection" else 0), "Wrong task objects")
+        check(api.get_revision(client, revision["id"]) == revision, "Original revision changed")
         await_ui(app, lambda: not window._threads, "Qt thread cleanup")
     finally:
         window.annotations.reset()

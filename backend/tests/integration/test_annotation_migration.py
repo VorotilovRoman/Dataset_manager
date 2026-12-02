@@ -60,3 +60,67 @@ def test_legacy_annotation_rows_refused_before_ddl(tmp_path):
             assert "object_key" not in {c["name"] for c in inspect(conn).get_columns("object_annotations")}
     finally:
         db.close()
+
+
+def exercise_populated_postgres_upgrade(storage):
+    """Only called with the random disposable pg_schema fixture."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import delete, select
+    from app.main import create_app
+    from tests.support.annotation_parity import new_class, create_set
+
+    def migrate(revision):
+        config = Config(str(BACKEND_ROOT / "alembic.ini"))
+        with storage.engine.begin() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, revision)
+
+    def client(auto):
+        return TestClient(create_app(Settings(_env_file=None, storage_mode="sql",
+                           database_url=storage.database_url, auto_migrate=auto,
+                           api_token="test-token-change-me-123")))
+
+    def snapshot():
+        tables = (models.domains, models.projects, models.classes, models.assets,
+                  models.asset_blobs, models.asset_previews, models.project_assets,
+                  models.audit_events)
+        with storage.engine.connect() as conn:
+            return {t.name: sorted((dict(row) for row in conn.execute(select(t)).mappings()),
+                                   key=repr) for t in tables}
+
+    migrate("0003_asset_search")
+    with client(False) as http:
+        pid = new_project(http, "migration-pg-before")
+        other = new_project(http, "migration-pg-other")
+        new_class(http, pid)
+        original = make_image()
+        uploaded = upload(http, pid, original, display_name="migration-original.png")
+        assert uploaded.status_code == 201, uploaded.text
+        aid = uploaded.json()["asset"]["id"]
+        assert http.post(f"{API}/projects/{other}/assets/{aid}", headers=AUTH,
+                         json={}).status_code == 201
+        assert http.get(f"{API}/health/ready").status_code == 503
+        assert http.get(f"{API}/projects/{pid}/assets/{aid}/annotation-sets",
+                        headers=AUTH).status_code == 503
+        before = snapshot()
+        legacy_id = str(uuid4())
+        with storage.engine.begin() as conn:
+            conn.execute(insert(models.annotation_sets).values(
+                id=legacy_id, project_id=pid, asset_id=aid, name="Legacy", task_kind="mixed"))
+    with pytest.raises(RuntimeError, match="Existing annotation history"):
+        migrate("0004_annotation_revisions")
+    with storage.engine.begin() as conn:
+        assert conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() == "0003_asset_search"
+        assert conn.exec_driver_sql("SELECT COUNT(*) FROM annotation_sets").scalar_one() == 1
+        assert "object_key" not in {c["name"] for c in inspect(conn).get_columns("object_annotations")}
+        # Remove only the deliberately injected legacy fixture, never user data.
+        conn.execute(delete(models.annotation_sets).where(models.annotation_sets.c.id == legacy_id))
+    assert snapshot() == before
+    with client(True) as http:
+        assert http.get(f"{API}/health/ready").status_code == 200
+        assert snapshot() == before
+        response = http.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert response.status_code == 200 and response.content == original
+        assert http.get(f"{API}/projects/{pid}/assets/{aid}/annotation-sets", headers=AUTH).json()["total"] == 0
+        create_set(http, pid, aid, "After upgrade")
+    print("STAGE4 POSTGRES POPULATED MIGRATION AND LEGACY REFUSAL PASS", flush=True)

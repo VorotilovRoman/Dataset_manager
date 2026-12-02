@@ -30,3 +30,7 @@ Migration 0004 is additive and refuses legacy annotation rows before schema muta
 3. Only then document Stage4 acceptance and prepare PR; master remains untouched. TARGET and CI/CD remain Stage6.5.
 
 This is an initial coverage review, not a complete repository architecture audit.
+
+## Closeout coverage packet — CODE / NOT RUN
+
+Extended existing mandatory React and Qt E2E (same provider/node gates) with pointer move/resize, multi-label, reclassification, overlay toggles, pan/fit invariance, explicit same-operation retry, archived class refresh/removal and classification/detection set saves. Qt local invalid display and late callback check. Existing mandatory PG node now starts with a populated 0003 schema, verifies old readiness, rejects deliberate legacy annotation row before DDL, checks unchanged catalog/assets/blobs/previews/memberships/audit across 0004 and original bytes. Tests not executed yet. No application code/migrations changed in this packet. Remaining exact evidence and gaps still tracked; no claim of full matrix acceptance.

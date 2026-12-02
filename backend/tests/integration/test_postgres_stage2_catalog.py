@@ -631,6 +631,8 @@ def test_postgres_stage4_annotation_parity_and_concurrent_save(pg_schema):
     from app.main import create_app
     from tests.support.annotation_parity import exercise_annotation_filters, exercise_annotation_parity, exercise_annotation_race
 
+    from tests.integration.test_annotation_migration import exercise_populated_postgres_upgrade
+    exercise_populated_postgres_upgrade(pg_schema)
     settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
                         database_url=pg_schema.database_url, api_token="test-token-change-me-123")
     with TestClient(create_app(settings)) as client:

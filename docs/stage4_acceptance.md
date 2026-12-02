@@ -87,3 +87,7 @@ Each provider: 1000 genuine PNGs (1 MiB nominal), 333 unstarted/333 empty/334 an
 All 21 annotated p95 <= 2000ms on observed host. Storage footprint uses different provider-specific measures (SQLite file, PG database, S3 data directory); not equivalent physical disk usage. Windows 11, 24 logical CPUs, 136763199488 bytes RAM, SSD TEMP, Docker limit 62.48 GiB. Docker memory snapshots 228.7 MiB PG / 418.5 MiB S3 are not peaks. Host not TARGET 4vCPU/8GiB/SSD; no whole-host peak or Docker resource certification. TARGET and CI/CD Stage6.5 remain NOT RUN.
 
 Decision: consolidated gate closed successfully; no blanket Stage4 acceptance or merge yet. The remaining explicit matrix coverage and architecture review are tracked in [stage4_final_audit.md](stage4_final_audit.md).
+
+## Closeout coverage packet — CODE / NOT RUN
+
+Extended existing mandatory React and Qt E2E (same provider/node gates) with pointer move/resize, multi-label, reclassification, overlay toggles, pan/fit invariance, explicit same-operation retry, archived class refresh/removal and classification/detection set saves. Qt local invalid display and late callback check. Existing mandatory PG node now starts with a populated 0003 schema, verifies old readiness, rejects deliberate legacy annotation row before DDL, checks unchanged catalog/assets/blobs/previews/memberships/audit across 0004 and original bytes. Tests not executed yet. No application code/migrations changed in this packet. Remaining exact evidence and gaps still tracked; no claim of full matrix acceptance.
