@@ -5,7 +5,7 @@
 | Этап | Статус |
 |---|---|
 | 0–4 | ACCEPTED, PR #2/#4/#5 merged |
-| 5 | NEXT — FR-030–036: CRUD, draft, split/seed, pinned revisions, classes_snapshot, publication, next draft, stats, оба GUI |
+| 5 | IN PROGRESS — FR-030–036: CRUD, draft, split/seed, pinned revisions, classes_snapshot, publication, next draft, stats, оба GUI |
 | 6 | PLANNED — FR-040–046, NFR-08: YOLO ZIP, jobs, integrity, migration, backup/restore |
 | 6.5 | REQUIRED / OPEN — [R1–R6](mvp_pre_release_plan.md), TARGET, CI/CD, release |
 | 7–8 | После MVP — Segment/OBB/COCO и ML |
@@ -13,3 +13,5 @@
 Stage 3.5 — возможная ранняя учебная сдача; применимые R2/R3/R4/R6 выполнить раньше при необходимости.
 
 Правила: рабочая ветка от master, независимые SQL/S3, общий REST API v1, два GUI. Миграции additive 0005+, 0001–0004 неизменны. Документировать SHA, результаты, cleanup; SKIP/NOT RUN не PASS. Не повторять нагрузку без причины. [Приёмка Stage 4](stage4_acceptance.md), [границы](stage4_final_audit.md). TARGET/CI/CD NOT RUN; CI/CD только с разрешения владельца.
+
+Stage 5: [план](stage5_implementation_plan.md), [матрица](stage5_test_matrix.md). 5-A: 17 PASS (Windows log, SHA not supplied). 5-B: SQL CRUD/empty draft/0005 and mandatory PG gate CODE / NOT RUN. Next: execute focused gate, then 5-C S3 parity.

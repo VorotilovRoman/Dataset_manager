@@ -647,3 +647,17 @@ def test_postgres_stage4_annotation_parity_and_concurrent_save(pg_schema):
         exercise_sql_annotation_budget(client)
         from tests.support.annotation_parity import exercise_sql_annotation_phase_rollback
         exercise_sql_annotation_phase_rollback(client)
+
+
+def test_postgres_stage5_dataset_catalog(pg_schema):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.integration.test_dataset_api import exercise_catalog, exercise_races, exercise_upgrade
+
+    exercise_upgrade(pg_schema)
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-token-change-me-123")
+    with TestClient(create_app(settings)) as client:
+        exercise_catalog(client)
+        exercise_races(client)
+    print("STAGE5 REAL POSTGRESQL DATASET CATALOG PASS", flush=True)

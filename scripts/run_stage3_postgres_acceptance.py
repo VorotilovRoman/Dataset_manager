@@ -22,16 +22,21 @@ ROOT = Path(__file__).resolve().parents[1]
 TEST_FILE = "backend/tests/integration/test_postgres_stage2_catalog.py"
 READY_TIMEOUT_SECONDS = 60
 STAGE4_TEST = "test_postgres_stage4_annotation_parity_and_concurrent_save"
+STAGE5_TEST = "test_postgres_stage5_dataset_catalog"
 
 
-def _stage4_passed(report: Path) -> bool:
+def _mandatory_passed(report: Path, name: str) -> bool:
     """A successful pytest process alone does not prove a mandatory test ran."""
     try:
         cases = list(ET.parse(report).getroot().iter("testcase"))
     except (OSError, ET.ParseError):
         return False
-    return (len(cases) == 1 and cases[0].get("name") == STAGE4_TEST
+    return (len(cases) == 1 and cases[0].get("name") == name
             and not any(child.tag in {"skipped", "failure", "error"} for child in cases[0]))
+
+
+def _stage4_passed(report: Path) -> bool:
+    return _mandatory_passed(report, STAGE4_TEST)
 
 
 def _docker(docker: str, *args: str, timeout: float = 30) -> subprocess.CompletedProcess[str]:
@@ -85,6 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     modes.add_argument("--stage4-annotations", action="store_true",
                        help="Require the exact Stage 4 annotation parity/concurrency test")
+    modes.add_argument("--stage5-datasets", action="store_true",
+                       help="Require the exact Stage 5 dataset catalog test")
     args = parser.parse_args(argv)
     docker = shutil.which("docker")
     if not docker:
@@ -127,7 +134,17 @@ def main(argv: list[str] | None = None) -> int:
             ),
             "PGCONNECT_TIMEOUT": "5",
         })
-        if args.stage4_annotations:
+        if args.stage5_datasets:
+            with tempfile.TemporaryDirectory(prefix="idm-stage5-pg-") as directory:
+                report = Path(directory) / "datasets.xml"
+                cmd = [sys.executable, "-m", "pytest", f"{TEST_FILE}::{STAGE5_TEST}",
+                       "-v", "-s", "--junitxml", str(report)]
+                print("[STAGE5 PG] Executing mandatory dataset catalog gate.", flush=True)
+                exit_code = subprocess.run(cmd, cwd=ROOT, env=env, check=False).returncode
+                if exit_code == 0 and not _mandatory_passed(report, STAGE5_TEST):
+                    print("[STAGE5 PG FAIL] Mandatory test did not pass.", file=sys.stderr)
+                    exit_code = 1
+        elif args.stage4_annotations:
             # Select the mandatory node explicitly; a renamed/missing node
             # fails pytest. JUnit additionally rejects a skipped test.
             with tempfile.TemporaryDirectory(prefix="idm-stage4-pg-") as directory:
@@ -168,7 +185,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
 
     if exit_code == 0 and cleanup_ok:
-        if args.stage4_annotations:
+        if args.stage5_datasets:
+            print("STAGE 5 POSTGRESQL DATASET CATALOG ACCEPTANCE PASSED")
+        elif args.stage4_annotations:
             print("STAGE 4 POSTGRESQL ANNOTATION ACCEPTANCE PASSED")
         else:
             label = "FULL POSTGRESQL TEST FILE" if args.all_postgres else "POSTGRESQL ASSET"

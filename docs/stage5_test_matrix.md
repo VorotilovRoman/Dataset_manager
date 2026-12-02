@@ -28,3 +28,7 @@
 | F01 | all | Stage 0–4 regression, Stage 5 focused suite, actual provider markers, Git audit, clean tree, no unaccounted skips |
 
 TARGET, CI/CD, canonical migration, backup/restore and export jobs remain later stages. Distinguish direct test evidence, partial combinations and untested. No claim of PASS for this plan.
+
+
+## 03.12.2026 — evidence mapping
+D04/D05 partial domain: user Windows log 17 passed in 0.08s after aade4cf, exact SHA not supplied. D01 and D02 empty draft, R02 initial races, M01 and R03 initial rollback: SQL test code added, NOT RUN. Full D02–D10, real S3, publication and GUI remain open. Run scripts/test_stage5_sql.cmd (local + exact real PG mandatory node), no full Stage 4 rerun needed at this initial slice.

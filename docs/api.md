@@ -56,3 +56,8 @@ Implemented and exercised on SQLite/PostgreSQL17/SILO at e8309a6: GET /projects/
 | GET | /annotation-revisions/{revision_id} | Неизменяемый snapshot |
 
 Bearer, закрытые DTO; обязательный base_revision_id (null для первой), optional operation_id для безопасного replay; 201 new/200 replay, 409 stale/conflicting operation, 422 invalid payload, 413 >4 MiB. Максимум 1000 image labels и 10000 bbox, координаты первого кадра в исходных пикселях. Фильтры Asset по project-scoped class_id/annotation_state и include_annotation_summary. Подробная семантика — [план Stage 4](stage4_implementation_plan.md), [испытания](stage4_acceptance.md).
+
+
+## Stage 5-B SQL slice (CODE / NOT RUN)
+
+Eight provider-neutral routes: GET/POST /projects/{id}/datasets; GET/PATCH/DELETE /datasets/{id}; GET/POST /datasets/{id}/versions; GET /dataset-versions/{id}. List pagination limit 1–100, offset; dataset list include_archived=false. Create dataset {name,description?}; PATCH {expected_revision,name?,description?}; DELETE ?expected_revision=N; POST versions {expected_revision:N} creates empty draft. GET/POST/PATCH resource returns ETag, creation Location. Dataset revision increments on metadata/archive and draft creation. Stale revision/duplicate normalized name/second draft/archive mutation -> 409. Archive reserves name and retains readable history. POST retry after success conflicts; reconcile with GET/list. S3 dataset routes return 503 until Stage 5-C. No items/split/publish/stats routes yet.
