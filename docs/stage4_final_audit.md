@@ -1,6 +1,6 @@
 # Stage 4 — заключительный аудит: сводка доказательств и границ
 
-02.12.2026. **DEVELOPMENT-HOST REGRESSION PASS + ADDITIONAL COVERAGE PASS.** Full regression tested `9f197886c27978d183734f764fd90eb94ffcb6d7`; additional gate tested `20754e2d70ca5d996f27a32e3e39d7c90f9f58e0`. No master merge. The prior preliminary audit is retained in Git history at [9296b96](https://github.com/VorotilovRoman/Dataset_manager/blob/9296b9670b2e805dd70f1051816fd2171f66dd86/docs/stage4_final_audit.md).
+02.12.2026. **DEVELOPMENT-HOST FULL + ADDITIONAL + RESIDUAL GATES PASS; READY FOR OWNER ACCEPTANCE.** Full regression tested `9f197886c27978d183734f764fd90eb94ffcb6d7`; additional gate tested `20754e2d70ca5d996f27a32e3e39d7c90f9f58e0`. No master merge. The prior preliminary audit is retained in Git history at [9296b96](https://github.com/VorotilovRoman/Dataset_manager/blob/9296b9670b2e805dd70f1051816fd2171f66dd86/docs/stage4_final_audit.md).
 
 ## Evidence hierarchy
 
@@ -26,7 +26,7 @@ REST v1 annotations router depends on AnnotationRepository protocol, receives cl
 
 Migration 0004 additive, clean PG and SQLite, populated PG exact snapshots/refusal before DDL, populated SQLite original preserved/refusal, old head readiness503 on both. Existing seed test test_cli_seed_compatible_catalog_revisions explicitly covers 0004 on SQLite; full baseline 9/9 includes real provider seed CLI dry-run/apply/idempotency. Hence M04 already has evidence; do not add duplicate solely for test count. SQL query count fixed 3/4 at limits 1/20/100; EXPLAIN class/set indexes, some sequential scans at small fixture sizes. Not proof of unlimited scalability.
 
-## Remaining direct evidence (not established by aggregate PASS)
+## Historical remaining direct evidence before residual gate (see final disposition below)
 
 | Priority | Matrix | Residual |
 |---|---|---|
@@ -50,3 +50,32 @@ GitHub comparison `9f19788..20754e2`: 3 commits, 19 changed files, none under ba
 Shared SQL rollback test injects a failure immediately after each actual INSERT revision/labels/objects, UPDATE latest CAS and INSERT audit; exact snapshots (including prior revisions/pointer/audit) and original bytes before/after, followed by successful same-command retry and idempotent replay. Runs on SQLite and real PG mandatory node. Real isolated S3: annotation-free Stage3-compatible layout created by current runtime (NOT an execution of historical Stage3 binary), byte snapshot across restart and first annotation; four corrupt/missing actual S3 documents checked for startup refusal without mutation, then deliberately damaged test object restored from exact bytes and validated; catalog/asset simulated transport failure gates annotation reads/writes and restart recovers. Expanded live GUI cases: historical actual stroke/name after rename/recolor, viewport resize, detach/reattach annotated asset via Gallery viewer, detached write rejection, reopening same set/history. No application or migration changes. These additions need actual execution; no claim of device-scale coverage or exhaustive all fine-grained matrix subcases. Existing full and additional passes remain on tested SHAs. Run the existing backend and GUI runners together; no need to repeat loads or physical TCP cuts for test-only changes.
 
 Residual runner: scripts/test_stage4_residual.cmd (three groups: backend, all six live GUI provider combinations at verified device scale 1.25, Git). Added actual malformed annotation-intent object in isolated real S3, and SQL OperationalError injection after executed audit INSERT with HTTP503 and unchanged rows. Device scale opt-in is confined to this runner; browser and Qt assert actual ratio. Existing test entry points are reused, including mandatory real-provider result gates. All additions CODE / NOT RUN. No changes to production runtime or migrations. Existing full 3/3 and audit 5/5 remain the latest observed results. Residual runner does not repeat full 1000-Asset loads, physical TCP suite or repeated Qt process stress. After this run, review exact coverage and outstanding fine-grained matrix subcases rather than silently treating them as tested. TARGET/CI/CD deferred.
+
+## 02.12.2026 — residual verification PASS / решение о готовности к приёмке
+
+Источник: предоставленный владельцем Windows console log (683 строки), `scripts/test_stage4_residual.cmd`, clean SHA `c8c5c037d133252f0a8607db165728f08859f34a`. Финальные маркеры `STAGE4 RESIDUAL GROUPS PASS=3 FAIL=0 EXPECTED=3`, `STAGE4 RESIDUAL VERIFICATION GATE PASS`, явный exit 0.
+
+- Backend: 74 local passed (10.49s); PostgreSQL17 mandatory annotation node 1 passed (8.22s), real isolated SILO/MinIO mandatory node 1 passed (12.77s). Both disposable services stopped. SQLite phase rollback included in local run; PG explicit PASS for annotation_revisions, image_labels, object_annotations, annotation_sets, audit_events. Shared after_execute tests verify exact rows, previous revision, latest pointer and original bytes; audit INSERT OperationalError maps to HTTP503, rollback, successful retry and idempotent replay.
+- Real S3: five actual corrupt-document scenarios missing/wrong_parent/wrong_pointer/malformed_json/malformed_intent PASS, byte snapshots unchanged by failed startup, original test bytes restored, ready/history verified; first four also verify original image bytes directly. Reverse gate catalog/asset PASS with injected boto3 EndpointConnectionError on real provider, readiness and annotation reads/writes 503, restart restores readiness and history. Annotation-free existing layout PASS; current runtime fixture, NOT historical Stage3 executable upgrade.
+- GUI: production build 1.02s, mandatory-gate local 5/5, native local 6/6; Chromium SQLite/PG/S3 3/3 (5.9/6.5/6.1s), Qt native 3/3. Runner sets IDM_STAGE4_VERIFY_SCALE=1 and both cases assert actual DPR 1.25. Source assertions cover historical stroke/text after rename/recolor, viewport resize preserving geometry, read-only history, gallery detach, detached REST save 409, relink and reopen same revision history. SQLite temporary lock resolved on retry2; Qt propagateSizeHints warning nonfatal.
+- Git audit 1811 tracked text blobs PASS; clean tree gate PASS. Expected injected HTTP errors are not failures. Earlier full regression and additional coverage remain linked to their own tested SHAs. GitHub compare 9f19788..c8c5c03 shows only tests, runners and documentation (21 changed files, no production/runtime/migration files); no rerun of 3000-image load, 40 physical TCP cuts or full regression merely for these changes.
+
+**Decision:** mandatory consolidated, additional and residual execution gates all PASS on the development host. Stage 4 implementation is ready for owner acceptance in the implemented functional scope, with explicit limitations in [final audit](stage4_final_audit.md); do not claim every fine-grained planning permutation independently tested. No new product changes, no merge, no Stage 5 implementation. TARGET and CI/CD remain required Stage 6.5 (NOT RUN); backup/restore and canonical transfer remain Stage 6. The documentation-only closeout commit is not a new execution SHA.
+
+## Final coverage disposition (02.12.2026)
+
+| Matrix | Evidence / status |
+|---|---|
+| R19 | DIRECT PASS SQLite and PG, five actual SQL phases, exact rollback and retry. |
+| R20 | PASS tested OperationalError and normal conflict paths; exhaustive unexpected IntegrityError / real DB busy variants not individually demonstrated. |
+| R21 | DIRECT PASS on earlier full regression: 10 physical pre/post-commit phase cases, 40 cuts; not repeated. |
+| R22 | DIRECT PASS for five real corrupt cases plus earlier fake corruption; not every key or before/after mismatch permutation independently mapped to real bucket. |
+| R23 | PASS in tested scope, forward physical annotation recovery and reverse simulated transport gate on real provider. |
+| R24 | PASS compatible annotation-free layout in current runtime; historical Stage3 binary not executed. |
+| G05/G06 | PASS tested actual 125% DPR, viewport resize, geometry preservation, historical SVG stroke/text and Qt pen/text, overlay toggles and pan/fit; not exhaustive visual screenshots or all DPI values. |
+| G10 | PASS detach/relink through real gallery in six provider/client cases, REST blocked save 409 and same history reopened; previous archive cases PASS. |
+| G09/G11/G12/G13 | Core dirty guard, filter, history, stale callback and native cleanup/stability covered by earlier gates; not every exact project/set switch, cancel/save, reset/search/paging or repeated activation permutation individually established. |
+| U/R/F/A remaining | Core geometry, history, current filters, auth/CORS/negative schema, request limits and recovery tested. Fine-grained combinations such as 16-bit editor rendering, combined date/sort, exact 2/8-client annotation concurrency counts not all independently established; no blanket per-row PASS. |
+| M01–M04 | Clean/populated migrations and refusal, seed and old readiness evidence retained from previous gates. |
+
+FR-024 now has direct visual property evidence in both live clients (historical color/text) and actual DPR; FR-014 and FR-020–025 accepted-scope recommendation based on combined gates, not every possible combination. These bounded residual evidence limitations are disclosed for owner decision; no further mandatory execution packet recommended absent a concrete defect or changed runtime. Distributed multiple writers, final backup/restore, TARGET and CI/CD remain outside Stage 4 functional acceptance scope. No master merge or owner approval asserted.

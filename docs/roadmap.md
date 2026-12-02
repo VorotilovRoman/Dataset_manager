@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — реализация и комплексная регрессия на рабочем ПК PASS (3/3, SHA 9f19788), заключительный аудит покрытия и аттестация ещё открыты. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/roadmap.md).
+> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — все три заключительные группы испытаний PASS (full 3/3, audit 5/5, residual 3/3); рекомендован к приёмке в реализованном функциональном объёме на рабочем ПК, утверждение владельцем и merge ещё не выполнены. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/roadmap.md).
 
 | Рубеж | Состояние |
 |---|---|
@@ -8,7 +8,7 @@
 | Stage 2.0–2.7 | ACCEPTED, MERGED PR #2 — Domain/Project/Class, seed, оба GUI |
 | Stage 2.8-A/B, E (тема) | CLOSED — среда, N+1, согласование темы |
 | Stage 3 + Closeout | ACCEPTED на рабочем ПК, MERGED PR #4 |
-| Stage 4 | REGRESSION PASS — заключительный аудит разметки и ревизий |
+| Stage 4 | READY FOR OWNER ACCEPTANCE — full 3/3, audit 5/5, residual 3/3 |
 | Stage 5 | PLANNED — датасеты, split, версии и публикация |
 | Stage 6 | PLANNED — YOLO, jobs, целостность, миграция, backup/restore |
 | Stage 6.5 | REQUIRED / OPEN — TARGET, CI/CD, воспроизводимость, публичная поставка |
@@ -18,7 +18,7 @@
 
 | Этап | Содержание | Критерий |
 |---|---|---|
-| 4 | Заключительный аудит FR-020–025, FR-014 | Проверить оставшиеся строки матрицы и подготовить PR; [аудит](stage4_final_audit.md) |
+| 4 | Заключительный аудит FR-020–025, FR-014 | Утвердить документированные границы приёмки и PR; [аудит](stage4_final_audit.md) |
 | 5 | FR-030–036 | CRUD датасетов, draft/split, deterministic seed, pinned revisions/classes_snapshot, immutable published version, stats |
 | 6 | FR-040–046, NFR-08 | YOLO Detect ZIP + manifest, integrity/orphan jobs, SQL↔S3 и SQLite↔PG, проверенный restore |
 | 6.5 | TARGET NFR-04/05; 2.8-C/D/E/F | R1–R6 [предрелизного плана](mvp_pre_release_plan.md), PASS на release SHA |
@@ -52,3 +52,5 @@ Clean worktree at 06cdc3041114c9be5af28c22bc3ab302eebb3587. User Windows log: de
 Closeout packet: project-scoped class/state filters and summary directly in both galleries, clear on project scope change, refresh on return from annotation tab; both real E2E cases now assert gallery filtering. CODE / NOT RUN for new changes. Earlier GUI evidence remains at exact SHA above.
 
 Stage 4 update 02.12.2026: full development-host regression 3/3 and additional audit 5/5 PASS, 486 backend tests, 6/6 expanded GUI groups. Current evidence and remaining direct subcases: [Stage 4 final audit](stage4_final_audit.md). Not merged or formally accepted yet.
+
+Stage 4: residual 3/3 PASS на c8c5c03; все предусмотренные заключительные gates завершены. Следующий шаг — решение владельца и PR в master; Stage 5 ещё не начат. [Итоговый аудит](stage4_final_audit.md).
