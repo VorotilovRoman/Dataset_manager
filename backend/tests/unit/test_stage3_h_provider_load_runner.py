@@ -151,7 +151,7 @@ def test_windows_load_wrappers_run_existing_python_file(name, provider):
     # Only the actual commands (not echo/comments/file existence guard).
     matches = re.findall(
         r'^  "\.venv\\Scripts\\python\.exe" scripts\\([-\w]+\.py)'
-        r' --provider (postgres|s3)( --full)?( %ANNOTATION_LOAD%)?
+        r' --provider (postgres|s3)( --full)?( %ANNOTATION_LOAD%)?$',
         content,
         flags=re.MULTILINE,
     )
@@ -167,13 +167,3 @@ def test_windows_load_wrappers_run_existing_python_file(name, provider):
     assert 'if not "%~2"=="" if not defined ANNOTATION_LOAD exit /b 2' in content
     assert 'if defined ANNOTATION_LOAD if /i not "%~1"=="--full" exit /b 2' in content
     assert 'if not "%~3"=="" exit /b 2' in content
-,
-        content,
-        flags=re.MULTILINE,
-    )
-    assert matches == [
-        ("run_stage3_h_provider_load.py", provider, " --full"),
-        ("run_stage3_h_provider_load.py", provider, ""),
-    ]
-    assert 'if not exist "scripts\\run_stage3_h_provider_load.py"' in content
-    assert "run_stage3_provider_load.py" not in content
