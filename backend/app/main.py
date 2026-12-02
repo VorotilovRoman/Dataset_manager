@@ -61,6 +61,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             annotations.initialize()
             assets.bind_annotation_index(annotations)
             app.state.annotations = annotations
+            from app.storage.s3.dataset_repository import S3DatasetRepository
+            datasets = S3DatasetRepository(backend, catalog, annotations)
+            datasets.initialize()
+            app.state.datasets = datasets
             app.state.assets = AssetService(assets, current)
         logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:

@@ -15,3 +15,5 @@ Stage 3.5 — возможная ранняя учебная сдача; при�
 Правила: рабочая ветка от master, независимые SQL/S3, общий REST API v1, два GUI. Миграции additive 0005+, 0001–0004 неизменны. Документировать SHA, результаты, cleanup; SKIP/NOT RUN не PASS. Не повторять нагрузку без причины. [Приёмка Stage 4](stage4_acceptance.md), [границы](stage4_final_audit.md). TARGET/CI/CD NOT RUN; CI/CD только с разрешения владельца.
 
 Stage 5: [план](stage5_implementation_plan.md), [матрица](stage5_test_matrix.md). 5-A: 17 PASS (Windows log, SHA not supplied). 5-B: SQL CRUD/empty draft/0005 and mandatory PG gate CODE / NOT RUN. Next: execute focused gate, then 5-C S3 parity.
+
+Stage 5-B SQL catalog gate PASS at ceda2b3: 38 local, 1 real PostgreSQL17, cleanup PASS. Stage 5-C S3 catalog CODE / NOT RUN; subsequent item/split/publication work remains open.

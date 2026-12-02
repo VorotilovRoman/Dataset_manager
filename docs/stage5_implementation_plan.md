@@ -34,3 +34,9 @@
 ## 03.12.2026 — first SQL slice
 
 Owner Windows log: 17/17 domain tests PASS in 0.08s (reported after aade4cf; exact execution SHA and clean tree not supplied). Stage 5-B packet: migration 0005, SQL CRUD/archive and empty draft, REST, tests. CODE / NOT RUN; S3 routes return 503 until 5-C. Dataset names reserved even after archive; active draft uniqueness enforced in SQL. New draft creation increments dataset revision; expected_revision mandatory. No publish, copying from published, item edits or stats yet. Dataset schema readiness requires 0005; annotation compatibility includes 0004 and 0005. No TARGET/CI/CD.
+
+## 03.12.2026 — SQL catalog PASS / S3 catalog packet
+
+Owner Windows clean SHA ceda2b353b6d3cf966ae7aad266009906ead3f87, scripts/test_stage5_sql.cmd: dependencies PASS, 38 local passed in 20.23s, exact PG17 test 1 passed in 7.97s, mandatory JUnit and disposable container stop PASS, final STAGE5 SQL CATALOG GATE PASS. Stage 5-B accepted in implemented CRUD/empty draft scope. No explicit numeric exit code supplied; final wrapper marker observed.
+
+5-C design: one JSON aggregate per dataset (metadata + version headers), version UUID RAM lookup; intent before/after + immutable audit, one writer shared with catalog/assets/annotations. Startup checks all four journal domains before recovery; validate complete prospective index before replay; fail closed on uncertain write. Aggregate choice avoids separate mutable draft pointer at this stage; future publication may require bounded immutable version/item documents, not unlimited aggregate growth. Existing S3 schema marker remains unchanged. No SQL. CODE / NOT RUN. No actual physical TCP tests for datasets yet.

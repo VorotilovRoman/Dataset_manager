@@ -61,3 +61,5 @@ Bearer, закрытые DTO; обязательный base_revision_id (null д
 ## Stage 5-B SQL slice (CODE / NOT RUN)
 
 Eight provider-neutral routes: GET/POST /projects/{id}/datasets; GET/PATCH/DELETE /datasets/{id}; GET/POST /datasets/{id}/versions; GET /dataset-versions/{id}. List pagination limit 1–100, offset; dataset list include_archived=false. Create dataset {name,description?}; PATCH {expected_revision,name?,description?}; DELETE ?expected_revision=N; POST versions {expected_revision:N} creates empty draft. GET/POST/PATCH resource returns ETag, creation Location. Dataset revision increments on metadata/archive and draft creation. Stale revision/duplicate normalized name/second draft/archive mutation -> 409. Archive reserves name and retains readable history. POST retry after success conflicts; reconcile with GET/list. S3 dataset routes return 503 until Stage 5-C. No items/split/publish/stats routes yet.
+
+Stage 5-C: same eight catalog routes implemented for autonomous S3. On uncertain journal outcome returns 503 DATASET_WRITE_UNCERTAIN; restart/recover and reconcile via GET/list. No automatic retry of mutation. CODE / NOT RUN.
