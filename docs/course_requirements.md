@@ -1,3 +1,75 @@
+> **02.12.2026 — актуальное решение:** Stage 3 development-host regression **ACCEPTED 9/9** (tested SHA 10d7f5f), функциональная аттестация с открытыми замечаниями. По решению владельца TARGET перенесён в обязательный [предрелизный этап MVP](mvp_pre_release_plan.md) вместе с CI/CD; нормативные требования сохранены, TARGET NOT RUN. [Заключительный аудит и остаток работ](stage3_final_audit.md). Исторические статусы ниже относятся к своим SHA, а не к текущим задачам.
+
+## Stage 3-I — next: физический SILO TCP fault и PostgreSQL SHA/link race (01.12.2026)
+
+**Windows ACCEPTED SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` PASS: 2 разных × 128 МиБ одновременно на каждом SQLite/PG17/SILO, SHA/dedup/cleanup; 12 SQLite, 17 S3 contracts, 5 PG17, 6 SILO tests PASS, backend **344 passed / 22 skipped**; uvicorn peak RSS **729,46/651,16/426,47 МиБ**, wall **2,836/21,956/9,336 с**. Host 24 CPU, target 4 vCPU / 8 ГиБ / SSD **NOT CERTIFIED**.
+
+**Next CODE COMMITTED / WINDOWS NOT RUN:** новый единый `scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full` — фактический S3 TCP break в теле 128MiB PUT и GET, 503/restart/orphan/sha; PG17 одновременно 8 загрузок одного SHA (same/cross project), проверки количества BLOB/link/audit, 401, SQL injection-safe search, `EXPLAIN (ANALYZE, BUFFERS)` и SHA-index, без недоказанных claims об индексе на двух строках. **19 unit-tests**, ожидаемый backend **363 pass / 22 skip** (не измерено). На следующем SHA каждый PASS требует нового Windows-лога. Дальнейшее OPEN: target environment, S3 многотранзакционный intent/replay, расширенная security/concurrency матрица. Старые статусы ниже — historical SHA. `master`/GitHub Actions не менять. [Приёмочные критерии](stage3_i_s3_tcp_pg_race.md).
+
+---
+
+## Проверенная матрица Stage 3-I / 01.12.2026 — следующий шаг
+
+**Windows SHA `bac3fe1736976480801b06a3eba51502286c0d08` — ACCEPTED:** SQLite contracts 12/12, S3 fake fault 17/17, PostgreSQL17 real 5/5 (+9 deselected), SILO real 6/6, parallel unit 7/7, simultaneous **2 × 128 МиБ** independent POST/GET по SQLite/PG17/SILO с SHA, двумя Asset/link, dedup и подтверждённой очисткой. Backend **344 passed / 22 skipped**; финал `STAGE 3-I EXTENDED INTEGRITY AND PARALLEL 128MIB MATRIX PASSED`. Пик uvicorn RSS: **729,46 / 651,16 / 426,47 МиБ**, время каждого цикла **2,836 / 21,956 / 9,336 с**. Предыдущие оценки `CODE / WINDOWS NOT RUN` ниже **исторические** для SHA до `bac3fe1`.
+
+**Открыто / план:** физический TCP outage между backend и хранилищем SILO во время S3 PUT/GET 128MiB + recovery/orphan; PG17 transaction/concurrency/dedup/negative security/EXPLAIN, затем повтор с ограничением **4 vCPU / 8 ГиБ / SSD**. Host 24 CPU; контейнерные `docker stats` snapshot, не пик. Базовый 2×128МиБ gate повторять без причины не требуется. `master` и GitHub Actions не менять. [Детали и критерии](stage3_i_parallel_128.md).
+
+---
+
+## Stage3-I — статус 01.12.2026
+
+Windows SHA `518db73`: полный функциональный+boundary тест **PASS** (PySide6 48, HTTP 23, E2E/real TCP SQLite PG17 SILO, backend 334 passed/22 skipped, 128MiB single ×3, PG rollback и SILO SDK fault/replay). Новый batch `test_stage3_i_integrity_parallel.cmd --full` добавляет одновременные 2×128MiB ×3 и 10 guards, **WINDOWS NOT RUN**; target 4vCPU/8GiB/SSD остаётся OPEN. 2.8-C dependency locks, 2.8-D CI (Actions отключены), 2.8-E LMS/public, 2.8-F CD отдельно. [План](stage3_i_parallel_128.md).
+
+---
+
+## Stage 3-I — подтверждённый GET FAIL и новый HTTP regression gate (01.12.2026)
+
+На `9e240db` Docker READY; быстрый HTTP 14/15 с cancelled GET FAIL, PG17/SILO/Qt/React/backend/NFR NOT RUN. Новый `select` readiness/idle/total timeout и 23 HTTP-теста в коде, ожидаются 48 PySide6 и backend 334/22, **WINDOWS NOT RUN**. Самостоятельные учебные этапы 2.8-C locks, 2.8-D CI (Actions отключены), 2.8-E public/LMS и 2.8-F CD не закрываются. [План](stage3_i_batch_plan.md).
+
+---
+
+## Stage 3-I — последний Windows SHA `91139c2` (30.11.2026)
+
+Docker Linux READY; TCP guards 11/11 PASS, три SQLite POST/concurrent dedup сценария PASS, **SQLite GET cancelled FAIL** при `--full` и `--local`. Дальнейшие PG17/SILO/Qt/React/backend/NFR на этом SHA не запускались. Новый исправляющий пакет `read1` + сигнал body read + 2 HTTP и 2 backend tests **WINDOWS NOT RUN**. Ожидаемые 40 PySide6 и 334 backend passed/22 skipped не подтверждены. Отдельные требования курса 2.8-C locks, 2.8-D CI (Actions отключены), 2.8-E public/LMS, 2.8-F CD остаются отдельно. [Текущий план](stage3_i_batch_plan.md).
+
+---
+
+## Stage 3-I — Windows Docker preflight BLOCKED, не тестовый FAIL (01.12.2026)
+
+SHA `4835689`: `--full` остановился до испытаний. Новый независимый Python preflight, явный режим `--local` и 8 unit guards опубликованы, **Windows NOT RUN**. Предыдущий PG17 GET cancel FAIL на `014c8b7` OPEN; прогноз 38 PySide6 и 331 backend passed/22 skipped не приёмочный результат. Вопросы курса 2.8-C locks, 2.8-D CI (Actions отложены), 2.8-E public/LMS, 2.8-F CD остаются отдельно. [Пакетный план](stage3_i_batch_plan.md).
+
+---
+
+## Уточнение Stage 3-I, 01.12.2026: более крупная проверочная итерация
+
+Новый watchdog для абсолютного дедлайна slow-drip добавлен к HTTP/1.0 socket fix; 4 дополнительные локальные HTTP-проверки, backend guard tests и общий `scripts/test_stage3_i_extended_matrix.cmd` готовы, **Windows NOT RUN после нового кода**. Ожидаются 38 desktop PySide6 и 323/22 backend, числа не являются приёмочным фактом. Выбирать ровно один режим `--full` или базовый; `--full` включает действующие 128MiB boundary tests, но не заменяет parallel 128MiB на 4vCPU/8GiB. [Батч-план](stage3_i_batch_plan.md).
+
+---
+
+## Дополнение к курсовому статусу, 01.12.2026 — Stage 3-I
+
+Реальная Windows TCP-матрица `014c8b7`: SQLite PASS, PostgreSQL17 две POST-проверки PASS, отмена GET **FAIL**, SILO NOT RUN; backend 319 passed / 22 skipped. После этого в `stage3` сделан клиентский HTTP/1.0 fix и расширенные tests, **пока Windows NOT RUN**. Сводный Windows запуск `scripts/test_stage3_i_extended_matrix.cmd` и тяжёлый opt-in `--full` подготовлены. Завершение Stage3-I нельзя объявить до провайдерной матрицы и глубоких S3/SQL/concurrent NFR. Курс/Stage2.8-C lock, 2.8-D CI (Actions отложены), 2.8-E public/LMS, 2.8-F CD остаются отдельно. [План](stage3_i_batch_plan.md) · [фактический протокол](acceptance.md).
+
+---
+
+## Дополнение Stage 3-I от 01.12.2026 — реальный TCP fault (учебные обязательства не изменены)
+
+Windows SHA `1d44ae3` подтвердил первый изолированный SQLite real TCP abort + loss-of-reply consistency gate: 4/4 guard, все сценарии PASS и backend **314 passed / 22 skipped**. PostgreSQL17/SILO provider-runner создан, 5 новых safety tests и общий Windows CMD добавлены, **текущий статус CODE / WINDOWS NOT RUN**. Следующие инженерные проверки 128MiB, S3 recovery, SQL concurrency/security и целевая ресурсная матрица остаются OPEN. Не переносить этот результат на 2.8-C dependency locks, 2.8-D CI (Actions отложены по решению владельца), 2.8-E public/LMS или 2.8-F CD. [План](stage3_transfer_cancellation.md) · [протокол](acceptance.md).
+
+---
+
+## Stage 3 дополнение (01.12.2026) — успешная локальная приёмка, новые fault gates
+
+Подтверждённые Windows-тесты клиентской отмены/timeout на SHA `f859ac9`: PySide6 14 focused, 34 full desktop, PySide6 и React E2E по трём хранилищам, backend 310 pass / 22 skip. Добавлена изолированная проверка серверной согласованности при TCP abort / lost reply, **её код ещё NOT RUN на Windows**. Ни новый код, ни успешные Stage 3 UI проверки **не меняют учебный статус** 2.8-C dependency locks, 2.8-D CI (Actions отключены по решению владельца), 2.8-E public/LMS и 2.8-F CD. [План TCP/NFR](stage3_transfer_cancellation.md) · [лог приёмки](acceptance.md).
+
+---
+
+## Дополнение 01.12.2026 — Stage 3-I, без подмены требований курса
+
+В отдельной ветке `stage3` опубликована новая клиентская функция отмены бинарных HTTP запросов (PySide6 socket shutdown, React AbortController), **Windows-регрессия нового кода ещё НЕ запускалась**. Принятая ранее React/PySide6 tri-provider E2E имеет только историческое доказательство на предыдущем SHA. Открытые учебные задачи **2.8-C dependency locks**, **2.8-D итоговый CI (GitHub Actions отложены по решению владельца)**, **2.8-E public Git/LMS** и **2.8-F CD/release** не закрываются вследствие появления новых Stage 3 функций. [План HTTP cancellation и NFR](stage3_transfer_cancellation.md); [фактические испытания](acceptance.md).
+
+---
+
 # Матрица соответствия итоговому заданию курса — Image Dataset Manager
 
 **Редакция:** 29.11.2026 · **Репозиторий:** `master`. **Источник требований:** предоставленный файл «Задание на итоговый проект.md», разделы «Технические требования», «Сдача работы», «Критерии оценки». Это нормативный чек-лист; учебные лекции — методические примеры, не обязательная буквальная структура файлов.
@@ -26,11 +98,11 @@
 | 7в | CI secrets в защищённом хранилище | ◐ | Секреты в исходниках не хранить; для CD использовать GitHub Secrets/ограниченные permissions; проверить перед запуском |
 | 7г | Бейдж CI и описание пайплайна в README | ✅ | Бейдж и workflow описание есть; не выдавать исторический CI за успех текущего SHA |
 | 8 | Публичный Git, `.gitignore`, без секретов даже в истории, ссылка LMS | ◐ | `.gitignore` и локальный аудит истории PASS (492 blob на `c088404`); публичность и публикация ссылки требуют действия владельца |
-| 9 | Собственная тема согласована с преподавателем | ? / **внешний блокер** | Тема «менеджер датасетов изображений» не входит в готовый перечень; подтверждение согласования не предоставлено |
+| 9 | Собственная тема согласована с преподавателем | ✅ **согласовано и подтверждено** | Собственная тема «Image Dataset Manager» («Менеджер датасетов изображений») согласована с преподавателем; 30.11.2026 владелец проекта явно подтвердил факт согласования. Требование закрыто; отдельный подтверждающий документ к этому репозиторию не прикладывался. |
 
-**Интерпретация оценки:** 9/10 невозможно заявить до работающего зелёного CI; 10/10 дополнительно требует работающего CD. **Незакрытые 2.8-C/D/E/F и проверки constraints по необходимости сохраняются при начале Stage 3; их нельзя скрыть в задачах галереи.** [Подробный план Stage 3](stage3_implementation_plan.md) — отдельная функциональная работа. UI изображений, аннотации, экспорт YOLO и PySide6 не указаны в нормативном минимуме курса; они остаются обязательствами **нашего расширенного ТЗ**, а не условием балла сами по себе. Не выдавать оценку преподавателя до фактической сдачи.
+**Интерпретация оценки:** 9/10 невозможно заявить до работающего зелёного CI; 10/10 дополнительно требует работающего CD. **Незакрытые 2.8-C/D/F и часть 2.8-E (публичный Git и LMS-ссылка) сохраняются при начале Stage 3; согласование собственной темы в 2.8-E выполнено и подтверждено.** [Подробный план Stage 3](stage3_implementation_plan.md) — отдельная функциональная работа. UI изображений, аннотации, экспорт YOLO и PySide6 не указаны в нормативном минимуме курса; они остаются обязательствами **нашего расширенного ТЗ**, а не условием балла сами по себе. Не выдавать оценку преподавателя до фактической сдачи.
 
-## Текущие изменения к уже реализованным этапам (2.8, обязательные)
+## Текущие изменения к уже реализованным этапам (2.8, обязательные; CI/CD консолидированы в MVP pre-release)
 
 - [x] Обновить формальную матрицу требований и связать 2+ **работающих** индекса с реальными SQL-запросами и EXPLAIN (это изменение документации).
 - [x] Добавить в `master` `scripts/fix_test_dependencies.cmd` и `scripts/check_test_dependencies.py`: AnyIO ≥4.15 и httpx2 ≥2 **именно внутри `.venv`**, защита от пользовательского site-packages; добавить preflight к основным тестам.
@@ -39,7 +111,8 @@
 - [ ] При необходимости усилить автоматические тесты схемы/ограничений текущих объектов, не меняя принятых миграций.
 - [ ] Сформировать проверяемую политику lock/constraints для Python/Node CI; проверить воспроизводимость на новом окружении.
 - [ ] Восстановить и подтвердить GitHub Actions на итоговом master (Issue № 3; отложено владельцем — не отмечать PASS заранее).
-- [ ] Согласовать тему с преподавателем, подготовить публичный Git и LMS-ссылку; это внешние действия, не выполнять автоматически.
+- [x] **2.8-E / согласование темы:** собственная тема Image Dataset Manager согласована с преподавателем; подтверждено владельцем проекта 30.11.2026.
+- [ ] **2.8-E / публикация для сдачи:** после аудита истории открыть публичный Git и предоставить LMS-ссылку; эти внешние действия выполняет владелец проекта отдельно.
 - [ ] Реализовать CD release/deploy для цели 10/10, с гарантией воспроизводимой схемы PostgreSQL.
 
 ## Связь с материалами лекций
@@ -83,7 +156,7 @@ REST CRUD `Domain / Project / Class` реализован для SQL и S3 че�
 - **Этап 1.1 закрыт:** [PR № 1](https://github.com/VorotilovRoman/Dataset_manager/pull/1) слит в `master` (`cbafa69`); все 4 GitHub Actions job — Success, Windows `48 passed, 1 skipped`, 12 PySide6, все три Compose-профиля PASS. Проверки миграции PostgreSQL, Ruff и известные паттерны секретов встроены в CI.
 - **Этап 2, статус «В РАЗРАБОТКЕ»:** [stage2_implementation_plan.md](stage2_implementation_plan.md) — проверенный SQL-срез Domain/Project/Class (DTO, Alembic 0002, транзакционный репозиторий, REST и тесты). SQL/S3 REST-паритет 2.3 уже принят в feature-ветке; seed принят на изолированной Windows/CI матрице; React CRUD и его живые E2E приняты; предметный PySide6 CRUD принят по Windows+CI, а итоговая приёмка этапа 2 (2.7) ещё не проводилась; в `master` код этапа 2 пока не слит.
 - **Этап 3:** изображения, байтовая идентичность, дедупликация и галерея; эти задачи не смешиваются с CRUD метаданных этапа 2.
-- **Этап 3.5:** публичный репозиторий и CD остаются условиями учебной сдачи после проверки истории на секреты и согласования темы.
+- **Этап 3.5:** согласование темы подтверждено; публичный репозиторий после проверки истории на секреты и CD остаются отдельными условиями учебной сдачи.
 
 ## 1. Минимальный демонстрационный сценарий курса
 

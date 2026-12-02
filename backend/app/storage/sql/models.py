@@ -53,6 +53,7 @@ assets = Table(
     "assets", metadata,
     id_col(), Column("sha256", String(64), nullable=False, unique=True),
     Column("original_filename", String(500), nullable=False),
+    Column("filename_search", String(500)),
     Column("mime_type", String(100), nullable=False),
     Column("byte_size", Integer, nullable=False),
     Column("width", Integer, nullable=False), Column("height", Integer, nullable=False),
@@ -80,7 +81,8 @@ project_assets = Table(
     "project_assets", metadata,
     Column("project_id", String(36), ForeignKey("projects.id"), primary_key=True),
     Column("asset_id", String(36), ForeignKey("assets.id"), primary_key=True),
-    Column("display_name", String(500)), Column("added_at", DateTime(timezone=True), nullable=False, default=utc_now),
+    Column("display_name", String(500)), Column("display_name_search", String(500)),
+    Column("added_at", DateTime(timezone=True), nullable=False, default=utc_now),
 )
 classes = Table(
     "classes", metadata,
@@ -177,6 +179,10 @@ probe_blobs = Table(
 )
 
 Index("ix_assets_created_at", assets.c.created_at)
+# Stage 3, new additive Alembic revision 0003_asset_search.
+Index("ix_assets_filename_search", assets.c.filename_search, assets.c.id)
+Index("ix_project_assets_display_search", project_assets.c.project_id,
+      project_assets.c.display_name_search, project_assets.c.asset_id)
 Index("ix_annotation_sets_project_asset", annotation_sets.c.project_id, annotation_sets.c.asset_id)
 Index("ix_annotation_revisions_set_no", annotation_revisions.c.set_id, annotation_revisions.c.revision_no)
 Index("ix_datasets_project", datasets.c.project_id)

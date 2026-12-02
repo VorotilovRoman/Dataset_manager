@@ -9,3 +9,7 @@ boto3>=1.34,<2
 
 # Required by Starlette 1.10+ TestClient; installed during every project setup.
 httpx2>=2,<3
+
+# Stage 3: decoder/preview generation and multipart uploads.
+Pillow>=11.3,<13
+python-multipart>=0.0.20,<1

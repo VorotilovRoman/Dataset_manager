@@ -18,6 +18,7 @@ def liveness() -> dict[str, str]:
 def readiness(request: Request) -> dict[str, str]:
     try:
         request.app.state.storage.check_ready()
+        request.app.state.assets.check_ready()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Storage is not ready") from exc
     return {"status": "ready"}
@@ -26,6 +27,7 @@ def readiness(request: Request) -> dict[str, str]:
 @router.get("/storage/status", dependencies=[Depends(require_api_token)])
 def storage_status(request: Request) -> dict[str, object]:
     try:
+        request.app.state.assets.check_ready()
         return asdict(request.app.state.storage.status())
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Storage status unavailable") from exc

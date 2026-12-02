@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,7 +19,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, func, insert, inspect, select, text
+from sqlalchemy import create_engine, func, insert, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
@@ -29,6 +30,13 @@ from app.storage.sql.backend import SQLBackend
 from app.storage.sql.catalog_repository import SQLCatalogRepository
 from app.storage.sql.models import audit_events, classes, domains, projects
 from tests.support.catalog_query_budget import assert_catalog_query_budget
+from app.storage.sql.asset_repository import SQLAssetRepository
+from app.domain.assets import AssetListQuery
+from app.imaging.inspection import prepare_image
+from app.imaging.thumbnail import make_thumbnail
+from app.storage.sql.models import assets, asset_blobs, asset_previews, project_assets
+from io import BytesIO
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 DB_URL = os.getenv("IDM_TEST_POSTGRES_URL", "")
@@ -53,12 +61,23 @@ def pg_schema():
         and url.username == "idm_ci"
     ):
         pytest.fail("Refusing non-CI PostgreSQL address/database/user")
+    # Fail in seconds if the temporary PostgreSQL container is absent.
+    # psycopg's default connection timeout can otherwise exceed 4 minutes.
+    try:
+        with socket.create_connection((url.host, url.port or 5432), timeout=2):
+            pass
+    except OSError:
+        pytest.fail(
+            "Disposable PostgreSQL is not reachable on the configured localhost port. "
+            "Use scripts/test_stage3_postgres.cmd to start an isolated container.",
+            pytrace=False,
+        )
     schema = "idm_stage2_" + uuid4().hex
-    admin = create_engine(url)
+    admin = create_engine(url, connect_args={"connect_timeout": 5})
     with admin.begin() as conn:
         conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
     # Every connection, including the ones Alembic opens, uses this search path.
-    scoped = url.update_query_dict({"options": f"-csearch_path={schema}"})
+    scoped = url.update_query_dict({"options": f"-csearch_path={schema}", "connect_timeout": "5"})
     storage = SQLBackend(Settings(
         _env_file=None, storage_mode="sql", auto_migrate=True,
         database_url=scoped.render_as_string(hide_password=False),
@@ -228,11 +247,11 @@ def test_postgres_upgrade_existing_0001_keeps_all_rows(pg_schema):
             "INSERT INTO classes (id,project_id,code,name,color_hex,kind,is_active) "
             "VALUES (:id,:project,'DEFECT','  ДЕФЕКТ  ','#AABBCC','object',true)"
         ), {"id": ids[2], "project": ids[1]})
-    storage.initialize()  # applies 0002, never edits the historical 0001
+    storage.initialize()  # upgrades through 0002 and additive 0003, without editing historical migrations
     with storage.engine.connect() as conn:
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0002_stage2_catalog"
+        ).scalar_one() == "0003_asset_search"
         for table, row_id, original, search in (
             (domains, ids[0], "  СВАРКА  ", "сварка"),
             (projects, ids[1], "  ПРОЕКТ  ", "проект"),
@@ -407,3 +426,200 @@ def test_postgres_catalog_pagination_uses_bounded_queries(pg_schema, size):
     """
     pg_schema.initialize()
     assert_catalog_query_budget(pg_schema.engine, size)
+
+
+def _stage3_png_bytes() -> bytes:
+    with Image.new("RGB", (11, 7), (20, 70, 120)) as image, BytesIO() as buffer:
+        image.save(buffer, "PNG")
+        return buffer.getvalue()
+
+
+def _stage3_persist(repo, project_id, data: bytes):
+    with prepare_image(BytesIO(data), "part.png") as source:
+        thumbnail = make_thumbnail(source)
+        return repo.create_linked_asset(project_id, source.facts, source.stream, thumbnail)
+
+
+def test_postgres_stage3_asset_dedup_and_project_unlink(pg_schema):
+    """Dedicated PG 17: SQL BLOB + preview + SHA, two projects, one global asset."""
+    pg_schema.initialize()
+    catalog = SQLCatalogRepository(pg_schema.engine)
+    first = catalog.create_project(_project("stage3-assets-1"))
+    second = catalog.create_project(_project("stage3-assets-2"))
+    repo = SQLAssetRepository(pg_schema.engine)
+    data = _stage3_png_bytes()
+
+    a = _stage3_persist(repo, first.id, data)
+    again = _stage3_persist(repo, first.id, data)
+    b = _stage3_persist(repo, second.id, data)
+    assert a.asset_id == again.asset_id == b.asset_id
+    assert (a.asset_created, a.link_created) == (True, True)
+    assert (again.asset_created, again.link_created) == (False, False)
+    assert (b.asset_created, b.link_created) == (False, True)
+    assert repo.read_original(a.asset_id) == data
+    assert repo.get_asset(a.asset_id).facts.sha256 == a.sha256
+    with Image.open(BytesIO(repo.read_thumbnail(a.asset_id).data)) as preview:
+        assert preview.format == "WEBP"
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(assets)) == 1
+        assert conn.scalar(select(func.count()).select_from(asset_blobs)) == 1
+        assert conn.scalar(select(func.count()).select_from(asset_previews)) == 1
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
+    repo.unlink_asset(first.id, a.asset_id)
+    assert repo.read_original(a.asset_id) == data
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 1
+
+
+def test_postgres_stage3_atomic_asset_rollback(pg_schema, monkeypatch):
+    """Failure in audit must rollback new metadata, binary and preview."""
+    pg_schema.initialize()
+    project = SQLCatalogRepository(pg_schema.engine).create_project(
+        _project("stage3-rollback")
+    )
+    repo = SQLAssetRepository(pg_schema.engine)
+
+    def fail_audit(*args):
+        raise RuntimeError("test-only stage3 audit failure")
+
+    monkeypatch.setattr(repo, "_audit", fail_audit)
+    with pytest.raises(RuntimeError, match="audit failure"):
+        _stage3_persist(repo, project.id, _stage3_png_bytes())
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(assets)) == 0
+        assert conn.scalar(select(func.count()).select_from(asset_blobs)) == 0
+        assert conn.scalar(select(func.count()).select_from(asset_previews)) == 0
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 0
+
+
+def test_postgres_stage3_asset_metadata_listing_and_unicode_attach(pg_schema):
+    """New PostgreSQL 0003 fields: normalized search, project names and 2-query page."""
+    pg_schema.initialize()
+    catalog = SQLCatalogRepository(pg_schema.engine)
+    p1 = catalog.create_project(_project("stage3-pg-search-owner"))
+    p2 = catalog.create_project(_project("stage3-pg-search-target"))
+    repo = SQLAssetRepository(pg_schema.engine)
+    data = _stage3_png_bytes()
+    with prepare_image(BytesIO(data), "МОДУЛЬ.png") as prepared:
+        thumb = make_thumbnail(prepared)
+        first = repo.create_linked_asset(p1.id, prepared.facts, prepared.stream, thumb)
+    result = repo.link_existing_asset(
+        p2.id, first.asset_id, display_name="ПЛАТА.png",
+    )
+    assert result.link_created and not result.asset_created
+    assert repo.link_existing_asset(
+        p2.id, first.asset_id, display_name="Не заменять.png",
+    ).link_created is False
+    assert repo.list_assets(AssetListQuery(q="модуль")).total == 1
+    assert repo.list_assets(AssetListQuery(q="плата")).total == 0
+    page = repo.list_assets(AssetListQuery(project_id=p2.id, q="плата"))
+    assert page.total == 1 and len(page.items) == 1
+    assert page.items[0].display_name == "ПЛАТА.png"
+    assert repo.read_original(first.asset_id) == data
+    with pg_schema.engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(assets)) == 1
+        assert conn.scalar(select(func.count()).select_from(asset_blobs)) == 1
+        assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
+        assert conn.exec_driver_sql(
+            "SELECT version_num FROM schema_migrations"
+        ).scalar_one() == "0003_asset_search"
+
+
+def test_postgres_stage3_asset_rest_parity(pg_schema):
+    """Same Asset HTTP scenario as SQLite/S3, against real isolated PostgreSQL."""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.support.asset_rest_parity import exercise_asset_rest_parity
+
+    settings = Settings(
+        _env_file=None, storage_mode="sql", auto_migrate=True,
+        database_url=pg_schema.database_url,
+        api_token="test-token-change-me-123",
+    )
+    with TestClient(create_app(settings)) as client:
+        exercise_asset_rest_parity(client)
+
+
+
+def test_postgres_stage3_verified_original_stream_http_and_failure(pg_schema, monkeypatch):
+    """PostgreSQL HTTP GET must not materialize the complete LargeBinary."""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.integration.test_asset_api import (
+        API, AUTH, assert_error, new_project, upload,
+    )
+    from app.domain.assets import AssetError
+    import hashlib
+
+    pg_schema.initialize()
+    with Image.new("RGB", (1024, 700), (31, 84, 117)) as image:
+        with BytesIO() as stream:
+            image.save(stream, format="TIFF")
+            payload = stream.getvalue()
+    settings = Settings(
+        _env_file=None, storage_mode="sql", auto_migrate=True,
+        database_url=pg_schema.database_url,
+        api_token="test-token-change-me-123",
+    )
+    with TestClient(create_app(settings)) as client:
+        project = new_project(client, "pg-verified-stream")
+        uploaded = upload(
+            client, project, payload, filename="pg-verified.tif",
+            mime="image/tiff",
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        aid = UUID(uploaded.json()["asset"]["id"])
+        repo = client.app.state.assets._repository
+
+        def refuse_legacy(*_args):
+            raise AssertionError("Whole-BYTEA read_original is forbidden for PG GET")
+
+        monkeypatch.setattr(repo, "read_original", refuse_legacy)
+        owned = repo.open_verified_postgres_original(aid, chunk_bytes=65536)
+        try:
+            assert owned.read() == payload
+        finally:
+            owned.close()
+        assert owned.closed
+        downloaded = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert downloaded.status_code == 200
+        assert downloaded.content == payload
+        assert downloaded.headers["X-Content-SHA256"] == hashlib.sha256(payload).hexdigest()
+        assert downloaded.headers["Content-Length"] == str(len(payload))
+
+        # Simulate a full temporary spool: no partial 200, close the source,
+        # and prove an unmodified PostgreSQL Asset remains downloadable.
+        import errno
+
+        created = []
+
+        class FullSpool(BytesIO):
+            def write(self, data):
+                raise OSError(errno.ENOSPC, "test-only temporary disk full")
+
+        with monkeypatch.context() as local:
+            def cannot_write():
+                stream = FullSpool()
+                created.append(stream)
+                return stream
+
+            local.setattr(repo, "_verified_download_spool", cannot_write)
+            assert_error(
+                client.get(f"{API}/assets/{aid}/file", headers=AUTH),
+                507, "TEMP_STORAGE_FULL",
+            )
+        assert len(created) == 1 and created[0].closed
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == payload
+
+        with pg_schema.engine.begin() as conn:
+            conn.execute(update(asset_blobs).where(
+                asset_blobs.c.asset_id == str(aid),
+            ).values(data=b"corrupt-test-BYTEA"))
+        with pytest.raises(AssetError) as broken:
+            repo.open_verified_postgres_original(aid, chunk_bytes=65536)
+        assert broken.value.status == 503
+        assert broken.value.code == "ASSET_INTEGRITY_ERROR"
+        assert_error(
+            client.get(f"{API}/assets/{aid}/file", headers=AUTH),
+            503, "ASSET_INTEGRITY_ERROR",
+        )

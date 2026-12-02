@@ -1,4 +1,77 @@
+> **02.12.2026 — Stage 3 Closeout ACCEPTED (development host), 9/9 PASS** на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`. Backend 416 passed/22 skipped, PySide6 51/51, Qt stability 8/8, React 12/12 выполненных E2E, live gallery обоих GUI на всех трёх хранилищах, seed 3/3, 1000 PNG и 2×128 МиБ на каждом, Git audit 1512 blobs PASS. Функциональный объём Stage 3 принят в испытанных границах; TARGET/CI/CD — обязательный Stage 6.5, NOT RUN. [Протокол и ограничения](stage3_closeout.md). Следующий функциональный этап — Stage 4. Исторические записи ниже сохраняются для трассировки SHA.
+
+## Stage 3-I — новый пакет S3 TCP + PostgreSQL SHA race (01.12.2026)
+
+**Последний фактический Windows PASS: SHA `bac3fe1736976480801b06a3eba51502286c0d08`** — `test_stage3_i_integrity_parallel.cmd --full` завершился полностью: 12/12 SQLite contracts, 17/17 S3 fake faults, 5/5 PostgreSQL17 real, 6/6 SILO real, три provider × **2 одновременных разных 128MiB TIFF**, SHA/link/dedup/cleanup; backend **344 passed / 22 skipped**. Измерены uvicorn peak RSS SQLite **729,46 МиБ**, PG17 **651,16 МиБ**, SILO **426,47 МиБ** и времена **2,836 / 21,956 / 9,336 с**. Тестовый хост имеет 24 CPU, **не** целевую конфигурацию 4 vCPU / 8 ГиБ / SSD.
+
+**СЛЕДУЮЩИЙ CODE COMMITTED / WINDOWS NOT RUN:** `scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full` — настоящий socket cut **backend↔S3** посреди 128MiB `PUT` и `GET`, 503 fail-closed, restart/recovery, 0 phantom/orphan и повторный SHA; PostgreSQL17 **8 конкурентных клиентов с одинаковым SHA**, ровно один глобальный Asset и корректные links/audits, негативная авторизация/SQL query, `EXPLAIN (ANALYZE, BUFFERS)` без искусственного требования `Index Scan`. Добавлены **19 unit tests**; backend ориентир **363 passed / 22 skipped**, не проверен на Windows. Остаются target hardware 4vCPU/8GiB/SSD и расширенные cross-transaction S3/SQL fault matrices. Старые `NOT RUN` ниже относятся к предыдущим коммитам, не к `bac3fe1`. `master` и GitHub Actions не трогать. [Актуальный план](stage3_i_s3_tcp_pg_race.md).
+
+---
+
+## Stage 3-I — фактическая приёмка параллельных 128 МиБ (Windows, 01.12.2026)
+
+**ACCEPTED на SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` — 12/12 SQLite SQL contracts, 17/17 S3 fault contracts, real PG17 5/5, real SILO 6/6, parallel runners 7/7 unit и 2 × 128 МиБ **на каждом из трёх хранилищ** (SHA, два независимых Asset/link, dedup, cleanup), backend **344 passed / 22 skipped**. Циклы SQLite/PG17/SILO **2,836 / 21,956 / 9,336 с**, пик RSS отдельного uvicorn **729,46 / 651,16 / 426,47 МиБ**. **Проверено на Windows-хосте с 24 логическими CPU; не аттестовано на 4 vCPU / 8 ГиБ / SSD.**
+
+**Остаётся OPEN:** реальный TCP-обрыв между backend и SILO непосредственно при 128MiB S3 PUT/GET + restart/replay/orphan; расширенная PostgreSQL race/security/EXPLAIN матрица; ограниченная целевая аппаратная конфигурация. Новые проверки не считать PASS до запуска. Предыдущие `CODE/NOT RUN` ниже — история других SHA. `master` и GitHub Actions не менять. [Подробный план](stage3_i_parallel_128.md).
+
+---
+
+## Stage3-I — архитектура parallel NFR и состояние проверок (01.12.2026)
+
+Предыдущий полный Windows `--full` на SHA `518db73` **PASS**: HTTP, Qt, React, TCP ×3; одиночные 128MiB+1/413/SHA ×3; backend 334/22. Новый `run_stage3_i_parallel_nfr.py` — два barrier-синхронизированных разных 128MiB POST и одновременно два GET, проверка distinct Asset/link/sha и repeat dedup; отдельные disposable backend/provider, metrics uvicorn CPU/peak RSS, fail-closed cleanup. **CODE / WINDOWS NOT RUN**. Установленный 4vCPU/8GiB/SSD target не симулируется, S3 mid-128MiB TCP outage и SQL races остаются OPEN. [План](stage3_i_parallel_128.md).
+
+---
+
+## Stage 3-I — отменяемый HTTP socket polling на Windows (01.12.2026)
+
+Факт `9e240db`: 14/15 HTTP, cancelled HTTP/1.0 GET FAIL, дальнейшие E2E не выполнялись. Новый `TransferControl` сохраняет socket, запрашивает через `select.select` readiness с шагом до 100 мс и проверяет отмену до `getresponse()` и каждого `read1()`; раздельно ограничивает idle timeout и общий watchdog deadline, учитывает SSL pending. GET/POST `Connection: close` для полного опустошения BufferedReader, `isclosed()` перед следующим polling, проверка Content-Length/SHA до записи. **Windows NOT RUN**, ожидается 23 HTTP/48 PySide6. [План](stage3_i_batch_plan.md).
+
+---
+
+## Stage 3-I — корректная отмена потокового HTTP тела на SQLite (30.11.2026)
+
+Журнал `91139c2`: Docker Linux Engine READY, 11/11 TCP guards, три SQLite POST/concurrent dedup проверки PASS, **original GET cancel FAIL** ещё до PG17/SILO. Причина окончательно не установлена. Новый клиентский `HTTPResponse.read1(CHUNK)` отдаёт уже доступные байты вместо ожидания полного 1 МиБ, даёт больше точек `TransferControl.check()`; `mark_reading_body()` синхронизирует live TCP отмену с фактической фазой чтения; ошибки классифицируются по потоку, коду и длительности. Socket shutdown/watchdog сохранены. Новый код **WINDOWS NOT RUN**; серверная архитектура, REST, SQL/S3 адаптеры не менялись. [План](stage3_i_batch_plan.md).
+
+---
+
+## Stage 3-I — независимый Docker preflight и локальный GUI gate (01.12.2026)
+
+Windows SHA `4835689`: остановка `--full` **до старта тестов**, прежний CMD `docker info | findstr` подавлял ошибку; это не доказательство поломки Docker Engine или приложения. В новом runner `scripts/stage3_docker_preflight.py` использован `subprocess.run` с аргументами без shell, отчётливо различаются CLI missing, daemon unavailable, Windows container mode, timeout и unexpected output. `--local` запускает изолированные SQLite TCP + локальные Qt + React Chromium SQLite + backend без Docker; `--full` сохраняет строгий Linux Engine gate для PostgreSQL/SILO и 128MiB boundary. 8 новых guards, Windows NOT RUN. REST, StorageRepository, рабочие базы и тома не менялись. [Крупный план](stage3_i_batch_plan.md).
+
+---
+
+## Stage 3-I — фиксация отключённого response socket и крупная тестовая матрица (01.12.2026)
+
+Проблема: после `getresponse()` у HTTP/1.0 `Connection: close` `HTTPConnection.sock` может быть `None` при активном `HTTPResponse.read()`; отмена Qt worker не прерывала I/O до socket timeout. На Windows SHA `014c8b7` этим симптомом завершилась реальная PG17 fault-матрица; серверные incomplete POST и lost-201 reconciliation прошли. В новом `TransferControl.track_socket()` сохраняется socket после GET request / POST endheaders и перед чтением ответа; `cancel()` делает shutdown именно удержанного socket; общее ограничение времени применяется к блокирующему recv, а watchdog прерывает даже slow-drip поток, сбрасывающий socket timeout. Добавлены delayed HTTP/1.0 tests, truncated GET/deadline и реальная concurrent dedup для всех 3 provider TCP; единая матрица Qt+React+backend+NFR (explicit `--full`). **Новый код не проверен Windows.** Следующие крупные пакеты: S3 intent/recovery и PG security/races, parallel 128MiB и ограничения ресурсов. [Текущий архитектурный/испытательный план](stage3_i_batch_plan.md).
+
+---
+
+## Stage 3-I — real TCP fault provider extension (01.12.2026)
+
+Проверена на Windows реальная SQLite HTTP передача с оборванным multipart POST, потерянным ответом после успешного commit и прерванным GET: **PASS SHA `1d44ae3`**, backend 314/22. **Новый код, ещё не принятый:** `scripts/run_stage3_tcp_abort_provider.py` запускает *отдельный* `postgres:17-alpine` или SILO/MinIO `docker run --rm` с ephemeral 127.0.0.1 портами, отдельным Uvicorn и уникальным bucket/prefix, повторно проверяет все три сценария через client HTTP и TCP proxy; жёсткий empty-store preflight и fail-closed cleanup. Никаких изменений общего REST или SQL/S3 адаптера. Новый provider gate имеет статус **CODE, WINDOWS NOT RUN**. Следующий архитектурный риск — реальный S3 intent/journal interruption и восстановление при restart, SQL races/security и параллельная NFR-05 на 128 МиБ. [План](stage3_transfer_cancellation.md).
+
+---
+
+## Stage 3-I — HTTP cancellation подтверждена на Windows; серверная TCP-согласованность — следующий gate
+
+Для проверенного SHA `f859ac9`: PySide6 socket cancellation/timeout + React AbortController успешно прошли локальные тесты и 3-provider GUI E2E; backend 310 passed / 22 skipped. Теперь в `scripts/run_stage3_tcp_abort_sqlite.py` добавлен **отдельный fail-closed одноразовый** SQLite backend + тестовый TCP proxy для двух границ POST (обрыв multipart до завершения тела и потеря ответа после успешного commit), проверок GET/SHA/дедупликации и остановки клиента посреди оригинального GET. Proxy никогда не подключается к рабочему профилю: новый порт, token, SQLite-файл и отдельное подмножество путей. **Скрипт ещё не выполнялся на Windows, его результаты не являются доказательством отказоустойчивости.** Дальше PG17 SQL race, SILO intent/recovery и нагрузка 128MiB на целевой системе. [Критерии приёмки](stage3_transfer_cancellation.md).
+
+---
+
+## Stage 3-I — управление отменой бинарных передач (новый код, 01.12.2026)
+
+**Архитектурное изменение находится только в клиентах; server REST/SQL/S3 contracts не менялись.** У PySide6 отдельный `frontend_2/app/api/transfer.py::TransferControl` управляет `HTTPConnection`, shutdown активного сокета, событием отмены и deadline. `GalleryPage` инвалидирует поздние Qt callbacks, а `ImageDialog` предоставляет Cancel непосредственно в модальном окне. У React индивидуальные `AbortController` управляют POST и GET original; при unmount Viewer загрузка оригинала отменяется. После отмены download целевой файл не заменяется без проверки SHA, temp `.part` удаляется. Отмена POST — **клиентская**, не гарантирует rollback в SQL/S3; необходим отдельный server reconciliation/fault runner. Новый код **WINDOWS NOT RUN**. [Подробный план и NFR](stage3_transfer_cancellation.md).
+
+---
+
 # Архитектура и размещение модулей
+
+## Stage 3-D — автономный AssetRepository в S3 (историческое описание раннего среза)
+
+В режиме `storage_mode=s3` FastAPI использует `S3Backend` и независимые `S3CatalogRepository` и `S3AssetRepository`. Оба компонента **разделяют один RLock в процессе**; другой экземпляр сервера для того же bucket/prefix как второй writer **не поддерживается**. Никакие SQLite или PostgreSQL для S3 Asset не открываются. Оригинал immutable SHA-keyed binary object, preview отдельный WEBP, metadata/link/audit JSON в том же bucket.
+
+В отличие от SQL ACID-транзакции, S3 использует **write-ahead intent для метаданных/ссылки/audit после staging проверенных binary объектов**. Сбой после intent → fail-closed до restart/replay, конфликт при recovery не переписывается безусловно. Сбой до intent оставляет невидимые для API orphan staged objects; garbage collection ещё не разработан. Публикация в RAM index происходит только после удаления intent, source/preview при чтении хэшируются. Новый код и его fake fault tests **не имеют Windows PASS; real MinIO отдельный обязательный gate**.
+
 
 ```text
 frontend (React/TS) ───┐
@@ -81,3 +154,7 @@ React / PySide6
 - Публичное поведение — одинаковое для SQL/S3: `GET/POST/PATCH/DELETE`, пагинация, фильтры, `If-Match`/ETag, уникальность, корректный 404/409/412/422/428; различия внутренней атомарности отражаются в адаптерах и тестах.
 - Сервисная логика не импортирует SQLAlchemy или boto3; React/PySide6 не читают базу и bucket напрямую.
 - Массовая загрузка файлов, галерея, побайтное хранение оригиналов и глобальная дедупликация остаются задачами **этапа 3**.
+
+## Closeout architecture changes
+
+SQL/S3 implement AssetRepository.open_verified_original and check_ready, metadata and membership methods. SQLite blobopen writes/reads, S3 verified disk spool, PostgreSQL read spool and fresh BYTEA parameter; no hybrid store. User description/version in SQL image_metadata JSON updated via revision CAS + audit transaction; S3 optional user_metadata in Asset document, asset_metadata durable intent with immutable-field comparison and audit replay. Old records null/rev1. Display PNG first-frame derived on demand in imaging, never stored as canonical image. [Limitations](stage3_closeout.md).

@@ -11,7 +11,10 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1.system import router as system_router
 from app.api.v1.catalog import router as catalog_router
+from app.api.v1.assets import router as assets_router
+from app.api.upload_body_limit import UploadBodyLimitMiddleware
 from app.domain.catalog import CatalogError
+from app.domain.assets import AssetError
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.storage.factory import make_storage_backend
@@ -31,11 +34,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current.storage_mode == "sql":
             from app.storage.sql.catalog_repository import SQLCatalogRepository
             app.state.catalog = SQLCatalogRepository(backend.engine)
+            from app.services.assets_service import AssetService
+            from app.storage.sql.asset_repository import SQLAssetRepository
+            app.state.assets = AssetService(SQLAssetRepository(backend.engine), current)
         else:
             from app.storage.s3.catalog_repository import S3CatalogRepository
             catalog = S3CatalogRepository(backend)
             catalog.initialize()
             app.state.catalog = catalog
+            # Asset and Catalog share the same single-process S3 writer lock.
+            # Both initialize and recover before serving HTTP requests.
+            from app.services.assets_service import AssetService
+            from app.storage.s3.asset_repository import S3AssetRepository
+            assets = S3AssetRepository(backend, catalog)
+            assets.initialize()
+            app.state.assets = AssetService(assets, current)
         logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:
             yield
@@ -44,13 +57,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api = FastAPI(title=current.app_name, version="0.1.0", lifespan=lifespan)
     api.state.settings = current
+    # ASGI receive gate runs before multipart/form-data is parsed; its spool
+    # stays temporary. Multipart header overhead is limited separately.
+    api.add_middleware(
+        UploadBodyLimitMiddleware,
+        single_limit=current.max_upload_bytes + current.max_http_multipart_overhead_bytes,
+        batch_limit=current.max_batch_bytes + current.max_http_multipart_overhead_bytes,
+    )
     api.add_middleware(
         CORSMiddleware,
         allow_origins=current.cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-Match"],
-        expose_headers=["ETag", "Location", "X-Request-ID"],
+        expose_headers=["ETag", "Location", "X-Request-ID", "X-Content-SHA256", "Content-Disposition"],
     )
 
     @api.middleware("http")
@@ -80,6 +100,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code=exc.status,
             content={"error": {
                 "code": exc.code, "message": exc.message, "details": exc.details,
+            }, "request_id": getattr(request.state, "request_id", "")},
+        )
+
+    @api.exception_handler(AssetError)
+    async def asset_error(request: Request, exc: AssetError):
+        return JSONResponse(
+            status_code=exc.status,
+            content={"error": {
+                "code": exc.code, "message": exc.message, "details": {},
             }, "request_id": getattr(request.state, "request_id", "")},
         )
 
@@ -115,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api.include_router(system_router, prefix="/api/v1")
     api.include_router(catalog_router, prefix="/api/v1")
+    api.include_router(assets_router, prefix="/api/v1")
     return api
 
 

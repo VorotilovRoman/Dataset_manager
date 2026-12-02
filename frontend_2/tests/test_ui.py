@@ -8,6 +8,7 @@ from frontend_2.app.qt_runtime import configure_font_directory
 configure_font_directory()
 
 try:
+    from PySide6.QtCore import QCoreApplication, QEvent, QThread
     from PySide6.QtWidgets import QApplication
     from frontend_2.app.ui.main_window import MainWindow
     from frontend_2.app.api.client import ApiClient
@@ -52,6 +53,28 @@ class DesktopWidgetTests(unittest.TestCase):
                 self.assertEqual(window.storage.mode.value_label.text(), "—")
             finally:
                 window.close()
+                self.assertFalse(window._threads)
+                self.assertFalse(window._callbacks)
+                window.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                self.app.processEvents()
+
+    def test_worker_callbacks_run_on_gui_thread_and_release(self):
+        window = MainWindow(show_connect_dialog=False)
+        results = []
+        try:
+            window._start_request(lambda: {"ok": True},
+                                  lambda data: results.append((data, QThread.currentThread())),
+                                  lambda error: self.fail(error))
+            self._spin_until(lambda: bool(results) and not window._threads)
+            self.assertEqual(results[0][0], {"ok": True})
+            self.assertEqual(results[0][1], self.app.thread())
+            self.assertFalse(window._callbacks)
+        finally:
+            window.close()
+            window.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            self.app.processEvents()
 
 
 if __name__ == "__main__":

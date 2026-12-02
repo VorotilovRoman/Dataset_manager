@@ -46,7 +46,7 @@ def test_clean_postgresql_migrations_and_constraints():
         with engine.connect() as conn:
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
-            ).scalar_one() == "0002_stage2_catalog"
+            ).scalar_one() == "0003_asset_search"
 
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:

@@ -110,3 +110,45 @@ def test_sql_dry_run_does_not_create_database(monkeypatch, tmp_path):
             namespace="demo", projects=2, apply=False, confirm_provider=None,
         ))
     assert not path.exists()
+
+
+@pytest.mark.parametrize("revision", ["0002_stage2_catalog", "0003_asset_search"])
+def test_cli_seed_compatible_catalog_revisions(monkeypatch, tmp_path, capsys, revision):
+    import json
+    from argparse import Namespace
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+    from app import cli
+    from app.storage.sql.backend import BACKEND_ROOT
+
+    path = tmp_path / "cli-seed.sqlite3"
+    settings = Settings(_env_file=None, storage_mode="sql",
+                        database_url=f"sqlite:///{path}",
+                        api_token="test-stage3-seed-token")
+    backend = SQLBackend(settings)
+    try:
+        cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        with backend.engine.begin() as conn:
+            cfg.attributes["connection"] = conn
+            command.upgrade(cfg, revision)
+        monkeypatch.setattr(cli, "get_settings", lambda: settings)
+        args = Namespace(namespace="demo", projects=2, apply=False, confirm_provider=None)
+        assert cli._seed(args) == 0
+        assert json.loads(capsys.readouterr().out)["create"]["projects"] == 2
+        assert SQLCatalogRepository(backend.engine).list_projects(CatalogListQuery()).total == 0
+        args.apply = True
+        args.confirm_provider = "sqlite"
+        assert cli._seed(args) == 0
+        assert json.loads(capsys.readouterr().out)["created"]["projects"] == 2
+        assert cli._seed(args) == 0
+        assert json.loads(capsys.readouterr().out)["created"]["projects"] == 0
+        with backend.engine.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM schema_migrations")).scalar_one() == revision
+        with backend.engine.begin() as conn:
+            conn.execute(text("UPDATE schema_migrations SET version_num='unknown_revision'"))
+        args.apply = False
+        with pytest.raises(ValueError, match="Unsupported catalog migration revision"):
+            cli._seed(args)
+    finally:
+        backend.close()

@@ -7,7 +7,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 set QT_QPA_PLATFORM=offscreen
-".venv\Scripts\python.exe" -m unittest discover -s frontend_2\tests -p "test_*.py" -v
+call scripts\test_qt_stability.cmd
 if errorlevel 1 exit /b 1
 set QT_QPA_PLATFORM=offscreen
 ".venv\Scripts\python.exe" -m frontend_2 --smoke-ui

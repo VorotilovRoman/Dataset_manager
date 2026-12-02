@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from PySide6.QtCore import QThread, Signal, QTimer
+from PySide6.QtCore import QThread, Signal, QTimer, Qt, Slot
 from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPushButton, QStackedWidget, QVBoxLayout,
                                QWidget)
@@ -12,6 +12,7 @@ from frontend_2.app.api.client import ApiClient, ApiError
 from frontend_2.app.config import DEFAULT_API_URL
 from frontend_2.app.ui.connection_dialog import ConnectionDialog
 from frontend_2.app.ui.catalog_page import CatalogPage
+from frontend_2.app.ui.gallery_page import GalleryPage
 from frontend_2.app.ui.overview_page import OverviewPage
 from frontend_2.app.ui.storage_page import StoragePage
 
@@ -43,6 +44,7 @@ class MainWindow(QMainWindow):
         self._api_url = DEFAULT_API_URL
         self._session = 0
         self._threads: set[ApiThread] = set()
+        self._callbacks: dict[ApiThread, tuple] = {}
         self._request_in_progress = False
         self._build_ui()
         if show_connect_dialog:
@@ -70,20 +72,22 @@ class MainWindow(QMainWindow):
         self.overview_nav = QPushButton("Обзор")
         self.storage_nav = QPushButton("Хранилище")
         self.catalog_nav = QPushButton("Каталог")
-        for btn, index in ((self.overview_nav, 0), (self.storage_nav, 1), (self.catalog_nav, 2)):
+        self.gallery_nav = QPushButton("Галерея")
+        for btn, index in ((self.overview_nav, 0), (self.storage_nav, 1),
+                           (self.catalog_nav, 2), (self.gallery_nav, 3)):
             btn.setObjectName("nav")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _, i=index: self._show_page(i))
             side_layout.addWidget(btn)
         side_layout.addSpacing(10)
         side_layout.addWidget(QLabel("СЛЕДУЮЩИЕ ЭТАПЫ"))
-        for name in ("Галерея", "Аннотации", "Датасеты", "Экспорт"):
+        for name in ("Аннотации", "Датасеты", "Экспорт"):
             disabled = QPushButton(f"{name}   ·   позже")
             disabled.setObjectName("nav")
             disabled.setEnabled(False)
             side_layout.addWidget(disabled)
         side_layout.addStretch(1)
-        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 2.6 · API v1")
+        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 3 · API v1")
         footer.setObjectName("muted")
         side_layout.addWidget(footer)
         row.addWidget(sidebar)
@@ -112,10 +116,13 @@ class MainWindow(QMainWindow):
         self.overview = OverviewPage()
         self.storage = StoragePage()
         self.catalog = CatalogPage()
+        self.gallery = GalleryPage()
         self.stack.addWidget(self.overview)
         self.stack.addWidget(self.storage)
         self.stack.addWidget(self.catalog)
+        self.stack.addWidget(self.gallery)
         self.catalog.requested.connect(self._catalog_request)
+        self.gallery.requested.connect(self._catalog_request)
         self.overview.open_storage.connect(lambda: self._show_page(1))
         self.overview.open_catalog.connect(lambda: self._show_page(2))
         self.storage.refresh_requested.connect(self.refresh_status)
@@ -129,8 +136,11 @@ class MainWindow(QMainWindow):
         self.overview_nav.setChecked(index == 0)
         self.storage_nav.setChecked(index == 1)
         self.catalog_nav.setChecked(index == 2)
-        self.breadcrumb.setText("Рабочая область / " + ("Обзор" if index == 0 else
-                                "Хранилище" if index == 1 else "Каталог"))
+        self.gallery_nav.setChecked(index == 3)
+        self.breadcrumb.setText(
+            "Рабочая область / " +
+            ("Обзор", "Хранилище", "Каталог", "Галерея")[index]
+        )
 
     def _toggle_connection(self) -> None:
         if self._client:
@@ -167,6 +177,7 @@ class MainWindow(QMainWindow):
         self.connection_btn.setText("Подключиться")
         self.storage.reset()
         self.catalog.reset()
+        self.gallery.reset()
 
     def _start_request(self, operation: Callable[[], dict[str, Any]],
                        on_success: Callable[[dict[str, Any]], None],
@@ -174,11 +185,33 @@ class MainWindow(QMainWindow):
         session = self._session
         thread = ApiThread(operation, self)
         self._threads.add(thread)
-        thread.success.connect(lambda data: on_success(data) if session == self._session else None)
-        thread.failed.connect(lambda msg: on_failure(msg) if session == self._session else None)
-        thread.finished.connect(lambda: self._threads.discard(thread))
-        thread.finished.connect(thread.deleteLater)
+        self._callbacks[thread] = (session, on_success, on_failure)
+        thread.success.connect(self._request_succeeded, Qt.ConnectionType.QueuedConnection)
+        thread.failed.connect(self._request_failed, Qt.ConnectionType.QueuedConnection)
+        thread.finished.connect(self._request_finished, Qt.ConnectionType.QueuedConnection)
         thread.start()
+
+    @Slot(object)
+    def _request_succeeded(self, data) -> None:
+        callbacks = self._callbacks.get(self.sender())
+        if callbacks is not None and callbacks[0] == self._session:
+            callbacks[1](data)
+
+    @Slot(str)
+    def _request_failed(self, message: str) -> None:
+        callbacks = self._callbacks.get(self.sender())
+        if callbacks is not None and callbacks[0] == self._session:
+            callbacks[2](message)
+
+    @Slot()
+    def _request_finished(self) -> None:
+        thread = self.sender()
+        if thread in self._threads:
+            # finished may precede native thread-local cleanup.
+            thread.wait()
+            self._callbacks.pop(thread, None)
+            self._threads.discard(thread)
+            thread.deleteLater()
 
     def _catalog_request(self, operation: Callable[[ApiClient], dict[str, Any]],
                          succeeded: Callable[[dict[str, Any]], None],
@@ -204,6 +237,7 @@ class MainWindow(QMainWindow):
             self.connection_btn.setEnabled(True)
             self.connection_btn.setText("Отключиться")
             self.catalog.set_connected(True)
+            self.gallery.set_connected(True)
             self.connection_btn.setObjectName("disconnect")
             self.connection_btn.style().unpolish(self.connection_btn)
             self.connection_btn.style().polish(self.connection_btn)
@@ -249,7 +283,14 @@ class MainWindow(QMainWindow):
         # QThread objects cannot be destroyed while their native thread is running.
         # Requests have a 10s timeout; wait only when the user closes the window.
         self._session += 1
+        self.gallery.cancel_active_transfer(announce=False)
         for thread in tuple(self._threads):
-            if thread.isRunning():
-                thread.wait(11000)
+            if not thread.wait(11000):
+                # Never allow Qt to destroy a still-running child QThread.
+                event.ignore()
+                return
+        self._callbacks.clear()
+        for thread in tuple(self._threads):
+            self._threads.discard(thread)
+            thread.deleteLater()
         super().closeEvent(event)

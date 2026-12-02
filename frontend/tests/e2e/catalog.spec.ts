@@ -60,11 +60,45 @@ test('React catalog CRUD via live REST, with stale revision protection', async (
   await expect(dialog.getByRole('alert')).toContainText('Конфликт версий (412)')
   await expect(dialog.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
   await dialog.getByRole('button', { name: 'Отмена' }).click()
-  await page.getByRole('button', { name: 'Обновить каталог' }).click()
+  // Hold the actual GET responses until we have proved stale rows cannot
+  // be reopened. No fixed sleep and no fake catalog data.
+  let releaseRefresh!: () => void
+  let enteredRefresh!: () => void
+  const refreshGate = new Promise<void>(resolve => { releaseRefresh = resolve })
+  const entered = new Promise<void>(resolve => { enteredRefresh = resolve })
+  const matchesPage = (url: URL) => url.pathname === '/api/v1/projects' &&
+    url.searchParams.get('limit') === '20'
+  // Only intercept the table request, once. Playwright removes this handler
+  // after its first match; never unroute a handler while it is still running.
+  await page.route(matchesPage, async route => {
+    enteredRefresh()
+    await refreshGate
+    await route.continue()
+  }, { times: 1 })
+  const refreshed = page.waitForResponse(res =>
+    matchesPage(new URL(res.url())) && res.request().method() === 'GET')
+  try {
+    await page.getByRole('button', { name: 'Обновить каталог' }).click()
+    await entered
+    await expect(page.getByRole('button', { name: `Изменить ${projectName}` })).toHaveCount(0)
+  } finally {
+    releaseRefresh()
+  }
+  const refreshResponse = await refreshed
+  expect(refreshResponse.status()).toBe(200)
+  const currentProject = (await refreshResponse.json()).items.find(
+    (item: { id: string }) => item.id === project.id)
+  expect(currentProject?.revision).toBe((await changed.json()).revision)
   await page.getByRole('button', { name: `Изменить ${projectName}` }).click()
   dialog = page.getByRole('dialog', { name: 'Редактирование записи' })
   await dialog.getByLabel('Название').fill(`Обновлённый проект ${suffix}`)
+  const saved = page.waitForResponse(res =>
+    new URL(res.url()).pathname === `/api/v1/projects/${project.id}` &&
+    res.request().method() === 'PATCH')
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  const savedResponse = await saved
+  expect(savedResponse.status()).toBe(200)
+  expect((await savedResponse.json()).name).toBe(`Обновлённый проект ${suffix}`)
   await expect(page.getByRole('button', { name: `Открыть классы Обновлённый проект ${suffix}` })).toBeVisible()
 
   // Class create, edit, archive; an archived record appears via explicit toggle.

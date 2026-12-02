@@ -1,4 +1,4 @@
-"""Regression tests: frozen 0001, additive 0002 and old-data compatibility."""
+"""Regression tests: frozen 0001 and additive 0002/0003 and old-data compatibility."""
 from pathlib import Path
 from uuid import uuid4
 
@@ -51,7 +51,7 @@ def test_frozen_migration_matches_original_sqlite_schema(tmp_path):
             with storage.engine.connect() as conn:
                 assert conn.exec_driver_sql(
                     "SELECT version_num FROM schema_migrations"
-                ).scalar_one() == "0002_stage2_catalog"
+                ).scalar_one() == "0003_asset_search"
         finally:
             storage.close()
     finally:
@@ -88,7 +88,7 @@ def test_existing_v1_sqlite_database_is_not_recreated(tmp_path):
             )) == "  СВАРКА  "
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
-            ).scalar_one() == "0002_stage2_catalog"
+            ).scalar_one() == "0003_asset_search"
             assert conn.scalar(select(domains.c.name_search).where(
                 domains.c.id == domain_id
             )) == "сварка"

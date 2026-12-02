@@ -45,7 +45,7 @@ def _seed(args: argparse.Namespace) -> int:
                 version = connection.execute(
                     text("SELECT version_num FROM schema_migrations")
                 ).scalar_one()
-            if version != "0002_stage2_catalog":
+            if version not in ("0002_stage2_catalog", "0003_asset_search"):
                 raise ValueError(f"Unsupported catalog migration revision: {version}")
             repo = SQLCatalogRepository(backend.engine)
         else:
