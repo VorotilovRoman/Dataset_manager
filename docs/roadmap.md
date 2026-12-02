@@ -32,3 +32,5 @@ Stage 3.5 — возможная более ранняя учебная сдач
 Stage 4: подготовлены [технический план](stage4_implementation_plan.md) и [матрица испытаний](stage4_test_matrix.md). Статус PLAN / NOT IMPLEMENTED; следующий шаг — 4-A/B/D согласно плану после проверки проектных решений.
 
 Stage 4 packet 1: SQL slice CODE / NOT RUN (3583043 + tests). S3, filters and embedded Annotations tabs remain planned. [Current plan](stage4_implementation_plan.md).
+
+Stage 4 packet 1: local SQL/domain gate 42/42 PASS and legacy PostgreSQL Asset regression 5/5 PASS at e6180c4. Mandatory PG annotation test deselected; explicit gate corrected, rerun pending. No full SQL acceptance yet.

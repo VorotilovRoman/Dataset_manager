@@ -1,0 +1,7 @@
+# Stage 4 — протокол испытаний
+
+## 02.12.2026 — первый Windows-прогон SQL slice
+
+Tested SHA e6180c45083e35879e68486a2225b498c604dc45. User-provided console log: local dependencies PASS; 42 passed in 5.72s; real isolated PostgreSQL17 migration 0001→0004 PASS, five Stage3 Asset cases passed in 2.74s, 10 deselected, container cleanup PASS, wrapper exit 0. **Stage4 PostgreSQL annotation test NOT RUN**: legacy runner default -k postgres_stage3 excluded the mandatory Stage4 node. Previous wrapper success marker is insufficient. Local worktree had staged deletion .run/Frontend.run.xml and untracked .run/Frontend (Vite).run.xml; no source-code changes were reported, but not a clean-tree acceptance.
+
+Correction: explicit --stage4-annotations selects the required pytest node and requires a passing, non-skipped JUnit result. The SQL wrapper now requires both legacy PG and annotation gates; --postgres-only runs only the missing real PG scenario. Mock runner tests cover exact selection and reject skipped/missing/wrong/failure/error/malformed reports. Tests of this correction NOT RUN yet. No application code changed. Stage4 SQL partial evidence only; S3, filters, GUI, cross-operation races and query-budget gates remain open. TARGET/CI/CD Stage6.5.
