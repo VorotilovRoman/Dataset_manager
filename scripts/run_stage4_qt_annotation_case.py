@@ -103,6 +103,36 @@ def main():
         await_ui(app, lambda: window.stack.currentWidget() is page and not page._busy
                  and page._set is not None and page._base is not None, "Gallery shortcut")
         check(page._asset["id"] == asset["id"] and page._set["latest_revision_no"] == 2, "Wrong shortcut context")
+        # Commit on real HTTP and simulate only the lost response at the client boundary.
+        from frontend_2.app.api.client import ApiError
+        actual_save = api.save_revision
+        seen = []
+        def lose_response(client, sid, command):
+            result = actual_save(client, sid, command)
+            seen.append(result)
+            raise ApiError("Synthetic lost response after real commit")
+        page.labels.item(0).setCheckState(Qt.CheckState.Unchecked)
+        with patch.object(api, "save_revision", side_effect=lose_response):
+            page.save_btn.click()
+            await_ui(app, lambda: not page._busy and page._pending is not None, "Lost response pending state")
+        check(len(seen) == 1 and api.list_revisions(client, sid)[0]["operation_id"] == page._pending["operation_id"],
+              "Operation identity not preserved")
+        page.reconcile_btn.click()
+        await_ui(app, lambda: not page._busy and page._pending is None and page._set["latest_revision_no"] == 3,
+                 "Reconcile saved operation")
+        check(not page._labels, "Wrong recovered labels")
+        old = page.history.item(page.history.count()-1)
+        page.history.setCurrentItem(old)
+        QTest.mouseClick(page.history.viewport(), Qt.MouseButton.LeftButton,
+                         pos=page.history.visualItemRect(old).center())
+        await_ui(app, lambda: not page._busy and page._historical, "Historical revision")
+        check(not page.save_btn.isEnabled() and bool(page._labels), "Historical revision must be readonly")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page.rebase_btn.click()
+        await_ui(app, lambda: not page._busy and not page._historical and page._dirty, "Explicit rebase")
+        page.save_btn.click()
+        await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 4, "Restore as new revision")
+        check(api.get_revision(client, revision["id"]) == revision, "Old revision changed")
         await_ui(app, lambda: not window._threads, "Qt thread cleanup")
     finally:
         window.annotations.reset()

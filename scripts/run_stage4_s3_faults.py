@@ -10,6 +10,8 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 import boto3
 from botocore.config import Config
@@ -23,7 +25,7 @@ import run_stage3_postgres_acceptance as pg
 import run_stage3_minio_acceptance as silo
 from run_stage3_h_provider_load import configure_provider_env, start_container, verify_empty_provider
 from run_stage3_i_s3_tcp_live import s3_key_count, assert_s3_failure
-from run_stage3_load import PREFIX, clean_test_directory, git_sha, json_request, request, upload_png, print_sanitized_backend_tail
+from run_stage3_load import PREFIX, clean_test_directory, git_sha, json_request, upload_png, print_sanitized_backend_tail
 from run_stage3_react_e2e import BACKEND, _ready, _spawn, _stop, free_port
 from stage3_h_resources import python_process_invocation
 from stage3_i_s3_tcp_proxy import s3_fault_proxy
@@ -35,6 +37,25 @@ PHASES = [
     ("audit", "PUT", "records/audit/", 1, 1),
     ("delete", "DELETE", "system/annotations/transactions/", 0, 1),
 ]
+
+
+def raw_request(base, token, route, value=None):
+    """Read expected error status without the success-only Stage3 helper."""
+    headers = {"Authorization": "Bearer " + token}
+    data = None
+    if value is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(value).encode()
+    req = Request(base + route, data=data, method="POST" if data is not None else "GET", headers=headers)
+    try:
+        response = urlopen(req, timeout=60)
+    except HTTPError as exc:
+        response = exc
+    with response:
+        raw = response.read(2*1024*1024+1)
+        if len(raw) > 2*1024*1024:
+            raise RuntimeError("Unexpected response size")
+        return response.status, raw
 
 
 def main():
@@ -78,7 +99,7 @@ def main():
                 def post(path, value):
                     return json_request(base, token, path, method="POST", payload=json.dumps(value).encode())
                 def raw_post(path, value):
-                    status, raw = request(base, token, path, method="POST", payload=json.dumps(value).encode())
+                    status, raw = raw_request(base, token, path, value)
                     return status, json.loads(raw)
                 start()
                 verify_empty_provider(base, token, "s3", bucket=name, prefix=prefix)
@@ -110,7 +131,7 @@ def main():
                     assert s3_key_count(direct, name, journal_prefix) == pending
                     for route in ("/api/v1/health/ready", "/api/v1/storage/status",
                                   "/api/v1/projects", "/api/v1/assets", path):
-                        status, _ = request(base, token, route)
+                        status, _ = raw_request(base, token, route)
                         assert status == 503, (route, status)
                     if not _stop(backend):
                         raise RuntimeError("Dirty backend did not stop")
@@ -124,7 +145,7 @@ def main():
                     history = json_request(base, token, path)
                     assert history["total"] == 1 and history["items"][0]["id"] == revision["id"]
                     assert s3_key_count(direct, name, audit_prefix) == audits + 1
-                    status, data = request(base, token, f"/api/v1/assets/{aid}/file")
+                    status, data = raw_request(base, token, f"/api/v1/assets/{aid}/file")
                     assert status == 200 and hashlib.sha256(data).digest() == hashlib.sha256(original).digest()
                     row = {"phase":phase,"cuts":cut.cut_count,"body_bytes":cut.cut_bytes,
                            "pending_before":pending,"pending_after":0,"retry_http":200 if pending else 201}
@@ -143,7 +164,10 @@ def main():
                 print_sanitized_backend_tail(log, token, root, extra_secrets=(access, secret))
             if direct is not None:
                 direct.close()
-            container = cid is None or pg._docker(docker, "stop", "--time", "10", cid, timeout=35).returncode == 0
+            try:
+                container = cid is None or pg._docker(docker, "stop", "--time", "10", cid, timeout=35).returncode == 0
+            except Exception:
+                container = False
             cleaned = stopped and clean_test_directory(root)
     if passed and stopped and container and cleaned:
         print(json.dumps({"git_sha":git_sha(),"phases":evidence,"cleanup":True,"target_certified":False}))

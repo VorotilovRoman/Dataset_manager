@@ -179,6 +179,7 @@ class AnnotationPage(QWidget):
         bottom.addWidget(self.status, 1)
         self.rebase_btn = self._button("На основе актуальной", self._rebase, bottom)
         self.cancel_btn = self._button("Отменить / обновить", self._reload, bottom)
+        self.reconcile_btn = self._button("Сверить сохранение", self._reconcile, bottom)
         self.save_btn = self._button("Сохранить ревизию", self._save, bottom)
         self.save_btn.setObjectName("primary")
         root.addLayout(bottom)
@@ -421,7 +422,7 @@ class AnnotationPage(QWidget):
         if sid:
             self._load_set(sid)
 
-    def _load_set(self, sid, *, refresh_images=False):
+    def _load_set(self, sid, *, refresh_images=False, notice=None):
         self._sid = sid
         pid = self._pid
         def fetch(client):
@@ -433,6 +434,8 @@ class AnnotationPage(QWidget):
         def done(result):
             self._classes = result[3]
             self._apply_set(result[:3])
+            if notice:
+                self.status.setText(notice)
             if refresh_images:
                 self._load_images()
         self._run(fetch, done)
@@ -569,6 +572,7 @@ class AnnotationPage(QWidget):
         self.delete_btn.setEnabled(edit and bool(self._selected))
         self.cancel_btn.setEnabled(available and bool(self._sid))
         self.rebase_btn.setEnabled(available and bool(self._sid))
+        self.reconcile_btn.setEnabled(self._connected and not self._busy and self._pending is not None)
         self.save_btn.setText("Повторить ту же операцию" if self._pending is not None else "Сохранить ревизию")
         self.save_btn.setEnabled(self._connected and not self._busy and bool(self._set and self._set["is_editable"])
                                  and not self._historical and bool(self._pending is not None or
@@ -682,6 +686,28 @@ class AnnotationPage(QWidget):
             self._historical = False
             self._mark()
         self._run(lambda client: (api.get_set(client, sid), api.list_revisions(client, sid)), done)
+
+    def _reconcile(self):
+        if not self._pending or not self._sid:
+            return
+        command, sid = deepcopy(self._pending), self._sid
+        def fetch(client):
+            match = next((r for r in api.list_revisions(client, sid)
+                          if r["operation_id"] == command["operation_id"]), None)
+            return api.get_revision(client, match["id"]) if match else None
+        def done(saved):
+            if saved is None:
+                self.status.setText("Операция пока не найдена. Повторите ту же операцию.")
+                return
+            if (saved["parent_revision_id"] != command["base_revision_id"]
+                    or sorted(saved["image_labels"], key=lambda l: l["class_id"]) != sorted(command["image_labels"], key=lambda l: l["class_id"])
+                    or sorted(saved["objects"], key=lambda b: b["id"]) != sorted(command["objects"], key=lambda b: b["id"])):
+                self.status.setText("Найден operation_id с другим содержимым; подтверждение запрещено")
+                return
+            self._pending = None
+            self._dirty = False
+            self._load_set(sid, refresh_images=True, notice=f"Сохранение подтверждено: ревизия {saved['revision_no']}")
+        self._run(fetch, done)
 
     def _save(self):
         if not self.save_btn.isEnabled():

@@ -46,3 +46,7 @@ TARGET только 4 CPU/8 GiB/SSD с подтверждёнными Docker lim
 ## Stage 4 working branch — focused gates
 
 From clean stage4 working tree: scripts/test_stage4_backend.cmd (60 local + two real mandatory provider nodes PASS at e8309a6); scripts/test_stage4_gui.cmd (new, NOT RUN) builds React, checks exact browser result, runs Qt geometry/native tests, then six isolated E2E groups (React and Qt on SQLite/PG/SILO). --local skips live groups and is not acceptance. Keep old Stage3 default runner modes. No TARGET/CI/CD. Full Stage4 final runner remains to implement in 4-G. [Evidence](stage4_acceptance.md).
+
+Closeout followup: explicit read-only reconciliation of uncertain save by operation_id, parent and canonical labels/objects in both GUIs; no implicit retry or automatic overwrite. React E2E sends real POST and discards response via Playwright; Qt E2E sends real HTTP then raises synthetic transport error at client boundary. Both confirm via history and restore historical content as a new revision. These are client-level lost-response tests, not physical post-commit S3 cuts. Gallery stale class-request guard corrected. Physical runner uses a bounded HTTP helper that preserves expected 503 status rather than success-only Stage3 request. CODE / NOT RUN.
+
+Focused Closeout: scripts/test_stage4_closeout.cmd runs backend parity/limits/races/query budgets, extended GUI (6 real groups), five physical pre-commit S3 cuts, Qt full native stability. Not final Stage0–4 acceptance; full annotated workload and remaining mandatory matrix are still open.

@@ -205,6 +205,29 @@ export default function AnnotationsPanel({ token, initial, guard }: Props) {
       }
     })
   }
+  async function reconcile() {
+    const command = pendingRef.current
+    if (!sid || !command) return
+    await execute(async () => {
+      const rows = await listRevisions(token, sid)
+      const match = rows.find(row => row.operation_id === command.operation_id)
+      if (!match) { setNotice('Операция пока не найдена. Повторите ту же операцию или проверьте доступность хранилища.'); return }
+      const saved = await getRevision(token, match.id)
+      const labelsMatch = saved.image_labels.length === command.image_labels.length &&
+        saved.image_labels.every(l => command.image_labels.some(c => c.class_id === l.class_id))
+      const boxesMatch = saved.objects.length === command.objects.length && saved.objects.every(b => command.objects.some(c =>
+        c.id === b.id && c.class_id === b.class_id && c.kind === b.kind &&
+        c.geometry.x === b.geometry.x && c.geometry.y === b.geometry.y &&
+        c.geometry.width === b.geometry.width && c.geometry.height === b.geometry.height))
+      if (saved.parent_revision_id !== command.base_revision_id || !labelsMatch || !boxesMatch) {
+        setNotice('Найден operation_id с другим содержимым. Автоматическое подтверждение запрещено.'); return
+      }
+      if (live.current) {
+        setUncertain(null); mark(false); setNotice('Сохранение подтверждено: ревизия ' + saved.revision_no)
+        setRefresh(n => n + 1)
+      }
+    })
+  }
   async function copyAgainstLatest() {
     if (!sid || pending || !window.confirm('Использовать текущий черновик как новую ревизию поверх актуальной?')) return
     await execute(async () => {
@@ -287,6 +310,7 @@ export default function AnnotationsPanel({ token, initial, guard }: Props) {
         <span>{historical ? 'Историческая ревизия · чтение' : dirty ? 'Несохранённые изменения' : 'Нет несохранённых изменений'}</span>
         <button className="button subtle" disabled={disabled || !current} onClick={copyAgainstLatest}>На основе актуальной ревизии</button>
         <button className="button subtle" disabled={disabled || !sid} onClick={() => { if (mayLeave()) { mark(false); setRefresh(n => n+1) } }}>Отменить / обновить</button>
+        {pending && <button className="button subtle" disabled={busy} onClick={reconcile}>Сверить сохранение</button>}
         <button className="button primary" disabled={busy || !current?.is_editable || !ready || historical || (!pending && (!compatible || !url))}
           onClick={commit}>{pending ? 'Повторить ту же операцию' : 'Сохранить ревизию'}</button>
       </div>

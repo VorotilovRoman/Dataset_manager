@@ -96,4 +96,41 @@ test('Stage 4 embedded annotation workspace', async ({ page, request }) => {
   await expect(page.getByRole('heading', { name: 'Аннотации' })).toBeVisible()
   await expect(page.getByTestId('annotation-canvas')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ревизия 2 · актуальная' })).toBeVisible()
+  await expect(label).toBeEnabled()
+  // Deliver the real POST to the provider, then intentionally lose its browser response.
+  const routePattern = '**/api/v1/annotation-sets/*/revisions'
+  let dropped = 0
+  let operation = ''
+  const loseResponse = async (route: import('@playwright/test').Route) => {
+    if (route.request().method() !== 'POST') { await route.continue(); return }
+    operation = route.request().postDataJSON().operation_id
+    const response = await route.fetch()
+    expect(response.status()).toBe(201)
+    dropped++
+    await route.abort('connectionreset')
+  }
+  await label.uncheck()
+  await page.route(routePattern, loseResponse)
+  await page.getByRole('button', { name: 'Сохранить ревизию' }).click()
+  await expect(page.getByRole('button', { name: 'Сверить сохранение' })).toBeEnabled()
+  await page.unroute(routePattern, loseResponse)
+  expect(dropped).toBe(1)
+  const afterLoss = await (await request.get(`/api/v1/annotation-sets/${set.id}/revisions`, { headers })).json()
+  expect(afterLoss.total).toBe(3)
+  expect(afterLoss.items[0].operation_id).toBe(operation)
+  await page.getByRole('button', { name: 'Сверить сохранение' }).click()
+  await expect(page.getByRole('button', { name: 'Ревизия 3 · актуальная' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Сохранение подтверждено')
+  await expect(label).not.toBeChecked()
+
+  // History must remain read-only; copy to the latest base only on explicit confirmation.
+  await page.getByRole('button', { name: 'Ревизия 1', exact: true }).click()
+  await expect(label).toBeDisabled()
+  await expect(label).toBeChecked()
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'На основе актуальной ревизии' }).click()
+  await page.getByRole('button', { name: 'Сохранить ревизию' }).click()
+  await expect(page.getByRole('button', { name: 'Ревизия 4 · актуальная' })).toBeVisible()
+  const originalRevision = await (await request.get(`/api/v1/annotation-revisions/${revision.id}`, { headers })).json()
+  expect(originalRevision).toEqual(revision)
 })

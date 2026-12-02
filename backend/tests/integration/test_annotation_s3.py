@@ -117,7 +117,8 @@ def test_annotation_corruption_refuses_startup(monkeypatch, damage):
             row["latest_revision_id"] = None
         fake.objects[key] = json.dumps(row).encode()
     before = dict(fake.objects)
-    with pytest.raises(Exception):
+    from app.domain.annotations import AnnotationError
+    with pytest.raises((ValueError, AnnotationError)):
         with s3_client(monkeypatch, fake):
             pytest.fail("Corrupt annotation history was accepted")
     assert fake.objects == before

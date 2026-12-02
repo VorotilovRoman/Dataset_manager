@@ -236,6 +236,7 @@ class GalleryPage(QWidget):
         super().__init__(parent)
         self._connected = False
         self._class_project = None
+        self._class_scope = None
         self._generation = 0
         self._offset = 0
         self._rows: dict[str, dict[str, Any]] = {}
@@ -400,6 +401,7 @@ class GalleryPage(QWidget):
         self._rows.clear()
         self._thumbs.clear()
         self._class_project = None
+        self._class_scope = None
         with QSignalBlocker(self.class_filter), QSignalBlocker(self.annotation_filter):
             self.class_filter.clear()
             self.class_filter.addItem("Все классы", "")
@@ -490,17 +492,22 @@ class GalleryPage(QWidget):
         self.status.setText("Загрузка списка изображений…")
         project = self.project.currentData() or ""
         if project != self._class_project:
-            previous_class = self.class_filter.currentData() or ""
+            same_scope = self._class_scope == project
+            previous_class = self.class_filter.currentData() or "" if same_scope else ""
             with QSignalBlocker(self.class_filter), QSignalBlocker(self.annotation_filter):
-                self.class_filter.clear()
-                self.class_filter.addItem("Все классы", "")
-                self.annotation_filter.setCurrentIndex(0)
-            self._class_project = project
+                if not same_scope:
+                    self.class_filter.clear()
+                    self.class_filter.addItem("Все классы", "")
+                    self.annotation_filter.setCurrentIndex(0)
+            self._class_scope = project
             if project:
                 def classes_loaded(rows):
                     if generation != self._generation or not self._connected:
                         return
+                    self._class_project = project
                     with QSignalBlocker(self.class_filter):
+                        self.class_filter.clear()
+                        self.class_filter.addItem("Все классы", "")
                         for cls in rows:
                             self.class_filter.addItem(cls["name"] + ("" if cls["is_active"] else " (архив)"), cls["id"])
                         self.class_filter.setCurrentIndex(max(0, self.class_filter.findData(previous_class)))
@@ -512,6 +519,7 @@ class GalleryPage(QWidget):
                         self._failed(msg)
                 self.requested.emit(lambda client: client.all_classes(project), classes_loaded, classes_failed)
                 return
+            self._class_project = project
         class_id = self.class_filter.currentData() or "" if project else ""
         state = self.annotation_filter.currentData() or "" if project else ""
         q = self.search.text().strip()
