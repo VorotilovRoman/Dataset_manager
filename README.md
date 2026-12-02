@@ -100,3 +100,5 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 ## Stage 4 (рабочая ветка stage4, ещё не принята)
 
 Backend аннотаций и project-scoped фильтры прошли первичный паритет SQLite/PostgreSQL17/SILO. Встроенная вкладка «Аннотации» реализована в React/PySide6, испытания GUI пока не проведены. Проверка: `scripts/test_stage4_gui.cmd`. Полный Stage4 Closeout и PR ещё предстоят. Исторический статус master выше относится к принятому Stage 3. [План](docs/stage4_implementation_plan.md) · [Протокол](docs/stage4_acceptance.md).
+
+Stage 4 update 02.12.2026: full development-host regression 3/3 and additional audit 5/5 PASS, 486 backend tests, 6/6 expanded GUI groups. Current evidence and remaining direct subcases: [Stage 4 final audit](docs/stage4_final_audit.md). Not merged or formally accepted yet.

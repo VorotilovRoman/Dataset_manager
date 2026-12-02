@@ -1,40 +1,46 @@
-# Stage 4 — заключительный аудит: первый проход
+# Stage 4 — заключительный аудит: сводка доказательств и границ
 
-02.12.2026. Tested code: 9f197886c27978d183734f764fd90eb94ffcb6d7. Status: DEVELOPMENT-HOST REGRESSION PASS / COVERAGE AUDIT OPEN. No merge or acceptance claim.
+02.12.2026. **DEVELOPMENT-HOST REGRESSION PASS + ADDITIONAL COVERAGE PASS.** Full regression tested `9f197886c27978d183734f764fd90eb94ffcb6d7`; additional gate tested `20754e2d70ca5d996f27a32e3e39d7c90f9f58e0`. No master merge. The prior preliminary audit is retained in Git history at [9296b96](https://github.com/VorotilovRoman/Dataset_manager/blob/9296b9670b2e805dd70f1051816fd2171f66dd86/docs/stage4_final_audit.md).
 
-## Confirmed evidence
+## Evidence hierarchy
 
-[Acceptance log summary](stage4_acceptance.md): 3/3 final, 9/9 baseline, 4/4 focused, all three annotated loads, exact maximum snapshots, physical annotation S3 TCP 10/10 and clean exit. Earlier seven test-infrastructure failures resolved. No rerun of identical full workload requested solely for documentation.
+- [Acceptance](stage4_acceptance.md): full 3/3; baseline 9/9; focused 4/4; all three annotated 1000-image workloads; 101 revisions, max 1000 labels + 10000 BBox, 21 p95 scenarios below 2s, 10/10 physical TCP faults. Additional gate 5/5, 486 backend passed, 24 conditional skips, expanded 6/6 real GUI.
+- Runtime diff between these tested SHAs is empty in production paths. No claim of TARGET or CI/CD. No skip counted as a passing test.
+- Mandatory test matrix remains the original planning inventory, not a claim that every subcase is independently proven. This review distinguishes explicit proof, indirect/partial coverage, deferred product scope.
 
-## Source-level review of remaining coverage
+## Requirements traceability
 
-Compared the mandatory matrix with frontend/tests/e2e/annotations.spec.ts, scripts/run_stage4_qt_annotation_case.py, backend/tests/integration/test_annotation_migration.py, backend/tests/integration/test_annotation_api.py and migration 0004. These are coverage findings, not proof of defects in runtime code.
-
-| Finding | Matrix | Observed source | Remaining proof |
+| Requirement | Implementation | Direct evidence | Status |
 |---|---|---|---|
-| A-01 | G01/G05 | Real PNG display, fit/zoom, dimensions and persisted geometry covered in existing E2E | Invalid display disables editing; TIFF/EXIF first-frame and pan/viewport resize invariance in annotation editor |
-| A-02 | G02/G03/G04/G06 | Both E2E use one both-kind class, default set, reverse draw, numeric fields, single label | Other task kinds, multiple labels, native pointer move/resize, delete/reclassify, toggle and history color snapshot |
-| A-03 | G08/G09/G10/G11/G12/G13 | Real HTTP lost-response reconciliation, conflict/discard, history restore, gallery class/state filters, Qt thread cleanup | Same-operation explicit retry through GUI, archive/incompatible class and detach/reattach, additional switch/reset/late callback and paging coverage as required |
-| A-04 | M02/M03/M04 | SQLite populated 0003 upgrade and legacy-row refusal explicitly tested; PG clean migration passes | Equivalent populated PostgreSQL upgrade/refusal and complete metadata/catalog/link assertions; check seed and AUTO_MIGRATE=false on both |
-| A-05 | A01–A05 | SQLite route authorization, immutability and negative-schema test; shared parity includes negative results on PG/S3 | Map each remaining CORS/security/recovery assertion to existing tests before adding only missing tests |
-| A-06 | L01–L03/NFR04 | All observed-host loads and inherited 128MiB regression pass | No TARGET claim; Stage6.5 retains hardware/CI/CD gate |
+| FR-014 project/class/state filters, search and pagination | SQL Asset list subqueries/indexes, S3 current_summary RAM index, both gallery and annotation tab | shared exercise_annotation_filters / exercise_sql_annotation_budget, three annotated full workloads, both GUI cases | PASS core |
+| FR-020 multi-label | domain/annotations.py and RevisionCreate; both tab controls | extended GUI saves/reopens multiple labels on 3 providers, max payload load | PASS |
+| FR-021 BBox CRUD and original coordinates | AnnotationCanvas.tsx; annotations/canvas.py; geometry validators | both E2E draw/reverse/move/resize/reclassify/delete/manual values, original-grid JPEG/TIFF backend cases | PASS core |
+| FR-022 independent sets | AnnotationRepository and SQL/S3 adapters | shared parity, both GUI classification/detection/mixed, independent concurrent saves | PASS |
+| FR-023 immutable history + 409 | SQL transaction/CAS, S3 intent, operation_id; history/rebase/reconcile UI | shared parity/races, real fault cuts, lost-response and explicit retry in both GUI, 101 revisions load | PASS core |
+| FR-024 overlay visibility and common colors, adaptive sizes | SVG vector-effect / screen CTM, Qt cosmetic pen, transform-independent text, snapshot colors | both E2E toggle and pan/fit, local geometry; historic snapshot server equality | PARTIAL direct visual evidence |
+| FR-025 geometry and empty/damaged sets | domain validation; SQL _read_revision, S3 _decode_revision/initialize; protected display | negative geometry, empty state filters, corrupted S3 fixtures, invalid display checks | PASS tested scope |
 
-## Architecture review — initial observations
+## Architecture review of changed annotation paths
 
-Migration 0004 is additive and refuses legacy annotation rows before schema mutation, avoiding invented history. SQL query plans show class indexes and set/project indexes; fixed SELECT budget proven, not evidence of arbitrary-scale cost. S3 uses process-local coordinated writer and durable journal, consistent with single-backend scope; multi-writer remains out of scope. Full architecture review must still inspect actual repository/service dependency direction, lock ordering, startup/recovery validation, API/client contract and traceability to FR-020–025/FR-014 and educational requirements.
+REST v1 annotations router depends on AnnotationRepository protocol, receives closed DTOs, invokes provider adapter through application state; no SQL/S3 branching in the route. main.py is composition root; UI clients consume only HTTP. Domain geometry and class/task validation shared in app/domain/annotations.py. SQL adapter _write uses transaction/BEGIN IMMEDIATE or PostgreSQL row locks; append locks project, active membership, set, sorted classes, validates snapshot, inserts revision/labels/objects, CAS latest and audit in one transaction. Prior revision rows are not updated. Existing SQLite audit-failure rollback test proves one late failure; do not extrapolate to every injection point or PostgreSQL without separate evidence. S3 adapter shares catalog.writer_lock with Asset, validates durable intent before put, applies and indexes, gates uncertain state with require_recovery; initialize checks keys, IDs, ordered parent chain and latest pointer, replay before readiness. 10 actual TCP scenarios support recovery before/after provider commit; distributed multi-writer outside single-backend scope. No general assertion of cross-database ACID for S3.
 
-## Next actions
+Migration 0004 additive, clean PG and SQLite, populated PG exact snapshots/refusal before DDL, populated SQLite original preserved/refusal, old head readiness503 on both. Existing seed test test_cli_seed_compatible_catalog_revisions explicitly covers 0004 on SQLite; full baseline 9/9 includes real provider seed CLI dry-run/apply/idempotency. Hence M04 already has evidence; do not add duplicate solely for test count. SQL query count fixed 3/4 at limits 1/20/100; EXPLAIN class/set indexes, some sequential scans at small fixture sizes. Not proof of unlimited scalability.
 
-1. Close missing explicit cases in one focused package; avoid repeating full load for unchanged runtime where exact SHA/diff and targeted test evidence suffice, but execute full regression if functional code changes before acceptance.
-2. Trace matrix and technical requirements to exact source/tests and record result on tested SHA.
-3. Only then document Stage4 acceptance and prepare PR; master remains untouched. TARGET and CI/CD remain Stage6.5.
+## Remaining direct evidence (not established by aggregate PASS)
 
-This is an initial coverage review, not a complete repository architecture audit.
+| Priority | Matrix | Residual |
+|---|---|---|
+| Focused GUI | G05/G06/G10 | Device-pixel ratio / viewport resize, visual historical colors after rename/recolor, detach/reattach through gallery with existing annotations; API detach/reattach and legacy gallery native controls already passed separately. |
+| Focused GUI | G09/G11/G12/G13 | Exact remaining project/set switches, annotation pagination/reset/search and repeated activation subcases beyond existing guarded tab switch, filter and native cleanup cases. |
+| SQL | R19/R20 | Real PG annotation-specific rollback injection at each planned phase; direct existing SQLite audit failure; unexpected integrity / DB busy error categorization not mapped to every branch. |
+| Integrity | R22/R23/R24 | Fake S3 corrupt/missing revision/geometry/chain/pointer startup refusal and real TCP journal cuts passed; direct corrupt-document real bucket, reverse dirty gate and dedicated Stage3-only bucket upgrade fixture not fully mapped. |
+| Matrix | U/R/F/A | Further fine-grained exact subcases (e.g. 16-bit display in editor, full combined date sort, two-client count, malformed intent) require precise source-to-test mapping rather than assumed PASS. |
+| Release | NFR04/NFR08, course | TARGET 4vCPU/8GiB/SSD and backup/export restore + CI/CD/exact dependency lock/public submission remain later stages. |
 
-## Closeout coverage packet — CODE / NOT RUN
+The two successful gates establish strong core functionality on development hardware. They do not authorize declaring every originally specified scenario PASS. No full re-run is needed solely for documentation. If further coverage is required before formal acceptance, use isolated focused tests for the remaining cases; do not broaden the MVP or merge without owner approval. Course traceability supplement: [course_requirements.md](course_requirements.md).
 
-Extended existing mandatory React and Qt E2E (same provider/node gates) with pointer move/resize, multi-label, reclassification, overlay toggles, pan/fit invariance, explicit same-operation retry, archived class refresh/removal and classification/detection set saves. Qt local invalid display and late callback check. Existing mandatory PG node now starts with a populated 0003 schema, verifies old readiness, rejects deliberate legacy annotation row before DDL, checks unchanged catalog/assets/blobs/previews/memberships/audit across 0004 and original bytes. Tests not executed yet. No application code/migrations changed in this packet. Remaining exact evidence and gaps still tracked; no claim of full matrix acceptance.
+## 02.12.2026 — additional coverage gate PASS
 
-## Audit packet follow-up (CODE / NOT RUN)
+Owner-provided Windows log (1105 logical lines), clean SHA `20754e2d70ca5d996f27a32e3e39d7c90f9f58e0`, command `scripts/test_stage4_audit.cmd`. Final GROUPS PASS=5 FAIL=0 EXPECTED=5, explicit exit 0. Group 1: local 73 passed (10.30s), real PG17 mandatory node 1 passed (8.82s), real SILO node 1 passed (4.04s), isolated containers stopped. PG populated 0003→0004 / legacy refusal marker PASS; same catalog/assets/blobs/previews/memberships/audit snapshot, unchanged original bytes, old head ready503, new head ready200. JPEG EXIF and multi-frame TIFF original-grid display/edge bbox/original bytes shared checks passed, including explicit PG and S3 markers; all six annotation routes auth missing/invalid, immutable routes 405, CORS 200/400 and malformed JSON 422 without new revision. PG EXPLAIN and fixed 3/4 SELECT at limits 1/20/100 PASS. Group 2: React build 1.12s, gate 5 passed in 0.03s, local Qt 6 passed in 0.069s, Chromium SQLite/PG/S3 3/3 (5.1/5.5/5.4s), native Qt SQLite/PG/S3 3/3. Extended cases: real pointer move/resize, reclassification, delete, multi-label, classification/detection sets, toggle labels/boxes, pan/fit invariance, same operation retry, archived object removal; invalid display browser and local Qt late callback. Group 3: full backend 486 passed / 24 skipped in 39.97s. Group 4: Qt stability 23/23 processes, 20×7 + 3×57 = 311 executions, all exit0. Group 5: Git audit 1783 tracked text blobs PASS, clean diff/tree gate PASS. SQLite temporary file lock resolved on attempt2, offscreen propagateSizeHints warning nonfatal.
 
-Shared six-route auth/immutability/negative schema/CORS checks on SQLite and both real provider nodes, plus actual JPEG EXIF orientation and multipage TIFF frame-0 original-pixel display/edge bbox/byte preservation checks on all three stores. Browser invalid display decode and recovery; Qt invalid display/late callback local test. Native archive call uses existing archive_class. New single command scripts/test_stage4_audit.cmd runs backend parity, GUI 6/6, full backend, full Qt stability and Git audit as independent groups. No production code change. The prior consolidated 3/3 evidence at 9f19788 remains intact; no repeat of full 1000-image load or physical TCP fault suite merely for test additions. Remaining scope includes exact GUI detach/reattach, history visual snapshot, device scale and other matrix subcases not explicitly exercised, seed dry-run and final requirements audit. Do not claim these pass by inference.
+GitHub comparison `9f19788..20754e2`: 3 commits, 19 changed files, none under backend/app, backend/migrations, frontend/src, frontend_2/app. Earlier full 3/3 regression and 9/9 baseline with 3 full annotated workloads and 10 physical faults remain valid evidence for unchanged runtime. No additional 1000-image workload or physical fault run was performed in this coverage gate. No TARGET or CI/CD claim.
