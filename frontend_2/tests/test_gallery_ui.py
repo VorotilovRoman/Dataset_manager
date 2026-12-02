@@ -177,6 +177,12 @@ class GalleryWidgetTests(unittest.TestCase):
         self.assertEqual(attached, [other])
         self.assertEqual(detached, [PID])
         self.assertIn("Первый", dialog.membership_status.text())
+        dialog.set_metadata({"revision": 1, "description": None})
+        dialog.metadata_edit.setPlainText("Описание")
+        updates = []
+        dialog.save_metadata_requested.connect(lambda text, rev: updates.append((text, rev)))
+        dialog.save_metadata_button.click()
+        self.assertEqual(updates, [("Описание", 1)])
 
     def test_main_window_gallery_navigation_without_connection(self):
         window = self._owned(MainWindow(show_connect_dialog=False))

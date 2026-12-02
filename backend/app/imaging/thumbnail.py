@@ -97,5 +97,8 @@ def make_full_display(source: BinaryIO, *, width: int, height: int,
         out.seek(0)
         return out
     except BaseException:
-        out.close()
+        try:
+            out.close()
+        except OSError:
+            pass
         raise

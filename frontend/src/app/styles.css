@@ -99,3 +99,9 @@
   .gallery-viewer-footer{font-size:10px}
   .gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 }
+
+/* Keep a long membership list from consuming the full-resolution image area. */
+.gallery-memberships{max-height:24vh;overflow:auto;flex-shrink:0}
+.gallery-metadata{max-height:23vh;overflow:auto;flex-shrink:0}
+.gallery-metadata textarea{display:block;width:100%;min-height:48px;max-height:100px;resize:vertical;font:inherit}
+.gallery-memberships summary,.gallery-metadata summary{cursor:pointer;font-weight:600}

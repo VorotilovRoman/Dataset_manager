@@ -1,5 +1,5 @@
 import { ApiError, apiRequest } from './client'
-import type { Asset, AssetPage, AssetQuery, AssetUploadResponse, BatchUploadResponse, AssetMembership, AssetIntegrity } from '../types/assets'
+import type { Asset, AssetPage, AssetQuery, AssetUploadResponse, BatchUploadResponse, AssetMembership, AssetIntegrity, AssetUserMetadata } from '../types/assets'
 
 function queryString(query: AssetQuery): string {
   const params = new URLSearchParams()
@@ -109,3 +109,12 @@ export const detachAsset = (token: string, projectId: string, assetId: string) =
 
 export const checkAssetIntegrity = (token: string, assetId: string) =>
   apiRequest<AssetIntegrity>(`/assets/${assetId}/integrity`, token)
+
+export const getAssetMetadata = (token: string, assetId: string, signal?: AbortSignal) =>
+  apiRequest<AssetUserMetadata>(`/assets/${assetId}/metadata`, token, { signal })
+
+export const saveAssetMetadata = (token: string, assetId: string, description: string | null, revision: number) =>
+  apiRequest<AssetUserMetadata>(`/assets/${assetId}`, token, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', 'If-Match': `"rev-${revision}"` },
+    body: JSON.stringify({ description }),
+  })

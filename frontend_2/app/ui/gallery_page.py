@@ -16,7 +16,7 @@ from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QGraphicsScene, QGraphicsView,
     QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
-    QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QVBoxLayout, QWidget, QPlainTextEdit,
 )
 
 from frontend_2.app.api import assets as api
@@ -87,6 +87,8 @@ class ImageDialog(QDialog):
     attach_requested = Signal(str)
     detach_requested = Signal(str)
     integrity_requested = Signal()
+    save_metadata_requested = Signal(object, int)
+    reload_metadata_requested = Signal()
 
     def __init__(self, asset: dict, preview: bytes, parent=None):
         super().__init__(parent)
@@ -104,10 +106,14 @@ class ImageDialog(QDialog):
         self.display_status.setObjectName("muted")
         layout.addWidget(self.display_status)
         self.view = ZoomView()
-        image = QImage.fromData(preview, "WEBP")
-        if image.isNull():
-            raise ValueError("Превью изображения повреждено")
-        self.view.show_image(QPixmap.fromImage(image))
+        if preview:
+            image = QImage.fromData(preview, "WEBP")
+            if not image.isNull():
+                self.view.show_image(QPixmap.fromImage(image))
+            else:
+                self.display_status.setText("Миниатюра повреждена; загрузка полного разрешения…")
+        else:
+            self.display_status.setText("Загрузка полного разрешения…")
         layout.addWidget(self.view, 1)
         toolbar = QHBoxLayout()
         reset = QPushButton("Сбросить масштаб")
@@ -149,6 +155,45 @@ class ImageDialog(QDialog):
             membership.addWidget(widget)
         layout.addLayout(membership)
         self.set_membership_busy(True)
+        self.metadata_revision = None
+        self.metadata_edit = QPlainTextEdit()
+        self.metadata_edit.setObjectName("assetDescription")
+        self.metadata_edit.setPlaceholderText("Пользовательское описание")
+        self.metadata_edit.setMaximumHeight(65)
+        self.metadata_status = QLabel("")
+        self.metadata_status.setWordWrap(True)
+        metadata_buttons = QHBoxLayout()
+        self.save_metadata_button = QPushButton("Сохранить описание")
+        self.reload_metadata_button = QPushButton("Обновить описание")
+        self.save_metadata_button.clicked.connect(self._save_description)
+        self.reload_metadata_button.clicked.connect(self.reload_metadata_requested.emit)
+        metadata_buttons.addWidget(self.save_metadata_button)
+        metadata_buttons.addWidget(self.reload_metadata_button)
+        metadata_buttons.addWidget(self.metadata_status, 1)
+        layout.addWidget(self.metadata_edit)
+        layout.addLayout(metadata_buttons)
+        self.set_metadata_busy(True)
+
+    def _save_description(self):
+        if self.metadata_revision is None:
+            return
+        value = self.metadata_edit.toPlainText()
+        if len(value) > 4000:
+            self.metadata_status.setText("Не более 4000 символов")
+            return
+        self.save_metadata_requested.emit(value or None, self.metadata_revision)
+
+    def set_metadata_busy(self, busy: bool) -> None:
+        ready = self.metadata_revision is not None
+        self.metadata_edit.setEnabled(not busy and ready)
+        self.save_metadata_button.setEnabled(not busy and ready)
+        self.reload_metadata_button.setEnabled(not busy)
+
+    def set_metadata(self, value: dict, notice: str = "") -> None:
+        self.metadata_revision = int(value["revision"])
+        self.metadata_edit.setPlainText(value["description"] or "")
+        self.metadata_status.setText(notice)
+        self.set_metadata_busy(False)
 
     def set_full_display(self, raw: bytes, width: int, height: int) -> None:
         image = QImage.fromData(raw, "PNG")
@@ -497,10 +542,7 @@ class GalleryPage(QWidget):
         asset = self._selected_asset(item)
         if not asset:
             return
-        preview = self._thumbs.get(asset["id"])
-        if preview is None:
-            self.status.setText("Превью пока недоступно. Обновите галерею.")
-            return
+        preview = self._thumbs.get(asset["id"], b"")
         try:
             dialog = ImageDialog(asset, preview, self)
         except ValueError as exc:
@@ -585,11 +627,34 @@ class GalleryPage(QWidget):
             self.requested.emit(lambda client: api.check_integrity(client, asset["id"]),
                                 checked, verification_failed)
 
+        def metadata_failed(reason):
+            if current():
+                dialog.metadata_status.setText(f"Ошибка: {reason}. Обновите описание перед повторной записью.")
+                dialog.set_metadata_busy(False)
+
+        def load_metadata():
+            if current():
+                dialog.set_metadata_busy(True)
+                self.requested.emit(lambda client: api.get_metadata(client, asset["id"]),
+                    lambda value: dialog.set_metadata(value, "Описание обновлено") if current() else None,
+                    metadata_failed)
+
+        def save_metadata(description, revision):
+            if current():
+                dialog.set_metadata_busy(True)
+                self.requested.emit(
+                    lambda client: api.save_metadata(client, asset["id"], description, revision),
+                    lambda value: dialog.set_metadata(value, "Описание сохранено") if current() else None,
+                    metadata_failed)
+
         dialog.attach_requested.connect(change_membership)
         dialog.detach_requested.connect(lambda project_id: change_membership(project_id, True))
         dialog.integrity_requested.connect(verify)
+        dialog.reload_metadata_requested.connect(load_metadata)
+        dialog.save_metadata_requested.connect(save_metadata)
         self.requested.emit(lambda client: api.display(client, asset), full_loaded, failed_display)
         load_memberships()
+        load_metadata()
         try:
             dialog.exec()
         finally:

@@ -17,7 +17,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
 from frontend_2.app.api import assets as asset_api
@@ -366,33 +366,72 @@ def main() -> int:
         await_ui(app, lambda: not page._busy and page.list.count() == 1,
                  "Qt did not recover after connection refusal")
 
-        # Membership via the SAME real backend API; Qt gallery has no
-        # explicit link/unlink buttons. Assert UI refresh sees the link.
+        # Exercise the real modal viewer and membership controls, not
+        # direct REST mutations from the test.
         another = client.create_project({
             "name": "Stage 3 Qt linked " + suffix,
             "slug": "stage3-qt-linked-" + suffix,
         })
         second_id = another["id"]
         projects.append(second_id)
-        # FastAPI declares a required AssetLinkRequest JSON body even when
-        # display_name is optional. Empty JSON object is valid; empty POST
-        # bytes trigger HTTP 422 before reaching the link operation.
-        linked = client._request(
-            f"/projects/{second_id}/assets/{asset_id}", "POST", {})
-        check(linked.get("link_created") is True, "Cross-project link failed")
         page.refresh_projects()
-        await_ui(
-            app,
-            lambda: not page._busy and page.project.findData(second_id) >= 0,
-            "Qt did not display second live project")
-        page.project.setCurrentIndex(page.project.findData(second_id))
-        await_ui(app, lambda: not page._busy and page.list.count() == 1,
-                 "Qt gallery did not show cross-project Asset link")
-        client._request(
-            f"/projects/{second_id}/assets/{asset_id}", "DELETE")
-        page.refresh()
+        await_ui(app, lambda: not page._busy and page.project.findData(second_id) >= 0,
+                 "Qt did not display second live project")
+        failures = []
+
+        def exercise_viewer():
+            try:
+                viewer = page._viewer
+                check(viewer is not None, "Real modal viewer did not open")
+                await_ui(app, lambda: (
+                    viewer.display_status.text().startswith("Полное разрешение")
+                    and viewer.available_projects.findData(second_id) >= 0
+                    and viewer.metadata_revision is not None
+                ), "Qt full display/memberships/metadata not loaded", timeout=25)
+                check(viewer.view._image.pixmap().width() == asset["width"],
+                      "Qt viewer lost original width")
+                viewer.available_projects.setCurrentIndex(viewer.available_projects.findData(second_id))
+                viewer.attach_button.click()
+                await_ui(app, lambda: viewer.linked_projects.findData(second_id) >= 0
+                         and viewer.detach_button.isEnabled(), "Qt attach button failed")
+                check(asset_api.list_assets(client, project_id=second_id)["total"] == 1,
+                      "Qt attach not persisted")
+                viewer.metadata_edit.setPlainText("Closeout Qt description")
+                viewer.save_metadata_button.click()
+                await_ui(app, lambda: viewer.metadata_status.text() == "Описание сохранено",
+                         "Qt metadata save failed")
+                check(asset_api.get_metadata(client, asset_id)["description"] == "Closeout Qt description",
+                      "Qt description not persisted")
+                viewer.integrity_button.click()
+                await_ui(app, lambda: viewer.membership_status.text().startswith("Проверка оригинала"),
+                         "Qt integrity button failed")
+                viewer.linked_projects.setCurrentIndex(viewer.linked_projects.findData(second_id))
+                with patch.object(QMessageBox, "question",
+                                  return_value=QMessageBox.StandardButton.Yes):
+                    viewer.detach_button.click()
+                await_ui(app, lambda: viewer.linked_projects.findData(second_id) < 0
+                         and viewer.available_projects.isEnabled(), "Qt detach button failed")
+                check(asset_api.list_assets(client, project_id=second_id)["total"] == 0,
+                      "Qt detach not persisted")
+            except Exception as exc:
+                failures.append(exc)
+            finally:
+                if page._viewer is not None:
+                    page._viewer.accept()
+
+        QTimer.singleShot(0, exercise_viewer)
+        page.list.itemDoubleClicked.emit(page.list.item(0))
+        check(not failures, str(failures[0]) if failures else "")
+        await_ui(app, lambda: not page._busy and not window._threads,
+                 "Qt viewer callbacks not released")
+        page.date_from.setText("2099-01-01")
+        page.date_from.returnPressed.emit()
         await_ui(app, lambda: not page._busy and page.list.count() == 0,
-                 "Qt gallery did not reflect removed project link")
+                 "Qt date filter failed")
+        page.date_from.clear()
+        page.date_from.returnPressed.emit()
+        await_ui(app, lambda: not page._busy and page.list.count() == 1,
+                 "Qt date filter reset failed")
         recovered = root / "after-unlink.png"
         download_result = asset_api.download_original(
             client, asset_id, str(recovered),
@@ -424,7 +463,7 @@ def main() -> int:
         print(
             f"[STAGE3-I QT CASE] {provider}: live gallery upload/preview/"
             "zoom/download SHA/search/filter/dedup/batch-error/401/"
-            "connection-refused/cross-project UI/disconnect PASS", flush=True)
+            "connection-refused/full-display/membership/metadata/integrity/date-filter/disconnect PASS", flush=True)
         return 0
     finally:
         if window is not None:

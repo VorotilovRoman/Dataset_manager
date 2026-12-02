@@ -106,7 +106,7 @@ class SQLAssetRepository:
         return True
 
     def _save(self, conn: Connection, project_id: UUID,
-              facts: ImageFacts, original: bytes | BinaryIO, thumbnail: Thumbnail,
+              facts: ImageFacts, original: BinaryIO, thumbnail: Thumbnail,
               display_name: str | None) -> AssetWriteResult:
         self._ensure_project(conn, project_id)
         row = self._find_sha(conn, facts.sha256)
@@ -150,8 +150,17 @@ class SQLAssetRepository:
                 finally:
                     original.seek(0)
             else:
+                # A fresh BYTEA insertion requires one driver parameter.
+                # Do not allocate it for an already deduplicated Asset.
+                original.seek(0)
+                try:
+                    payload = original.read(facts.byte_size + 1)
+                finally:
+                    original.seek(0)
+                if len(payload) != facts.byte_size or hashlib.sha256(payload).hexdigest() != facts.sha256:
+                    raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
                 conn.execute(insert(models.asset_blobs).values(
-                    asset_id=str(asset_id), data=original, sha256=facts.sha256,
+                    asset_id=str(asset_id), data=payload, sha256=facts.sha256,
                 ))
             conn.execute(insert(models.asset_previews).values(
                 id=str(uuid4()), asset_id=str(asset_id),
@@ -182,31 +191,22 @@ class SQLAssetRepository:
         if not thumbnail.data or thumbnail.width <= 0 or thumbnail.height <= 0:
             raise ValueError("Thumbnail must be nonempty with positive dimensions")
         source.seek(0)
+        digest = hashlib.sha256()
+        length = 0
         try:
-            if self.engine.dialect.name == "sqlite":
-                digest = hashlib.sha256()
-                length = 0
-                while piece := source.read(1024 * 1024):
-                    length += len(piece)
-                    if length > facts.byte_size:
-                        raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
-                    digest.update(piece)
-                checksum = digest.hexdigest()
-                original = source
-            else:
-                # psycopg BYTEA uses one parameter. Keep the bounded request
-                # limit; do not introduce a different persistent storage type.
-                original = source.read(facts.byte_size + 1)
-                length = len(original)
-                checksum = hashlib.sha256(original).hexdigest()
+            while piece := source.read(1024 * 1024):
+                length += len(piece)
+                if length > facts.byte_size:
+                    raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
+                digest.update(piece)
         finally:
             source.seek(0)
-        if length != facts.byte_size or checksum != facts.sha256:
+        if length != facts.byte_size or digest.hexdigest() != facts.sha256:
             raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
 
         try:
             with self.engine.begin() as conn:
-                return self._save(conn, project_id, facts, original, thumbnail, display_name)
+                return self._save(conn, project_id, facts, source, thumbnail, display_name)
         except IntegrityError as exc:
             if not self._is_dedup_conflict(exc):
                 raise

@@ -207,3 +207,9 @@ def test_s3_metadata_journal_recovery_and_readiness(monkeypatch):
         }
         assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
     assert not any("/system/assets/transactions/" in key for key in fake.objects)
+    import json
+    metadata_audits = [
+        json.loads(value) for key, value in fake.objects.items()
+        if "/records/audit/" in key and json.loads(value).get("action") == "metadata_update"
+    ]
+    assert len(metadata_audits) == 1

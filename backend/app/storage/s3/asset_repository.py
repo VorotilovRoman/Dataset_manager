@@ -292,9 +292,17 @@ class S3AssetRepository:
             raise ValueError("Invalid metadata intent revision")
         if self._json(self._asset_key(aid)) not in (before, after):
             raise RuntimeError("S3 Asset metadata changed outside journal")
-        self._put_json(self._asset_key(aid), after)
         audit = intent["audit"]
-        self._put_json(audit["key"], audit["record"])
+        record = audit["record"]
+        event_id = str(UUID(record["id"]))
+        if (event_id != record["id"] or audit["key"] != self._key(f"records/audit/{event_id}.json")
+                or record["schema_version"] != _DOC_VERSION
+                or record["entity_type"] != "asset" or record["entity_id"] != aid
+                or record["action"] != "metadata_update"):
+            raise ValueError("Invalid metadata audit record")
+        _date(record["created_at"])
+        self._put_json(self._asset_key(aid), after)
+        self._put_json(audit["key"], record)
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def initialize(self) -> None:
@@ -602,10 +610,17 @@ class S3AssetRepository:
                                      "Original blob is missing or unreadable") from exc
                 if size != facts["byte_size"] or digest.hexdigest() != facts["sha256"]:
                     raise AssetError(503, "ASSET_INTEGRITY_ERROR", "Original blob is corrupt")
-                out.seek(0)
+                try:
+                    out.seek(0)
+                except OSError as exc:
+                    raise AssetError(507, "TEMP_STORAGE_UNAVAILABLE",
+                                     "Temporary download storage unavailable") from exc
                 return out
             except BaseException:
-                out.close()
+                try:
+                    out.close()
+                except OSError:
+                    pass
                 raise
 
     def read_original(self, asset_id: UUID) -> bytes:

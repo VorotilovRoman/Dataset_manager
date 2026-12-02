@@ -65,3 +65,30 @@ def test_integrity_page_reports_corrupt_preview_without_mutating(tmp_path):
         assert report["items"] == [{"asset_id": aid, "ok": False, "code": "PREVIEW_UNAVAILABLE"}]
         assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == original
         assert client.get(f"{API}/admin/assets/integrity", headers=AUTH).json() == report
+
+
+
+def test_sqlite_metadata_compare_and_set_is_atomic(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.domain.catalog import CatalogError
+    with make_client(tmp_path) as client:
+        pid = new_project(client, "closeout-metadata-race")
+        with Image.new("RGB", (8, 6)) as pic, BytesIO() as buf:
+            pic.save(buf, format="PNG")
+            original = buf.getvalue()
+        aid = UUID(upload(client, pid, original).json()["asset"]["id"])
+        repo = client.app.state.assets._repository
+
+        def update(description):
+            try:
+                return repo.patch_user_metadata(aid, description, 1).revision
+            except CatalogError as exc:
+                assert exc.status == 412
+                return 412
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(update, ["A", "B"]))
+        assert sorted(results) == [2, 412]
+        assert repo.get_user_metadata(aid).description in ("A", "B")
+        with repo.open_verified_original(aid) as stream:
+            assert stream.read() == original

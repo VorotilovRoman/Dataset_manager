@@ -70,3 +70,9 @@ export interface AssetIntegrity {
   sha256: string
   memberships: number
 }
+
+export interface AssetUserMetadata {
+  asset_id: string
+  description: string | null
+  revision: number
+}

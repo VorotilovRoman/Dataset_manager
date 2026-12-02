@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { allProjects } from '../../shared/api/catalog'
-import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal, listMemberships, attachAsset, detachAsset, checkAssetIntegrity } from '../../shared/api/assets'
+import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal, listMemberships, attachAsset, detachAsset, checkAssetIntegrity, getAssetMetadata, saveAssetMetadata } from '../../shared/api/assets'
 import type { Asset, AssetListItem, AssetPage, AssetQuery, BatchUploadResponse, AssetMembership } from '../../shared/types/assets'
 import type { Project } from '../../shared/types/catalog'
 
@@ -73,6 +73,11 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
   const [membershipBusy, setMembershipBusy] = useState(false)
   const [membershipError, setMembershipError] = useState('')
   const [integrity, setIntegrity] = useState('')
+  const [description, setDescription] = useState('')
+  const [metadataRevision, setMetadataRevision] = useState<number | null>(null)
+  const [metadataBusy, setMetadataBusy] = useState(false)
+  const [metadataNotice, setMetadataNotice] = useState('')
+  const metadataLock = useRef(false)
   const membershipLock = useRef(false)
   const live = useRef(false)
 
@@ -87,8 +92,35 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
         }
       })
       .catch(err => { if (!abort.signal.aborted) setMembershipError(message(err)) })
+    getAssetMetadata(token, asset.id, abort.signal)
+      .then(data => {
+        if (!abort.signal.aborted) {
+          setDescription(data.description ?? ''); setMetadataRevision(data.revision)
+        }
+      })
+      .catch(err => { if (!abort.signal.aborted) setMetadataNotice(message(err)) })
     return () => { live.current = false; abort.abort() }
   }, [token, asset.id])
+
+  async function updateDescription(reload: boolean) {
+    if (metadataLock.current || (!reload && metadataRevision === null)) return
+    metadataLock.current = true
+    setMetadataBusy(true); setMetadataNotice('')
+    try {
+      const data = reload
+        ? await getAssetMetadata(token, asset.id)
+        : await saveAssetMetadata(token, asset.id, description || null, metadataRevision!)
+      if (live.current) {
+        setDescription(data.description ?? ''); setMetadataRevision(data.revision)
+        setMetadataNotice(reload ? 'Описание обновлено с сервера' : 'Описание сохранено')
+      }
+    } catch (err) {
+      if (live.current) setMetadataNotice(message(err) + '. Обновите описание перед повторной записью.')
+    } finally {
+      metadataLock.current = false
+      if (live.current) setMetadataBusy(false)
+    }
+  }
 
   async function changeMembership(projectId: string, remove: boolean) {
     if (!projectId || membershipLock.current || !membershipReady) return
@@ -242,7 +274,7 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
         </div>
       </header>
       <div className="gallery-tip">Полное разрешение первого кадра, без изменения исходных байтов. Высокая разрядность нормализуется только для отображения.</div>
-      <details className="gallery-tip" open>
+      <details className="gallery-tip gallery-memberships" open>
         <summary>Принадлежность к проектам</summary>
         {membershipError && <p role="status">{membershipError}</p>}
         {!membershipReady && <p>Список принадлежностей пока недоступен.</p>}
@@ -263,6 +295,17 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
         <button className="button subtle" type="button" disabled={membershipBusy}
           onClick={() => void verifyIntegrity()}>Проверить целостность</button>
         {integrity && <p role="status">{integrity}</p>}
+      </details>
+      <details className="gallery-tip gallery-metadata">
+        <summary>Пользовательское описание</summary>
+        <label>Описание изображения <textarea aria-label="Описание изображения" maxLength={4000}
+          value={description} disabled={metadataBusy || metadataRevision === null}
+          onChange={event => setDescription(event.target.value)}/></label>
+        <button className="button subtle" type="button" disabled={metadataBusy || metadataRevision === null}
+          onClick={() => void updateDescription(false)}>Сохранить описание</button>
+        <button className="button subtle" type="button" disabled={metadataBusy}
+          onClick={() => void updateDescription(true)}>Обновить описание</button>
+        {metadataNotice && <p role="status">{metadataNotice}</p>}
       </details>
       {error && <div className="alert" role="alert"><AlertCircle size={16}/>{error}</div>}
       <div className="gallery-image-stage" onWheel={onWheel} onPointerDown={startDrag}

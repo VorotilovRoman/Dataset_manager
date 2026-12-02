@@ -114,6 +114,15 @@ def detach(client: ApiClient, project_id: str, asset_id: str) -> dict:
     return client._request(f"/projects/{valid_id(project_id)}/assets/{valid_id(asset_id)}", "DELETE")
 
 
+def get_metadata(client: ApiClient, asset_id: str) -> dict:
+    return client._request(f"/assets/{valid_id(asset_id)}/metadata")
+
+
+def save_metadata(client: ApiClient, asset_id: str, description: str | None, revision: int) -> dict:
+    return client._request(f"/assets/{valid_id(asset_id)}", "PATCH",
+                           {"description": description}, revision=revision)
+
+
 def check_integrity(client: ApiClient, asset_id: str) -> dict:
     return client._request(f"/assets/{valid_id(asset_id)}/integrity")
 
