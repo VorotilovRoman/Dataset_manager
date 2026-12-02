@@ -1,0 +1,30 @@
+# Stage 5 — матрица испытаний
+
+Статус всех сценариев: PLAN / NOT RUN. Параметры и evidence привязывать к SHA. SQLite, PostgreSQL17, SILO/S3 — обязательные реальные provider gates; fake S3 дополнительно, не замена реального.
+
+| ID | FR | Сценарий / ожидаемый результат |
+|---|---|---|
+| D01 | 030 | CRUD, project scope, duplicate normalized name 409, stale revision 409, archive retains history |
+| D02 | 031 | Draft empty/create, add/remove/replace items atomically; duplicate asset rejected, foreign asset/revision/set rejected |
+| D03 | 031 | Select historical revision, empty saved revision vs null, latest edit does not alter selected reference |
+| D04 | 032 | Ratios sum 100, reject bool/float/negative/out-of-range seed, empty input, zero split, tiny N, all 100%, largest remainder ties |
+| D05 | 032 | Golden split vector, permuted input, repeat seed, cross-provider equality; manual edits invalidate split provenance |
+| D06 | 033 | Validate missing/damaged references, detached membership, unassigned, empty dataset, null policy, empty split warnings; no mutation |
+| D07 | 034 | Publish fixes items/split/revision IDs/class snapshots, conflict of historical class metadata blocks, archive/rename later does not alter published version |
+| D08 | 034 | All mutation endpoints reject published changes; physical asset deletion cannot break version, unlink preserves history |
+| D09 | 035 | Next draft from published, copy references without blob duplication; edit next draft does not change prior version; competing create |
+| D10 | 036 | Exact counts per split/class/state, distinct images vs labels/bboxes, sum bytes, historical stats stable |
+| M01 | 030–036 | Empty DB migrate 0001→0005; populated 0004 upgrade preserves prior records, original SHA; old head readiness fails; legacy rows handled without loss |
+| M02 | 030–036 | Existing S3 layout upgrade, startup/restart restores index, dirty and corrupt documents fail closed |
+| R01 | 030–036 | Auth missing/invalid, CORS, malformed JSON, request bounds, 404/409/422/503 and structured errors |
+| R02 | 031–035 | Parallel edit/publish/next draft/unlink/archive/delete, one successful CAS, no lost update or broken refs |
+| R03 | 034 | SQL injected failure after actual writes at every publish phase, exact rollback/audit/original bytes, successful retry |
+| R04 | 034 | S3 physical TCP pre/post commit cuts and lost response, restart recovery, idempotent retry, corrupt snapshot/pointer/intent rejection |
+| R05 | 036 | SQL SELECT budgets/EXPLAIN, S3 RAM index, no blob GET for stats; representative 1000 asset workload; p95 <=2s observed host, resource metrics |
+| G01 | 030–031 | React and Qt CRUD, gallery selection, historical revision selection, draft save/cancel and dirty guard |
+| G02 | 032–033 | Both GUI manual and automatic split, seed, validation warnings/errors, conflict reconciliation |
+| G03 | 034–036 | Both GUI publish confirmation, read-only version, next draft, stable stats, error recovery after restart |
+| G04 | 030–036 | All six live client/provider combinations, project switches/pagination/stale callback, cleanup and Qt stability |
+| F01 | all | Stage 0–4 regression, Stage 5 focused suite, actual provider markers, Git audit, clean tree, no unaccounted skips |
+
+TARGET, CI/CD, canonical migration, backup/restore and export jobs remain later stages. Distinguish direct test evidence, partial combinations and untested. No claim of PASS for this plan.

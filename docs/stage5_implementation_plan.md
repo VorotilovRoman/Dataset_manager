@@ -1,0 +1,32 @@
+# Stage 5 — технический план
+
+Статус: PLAN / NOT RUN. База master d4aec67013f6f8c773d64953c26c8c4ff4e33ee0. Норматив: FR-030–036, §6.4–6.5, UC-06–08 ТЗ. Экспорт и перенос — Stage 6; TARGET/CI/CD — 6.5.
+
+## Архитектурные решения
+- Существующие datasets/dataset_versions/dataset_items (0001) расширить миграцией 0005, не менять 0001–0004. Проверить наличие legacy rows до DDL; несовместимые данные не удалять автоматически. Добавить optimistic revision для dataset и draft, split seed/ratios/algorithm version, признаки архивирования и publication metadata по необходимости.
+- Domain records/commands/errors независимы от FastAPI/SQLAlchemy/boto3. Расширить DatasetRepository, factory и readiness; SQL и S3 самостоятельно реализуют общий контракт. REST v1 единственный интерфейс React и PySide6.
+- Один активный draft на датасет (предлагаемое ограничение MVP); монотонные номера версий, создание следующего draft из published копирует ссылки, не оригиналы. Архивирование датасета сохраняет опубликованную историю. Не менять опубликованный состав, split, revision IDs, snapshot даже через косвенные операции.
+- Item уникален по (version_id, asset_id), split train/val/test/unassigned. Ревизия относится к тому же asset и project через annotation_set. Никакого автоматического перехода на latest при публикации. Null означает unstarted/без выбранной ревизии, пустая сохранённая ревизия означает размеченный negative. Действующая принадлежность проверяется при добавлении/публикации; историческая версия остаётся читаемой после unlink/archive. Защитить оригинал и pinned revision от физического удаления.
+- Предлагаемый split v1: целочисленные проценты 0..100, сумма 100; signed 64-bit seed; SHA256 от ASCII seed + ':' + canonical UUID, сортировка (digest, UUID), largest remainder для квот с tie-break train,val,test. Независимо от порядка входа, Python random, провайдера и GUI. Сохранить seed, ratios, algorithm. Ручное изменение split или состава инвалидирует provenance автоматического split; повторный split явно заменяет назначения. Без стратификации в MVP.
+- Validate: блокировать чужие/повреждённые ссылки, дубликаты, unassigned при publish, пустую версию, несогласованный class snapshot, нарушение политики unstarted. Предупреждать о пустых split, отсутствии классов/объектов, неполной разметке. Политика allow_unannotated — явная, default false (предлагается). Validate read-only; publish повторяет проверку атомарно. Классы snapshot из pinned revisions, не текущего каталога; при конфликтующих исторических metadata одного UUID предложить пользователю разрешить конфликт выбором ревизий, не менять незаметно. Стабильная сортировка UUID для Stage 6 export.
+- Статистика: count images по split и состоянию (unstarted/empty/annotated), image-label count и bbox count раздельно по class UUID, distinct images/class, суммарные original byte_size; без загрузки blobs. Published stats зависят только от pinned данных.
+- SQL: транзакция, CAS expected_revision, согласованный порядок блокировок с catalog/asset/annotation; unique/FK constraints и audit в транзакции, SQLite writer serialization/PG row locks; гонки publish/edit/create/unlink/archive/delete, rollback injection.
+- S3: shared writer_lock с остальными репозиториями, собственный journal intent/commit/recovery и RAM index, строгая проверка схемы и ссылок при startup, readiness fail-closed при dirty/corrupt. Не подключать SQL. Один writer process на prefix (существующее ограничение). Idempotent replay/operation UUID для неопределённого исхода; не выдавать published pointer до durable content. Проверить upgrade существующего bucket без dataset records.
+- API §6.4: GET/POST /projects/{id}/datasets; GET/PATCH/DELETE /datasets/{id}; GET/POST /datasets/{id}/versions; GET /dataset-versions/{id}; PUT .../items (атомарная замена); POST .../split, .../validate, .../publish; GET .../stats. Экспорт не реализуется. Paginated lists, expected_revision на изменения, 201/Location, 204 archive, 404/409/422/503 structured error, auth/CORS как ранее. Повторное создание: operation_id либо документированный 409; publish retry возвращает ту же версию при совпадении operation_id. Лимит items/body определить по измерениям до REST, не бесконтрольная память.
+- GUI: существующая страница «Датасеты и версии» в обоих клиентах, выбор проекта, список datasets/versions, draft editor с добавлением из галереи/пагинацией, выбором набора и конкретной ревизии, ручным split и auto split, validate report, подтверждением publish, read-only history, next draft, stats. Dirty guard, cancel, stale conflict и uncertain outcome reconcile. Не создавать отдельный backend/UI протокол.
+
+## Пакеты
+| Пакет | Результат | Gate |
+|---|---|---|
+| 5-A | Domain split/validation primitives, проектирование SQL/S3, API и matrix | Unit |
+| 5-B | SQL CRUD/draft migration 0005, CAS, audit | SQLite + real PG17 |
+| 5-C | S3 parity, journal/recovery и readiness | Fake + real SILO |
+| 5-D | Draft items, revision selection и membership guards | 3 providers |
+| 5-E | Manual/automatic split, provenance | Golden vectors + parity |
+| 5-F | Validate, policy, snapshot, historical refs | Negative matrix |
+| 5-G | Atomic publish, next draft, immutability, delete protection | Concurrency/faults |
+| 5-H | Stats/query budget | Exact fixtures + load |
+| 5-I/J | React/PySide6 embedded dataset page | Live 6 provider/client combinations |
+| 5-K | Consolidated full Stage 0–5 regression, audit, acceptance | Clean SHA + logs + cleanup |
+
+Рабочие решения (one draft, split v1, policy default, class conflict) уточнять по ТЗ и тестам, фиксировать изменение контракта до реализации. Не считать код PASS без запуска. Не проводить CI/CD или TARGET сейчас. Не повторять Stage 4 full после чисто документационных правок. Windows runner должен проверять dependencies, обязательные real-provider nodes и исключать skipped gate. Финальный audit включает stage5_test_matrix.md и точные SHA.
