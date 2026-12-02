@@ -17,7 +17,7 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.domain.assets import (
-    AssetError, AssetListEntry, AssetListQuery, AssetWriteResult,
+    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetWriteResult,
     ImageFacts, StoredAsset, Thumbnail, validate_original_filename,
 )
 from app.domain.catalog import normalize_search
@@ -30,7 +30,7 @@ class SQLAssetRepository:
 
     The original input has passed ImageInspector, but is rehashed before write
     to reject mutation between validation and persistence. LargeBinary values
-    materialize in memory: the 128 MiB RSS requirement remains an open test.
+    are inserted incrementally on SQLite; PostgreSQL BYTEA binds one value.
     """
 
     def __init__(self, engine: Engine) -> None:
@@ -106,7 +106,7 @@ class SQLAssetRepository:
         return True
 
     def _save(self, conn: Connection, project_id: UUID,
-              facts: ImageFacts, original: bytes, thumbnail: Thumbnail,
+              facts: ImageFacts, original: bytes | BinaryIO, thumbnail: Thumbnail,
               display_name: str | None) -> AssetWriteResult:
         self._ensure_project(conn, project_id)
         row = self._find_sha(conn, facts.sha256)
@@ -123,9 +123,36 @@ class SQLAssetRepository:
                 image_metadata={"frame_count": facts.frame_count,
                                 "source_mode": facts.source_mode},
             ))
-            conn.execute(insert(models.asset_blobs).values(
-                asset_id=str(asset_id), data=original, sha256=facts.sha256,
-            ))
+            if self.engine.dialect.name == "sqlite":
+                conn.execute(insert(models.asset_blobs).values(
+                    asset_id=str(asset_id), data=func.zeroblob(facts.byte_size),
+                    sha256=facts.sha256,
+                ))
+                rowid = conn.exec_driver_sql(
+                    "SELECT rowid FROM asset_blobs WHERE asset_id = ?",
+                    (str(asset_id),),
+                ).scalar_one()
+                digest = hashlib.sha256()
+                length = 0
+                original.seek(0)
+                try:
+                    with conn.connection.driver_connection.blobopen(
+                        "asset_blobs", "data", int(rowid), readonly=False,
+                    ) as blob:
+                        while piece := original.read(1024 * 1024):
+                            length += len(piece)
+                            if length > facts.byte_size:
+                                raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
+                            digest.update(piece)
+                            blob.write(piece)
+                    if length != facts.byte_size or digest.hexdigest() != facts.sha256:
+                        raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
+                finally:
+                    original.seek(0)
+            else:
+                conn.execute(insert(models.asset_blobs).values(
+                    asset_id=str(asset_id), data=original, sha256=facts.sha256,
+                ))
             conn.execute(insert(models.asset_previews).values(
                 id=str(uuid4()), asset_id=str(asset_id),
                 variant=thumbnail.variant, mime_type=thumbnail.mime_type,
@@ -156,10 +183,25 @@ class SQLAssetRepository:
             raise ValueError("Thumbnail must be nonempty with positive dimensions")
         source.seek(0)
         try:
-            original = source.read()
+            if self.engine.dialect.name == "sqlite":
+                digest = hashlib.sha256()
+                length = 0
+                while piece := source.read(1024 * 1024):
+                    length += len(piece)
+                    if length > facts.byte_size:
+                        raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
+                    digest.update(piece)
+                checksum = digest.hexdigest()
+                original = source
+            else:
+                # psycopg BYTEA uses one parameter. Keep the bounded request
+                # limit; do not introduce a different persistent storage type.
+                original = source.read(facts.byte_size + 1)
+                length = len(original)
+                checksum = hashlib.sha256(original).hexdigest()
         finally:
             source.seek(0)
-        if len(original) != facts.byte_size or hashlib.sha256(original).hexdigest() != facts.sha256:
+        if length != facts.byte_size or checksum != facts.sha256:
             raise AssetError(422, "SOURCE_CHANGED", "Image bytes changed since inspection")
 
         try:
@@ -199,6 +241,28 @@ class SQLAssetRepository:
         with self.engine.connect() as conn:
             row = self._get_asset(conn, asset_id)
         return self._asset_from_row(row) if row is not None else None
+
+    def check_ready(self) -> None:
+        # StorageBackend already checks the SQL connection/schema.
+        pass
+
+    def list_memberships(self, asset_id: UUID) -> list[AssetMembership]:
+        links, projects = models.project_assets, models.projects
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(
+                links.c.project_id, projects.c.name, links.c.display_name, links.c.added_at,
+            ).select_from(links.join(projects, links.c.project_id == projects.c.id)).where(
+                links.c.asset_id == str(asset_id), projects.c.deleted_at.is_(None),
+            ).order_by(links.c.project_id)).all()
+        return [AssetMembership(UUID(row.project_id), row.name, row.display_name, row.added_at)
+                for row in rows]
+
+    def open_verified_original(self, asset_id: UUID) -> BinaryIO:
+        if self.engine.dialect.name == "sqlite":
+            return self.open_verified_sqlite_original(asset_id)
+        if self.engine.dialect.name == "postgresql":
+            return self.open_verified_postgres_original(asset_id)
+        raise RuntimeError("Unsupported SQL dialect")
 
     def list_assets(self, query: AssetListQuery) -> CatalogPage[AssetListEntry]:
         """Two metadata-only statements, or three with active project lookup.

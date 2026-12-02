@@ -24,6 +24,24 @@ class AssetRead(BaseModel):
     created_at: datetime
 
 
+class AssetMembershipRead(BaseModel):
+    project_id: UUID
+    project_name: str
+    display_name: str | None
+    added_at: datetime
+
+
+class AssetMemberships(BaseModel):
+    items: list[AssetMembershipRead]
+
+
+class AssetIntegrityRead(BaseModel):
+    ok: bool
+    asset_id: UUID
+    sha256: str
+    memberships: int
+
+
 class AssetUploadResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

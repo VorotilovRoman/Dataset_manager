@@ -75,6 +75,14 @@ class AssetListEntry:
     added_at: datetime | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class AssetMembership:
+    project_id: UUID
+    project_name: str
+    display_name: str | None
+    added_at: datetime
+
+
 class AssetError(Exception):
     """Stable, non-sensitive error; mapped to HTTP only in an API layer."""
 

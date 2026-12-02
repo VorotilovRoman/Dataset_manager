@@ -1,8 +1,4 @@
-"""First real Stage 3 Asset REST slice: SQL provider, one image per POST.
-
-Never silently use SQL storage when the active provider is S3. Until the S3
-AssetRepository implements the same protocol, routes fail closed with 503.
-"""
+"""Provider-neutral Asset REST API."""
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -17,11 +13,13 @@ from fastapi.responses import StreamingResponse
 from app.api.v1.schemas.assets import (
     AssetRead, AssetUploadResponse, AssetLinkRequest, AssetListItemRead, AssetPage,
     BatchFileError, BatchUploadItem, BatchUploadResponse,
+    AssetMemberships, AssetMembershipRead, AssetIntegrityRead,
 )
 from app.api.v1.schemas.catalog import CatalogErrorResponse
 from app.core.security import require_api_token
 from app.domain.assets import AssetError, AssetListQuery, StoredAsset
 from app.services.assets_service import AssetService
+from app.imaging.thumbnail import make_full_display
 
 
 router = APIRouter(
@@ -89,7 +87,7 @@ def _read_model(item: StoredAsset) -> AssetRead:
     "/projects/{project_id}/assets",
     response_model=AssetUploadResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Upload one original image and link it to a project (SQL slice)",
+    summary="Upload one original image and link it to a project",
 )
 def upload_asset(
     project_id: UUID,
@@ -117,7 +115,7 @@ def upload_asset(
 @router.post(
     "/projects/{project_id}/assets/batch",
     response_model=BatchUploadResponse,
-    summary="Upload multiple images independently (SQL slice)",
+    summary="Upload multiple images independently",
 )
 def upload_assets_batch(
     project_id: UUID,
@@ -265,19 +263,37 @@ def get_original(
         "X-Content-SHA256": entity.facts.sha256,
         "Cache-Control": "private, max-age=3600",
     }
-    # Validate SHA before HTTP 200 for both SQLite and PostgreSQL, so corrupt
-    # BLOBs return 503 rather than emitting a partial successful response.
+    # All providers finish checksum verification before HTTP 200.
     stream = service.open_verified_original_for_download(asset_id)
-    if stream is not None:
-        headers["Content-Length"] = str(entity.facts.byte_size)
+    headers["Content-Length"] = str(entity.facts.byte_size)
+    return VerifiedOriginalDownloadResponse(
+        stream, media_type=entity.facts.mime_type, headers=headers,
+    )
 
-        return VerifiedOriginalDownloadResponse(
-            stream, media_type=entity.facts.mime_type, headers=headers,
-        )
-    # S3 retains the established whole-original path in this slice.
-    data = service.read_original(asset_id)
-    return Response(content=data, media_type=entity.facts.mime_type,
-                    headers=headers)
+
+@router.get("/assets/{asset_id}/memberships", response_model=AssetMemberships)
+def memberships(asset_id: UUID, service: AssetService = Depends(get_asset_service)):
+    return AssetMemberships(items=[
+        AssetMembershipRead(**asdict(item)) for item in service.list_memberships(asset_id)
+    ])
+
+
+@router.get("/assets/{asset_id}/integrity", response_model=AssetIntegrityRead)
+def asset_integrity(asset_id: UUID, service: AssetService = Depends(get_asset_service)):
+    return service.check_integrity(asset_id)
+
+
+@router.get("/assets/{asset_id}/display",
+            responses={200: {"content": {"image/png": {}}}})
+def get_display(asset_id: UUID, request: Request,
+                service: AssetService = Depends(get_asset_service)):
+    asset = service.require_asset(asset_id)
+    with service.open_verified_original_for_download(asset_id) as source:
+        display = make_full_display(source, width=asset.facts.width,
+                                    height=asset.facts.height,
+                                    max_pixels=request.app.state.settings.max_image_pixels)
+    return VerifiedOriginalDownloadResponse(display, media_type="image/png",
+                                            headers={"Cache-Control": "private, no-store"})
 
 
 @router.get(

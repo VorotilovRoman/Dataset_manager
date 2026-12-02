@@ -94,6 +94,18 @@ def exercise_asset_rest_parity(client) -> None:
     assert linked.status_code == 201, linked.text
     assert linked.json()["asset"]["id"] == aid
     assert linked.json()["link_created"] is True
+    membership_response = client.get(f"{API}/assets/{aid}/memberships", headers=AUTH)
+    assert membership_response.status_code == 200
+    assert {item["project_id"] for item in membership_response.json()["items"]} == {p1, p2}
+    assert client.get(f"{API}/assets/{aid}/memberships").status_code == 401
+    integrity = client.get(f"{API}/assets/{aid}/integrity", headers=AUTH)
+    assert integrity.status_code == 200 and integrity.json()["ok"]
+    assert integrity.json()["memberships"] == 2
+    display = client.get(f"{API}/assets/{tiff_id}/display", headers=AUTH)
+    assert display.status_code == 200 and display.headers["Content-Type"] == "image/png"
+    with Image.open(BytesIO(display.content)) as view:
+        assert view.size == (12, 9) and view.format == "PNG"
+    assert client.get(f"{API}/assets/{tiff_id}/file", headers=AUTH).content == deep
     duplicate_link = client.post(
         f"{API}/projects/{p2}/assets/{aid}", headers=AUTH,
         json={"display_name": "ignored.png"},
@@ -153,6 +165,7 @@ def exercise_asset_rest_parity(client) -> None:
 
     removed = client.delete(f"{API}/projects/{p1}/assets/{aid}", headers=AUTH)
     assert removed.status_code == 204 and removed.content == b""
+    assert {item["project_id"] for item in client.get(f"{API}/assets/{aid}/memberships", headers=AUTH).json()["items"]} == {p2}
     assert client.get(f"{API}/projects/{p1}/assets", headers=AUTH).json()["total"] == 2
     assert client.get(f"{API}/projects/{p2}/assets", headers=AUTH).json()["total"] == 1
     assert client.get(f"{API}/assets", headers=AUTH).json()["total"] == 3

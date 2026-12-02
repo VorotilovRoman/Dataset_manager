@@ -1,0 +1,47 @@
+"""Closeout: full-pixel TIFF and SQLite incremental writes, no full source read."""
+from io import BytesIO
+import hashlib
+from uuid import UUID
+
+from PIL import Image
+
+from tests.integration.test_asset_api import API, AUTH, make_client, new_project, upload
+
+
+def test_full_display_larger_than_thumbnail(tmp_path):
+    with Image.new("I;16", (640, 480), 3000) as image, BytesIO() as buf:
+        image.save(buf, format="TIFF")
+        data = buf.getvalue()
+    with make_client(tmp_path) as client:
+        project = new_project(client, "closeout-tiff")
+        resp = upload(client, project, data, filename="large.tif", mime="image/tiff")
+        assert resp.status_code == 201, resp.text
+        aid = resp.json()["asset"]["id"]
+        for kind, size in (("thumbnail", (320, 240)), ("display", (640, 480))):
+            response = client.get(f"{API}/assets/{aid}/{kind}", headers=AUTH)
+            assert response.status_code == 200, response.text
+            with Image.open(BytesIO(response.content)) as pic:
+                assert pic.size == size
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == data
+
+
+def test_sqlite_repository_never_reads_unbounded(tmp_path):
+    from app.imaging.inspection import prepare_image
+    from app.imaging.thumbnail import make_thumbnail
+
+    class Bounded(BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 1024 * 1024
+            return super().read(size)
+
+    with Image.new("RGB", (640, 640), (1, 2, 3)) as image, BytesIO() as buf:
+        image.save(buf, format="TIFF")
+        data = buf.getvalue()
+    with make_client(tmp_path) as client:
+        pid = UUID(new_project(client, "closeout-stream"))
+        with prepare_image(BytesIO(data), "large.tif") as prepared:
+            thumb = make_thumbnail(prepared)
+            repo = client.app.state.assets._repository
+            result = repo.create_linked_asset(pid, prepared.facts, Bounded(data), thumb)
+            with repo.open_verified_original(result.asset_id) as stream:
+                assert hashlib.sha256(stream.read()).hexdigest() == prepared.facts.sha256

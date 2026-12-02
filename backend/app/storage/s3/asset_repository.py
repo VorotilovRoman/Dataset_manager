@@ -15,13 +15,14 @@ import hashlib
 import json
 import logging
 import re
+import tempfile
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, BinaryIO
 from uuid import UUID, uuid4
 
 from app.domain.assets import (
-    AssetError, AssetListEntry, AssetListQuery, AssetWriteResult,
+    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetWriteResult,
     ImageFacts, StoredAsset, Thumbnail, validate_original_filename,
 )
 from app.domain.catalog import normalize_search
@@ -480,6 +481,67 @@ class S3AssetRepository:
                 {**prior, "active": False, "removed_at": _now()},
                 asset_after=None, action="unlink",
             )
+
+    def check_ready(self) -> None:
+        with self._lock:
+            self._check_available()
+
+    def list_memberships(self, asset_id: UUID) -> list[AssetMembership]:
+        with self._lock:
+            self._check_available()
+            result = []
+            for (pid, aid), link in sorted(self._links.items()):
+                if aid != str(asset_id) or not link["active"]:
+                    continue
+                project = self.catalog.get_project(UUID(pid))
+                if project is not None:
+                    result.append(AssetMembership(UUID(pid), project.name,
+                                                  link["display_name"], _date(link["added_at"])))
+            return result
+
+    def open_verified_original(self, asset_id: UUID) -> BinaryIO:
+        """Spool in bounded chunks; verify all bytes before releasing HTTP 200."""
+        with self._lock:
+            self._check_available()
+            row = self._assets.get(str(asset_id))
+            if row is None:
+                raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+            facts = row["facts"]
+            try:
+                out = tempfile.SpooledTemporaryFile(max_size=_BLOCK, mode="w+b")
+            except OSError as exc:
+                raise AssetError(507, "TEMP_STORAGE_UNAVAILABLE", "Temporary download storage unavailable") from exc
+            try:
+                digest = hashlib.sha256()
+                size = 0
+                try:
+                    body = self.client.get_object(Bucket=self.bucket,
+                        Key=self._original_key(facts["sha256"]))["Body"]
+                    try:
+                        while piece := body.read(_BLOCK):
+                            size += len(piece)
+                            if size > facts["byte_size"]:
+                                raise AssetError(503, "ASSET_INTEGRITY_ERROR", "Original blob is corrupt")
+                            digest.update(piece)
+                            try:
+                                out.write(piece)
+                            except OSError as exc:
+                                raise AssetError(507, "TEMP_STORAGE_UNAVAILABLE",
+                                                 "Temporary download storage unavailable") from exc
+                    finally:
+                        body.close()
+                except AssetError:
+                    raise
+                except Exception as exc:
+                    raise AssetError(503, "ASSET_INTEGRITY_ERROR",
+                                     "Original blob is missing or unreadable") from exc
+                if size != facts["byte_size"] or digest.hexdigest() != facts["sha256"]:
+                    raise AssetError(503, "ASSET_INTEGRITY_ERROR", "Original blob is corrupt")
+                out.seek(0)
+                return out
+            except BaseException:
+                out.close()
+                raise
 
     def read_original(self, asset_id: UUID) -> bytes:
         with self._lock:

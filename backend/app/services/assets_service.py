@@ -66,27 +66,26 @@ class AssetService:
             raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
         return entity
 
-    def open_sqlite_original_for_download(self, asset_id: UUID) -> BinaryIO | None:
-        """Retained SQLite-only helper for existing callers."""
-        repository = self._repository
-        engine = getattr(repository, "engine", None)
-        if getattr(getattr(engine, "dialect", None), "name", None) != "sqlite":
-            return None
-        opener = getattr(repository, "open_verified_sqlite_original", None)
-        return opener(asset_id) if callable(opener) else None
+    def check_ready(self) -> None:
+        self._repository.check_ready()
 
-    def open_verified_original_for_download(self, asset_id: UUID) -> BinaryIO | None:
-        """Verified bounded-RSS spool for SQL; legacy S3 path unchanged."""
-        repository = self._repository
-        engine = getattr(repository, "engine", None)
-        dialect = getattr(getattr(engine, "dialect", None), "name", None)
-        if dialect == "sqlite":
-            opener = getattr(repository, "open_verified_sqlite_original", None)
-        elif dialect == "postgresql":
-            opener = getattr(repository, "open_verified_postgres_original", None)
-        else:
-            return None
-        return opener(asset_id) if callable(opener) else None
+    def list_memberships(self, asset_id: UUID):
+        self.require_asset(asset_id)
+        return self._repository.list_memberships(asset_id)
+
+    def open_verified_original_for_download(self, asset_id: UUID) -> BinaryIO:
+        """Return an owned, rewound, checksum-verified stream from any provider."""
+        return self._repository.open_verified_original(asset_id)
+
+    def check_integrity(self, asset_id: UUID) -> dict:
+        """Read-only verification of one asset, not a full inventory/repair job."""
+        asset = self.require_asset(asset_id)
+        with self.open_verified_original_for_download(asset_id):
+            pass
+        self.read_thumbnail(asset_id)
+        memberships = self.list_memberships(asset_id)
+        return {"ok": True, "asset_id": str(asset_id),
+                "sha256": asset.facts.sha256, "memberships": len(memberships)}
 
     def read_original(self, asset_id: UUID) -> bytes:
         return self._repository.read_original(asset_id)

@@ -135,8 +135,10 @@ def test_s3_rest_uncertain_write_is_503_until_recovery(monkeypatch):
             503, "ASSET_RECOVERY_REQUIRED",
         )
         assert client.get(f"{API}/projects", headers=AUTH).status_code == 503
+        assert client.get(f"{API}/health/ready").status_code == 503
 
     with s3_client(monkeypatch, fake) as recovered:
+        assert recovered.get(f"{API}/health/ready").status_code == 200
         page = recovered.get(f"{API}/assets", headers=AUTH)
         assert page.status_code == 200 and page.json()["total"] == 1
         aid = page.json()["items"][0]["asset"]["id"]

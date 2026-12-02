@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from io import BytesIO
+import tempfile
+from typing import BinaryIO
 
 from PIL import Image, ImageOps
 
@@ -62,3 +64,35 @@ def make_thumbnail(image: PreparedImage, *, max_edge: int = 320,
                     oriented.close()
     finally:
         image.stream.seek(0)
+
+
+
+def make_full_display(source: BinaryIO, *, width: int, height: int,
+                      max_pixels: int) -> BinaryIO:
+    """First frame, original pixel grid, lossless PNG encoding of display copy.
+
+    No EXIF transpose: display coordinates refer to stored original pixels.
+    High-bit-depth grayscale is normalized only for display. The result is
+    temporary and caller-owned; no permanent derived full-resolution object.
+    """
+    from app.domain.assets import AssetError
+
+    if width * height > max_pixels:
+        raise AssetError(413, "IMAGE_DECODE_LIMIT", "Image dimensions exceed configured limits")
+    out = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+    try:
+        source.seek(0)
+        with Image.open(source) as original:
+            original.seek(0)
+            if original.size != (width, height):
+                raise AssetError(503, "ASSET_INTEGRITY_ERROR", "Original dimensions differ from catalog")
+            display = _display_image(original)
+            try:
+                display.save(out, format="PNG")
+            finally:
+                display.close()
+        out.seek(0)
+        return out
+    except BaseException:
+        out.close()
+        raise
