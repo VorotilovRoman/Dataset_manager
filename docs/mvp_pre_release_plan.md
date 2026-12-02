@@ -1,3 +1,5 @@
+> **Stage 3 Closeout (02.12.2026): CODE / WINDOWS NOT RUN.** Реализован пакет исправлений по замечаниям заключительного аудита: единый verified stream, SQLite incremental write, S3 bounded spool/readiness, full-resolution first-frame display, принадлежности/даты/описание/целостность в обоих GUI и расширенная регрессия. Предыдущие 9/9 на 10d7f5f относятся к прежнему коду. Проверка: `scripts/test_stage3_closeout.cmd --full`. TARGET и CI/CD остаются на Stage 6.5. [Реализация и ограничения](stage3_closeout.md).
+
 # MVP pre-release — обязательная аттестация перед релизом
 
 Решение владельца 02.12.2026: TARGET пока провести невозможно; перенести вместе с CI/CD в отдельную предрелизную контрольную точку после функциональных этапов 4–6 и до релиза MVP. Существующий учебный этап 3.5 не отменён как возможная более ранняя сдача; его инфраструктурные обязательства консолидированы здесь и должны быть завершены раньше, если учебная сдача произойдёт раньше MVP. Нормативные требования не изменяются.
@@ -12,3 +14,5 @@
 | R6 Public delivery / 2.8-E | OPEN | full history/publication security review, .gitignore, example config, README/model/indexes/CI badge and migration/seed documentation; public repo and LMS link by owner. Topic agreement already confirmed. |
 
 CURRENT 6/6 was observed on bda0112, development-host final 9/9 on 10d7f5f; neither replaces TARGET. No need to rerun on unchanged code now. Target script intentionally reports target_certified=false until separate hardware and result review; do not remove safeguards or simulate target via a simple process affinity setting. No CI/CD changes/Actions runs in this planning commit. See [audit](stage3_final_audit.md).
+
+Closeout: release TARGET must remeasure current code after SQLite incremental write and S3 download spool. Fresh PG BYTEA binding and decoded full-display memory remain measurable risks; don't assume constant memory or remove actual hardware gate. R5 includes new Closeout parity and GUI tests. No release gate closed by code publication.

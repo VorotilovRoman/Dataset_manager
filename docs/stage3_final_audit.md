@@ -1,3 +1,5 @@
+> **Stage 3 Closeout (02.12.2026): CODE / WINDOWS NOT RUN.** Реализован пакет исправлений по замечаниям заключительного аудита: единый verified stream, SQLite incremental write, S3 bounded spool/readiness, full-resolution first-frame display, принадлежности/даты/описание/целостность в обоих GUI и расширенная регрессия. Предыдущие 9/9 на 10d7f5f относятся к прежнему коду. Проверка: `scripts/test_stage3_closeout.cmd --full`. TARGET и CI/CD остаются на Stage 6.5. [Реализация и ограничения](stage3_closeout.md).
+
 # Stage 3 — заключительный аудит и решение об аттестации
 
 02.12.2026. Ветка stage3. Проверенный исходный снимок `0fea22b2305ec8a26c9817597498906eb26e4fc3`; код Windows PASS 9/9 — `10d7f5f6fd97d699fa7ceb4b44ad3efd155c97bc`. Между ними только документирование результатов. Master `d15245b7dfe78bdde8521bd6e596e54e2e0802b4`, stage3 ahead 269 / behind 0; compare 151 changed files, historical migrations 0001/0002 not in changed files. Repository private. GitHub tree read without truncation (375 entries including directories). No merge, no CI execution, no application/test code changes in this audit.

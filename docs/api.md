@@ -1,3 +1,5 @@
+> **Stage 3 Closeout (02.12.2026): CODE / WINDOWS NOT RUN.** Реализован пакет исправлений по замечаниям заключительного аудита: единый verified stream, SQLite incremental write, S3 bounded spool/readiness, full-resolution first-frame display, принадлежности/даты/описание/целостность в обоих GUI и расширенная регрессия. Предыдущие 9/9 на 10d7f5f относятся к прежнему коду. Проверка: `scripts/test_stage3_closeout.cmd --full`. TARGET и CI/CD остаются на Stage 6.5. [Реализация и ограничения](stage3_closeout.md).
+
 ## Stage 3-I — новый пакет S3 TCP + PostgreSQL SHA race (01.12.2026)
 
 **Последний фактический Windows PASS: SHA `bac3fe1736976480801b06a3eba51502286c0d08`** — `test_stage3_i_integrity_parallel.cmd --full` завершился полностью: 12/12 SQLite contracts, 17/17 S3 fake faults, 5/5 PostgreSQL17 real, 6/6 SILO real, три provider × **2 одновременных разных 128MiB TIFF**, SHA/link/dedup/cleanup; backend **344 passed / 22 skipped**. Измерены uvicorn peak RSS SQLite **729,46 МиБ**, PG17 **651,16 МиБ**, SILO **426,47 МиБ** и времена **2,836 / 21,956 / 9,336 с**. Тестовый хост имеет 24 CPU, **не** целевую конфигурацию 4 vCPU / 8 ГиБ / SSD.
@@ -193,3 +195,18 @@ React использует 15 общих REST-маршрутов Domain/Project/
 ## PySide6 CRUD — этап 2.6 (ACCEPTED 22.11.2026)
 
 Независимый клиент `frontend_2` использует `ApiClient` и те же Domain/Project/Class REST-маршруты, что React, без прямого доступа к SQL или S3. Запросы выполняются через QThread, списки и формы доступны в Qt. Изменение/удаление отправляют `If-Match: "rev-N"`; `412` не приводит к повторному сохранению устаревшей ревизии, связанному Domain возвращается `409`, Project удаляется логически, Class архивируется. Windows `scripts/test_stage2_catalog.cmd`: 20/20 PySide6, 9/9 Playwright, 3/3 Compose и 3/3 живых Qt CRUD, backend 105/8, seed/restart PASS. [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). Это приёмка 2.6, не всего этапа 2; 2.7 и PR пока открыты.
+
+## Stage 3 Closeout: additive Asset v1 contract
+
+Все маршруты требуют Bearer token; существующие AssetRead, file, thumbnail и upload не меняют JSON-контракт.
+
+| Метод | Путь | Результат |
+|---|---|---|
+| GET | /assets/{id}/display | PNG первого кадра в исходном пиксельном размере, временный verified stream, оригинал не изменён |
+| GET | /assets/{id}/memberships | {items:[{project_id,project_name,display_name,added_at}]} активные проекты |
+| GET | /assets/{id}/metadata | {asset_id,description,revision}, ETag "rev-N" |
+| PATCH | /assets/{id} | {"description":"..."} или null, If-Match "rev-N"; 200 и новая ревизия, 428 при отсутствии условия, 412 stale, 422 неправильные поля/значения |
+| GET | /assets/{id}/integrity | {ok,asset_id,sha256,memberships}, 503 при повреждении |
+| GET | /admin/assets/integrity?limit=5&offset=0 | {items:[{asset_id,ok,code}],total,limit,offset,ok}, limit 1..10; только read-only active Assets |
+
+Дата фильтров — UTC; created_from/created_to включительно. Принадлежности изменяются существующими POST/DELETE /projects/{id}/assets/{asset_id}; повтор attach идемпотентен. PATCH описания не меняет SHA, original_filename или исходные факты; без произвольных ключей. Readiness/status возвращают 503 при dirty S3. Для полной диагностики сирот и job-based scan см. Stage 6. См. [Closeout](stage3_closeout.md).
