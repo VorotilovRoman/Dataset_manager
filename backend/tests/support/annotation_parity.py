@@ -172,3 +172,118 @@ def exercise_annotation_filters(client):
                       params={"annotation_state": "unstarted"}).json()["total"] == 1
     assert client.delete(f"{API}/classes/{cid}", headers={**AUTH, "If-Match": '"rev-1"'}).status_code == 204
     assert page(class_id=cid)["total"] == 1
+
+
+def exercise_annotation_cross_operations(client):
+    """Concurrent operations must have a legal serial outcome, never lost history."""
+    from threading import Barrier
+
+    def run_pair(left, right):
+        barrier = Barrier(2)
+        def invoke(fn):
+            barrier.wait(timeout=10)
+            return fn()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a = pool.submit(invoke, left)
+            b = pool.submit(invoke, right)
+            return a.result(timeout=30), b.result(timeout=30)
+
+    def fixture(name):
+        pid = new_project(client, "cross-" + name)
+        result = upload(client, pid, make_image())
+        assert result.status_code == 201, result.text
+        aid = result.json()["asset"]["id"]
+        cid = new_class(client, pid)
+        sid = create_set(client, pid, aid)["id"]
+        return pid, aid, cid, sid
+
+    pid, aid, cid, sid = fixture("replay")
+    command = payload(cid)
+    a, b = run_pair(lambda: save(client, sid, command), lambda: save(client, sid, command))
+    assert sorted([a.status_code, b.status_code]) == [200, 201], (a.text, b.text)
+    assert a.json() == b.json()
+    assert client.get(f"{API}/annotation-sets/{sid}/revisions", headers=AUTH).json()["total"] == 1
+    first = a.json()
+    other = create_set(client, pid, aid, "Other")["id"]
+    a, b = run_pair(lambda: save(client, sid, payload(cid, first["id"])),
+                    lambda: save(client, other, payload(cid)))
+    assert a.status_code == b.status_code == 201, (a.text, b.text)
+    assert a.json()["revision_no"] == 2 and b.json()["revision_no"] == 1
+    restored = save(client, sid, {**command, "base_revision_id": a.json()["id"], "operation_id": str(uuid4())})
+    assert restored.status_code == 201 and restored.json()["revision_no"] == 3
+    assert client.get(f"{API}/annotation-revisions/{first['id']}", headers=AUTH).json() == first
+
+    for action in ("unlink", "archive", "kind", "delete"):
+        pid, aid, cid, sid = fixture(action)
+        original = save(client, sid, payload(cid))
+        assert original.status_code == 201, original.text
+        rev = original.json()
+        tag = {**AUTH, "If-Match": '"rev-1"'}
+        def mutate():
+            if action == "unlink":
+                return client.delete(f"{API}/projects/{pid}/assets/{aid}", headers=AUTH)
+            if action == "archive":
+                return client.delete(f"{API}/classes/{cid}", headers=tag)
+            if action == "kind":
+                return client.patch(f"{API}/classes/{cid}", headers=tag, json={"kind": "image"})
+            return client.delete(f"{API}/projects/{pid}", headers=tag)
+        a, b = run_pair(lambda: save(client, sid, payload(cid, rev["id"])), mutate)
+        expected = {"unlink": 409, "archive": 422, "kind": 422, "delete": 404}[action]
+        assert b.status_code == (200 if action == "kind" else 204), b.text
+        assert a.status_code in (201, expected), (action, a.text)
+        if action == "delete":
+            assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).status_code == 404
+            assert client.get(f"{API}/annotation-revisions/{rev['id']}", headers=AUTH).status_code == 404
+            assert save(client, sid, payload(cid, rev["id"])).status_code == 404
+        else:
+            latest = client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()
+            assert latest["latest_revision_no"] == (2 if a.status_code == 201 else 1)
+            assert save(client, sid, payload(cid, latest["latest_revision_id"])).status_code == expected
+            assert client.get(f"{API}/annotation-revisions/{rev['id']}", headers=AUTH).json() == rev
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
+
+
+def exercise_sql_annotation_budget(client):
+    """Real SQL statements and EXPLAIN, not a timing substitute for 1000-Asset load."""
+    from sqlalchemy import event
+    from tests.integration.test_asset_catalog_api import distinct_png
+
+    engine = client.app.state.storage.engine
+    pid = new_project(client, "annotation-query-budget")
+    cid = new_class(client, pid)
+    for i in range(100):
+        response = upload(client, pid, distinct_png(1000 + i), filename=f"budget-{i:03}.png")
+        assert response.status_code == 201, response.text
+        sid = create_set(client, pid, response.json()["asset"]["id"])["id"]
+        result = save(client, sid, {"base_revision_id": None, "image_labels": [{"class_id": cid}], "objects": []})
+        assert result.status_code == 201, result.text
+    statements = []
+    def record(_conn, _cursor, stmt, params, _ctx, _many):
+        if stmt.lstrip().upper().startswith("SELECT"):
+            statements.append((stmt, params))
+    event.listen(engine, "before_cursor_execute", record)
+    explain = None
+    try:
+        for limit in (1, 20, 100):
+            for class_filter, expected in ((False, 3), (True, 4)):
+                statements.clear()
+                query = {"limit": limit, "annotation_state": "annotated", "include_annotation_summary": True}
+                if class_filter:
+                    query["class_id"] = cid
+                response = client.get(f"{API}/projects/{pid}/assets", headers=AUTH, params=query)
+                assert response.status_code == 200, response.text
+                page = response.json()
+                assert page["total"] == 100 and len(page["items"]) == limit
+                assert len(statements) == expected, [stmt for stmt, _ in statements]
+                assert all("asset_blobs" not in stmt and "asset_previews" not in stmt for stmt, _ in statements)
+                explain = statements[-1]
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    statement, parameters = explain
+    with engine.connect() as conn:
+        prefix = "EXPLAIN QUERY PLAN " if engine.dialect.name == "sqlite" else "EXPLAIN "
+        rows = conn.exec_driver_sql(prefix + statement, parameters).all()
+        assert rows
+        for row in rows:
+            print("EXPLAIN", engine.dialect.name, row)
+    print("STAGE4 SQL FILTER BUDGET PASS", engine.dialect.name, "3/4 SELECT at limits 1/20/100")

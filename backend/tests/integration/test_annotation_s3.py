@@ -82,3 +82,42 @@ def test_s3_annotation_filters_ram_only(monkeypatch):
                 response = client.get(f"{API}/projects/{project['id']}/assets", headers=AUTH,
                                       params={"include_annotation_summary": True})
                 assert response.status_code == 200, response.text
+
+
+def test_annotation_cross_operation_races_s3(monkeypatch):
+    from tests.support.annotation_parity import exercise_annotation_cross_operations
+    fake = MemoryS3Client()
+    with s3_client(monkeypatch, fake) as client:
+        exercise_annotation_cross_operations(client)
+    with s3_client(monkeypatch, fake) as restarted:
+        assert restarted.get(f"{API}/health/ready").status_code == 200
+
+
+@pytest.mark.parametrize("damage", ["missing", "bad_geometry", "wrong_parent", "wrong_pointer"])
+def test_annotation_corruption_refuses_startup(monkeypatch, damage):
+    fake = MemoryS3Client()
+    with s3_client(monkeypatch, fake) as client:
+        pid = new_project(client, "corruption")
+        aid = upload(client, pid, make_image()).json()["asset"]["id"]
+        cid = new_class(client, pid)
+        sid = create_set(client, pid, aid)["id"]
+        rev = save(client, sid, payload(cid)).json()
+    key = next(k for k in fake.objects if k.endswith("/annotation_revisions/" + rev["id"] + ".json"))
+    if damage == "missing":
+        fake.objects.pop(key)
+    else:
+        if damage == "wrong_pointer":
+            key = next(k for k in fake.objects if k.endswith("/annotation_sets/" + sid + ".json"))
+        row = json.loads(fake.objects[key])
+        if damage == "bad_geometry":
+            row["objects"][0]["geometry"]["x"] = -1
+        elif damage == "wrong_parent":
+            row["parent_revision_id"] = rev["id"]
+        else:
+            row["latest_revision_id"] = None
+        fake.objects[key] = json.dumps(row).encode()
+    before = dict(fake.objects)
+    with pytest.raises(Exception):
+        with s3_client(monkeypatch, fake):
+            pytest.fail("Corrupt annotation history was accepted")
+    assert fake.objects == before

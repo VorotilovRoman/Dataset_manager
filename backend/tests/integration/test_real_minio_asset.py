@@ -295,6 +295,8 @@ def test_real_minio_stage4_annotations(settings):
         sid, rid, aid = exercise_annotation_parity(client)
         exercise_annotation_race(client)
         exercise_annotation_filters(client)
+        from tests.support.annotation_parity import exercise_annotation_cross_operations
+        exercise_annotation_cross_operations(client)
         revision = client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json()
     with TestClient(create_app(settings)) as client:
         assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision

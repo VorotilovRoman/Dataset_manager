@@ -65,3 +65,15 @@ def test_annotation_filters_current_project(tmp_path):
 
     with make_client(tmp_path) as client:
         exercise_annotation_filters(client)
+
+
+def test_annotation_cross_operation_races(tmp_path):
+    from tests.support.annotation_parity import exercise_annotation_cross_operations
+    with make_client(tmp_path) as client:
+        exercise_annotation_cross_operations(client)
+
+
+def test_annotation_sql_query_budget(tmp_path):
+    from tests.support.annotation_parity import exercise_sql_annotation_budget
+    with make_client(tmp_path) as client:
+        exercise_sql_annotation_budget(client)
