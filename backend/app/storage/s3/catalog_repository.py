@@ -80,6 +80,25 @@ class S3CatalogRepository:
         self._project_slugs: dict[str, str] = {}
         self._class_codes: dict[tuple[str, str], str] = {}
 
+    @property
+    def writer_lock(self):
+        """Shared process-local coordination for all repository adapters."""
+        return self._lock
+
+    def require_recovery(self) -> None:
+        with self._lock:
+            self._dirty = True
+
+    def check_ready(self) -> None:
+        with self._lock:
+            self._assert_available()
+
+    def has_project_record(self, project_id: UUID) -> bool:
+        """Historical identity includes soft-deleted projects."""
+        with self._lock:
+            self._assert_available()
+            return str(project_id) in self._records["projects"]
+
     def _key(self, suffix: str) -> str:
         return f"{self.prefix}/{suffix}"
 
@@ -197,7 +216,11 @@ class S3CatalogRepository:
             self._dirty = True
             try:
                 pending = self._keys("system/catalog/transactions/")
-                if len(pending) > 1:
+                # A single writer must never leave simultaneous intents in
+                # different domains. Check before any recovery mutation.
+                all_pending = pending + self._keys("system/assets/transactions/") + self._keys(
+                    "system/annotations/transactions/")
+                if len(all_pending) > 1:
                     raise RuntimeError("Multiple pending S3 writes; manual recovery required")
                 if pending:
                     intent = self._read(pending[0])

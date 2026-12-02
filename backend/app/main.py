@@ -52,6 +52,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             from app.storage.s3.asset_repository import S3AssetRepository
             assets = S3AssetRepository(backend, catalog)
             assets.initialize()
+            from app.storage.s3.annotation_repository import S3AnnotationRepository
+            annotations = S3AnnotationRepository(backend, catalog, assets)
+            annotations.initialize()
+            app.state.annotations = annotations
             app.state.assets = AssetService(assets, current)
         logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:

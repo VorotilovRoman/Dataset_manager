@@ -1,4 +1,4 @@
-"""Annotation REST slice; SQL initially, S3 enabled only after its repository."""
+"""Provider-neutral annotation REST endpoints."""
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response

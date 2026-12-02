@@ -51,7 +51,7 @@ class S3AssetRepository:
         self.bucket = backend.bucket
         self.prefix = backend.prefix
         self.catalog = catalog
-        self._lock = catalog._lock  # Single process-wide writer lock for catalog/Asset.
+        self._lock = catalog.writer_lock  # Shared single-process writer lock.
         self._dirty = True
         self._assets: dict[str, dict[str, Any]] = {}
         self._links: dict[tuple[str, str], dict[str, Any]] = {}
@@ -520,6 +520,12 @@ class S3AssetRepository:
     def check_ready(self) -> None:
         with self._lock:
             self._check_available()
+
+    def has_membership(self, project_id: UUID, asset_id: UUID) -> bool:
+        with self._lock:
+            self._check_available()
+            link = self._links.get((str(project_id), str(asset_id)))
+            return bool(link and link["active"])
 
     def list_memberships(self, asset_id: UUID) -> list[AssetMembership]:
         with self._lock:
