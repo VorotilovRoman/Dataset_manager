@@ -106,6 +106,27 @@ def exercise_asset_rest_parity(client) -> None:
     with Image.open(BytesIO(display.content)) as view:
         assert view.size == (12, 9) and view.format == "PNG"
     assert client.get(f"{API}/assets/{tiff_id}/file", headers=AUTH).content == deep
+    metadata = client.get(f"{API}/assets/{aid}/metadata", headers=AUTH)
+    assert metadata.status_code == 200 and metadata.json()["revision"] == 1
+    assert metadata.headers["ETag"] == '"rev-1"'
+    assert_error(client.patch(f"{API}/assets/{aid}", headers=AUTH,
+                             json={"description": "Описание"}), 428, "PRECONDITION_REQUIRED")
+    updated = client.patch(f"{API}/assets/{aid}",
+                           headers={**AUTH, "If-Match": '"rev-1"'},
+                           json={"description": "Описание"})
+    assert updated.status_code == 200 and updated.json()["revision"] == 2
+    assert updated.headers["ETag"] == '"rev-2"'
+    assert_error(client.patch(f"{API}/assets/{aid}",
+                             headers={**AUTH, "If-Match": '"rev-1"'},
+                             json={"description": "old"}), 412, "REVISION_MISMATCH")
+    assert client.patch(f"{API}/assets/{aid}", headers={**AUTH, "If-Match": '"rev-2"'},
+                        json={"sha256": "x"}).status_code == 422
+    assert client.get(f"{API}/assets/{aid}/metadata", headers=AUTH).json()["description"] == "Описание"
+    assert client.get(f"{API}/assets/{aid}", headers=AUTH).json() == asset
+    assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == source
+    report = client.get(f"{API}/admin/assets/integrity", headers=AUTH, params={"limit": 2})
+    assert report.status_code == 200 and report.json()["ok"]
+    assert report.json()["total"] == 3 and len(report.json()["items"]) == 2
     duplicate_link = client.post(
         f"{API}/projects/{p2}/assets/{aid}", headers=AUTH,
         json={"display_name": "ignored.png"},

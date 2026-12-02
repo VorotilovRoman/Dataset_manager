@@ -7,19 +7,20 @@ from datetime import datetime
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from app.api.v1.schemas.assets import (
     AssetRead, AssetUploadResponse, AssetLinkRequest, AssetListItemRead, AssetPage,
     BatchFileError, BatchUploadItem, BatchUploadResponse,
     AssetMemberships, AssetMembershipRead, AssetIntegrityRead,
+    AssetUserMetadataRead, AssetUserMetadataPatch, AssetIntegrityPage,
 )
 from app.api.v1.schemas.catalog import CatalogErrorResponse
 from app.core.security import require_api_token
 from app.domain.assets import AssetError, AssetListQuery, StoredAsset
 from app.services.assets_service import AssetService
-from app.imaging.thumbnail import make_full_display
+from app.domain.catalog import entity_tag, parse_entity_tag
 
 
 router = APIRouter(
@@ -28,9 +29,11 @@ router = APIRouter(
     responses={
         401: {"model": CatalogErrorResponse},
         404: {"model": CatalogErrorResponse},
+        412: {"model": CatalogErrorResponse},
         413: {"model": CatalogErrorResponse},
         415: {"model": CatalogErrorResponse},
         422: {"model": CatalogErrorResponse},
+        428: {"model": CatalogErrorResponse},
         503: {"model": CatalogErrorResponse},
         507: {"model": CatalogErrorResponse},
     },
@@ -271,6 +274,29 @@ def get_original(
     )
 
 
+@router.get("/assets/{asset_id}/metadata", response_model=AssetUserMetadataRead)
+def get_metadata(asset_id: UUID, response: Response,
+                 service: AssetService = Depends(get_asset_service)):
+    meta = service.get_user_metadata(asset_id)
+    response.headers["ETag"] = entity_tag(meta.revision)
+    return meta
+
+
+@router.patch("/assets/{asset_id}", response_model=AssetUserMetadataRead)
+def patch_metadata(asset_id: UUID, payload: AssetUserMetadataPatch, response: Response,
+                   if_match: str | None = Header(None, alias="If-Match"),
+                   service: AssetService = Depends(get_asset_service)):
+    meta = service.patch_user_metadata(asset_id, payload.description, parse_entity_tag(if_match))
+    response.headers["ETag"] = entity_tag(meta.revision)
+    return meta
+
+
+@router.get("/admin/assets/integrity", response_model=AssetIntegrityPage)
+def integrity_page(limit: int = Query(5, ge=1, le=10), offset: int = Query(0, ge=0),
+                   service: AssetService = Depends(get_asset_service)):
+    return service.check_integrity_page(limit, offset)
+
+
 @router.get("/assets/{asset_id}/memberships", response_model=AssetMemberships)
 def memberships(asset_id: UUID, service: AssetService = Depends(get_asset_service)):
     return AssetMemberships(items=[
@@ -285,13 +311,8 @@ def asset_integrity(asset_id: UUID, service: AssetService = Depends(get_asset_se
 
 @router.get("/assets/{asset_id}/display",
             responses={200: {"content": {"image/png": {}}}})
-def get_display(asset_id: UUID, request: Request,
-                service: AssetService = Depends(get_asset_service)):
-    asset = service.require_asset(asset_id)
-    with service.open_verified_original_for_download(asset_id) as source:
-        display = make_full_display(source, width=asset.facts.width,
-                                    height=asset.facts.height,
-                                    max_pixels=request.app.state.settings.max_image_pixels)
+def get_display(asset_id: UUID, service: AssetService = Depends(get_asset_service)):
+    display = service.open_display(asset_id)
     return VerifiedOriginalDownloadResponse(display, media_type="image/png",
                                             headers={"Cache-Control": "private, no-store"})
 

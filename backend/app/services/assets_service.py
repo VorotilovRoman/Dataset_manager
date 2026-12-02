@@ -6,12 +6,15 @@ The HTTP layer does not import image decoders or SQLAlchemy.
 from __future__ import annotations
 
 from typing import BinaryIO
+from io import BytesIO
+
+from PIL import Image
 from uuid import UUID
 
 from app.core.config import Settings
 from app.domain.assets import AssetError, AssetListQuery, AssetWriteResult, StoredAsset, Thumbnail
 from app.imaging.inspection import prepare_image
-from app.imaging.thumbnail import make_thumbnail
+from app.imaging.thumbnail import make_thumbnail, make_full_display
 from app.storage.contracts.repositories import AssetRepository
 
 
@@ -77,15 +80,50 @@ class AssetService:
         """Return an owned, rewound, checksum-verified stream from any provider."""
         return self._repository.open_verified_original(asset_id)
 
+    def get_user_metadata(self, asset_id: UUID):
+        return self._repository.get_user_metadata(asset_id)
+
+    def patch_user_metadata(self, asset_id: UUID, description: str | None,
+                            expected_revision: int):
+        return self._repository.patch_user_metadata(asset_id, description, expected_revision)
+
+    def open_display(self, asset_id: UUID) -> BinaryIO:
+        asset = self.require_asset(asset_id)
+        with self.open_verified_original_for_download(asset_id) as source:
+            return make_full_display(source, width=asset.facts.width,
+                                     height=asset.facts.height,
+                                     max_pixels=self._settings.max_image_pixels)
+
     def check_integrity(self, asset_id: UUID) -> dict:
         """Read-only verification of one asset, not a full inventory/repair job."""
         asset = self.require_asset(asset_id)
         with self.open_verified_original_for_download(asset_id):
             pass
-        self.read_thumbnail(asset_id)
+        preview = self.read_thumbnail(asset_id)
+        try:
+            with Image.open(BytesIO(preview.data)) as image:
+                if image.format != "WEBP" or image.size != (preview.width, preview.height):
+                    raise ValueError("Preview format or dimensions differ")
+                image.load()
+        except (OSError, ValueError, SyntaxError) as exc:
+            raise AssetError(503, "PREVIEW_UNAVAILABLE", "Thumbnail is corrupt") from exc
         memberships = self.list_memberships(asset_id)
         return {"ok": True, "asset_id": str(asset_id),
                 "sha256": asset.facts.sha256, "memberships": len(memberships)}
+
+    def check_integrity_page(self, limit: int, offset: int) -> dict:
+        """Bounded, read-only inventory of active Assets; no repair or orphan removal."""
+        page = self.list_assets(AssetListQuery(limit=limit, offset=offset, sort="original_filename"))
+        results = []
+        for entry in page.items:
+            aid = entry.asset.id
+            try:
+                self.check_integrity(aid)
+                results.append({"asset_id": str(aid), "ok": True, "code": None})
+            except AssetError as exc:
+                results.append({"asset_id": str(aid), "ok": False, "code": exc.code})
+        return {"items": results, "total": page.total, "limit": limit, "offset": offset,
+                "ok": all(item["ok"] for item in results)}
 
     def read_original(self, asset_id: UUID) -> bytes:
         return self._repository.read_original(asset_id)

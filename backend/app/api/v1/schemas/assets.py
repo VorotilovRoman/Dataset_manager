@@ -24,6 +24,31 @@ class AssetRead(BaseModel):
     created_at: datetime
 
 
+class AssetUserMetadataRead(BaseModel):
+    asset_id: UUID
+    description: str | None
+    revision: int = Field(ge=1)
+
+
+class AssetUserMetadataPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    description: str | None = Field(max_length=4000)
+
+
+class AssetIntegrityItem(BaseModel):
+    asset_id: UUID
+    ok: bool
+    code: str | None
+
+
+class AssetIntegrityPage(BaseModel):
+    items: list[AssetIntegrityItem]
+    total: int
+    limit: int
+    offset: int
+    ok: bool
+
+
 class AssetMembershipRead(BaseModel):
     project_id: UUID
     project_name: str

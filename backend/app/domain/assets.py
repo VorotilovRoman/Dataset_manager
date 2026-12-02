@@ -83,6 +83,14 @@ class AssetMembership:
     added_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class AssetUserMetadata:
+    """Mutable description, independently versioned from immutable image facts."""
+    asset_id: UUID
+    description: str | None = None
+    revision: int = 1
+
+
 class AssetError(Exception):
     """Stable, non-sensitive error; mapped to HTTP only in an API layer."""
 
@@ -105,3 +113,14 @@ def validate_original_filename(value: str) -> str:
     ):
         raise AssetError(422, "INVALID_FILENAME", "Filename is not a safe display name")
     return filename
+
+
+
+def validate_user_description(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if (not isinstance(value, str) or len(value) > 4000
+            or any(unicodedata.category(ch).startswith("C") and ch not in "\n\t\r"
+                   for ch in value)):
+        raise AssetError(422, "INVALID_ASSET_DESCRIPTION", "Invalid asset description")
+    return value

@@ -45,3 +45,23 @@ def test_sqlite_repository_never_reads_unbounded(tmp_path):
             result = repo.create_linked_asset(pid, prepared.facts, Bounded(data), thumb)
             with repo.open_verified_original(result.asset_id) as stream:
                 assert hashlib.sha256(stream.read()).hexdigest() == prepared.facts.sha256
+
+
+
+def test_integrity_page_reports_corrupt_preview_without_mutating(tmp_path):
+    from sqlalchemy import update
+    from app.storage.sql import models
+    with make_client(tmp_path) as client:
+        project = new_project(client, "closeout-corruption")
+        with Image.new("RGB", (8, 6)) as image, BytesIO() as buf:
+            image.save(buf, format="PNG")
+            original = buf.getvalue()
+        aid = upload(client, project, original).json()["asset"]["id"]
+        with client.app.state.storage.engine.begin() as conn:
+            conn.execute(update(models.asset_previews).where(
+                models.asset_previews.c.asset_id == aid).values(data=b"corrupt"))
+        report = client.get(f"{API}/admin/assets/integrity", headers=AUTH).json()
+        assert not report["ok"]
+        assert report["items"] == [{"asset_id": aid, "ok": False, "code": "PREVIEW_UNAVAILABLE"}]
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == original
+        assert client.get(f"{API}/admin/assets/integrity", headers=AUTH).json() == report

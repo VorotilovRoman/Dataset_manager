@@ -12,15 +12,15 @@ import tempfile
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, insert, or_, select
+from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.domain.assets import (
-    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetWriteResult,
-    ImageFacts, StoredAsset, Thumbnail, validate_original_filename,
+    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetUserMetadata, AssetWriteResult,
+    ImageFacts, StoredAsset, Thumbnail, validate_original_filename, validate_user_description,
 )
-from app.domain.catalog import normalize_search
+from app.domain.catalog import normalize_search, stale_revision
 from app.storage.contracts.repositories import CatalogPage
 from app.storage.sql import models
 
@@ -256,6 +256,39 @@ class SQLAssetRepository:
             ).order_by(links.c.project_id)).all()
         return [AssetMembership(UUID(row.project_id), row.name, row.display_name, row.added_at)
                 for row in rows]
+
+    def get_user_metadata(self, asset_id: UUID) -> AssetUserMetadata:
+        with self.engine.connect() as conn:
+            row = self._get_asset(conn, asset_id)
+        if row is None:
+            raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+        meta = row.image_metadata or {}
+        return AssetUserMetadata(asset_id, meta.get("user_description"),
+                                 int(meta.get("user_revision", 1)))
+
+    def patch_user_metadata(self, asset_id: UUID, description: str | None,
+                            expected_revision: int) -> AssetUserMetadata:
+        description = validate_user_description(description)
+        table = models.assets
+        with self.engine.begin() as conn:
+            row = self._get_asset(conn, asset_id)
+            if row is None:
+                raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+            meta = dict(row.image_metadata or {})
+            if int(meta.get("user_revision", 1)) != expected_revision:
+                raise stale_revision()
+            # JSON contains immutable decoder facts and additive user fields.
+            # A portable SQL CAS on the integer revision prevents lost updates.
+            meta.update(user_description=description, user_revision=expected_revision + 1)
+            changed = conn.execute(update(table).where(
+                table.c.id == str(asset_id), table.c.deleted_at.is_(None),
+                func.coalesce(table.c.image_metadata["user_revision"].as_integer(), 1)
+                == expected_revision,
+            ).values(image_metadata=meta))
+            if changed.rowcount != 1:
+                raise stale_revision()
+            self._audit(conn, "metadata_update", asset_id)
+        return AssetUserMetadata(asset_id, description, expected_revision + 1)
 
     def open_verified_original(self, asset_id: UUID) -> BinaryIO:
         if self.engine.dialect.name == "sqlite":

@@ -79,7 +79,10 @@ def make_full_display(source: BinaryIO, *, width: int, height: int,
 
     if width * height > max_pixels:
         raise AssetError(413, "IMAGE_DECODE_LIMIT", "Image dimensions exceed configured limits")
-    out = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+    try:
+        out = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+    except OSError as exc:
+        raise AssetError(507, "TEMP_STORAGE_UNAVAILABLE", "Temporary display storage unavailable") from exc
     try:
         source.seek(0)
         with Image.open(source) as original:

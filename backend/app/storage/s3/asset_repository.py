@@ -22,10 +22,10 @@ from typing import Any, BinaryIO
 from uuid import UUID, uuid4
 
 from app.domain.assets import (
-    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetWriteResult,
-    ImageFacts, StoredAsset, Thumbnail, validate_original_filename,
+    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetUserMetadata, AssetWriteResult,
+    ImageFacts, StoredAsset, Thumbnail, validate_original_filename, validate_user_description,
 )
-from app.domain.catalog import normalize_search
+from app.domain.catalog import normalize_search, stale_revision
 from app.storage.contracts.repositories import CatalogPage
 from app.storage.s3.catalog_repository import S3CatalogRepository
 
@@ -228,6 +228,11 @@ class S3AssetRepository:
                 or not re.fullmatch(r"[0-9a-f]{64}", preview["sha256"])):
             raise ValueError("Invalid S3 preview metadata")
         _date(row["created_at"])
+        meta = row.get("user_metadata", {"description": None, "revision": 1})
+        if (not isinstance(meta, dict) or set(meta) != {"description", "revision"}
+                or type(meta["revision"]) is not int or meta["revision"] < 1):
+            raise ValueError("Invalid S3 Asset user metadata")
+        validate_user_description(meta["description"])
 
     @staticmethod
     def _validate_link(project_id: str, asset_id: str, link: dict[str, Any]) -> None:
@@ -243,7 +248,12 @@ class S3AssetRepository:
 
     def _recover(self, key: str) -> None:
         intent = self._json(key)
-        if intent.get("schema_version") != _DOC_VERSION or intent.get("kind") != "asset_link":
+        if intent.get("schema_version") != _DOC_VERSION:
+            raise ValueError("Invalid S3 Asset journal record")
+        if intent.get("kind") == "asset_metadata":
+            self._recover_metadata(key, intent)
+            return
+        if intent.get("kind") != "asset_link":
             raise ValueError("Invalid S3 Asset journal record")
         pid, aid = intent["project_id"], intent["asset_id"]
         asset_after = intent["asset_after"]
@@ -269,6 +279,23 @@ class S3AssetRepository:
             self._put_json(event["key"], event["record"])
         self.client.delete_object(Bucket=self.bucket, Key=key)
         LOG.warning("Recovered pending S3 Asset operation %s", key)
+
+    def _recover_metadata(self, key: str, intent: dict[str, Any]) -> None:
+        aid = intent["asset_id"]
+        before, after = intent["before"], intent["after"]
+        self._validate_asset(aid, before)
+        self._validate_asset(aid, after)
+        if ({k: v for k, v in before.items() if k != "user_metadata"}
+                != {k: v for k, v in after.items() if k != "user_metadata"}):
+            raise ValueError("Metadata intent changes immutable Asset fields")
+        if after["user_metadata"]["revision"] != before.get("user_metadata", {}).get("revision", 1) + 1:
+            raise ValueError("Invalid metadata intent revision")
+        if self._json(self._asset_key(aid)) not in (before, after):
+            raise RuntimeError("S3 Asset metadata changed outside journal")
+        self._put_json(self._asset_key(aid), after)
+        audit = intent["audit"]
+        self._put_json(audit["key"], audit["record"])
+        self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def initialize(self) -> None:
         """Finish interrupted metadata commits, then rebuild RAM indexes."""
@@ -498,6 +525,44 @@ class S3AssetRepository:
                     result.append(AssetMembership(UUID(pid), project.name,
                                                   link["display_name"], _date(link["added_at"])))
             return result
+
+    def get_user_metadata(self, asset_id: UUID) -> AssetUserMetadata:
+        with self._lock:
+            self._check_available()
+            row = self._assets.get(str(asset_id))
+            if row is None:
+                raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
+            meta = row.get("user_metadata", {})
+            return AssetUserMetadata(asset_id, meta.get("description"), meta.get("revision", 1))
+
+    def patch_user_metadata(self, asset_id: UUID, description: str | None,
+                            expected_revision: int) -> AssetUserMetadata:
+        description = validate_user_description(description)
+        aid = str(asset_id)
+        with self._lock:
+            current = self.get_user_metadata(asset_id)
+            if current.revision != expected_revision:
+                raise stale_revision()
+            before = self._assets[aid]
+            after = {**before, "user_metadata": {
+                "description": description, "revision": expected_revision + 1,
+            }}
+            self._validate_asset(aid, after)
+            event_id = str(uuid4())
+            audit = {"key": self._key(f"records/audit/{event_id}.json"),
+                     "record": {"schema_version": _DOC_VERSION, "id": event_id,
+                                "entity_type": "asset", "entity_id": aid,
+                                "action": "metadata_update", "created_at": _now()}}
+            key = self._key(f"system/assets/transactions/{uuid4()}.json")
+            intent = {"schema_version": _DOC_VERSION, "kind": "asset_metadata",
+                      "asset_id": aid, "before": before, "after": after, "audit": audit}
+            try:
+                self._put_json(key, intent)
+                self._recover_metadata(key, intent)
+            except Exception as exc:
+                raise self._uncertain(exc) from exc
+            self._assets[aid] = after
+            return AssetUserMetadata(asset_id, description, expected_revision + 1)
 
     def open_verified_original(self, asset_id: UUID) -> BinaryIO:
         """Spool in bounded chunks; verify all bytes before releasing HTTP 200."""

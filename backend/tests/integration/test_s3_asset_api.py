@@ -178,3 +178,32 @@ def test_s3_rest_authentication_and_multipart_body_limits(monkeypatch):
         ), 413, "REQUEST_TOO_LARGE")
         assert not any("/blobs/assets/" in key for key in fake.objects)
 
+
+
+
+def test_s3_metadata_journal_recovery_and_readiness(monkeypatch):
+    fake = MemoryS3Client()
+    with s3_client(monkeypatch, fake) as client:
+        project = new_project(client, "closeout-metadata")
+        aid = upload(client, project, make_image()).json()["asset"]["id"]
+        original_put = fake.put_object
+
+        def fail_audit(*, Bucket, Key, Body, **kwargs):
+            if "/records/audit/" in Key:
+                raise OSError("simulated metadata audit write failure")
+            return original_put(Bucket=Bucket, Key=Key, Body=Body, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(fake, "put_object", fail_audit)
+            result = client.patch(f"{API}/assets/{aid}",
+                                  headers={**AUTH, "If-Match": '"rev-1"'},
+                                  json={"description": "Recovered"})
+        assert_error(result, 503, "ASSET_WRITE_UNCERTAIN")
+        assert client.get(f"{API}/health/ready").status_code == 503
+    with s3_client(monkeypatch, fake) as client:
+        assert client.get(f"{API}/health/ready").status_code == 200
+        assert client.get(f"{API}/assets/{aid}/metadata", headers=AUTH).json() == {
+            "asset_id": aid, "description": "Recovered", "revision": 2,
+        }
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
+    assert not any("/system/assets/transactions/" in key for key in fake.objects)
