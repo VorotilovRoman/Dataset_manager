@@ -60,11 +60,36 @@ test('React catalog CRUD via live REST, with stale revision protection', async (
   await expect(dialog.getByRole('alert')).toContainText('Конфликт версий (412)')
   await expect(dialog.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
   await dialog.getByRole('button', { name: 'Отмена' }).click()
-  await page.getByRole('button', { name: 'Обновить каталог' }).click()
+  // Hold the actual GET responses until we have proved stale rows cannot
+  // be reopened. No fixed sleep and no fake catalog data.
+  let releaseRefresh!: () => void
+  const refreshGate = new Promise<void>(resolve => { releaseRefresh = resolve })
+  const refreshed = page.waitForResponse(res =>
+    new URL(res.url()).pathname === '/api/v1/projects' &&
+    res.request().method() === 'GET' &&
+    new URL(res.url()).searchParams.get('limit') === '20')
+  await page.route('**/api/v1/projects?*', async route => {
+    if (route.request().method() === 'GET') await refreshGate
+    await route.continue()
+  })
+  try {
+    await page.getByRole('button', { name: 'Обновить каталог' }).click()
+    await expect(page.getByRole('button', { name: `Изменить ${projectName}` })).toHaveCount(0)
+  } finally {
+    releaseRefresh()
+    await page.unroute('**/api/v1/projects?*')
+  }
+  expect((await refreshed).status()).toBe(200)
   await page.getByRole('button', { name: `Изменить ${projectName}` }).click()
   dialog = page.getByRole('dialog', { name: 'Редактирование записи' })
   await dialog.getByLabel('Название').fill(`Обновлённый проект ${suffix}`)
+  const saved = page.waitForResponse(res =>
+    new URL(res.url()).pathname === `/api/v1/projects/${project.id}` &&
+    res.request().method() === 'PATCH')
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  const savedResponse = await saved
+  expect(savedResponse.status()).toBe(200)
+  expect((await savedResponse.json()).name).toBe(`Обновлённый проект ${suffix}`)
   await expect(page.getByRole('button', { name: `Открыть классы Обновлённый проект ${suffix}` })).toBeVisible()
 
   // Class create, edit, archive; an archived record appears via explicit toggle.

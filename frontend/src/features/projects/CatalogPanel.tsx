@@ -49,7 +49,13 @@ export default function CatalogPanel({ token, initialSection = 'projects' }: Pro
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [version, setVersion] = useState(0)
 
-  const reload = useCallback(() => setVersion(value => value + 1), [])
+  const reload = useCallback(() => {
+    // Invalidate the old revision immediately, not in the subsequent effect.
+    // Otherwise a fast edit after Refresh can reopen a stale record.
+    setPage(null)
+    setLoading(true)
+    setVersion(value => value + 1)
+  }, [])
   const choose = (next: CatalogSection) => {
     setSection(next); setOffset(0); setFilter(''); setQuery(''); setError(''); setNotice(''); setDialog(null)
     setSort(next === 'classes' ? 'code' : 'name')
@@ -65,8 +71,8 @@ export default function CatalogPanel({ token, initialSection = 'projects' }: Pro
 
   useEffect(() => {
     let live = true
-    if (!token) { setPage(null); return }
-    if (section === 'classes' && !projectId) { setPage(null); return }
+    if (!token) { setPage(null); setLoading(false); return }
+    if (section === 'classes' && !projectId) { setPage(null); setLoading(false); return }
     const params = { limit: PAGE_SIZE, offset, q: filter, sort }
     setLoading(true); setError('')
     const promise = section === 'domains' ? listDomains(token, params)
@@ -134,8 +140,8 @@ export default function CatalogPanel({ token, initialSection = 'projects' }: Pro
                 isProject(item) ? domainName(item.domain_id) : domainName(item.parent_id)}</td>
               <td>{isClass(item) ? item.is_active ? 'Активен' : 'Архив' : `Рев. ${item.revision}`}</td>
               <td><div className="catalog-row-actions">
-                <button aria-label={`Изменить ${item.name}`} title="Изменить" disabled={isClass(item) && !item.is_active} onClick={() => setDialog({ action: 'edit', record: item })}><Edit3 size={15}/></button>
-                <button aria-label={`${section === 'classes' ? 'Архивировать' : 'Удалить'} ${item.name}`} title={section === 'classes' ? 'Архивировать' : 'Удалить'} disabled={isClass(item) && !item.is_active} onClick={() => setDialog({ action: 'delete', record: item })}>{section === 'classes' ? <Archive size={15}/> : <Trash2 size={15}/>}</button>
+                <button aria-label={`Изменить ${item.name}`} title="Изменить" disabled={loading || (isClass(item) && !item.is_active)} onClick={() => setDialog({ action: 'edit', record: item })}><Edit3 size={15}/></button>
+                <button aria-label={`${section === 'classes' ? 'Архивировать' : 'Удалить'} ${item.name}`} title={section === 'classes' ? 'Архивировать' : 'Удалить'} disabled={loading || (isClass(item) && !item.is_active)} onClick={() => setDialog({ action: 'delete', record: item })}>{section === 'classes' ? <Archive size={15}/> : <Trash2 size={15}/>}</button>
                 {isProject(item) && <button onClick={() => { setProjectId(item.id); choose('classes') }} title="Классы проекта" aria-label={`Открыть классы ${item.name}`}>Классы</button>}
               </div></td>
             </tr>)}</tbody>
