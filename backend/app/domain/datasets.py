@@ -1,0 +1,82 @@
+"""Provider-neutral Stage 5 split and draft-item primitives."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+from typing import Iterable, Literal
+from uuid import UUID
+
+Split = Literal["train", "val", "test", "unassigned"]
+SPLITS = ("train", "val", "test")
+SPLIT_ALGORITHM = "sha256-largest-remainder-v1"
+
+
+class DatasetError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+        self.details: dict = {}
+
+
+@dataclass(frozen=True, slots=True)
+class SplitSpec:
+    train: int
+    val: int
+    test: int
+    seed: int
+
+    def __post_init__(self):
+        ratios = (self.train, self.val, self.test)
+        if any(type(r) is not int or not 0 <= r <= 100 for r in ratios) or sum(ratios) != 100:
+            raise DatasetError(422, "INVALID_SPLIT", "Integer percentages must sum to 100")
+        if type(self.seed) is not int or not -(2**63) <= self.seed < 2**63:
+            raise DatasetError(422, "INVALID_SPLIT", "Seed must be a signed 64-bit integer")
+
+    def quotas(self, count: int) -> tuple[int, int, int]:
+        if type(count) is not int or count < 0:
+            raise DatasetError(422, "INVALID_SPLIT", "Invalid item count")
+        products = [count * r for r in (self.train, self.val, self.test)]
+        quotas = [p // 100 for p in products]
+        order = sorted(range(3), key=lambda i: (-(products[i] % 100), i))
+        for i in order[:count - sum(quotas)]:
+            quotas[i] += 1
+        return quotas[0], quotas[1], quotas[2]
+
+
+@dataclass(frozen=True, slots=True)
+class DraftItem:
+    asset_id: UUID
+    annotation_revision_id: UUID | None = None
+    split: Split = "unassigned"
+
+    def __post_init__(self):
+        if not isinstance(self.asset_id, UUID) or (
+            self.annotation_revision_id is not None
+            and not isinstance(self.annotation_revision_id, UUID)
+        ):
+            raise DatasetError(422, "INVALID_DATASET_ITEM", "Identifiers must be UUIDs")
+        if self.split not in (*SPLITS, "unassigned"):
+            raise DatasetError(422, "INVALID_SPLIT", "Unknown split")
+
+
+def canonical_items(items: Iterable[DraftItem]) -> tuple[DraftItem, ...]:
+    """Canonical ordering and uniqueness; repositories check referential scope."""
+    result = tuple(items)
+    if len({item.asset_id for item in result}) != len(result):
+        raise DatasetError(422, "DUPLICATE_DATASET_ASSET", "Asset occurs more than once")
+    return tuple(sorted(result, key=lambda item: str(item.asset_id)))
+
+
+def assign_split(items: Iterable[DraftItem], spec: SplitSpec) -> tuple[DraftItem, ...]:
+    """Stable rank and exact largest-remainder quotas, without changing pinned revisions."""
+    canonical = canonical_items(items)
+    ranked = sorted(canonical, key=lambda item: (
+        sha256(f"{spec.seed}:{item.asset_id}".encode("ascii")).digest(),
+        str(item.asset_id),
+    ))
+    train, val, _ = spec.quotas(len(ranked))
+    return canonical_items(
+        DraftItem(item.asset_id, item.annotation_revision_id,
+                  "train" if i < train else "val" if i < train + val else "test")
+        for i, item in enumerate(ranked)
+    )
