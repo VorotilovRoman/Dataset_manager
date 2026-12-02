@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from PySide6.QtCore import QThread, Signal, QTimer
+from PySide6.QtCore import QThread, Signal, QTimer, Qt, Slot
 from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPushButton, QStackedWidget, QVBoxLayout,
                                QWidget)
@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
         self._api_url = DEFAULT_API_URL
         self._session = 0
         self._threads: set[ApiThread] = set()
+        self._callbacks: dict[ApiThread, tuple] = {}
         self._request_in_progress = False
         self._build_ui()
         if show_connect_dialog:
@@ -184,11 +185,33 @@ class MainWindow(QMainWindow):
         session = self._session
         thread = ApiThread(operation, self)
         self._threads.add(thread)
-        thread.success.connect(lambda data: on_success(data) if session == self._session else None)
-        thread.failed.connect(lambda msg: on_failure(msg) if session == self._session else None)
-        thread.finished.connect(lambda: self._threads.discard(thread))
-        thread.finished.connect(thread.deleteLater)
+        self._callbacks[thread] = (session, on_success, on_failure)
+        thread.success.connect(self._request_succeeded, Qt.ConnectionType.QueuedConnection)
+        thread.failed.connect(self._request_failed, Qt.ConnectionType.QueuedConnection)
+        thread.finished.connect(self._request_finished, Qt.ConnectionType.QueuedConnection)
         thread.start()
+
+    @Slot(object)
+    def _request_succeeded(self, data) -> None:
+        callbacks = self._callbacks.get(self.sender())
+        if callbacks is not None and callbacks[0] == self._session:
+            callbacks[1](data)
+
+    @Slot(str)
+    def _request_failed(self, message: str) -> None:
+        callbacks = self._callbacks.get(self.sender())
+        if callbacks is not None and callbacks[0] == self._session:
+            callbacks[2](message)
+
+    @Slot()
+    def _request_finished(self) -> None:
+        thread = self.sender()
+        if thread in self._threads:
+            # finished may precede native thread-local cleanup.
+            thread.wait()
+            self._callbacks.pop(thread, None)
+            self._threads.discard(thread)
+            thread.deleteLater()
 
     def _catalog_request(self, operation: Callable[[ApiClient], dict[str, Any]],
                          succeeded: Callable[[dict[str, Any]], None],
@@ -262,6 +285,12 @@ class MainWindow(QMainWindow):
         self._session += 1
         self.gallery.cancel_active_transfer(announce=False)
         for thread in tuple(self._threads):
-            if thread.isRunning():
-                thread.wait(11000)
+            if not thread.wait(11000):
+                # Never allow Qt to destroy a still-running child QThread.
+                event.ignore()
+                return
+        self._callbacks.clear()
+        for thread in tuple(self._threads):
+            self._threads.discard(thread)
+            thread.deleteLater()
         super().closeEvent(event)

@@ -442,7 +442,9 @@ def main() -> int:
             print(completed.stdout[-3000:], flush=True)
             print('[unit] desktop fake API + GUI tests', flush=True)
             qt_env = os.environ.copy()
-            qt_env.setdefault('QT_QPA_PLATFORM', 'offscreen')
+            qt_env['QT_QPA_PLATFORM'] = 'offscreen'
+            qt_env['PYTHONNOUSERSITE'] = '1'
+            qt_env['PYTHONFAULTHANDLER'] = '1'
             completed = run([sys.executable, '-m', 'unittest', 'discover', '-s', 'frontend_2/tests', '-p', 'test_*.py', '-v'], env=qt_env)
             print(completed.stdout[-3000:], flush=True)
         for profile in (PROFILES if args.profile == 'all' else (args.profile,)):

@@ -92,3 +92,7 @@ User Windows log: `Вставленный текст(20261202-000537).txt`, exac
 | SILO/S3 | catalog | 382.589 | 34.465 | 100 | 35.76 | 26697445376 | 1058004992 | 3205517312 | 99.89 | 1918 |
 
 Host: 20 logical CPUs, 33968644096 bytes physical RAM. Measurements include unrelated host processes and Docker VM. Sampled maxima, not continuous peaks; largest sample interval 0.547 s. PostgreSQL catalog minimum commit headroom only 47271936 bytes (~45 MiB), environmental risk, not proven cause of previous failures. CURRENT accepted on observed host; no claim of 4CPU/8GiB certification. TARGET rejection already verified at c34855c. Stage1/2 rerun and consolidated final 9/9 remain open; native Qt heap corruption not proven fixed. Target full remains open. No new functional scope.
+
+## Repeated Stage1/2 Qt native shutdown failure
+
+User rerun: backend 405 passed / 22 skipped; all 48 desktop assertions OK, then Windows exit 3221226356 (0xC0000374), regression exit 1. Compose acceptance not reached. Candidate fix: explicitly queued QObject slots for worker callbacks and finish, wait for native thread termination before release, refuse close if wait times out; explicit deferred deletion in desktop test and GUI-thread callback regression. Stage1 runner aligns offscreen/no-user-site environment with desktop wrapper and enables faulthandler. No exit-code suppression. Root cause not proven; Windows validation pending. CURRENT evidence remains at bda0112; because production Qt code changed, repeat Qt live tests and final matrix before acceptance.
