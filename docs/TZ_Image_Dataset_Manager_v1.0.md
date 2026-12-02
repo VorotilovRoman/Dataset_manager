@@ -1,47 +1,9 @@
-> **02.12.2026 — Stage 3 Closeout ACCEPTED (development host), 9/9 PASS** на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`. Backend 416 passed/22 skipped, PySide6 51/51, Qt stability 8/8, React 12/12 выполненных E2E, live gallery обоих GUI на всех трёх хранилищах, seed 3/3, 1000 PNG и 2×128 МиБ на каждом, Git audit 1512 blobs PASS. Функциональный объём Stage 3 принят в испытанных границах; TARGET/CI/CD — обязательный Stage 6.5, NOT RUN. [Протокол и ограничения](stage3_closeout.md). Следующий функциональный этап — Stage 4. Исторические записи ниже сохраняются для трассировки SHA.
-
-## Stage 3-I — новый пакет S3 TCP + PostgreSQL SHA race (01.12.2026)
-
-**Последний фактический Windows PASS: SHA `bac3fe1736976480801b06a3eba51502286c0d08`** — `test_stage3_i_integrity_parallel.cmd --full` завершился полностью: 12/12 SQLite contracts, 17/17 S3 fake faults, 5/5 PostgreSQL17 real, 6/6 SILO real, три provider × **2 одновременных разных 128MiB TIFF**, SHA/link/dedup/cleanup; backend **344 passed / 22 skipped**. Измерены uvicorn peak RSS SQLite **729,46 МиБ**, PG17 **651,16 МиБ**, SILO **426,47 МиБ** и времена **2,836 / 21,956 / 9,336 с**. Тестовый хост имеет 24 CPU, **не** целевую конфигурацию 4 vCPU / 8 ГиБ / SSD.
-
-**СЛЕДУЮЩИЙ CODE COMMITTED / WINDOWS NOT RUN:** `scripts/test_stage3_i_store_tcp_and_sql_race.cmd --full` — настоящий socket cut **backend↔S3** посреди 128MiB `PUT` и `GET`, 503 fail-closed, restart/recovery, 0 phantom/orphan и повторный SHA; PostgreSQL17 **8 конкурентных клиентов с одинаковым SHA**, ровно один глобальный Asset и корректные links/audits, негативная авторизация/SQL query, `EXPLAIN (ANALYZE, BUFFERS)` без искусственного требования `Index Scan`. Добавлены **19 unit tests**; backend ориентир **363 passed / 22 skipped**, не проверен на Windows. Остаются target hardware 4vCPU/8GiB/SSD и расширенные cross-transaction S3/SQL fault matrices. Старые `NOT RUN` ниже относятся к предыдущим коммитам, не к `bac3fe1`. `master` и GitHub Actions не трогать. [Актуальный план](stage3_i_s3_tcp_pg_race.md).
-
----
-
-## Stage 3-I — фактическая приёмка параллельных 128 МиБ (Windows, 01.12.2026)
-
-**ACCEPTED на SHA `bac3fe1736976480801b06a3eba51502286c0d08`:** `test_stage3_i_integrity_parallel.cmd --full` — 12/12 SQLite SQL contracts, 17/17 S3 fault contracts, real PG17 5/5, real SILO 6/6, parallel runners 7/7 unit и 2 × 128 МиБ **на каждом из трёх хранилищ** (SHA, два независимых Asset/link, dedup, cleanup), backend **344 passed / 22 skipped**. Циклы SQLite/PG17/SILO **2,836 / 21,956 / 9,336 с**, пик RSS отдельного uvicorn **729,46 / 651,16 / 426,47 МиБ**. **Проверено на Windows-хосте с 24 логическими CPU; не аттестовано на 4 vCPU / 8 ГиБ / SSD.**
-
-**Остаётся OPEN:** реальный TCP-обрыв между backend и SILO непосредственно при 128MiB S3 PUT/GET + restart/replay/orphan; расширенная PostgreSQL race/security/EXPLAIN матрица; ограниченная целевая аппаратная конфигурация. Новые проверки не считать PASS до запуска. Предыдущие `CODE/NOT RUN` ниже — история других SHA. `master` и GitHub Actions не менять. [Подробный план](stage3_i_parallel_128.md).
-
----
-
-> **Статус Stage3-I / 01.12.2026, FR/NFR неизменны.** Windows SHA `518db73` — полный `--full` PASS: HTTP 23/23, PySide6 48/48, TCP/Qt/React ×3 providers, backend 334 passed/22 skipped, одиночные 128MiB/413/SHA ×3, PG17 rollback, SILO injected fault/replay. Новый `test_stage3_i_integrity_parallel.cmd --full` проверит **2 одновременных разных TIFF по 128MiB** ×3, CPU/RSS и cleanup; **CODE / WINDOWS NOT RUN**, 10 guards, прогноз backend 344/22. Остались actual S3 midtransfer outage, SQL race/security и целевой 4vCPU/8GiB/SSD. [План](stage3_i_parallel_128.md). `master`/Actions не менять.
-
-> **Актуальное состояние Stage 3-I (01.12.2026, FR/NFR неизменны):** Windows SHA `9e240db`: Docker PASS, быстрый HTTP **14 PASSED / 1 FAILED** (`HTTP/1.0 cancelled GET`), далее реальные TCP/Qt/React/backend/128 МиБ NOT RUN. Новый клиентский код применяет short `select()` перед GET/POST headers и body, независимый idle timeout и полный deadline, `Connection: close`, `HTTPResponse.isclosed()` и Content-Length/SHA integrity. Добавлены HTTP/1.1, socketpair, header stall/cancel и несоответствие длины. Прогноз: **23 HTTP, 48 PySide6, backend 334 passed/22 skipped**, но **WINDOWS NOT RUN**. [Пакетный план](stage3_i_batch_plan.md), [протокол](acceptance.md). `master`/Actions не менять.
-
-> **Stage 3-I / фактический статус 30.11.2026 (требования FR/NFR неизменны):** Windows SHA `91139c2`, Docker READY, TCP guards 11/11, SQLite partial POST/lost reply/concurrent duplicate PASS, **original GET cancel FAIL** в `--full` и `--local`; PG17/SILO/Qt/React/backend/128MiB на этом SHA не выполнялись. Исправление `read1` + сигнал начала body read + расширенные тесты опубликованы, но **WINDOWS NOT RUN**; ожидаемые 40 PySide6 и 334/22 backend — не приёмочные показатели. Сохраняются S3 intent/replay, SQL race/security, одновременные 128 МиБ и целевые 4vCPU/8GiB. [План](stage3_i_batch_plan.md), [acceptance](acceptance.md). `master` и Actions не менять.
-
-> **Статус Stage 3-I / 01.12.2026 (нормативные требования не изменяются).** На SHA `4835689` общий Windows `--full` завершился на Docker preflight **до выполнения тестов**; состояние Linux Engine нельзя установить по скрывающему ошибки CMD-конвейеру. Новое исправление: `scripts/stage3_docker_preflight.py` проверяет Docker без shell/pipe и различает CLI, daemon, Windows containers, timeout; `scripts/test_stage3_i_extended_matrix.cmd` поддерживает явный `--local` (SQLite TCP + PySide6 + React SQLite + backend без Docker). Добавлены 6 unit-тестов preflight + 2 matrix guards. **Новая версия WINDOWS NOT RUN.** Прогноз backend 331 pass/22 skip, PySide6 38. Ранее выявленный реальный PG17 cancelled GET FAIL `014c8b7` остаётся OPEN; `--local` не подтверждает PG17/SILO. [Актуальный крупный план](stage3_i_batch_plan.md). Master/Actions не трогать.
-
-> **Уточнение текущего крупного пакета:** к удержанию HTTP/1.0 socket добавлен watchdog абсолютного дедлайна при slow-drip, новые тесты повышают ожидаемый объём PySide6 до **38**, backend — до **323 passed / 22 skipped** (не подтверждено). Рекомендуется **один** `scripts/test_stage3_i_extended_matrix.cmd --full` на всю функциональную+NFR матрицу при достаточных ресурсах либо обычный вариант без `--full`, не запускать оба подряд. [Актуальный план](stage3_i_batch_plan.md).
-
-> **Информационное состояние Stage 3-I, 01.12.2026; нормативные FR/NFR неизменны.** В Windows SHA `014c8b7` SQLite TCP PASS, PG17 partial POST/lost-reply PASS и cancelled GET **FAIL**, SILO NOT RUN; 9/9 guard, backend 319 passed/22 skipped. Новый клиентский HTTP/1.0 socket fix, расширенные TCP/parallel-dedup/deadline тесты, единый `scripts/test_stage3_i_extended_matrix.cmd` опубликованы, но **WINDOWS NOT RUN**. `--full` добавляет имеющиеся 128MiB boundary на SQLite/PG17/SILO (не означает одновременные 128MiB). Открыты S3 intent/restart, SQL race/security, concurrent 128MiB, 4vCPU/8GiB/SSD. [Крупный план работ и критерии](stage3_i_batch_plan.md), [приёмка](acceptance.md). `master` не изменять, Actions отключены.
-
-> **Информационное обновление статуса Stage 3-I от 01.12.2026 (нормативные FR/NFR не меняет):** Windows SHA `1d44ae3`: реальный SQLite TCP fault/POST commit reconciliation/GET resume **PASS**, безопасность запуска 4/4, backend 314 pass / 22 skip. Добавлен код `scripts/run_stage3_tcp_abort_provider.py`, 5 защитных тестов и объединённый `scripts/test_stage3_tcp_abort_three_providers.cmd` для PostgreSQL 17 и SILO/S3. **Новые provider tests пока WINDOWS NOT RUN**; целевые 128 МиБ и ограничение 4vCPU/8GiB/SSD ещё OPEN. Проекты/хранилища пользователя не затрагивать, `master` не менять, Actions выключены. [План](stage3_transfer_cancellation.md) · [фактический протокол](acceptance.md).
-
-> **Дополнение 01.12.2026 — Stage 3-I (информационный статус реализации, нормативные FR/NFR не изменяются):** Windows SHA `f859ac94d31d624b14dadeaa67e8f7dae74797d8` подтверждает локальную клиентскую отмену и timeout 14/14, PySide6 34/34, оба GUI на SQLite/PostgreSQL17/SILO-S3 и backend 310 passed/22 skipped. Отдельно после этого прогона добавлен `scripts/run_stage3_tcp_abort_sqlite.py` с настоящим disposable SQLite backend/TCP proxy: неполный POST, потеря HTTP ответа после подтверждённого commit, дедупликация, отмена GET и проверка SHA/cleanup; новые 4 unit-теста. **Этот новый P0 код ещё НЕ проверен Windows; итоговая Stage 3-I приёмка OPEN.** Далее PostgreSQL/SILO network-fault/recovery, SQL race/security, параллельные 128 МиБ и 4vCPU/8GiB/SSD. [Актуальный план](stage3_transfer_cancellation.md), [протокол](acceptance.md). GitHub Actions отключены, `master` не затронут.
-
-> **Дополнение к статусу реализации, 01.12.2026 (не меняет нормативные FR/NFR):** в `stage3` добавлена клиентская отмена upload/download в React и PySide6 с timeout и cleanup частичных download. Код **WINDOWS NOT RUN** после изменений; предыдущие tri-provider E2E относятся к старому SHA. Полная приёмка Stage 3-I открыта: настоящий TCP midstream fault и серверная согласованность при отменённом POST, S3 recovery, SQL race/security, concurrent 128 МиБ и целевой профиль 4 vCPU/8 ГиБ/SSD. [Актуальный план реализации и тестов](stage3_transfer_cancellation.md) · [протокол](acceptance.md). GitHub Actions отключены, `master` без изменений.
-
-> **Актуальное дополнение 29.11.2026:** Stage 2.0–2.7 принят по Windows и объединён с `master` ([PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2)); подтверждена повторная Windows-регрессия Stage 1 и 2 на `c088404`, включая SQLite/PostgreSQL/S3, React/PySide6 и 8 дополнительных тестов PostgreSQL. **После добавления dependency preflight и восстановления полной `.venv` (коммит `59a8548`) повторный Windows-прогон подтверждён:** `pip check` PASS, backend 140/8, Stage 1 + Stage 2 FULL MATRICES, PySide6 20/20 и Playwright 9/9 для каждой матрицы; прежних предупреждений AnyIO/Starlette нет. Подпункт 2.8-A CLOSED. Специализированный PostgreSQL acceptance в этом новом журнале отдельно не повторялся. Итоговый CI не подтверждён и остаётся в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3). Исторические протоколы ниже описывают прошлое состояние. Нормативные требования итогового задания имеют приоритет для учебной сдачи; полный датасет-MVP развивается без упрощения архитектуры.
-
 # ТЕХНИЧЕСКОЕ ЗАДАНИЕ
 ## Image Dataset Manager — менеджер датасетов изображений
 
-**Редакция:** 1.2 (учебные критерии + спецификация исполнения этапа 2; функциональные требования FR/UC сохранены)
+**Редакция:** 1.2 — актуализация статусов и планов 02.12.2026; нормативные FR/NFR/UC сохранены
 
-**Дата:** 19.11.2026
+**Дата актуализации:** 02.12.2026
 
 **Тип продукта:** локально развёртываемое веб-приложение с REST API
 
@@ -49,7 +11,7 @@
 
 **Источник внешних критериев:** условия итоговой проектной работы курса, предоставленные заказчиком 18.11.2026; терминология REST и модульности — лекция МТУСИ «Модули и структура проекта. HTTP, REST, requests» (занятие 8). **Дорожная карта:** [roadmap.md](roadmap.md); проверка учебных требований: [course_requirements.md](course_requirements.md).
 
-> **Статус на 19.11.2026:** этапы **1 и 1.1 приняты**: merge `cbafa69` в `master`, четыре задания GitHub Actions — Success, Windows — 48 backend passed / 1 skipped, 12 PySide6 passed, все три Compose-профиля — PASS. В CI включены Ruff, проверка истории и чистой PostgreSQL. **Этап 2 в разработке в отдельной ветке:** подэтап **2.1 SQLite/PostgreSQL принят** на основании бизнес CRUD, миграции `0001→0002`, конкурентности, rollback и EXPLAIN (CI 4/4 PASS, Windows PASS). Domain/Project/Class REST работает в SQL; S3 CRUD/REST с журналом восстановления реализован в feature-ветке и проходит CI; Windows-приёмка 2.2 пройдена 20.11.2026 (89 backend passed / 6 skipped; 12 PySide6, три Compose-профиля, Playwright 3/3, SILO persistence, CI 4/4), единый REST-контракт 2.3 ПРИНЯТ 21.11.2026 (REST 4 passed / 1 skipped, Windows backend 94 passed / 7 skipped, три Compose PASS, CI 4/4 SUCCESS, отдельный PostgreSQL REST 5 passed); **seed 2.4 принят 22.11.2026** (Windows backend 105/8, PySide6 12, три Compose и три Playwright PASS, CI 4/4); **React CRUD 2.5 принят 22.11.2026** (Windows Playwright 9/9 в 3 профилях, CI 4/4), **предметный PySide6 GUI 2.6 принят 22.11.2026** (Windows Qt 20/20, live CRUD 3/3, CI 4/4); CD ещё не выполнен. Подробное исполнение — [stage2_implementation_plan.md](stage2_implementation_plan.md).
+> Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат. [Приёмка](acceptance.md).
 
 ---
 
@@ -337,6 +299,8 @@ JSON-документы должны описывать те же предмет
 
 ## 6. REST API v1
 
+Ниже нормативный контракт полного MVP, включая будущие ресурсы. Фактически реализованные маршруты: [api.md](api.md). Разметка, датасеты, экспорт и job-based integrity пока не реализованы.
+
 **Базовый URL:** `/api/v1`; JSON UTF-8, UUID в строковом формате. Для списков: `limit` (1–100), `offset`, `sort`, фильтры. Списки возвращают `items`, `total`, `limit`, `offset`; успешная одиночная операция — объект ресурса. Ошибка:
 
 ```json
@@ -367,12 +331,16 @@ JSON-документы должны описывать те же предмет
 | `GET /projects/{id}`, `PATCH /projects/{id}`, `DELETE /projects/{id}` | Просмотр, изменение, логическое удаление |
 | `GET /projects/{id}/classes`, `POST /projects/{id}/classes` | Классы проекта |
 | `PATCH /classes/{id}`, `DELETE /classes/{id}` | Изменение/архивирование класса |
-| `POST /projects/{id}/assets` | `multipart/form-data` загрузка файла(ов) в проект |
+| `POST /projects/{id}/assets` | Multipart: один файл |
+| `POST /projects/{id}/assets/batch` | Multipart: несколько файлов, независимые результаты |
 | `POST /projects/{id}/assets/{asset_id}` | Привязать уже известное изображение |
 | `DELETE /projects/{id}/assets/{asset_id}` | Удалить связь с проектом |
 | `GET /assets` | Каталог, фильтры и пагинация |
 | `GET /assets/{id}`, `PATCH /assets/{id}` | Карточка и редактируемые пользовательские метаданные |
 | `GET /assets/{id}/file`, `GET /assets/{id}/thumbnail` | Оригинал и миниатюра |
+| `GET /assets/{id}/display`, `GET /assets/{id}/memberships` | Первый кадр и принадлежности |
+| `GET /assets/{id}/metadata`, `GET /assets/{id}/integrity` | Описание/ревизия и проверка Asset |
+| `GET /admin/assets/integrity` | Базовый read-only отчёт, full jobs Stage 6 |
 
 ### 6.3. Разметка
 
@@ -511,77 +479,21 @@ image-dataset-manager/
 
 ## 10. Дорожная карта, учебные контрольные точки и приёмка
 
-Подробный порядок, зависимости, входные/выходные артефакты и матрица приёмки опубликованы в [roadmap.md](roadmap.md). Приоритет: сначала обязательный прикладной учебный продукт на PostgreSQL, затем полный первоначальный MVP. **Присутствие заготовок не означает готовности функций.**
+| Рубеж | Состояние |
+|---|---|
+| Stage 0–1.1 | ACCEPTED — проектирование, инфраструктура, миграции |
+| Stage 2.0–2.7 | ACCEPTED, MERGED PR #2 — Domain/Project/Class, seed, оба GUI |
+| Stage 2.8-A/B, E (тема) | CLOSED — среда, N+1, согласование темы |
+| Stage 3 + Closeout | ACCEPTED на рабочем ПК, MERGED PR #4 |
+| Stage 4 | PRELIMINARY — разметка и ревизии |
+| Stage 5 | PLANNED — датасеты, split, версии и публикация |
+| Stage 6 | PLANNED — YOLO, jobs, целостность, миграция, backup/restore |
+| Stage 6.5 | REQUIRED / OPEN — TARGET, CI/CD, воспроизводимость, публичная поставка |
+| Stage 7–8 | После MVP — дополнительные форматы, ML |
 
-### Этап 0. Проектирование (историческая база)
+Требования FR/NFR/UC остаются нормативными. Stage 3 Closeout в испытанном объёме: FR-003/010–016, первый кадр, принадлежности, metadata, базовая диагностика; class/annotation filters Stage 4, full inventory/jobs Stage 6, TARGET и ≥20 разнообразных реальных примеров / representative corpus по ТЗ подтвердить к релизу. Stage 3.5 — возможная более ранняя учебная сдача, применимые R2/R3/R4/R6 выполнить раньше. Stage 4: Multi-label, bbox, independent sets, revisions, base_revision_id/409/422, редакторы обоих GUI и обоих режимов. Stage 5: CRUD, split, seed, immutable publication, stats. Stage 6: YOLO ZIP/data.yaml/manifest, migration UUID/SHA, пробный restore, UC-01–UC-11. Stage 6.5: обязательная аттестация TARGET 4 vCPU/8 ГиБ/SSD, CI/CD, воспроизводимость и public delivery. Stage 7/8 после MVP.
 
-Архитектура `Frontend → REST → Services → Repositories → SQL|S3`, логическая модель, первоначальные API-маршруты и сценарии UC-01–UC-11. **Статус:** спецификация имеется; бизнес-репозитории и часть DTO пока являются заготовками.
-
-### Этап 1. Инфраструктура (фактически выполнена)
-
-FastAPI, React и независимый PySide6, SQL SQLite/PostgreSQL, S3/SILO, начальная схема Alembic, токен, health/status/self-test, Docker Compose, переключатели и автономная тестовая матрица. **Доказательства:** Windows на двух ПК, backend 46/46, desktop 12/12 и матрица трёх профилей; GitHub Actions Success на `master` для `015a166`. **Это приёмка инфраструктуры, а не итогового курса.**
-
-### Этап 1.1. Окончательное укрепление инфраструктуры — ПРИНЯТО 19.11.2026
-
-Зафиксирована начальная миграция `0001_initial` с явными DDL-операциями; включены обязательный Ruff, проверка чистой PostgreSQL, аудит истории Git. Подтверждены Windows-матрица и четыре успешных задания GitHub Actions для merge-коммита `cbafa69`. Историческую миграцию далее **не изменять**; не создавать тестовую схему путём удаления рабочих таблиц. Существующие API диагностики остаются совместимыми.
-
-### Этап 2. Domain / Project / Class — ACCEPTED (Windows), MERGED в `master`; коррекции → 2.8
-
-**Актуальное решение:** предметный REST CRUD/seed/два GUI/SQL и S3 реализованы; стадия 2.7 закрыта по Windows. Данные и тесты с упоминанием Draft/feature/«впереди 2.7» ниже — исторические снимки. Новый список обязательных исправлений Stage 2.8: [roadmap.md](roadmap.md), [course_requirements.md](course_requirements.md), [lecture_alignment.md](lecture_alignment.md). Учебный CI и CD не отмечать выполненными до успешной реальной проверки.
-
-**Статус 2.4 (22.11.2026): ACCEPTED в feature-ветке.** Три реальных изолированных Docker-хранилища, `dry-run`/`apply`, повтор без дублей, отказ при конфликтах, аудит и сохранность REST после restart — PASS; Windows 105 passed / 8 skipped, Qt 12/12, Compose 3/3, Playwright 3/3, [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Подэтапы 2.5 React CRUD и 2.6 PySide6 CRUD приняты 22.11.2026; следующий — 2.7 финальная приёмка.
-
-**Подэтап 2.5 — React CRUD: ACCEPTED (22.11.2026) в `feature/stage2-catalog-crud`.** По предоставленному Windows-журналу `scripts/test_stage2_seed.cmd`: **105 passed / 8 skipped** (backend), **12/12** тестов PySide6 (инфраструктура, не предметный CRUD), **3/3** Compose (SQLite, PostgreSQL 17, S3/SILO), **9/9** Playwright (3 на каждый профиль), **3/3** проверок живого PySide6 GUI к диагностике и повторная seed-матрица **3/3**. Playwright подтвердил создание Domain/Project/Class из React, редактирование и `If-Match` с отказом **412** при устаревшей ревизии, архивирование класса, мягкое удаление проекта, фильтрацию и серверную пагинацию на 21 проекте. Удаление Domain, связанного с Project, отклоняется с **409**. Тестовые Docker-контейнеры и volumes очищены. Кодовый коммит `c52d87a`: [GitHub Actions 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45026607179). React CRUD E2E разрешён только в одноразовой Docker-матрице, не на обычной пользовательской базе. **Весь этап 2 не завершён:** впереди **2.6 PySide6 CRUD** и **2.7 итоговая приёмка**; PR № 2 Draft, `master` не затронут.
-
-**Подэтап 2.6 — PySide6 CRUD: ACCEPTED (22.11.2026) в `feature/stage2-catalog-crud`.** Windows `scripts/test_stage2_catalog.cmd`: backend **105 passed / 8 skipped**, PySide6 unit+Qt **20/20**, временные SQLite/PostgreSQL 17/S3-SILO Compose **3/3 PASS**, React/Playwright **9/9** (по 3 теста для каждого провайдера), живые Qt диагностика **3/3** и предметный PySide6 CRUD **3/3**. Из GUI через QThread и общий REST API проверены создание и изменение Domain/Project/Class, `If-Match` и отказ `412` при устаревшей ревизии без перезаписи, отказ `409` при удалении Domain с зависимым Project, успешное удаление свободного Domain, архивирование Class, логическое удаление Project. Повторная безопасная seed-матрица (dry-run, 3/10/30 apply, повтор без дублей, аудит, конфликт и restart) **3/3 PASS**; S3 объект и каталог пережили пересоздание backend; временные Docker-контейнеры и volumes удалены, рабочие данные не затронуты. Коммит `2bfbff1`: [GitHub Actions — 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/45031980072). **Решение:** принят только подэтап 2.6; весь этап 2 не закрыт до **2.7 (финальная приёмка и проверка PR)**. PR № 2 Draft, `master` не менялся.
-
-**Рабочая спецификация (историческая):** [Подробный план этапа 2](stage2_implementation_plan.md) — подэтапы 2.0–2.7; SQL/S3, миграция `0002`, seed, React/PySide6 и Windows-приёмка реализованы. Исходная рабочая ветка `feature/stage2-catalog-crud` уже объединена с `master` в PR № 2; создавать её заново не нужно.
-
-**Функциональный объём:** FR-001 (полный CRUD проектов), FR-002 (предметные области и иерархия), FR-004 (классы и архивирование); единые `GET/POST/PATCH/DELETE` в SQL и S3, `404/409/412/422/428`, `If-Match`/ETag для изменения, списки с пагинацией и фильтрами. Классы относятся к проекту, домены могут быть вложенными; проект удаляется логически, класс архивируется. Перезапуск не уничтожает записи. Различия SQL-транзакций и S3-компенсаций документируются и проверяются.
-
-**Технический объём:** не трогать замороженную `0001`; если нужны столбцы `revision`, поле поиска и индексы — создать `0002_stage2_catalog` с безопасным backfill. Репозитории через протоколы, DTO в Pydantic и сервисный слой независимо от SDK. PostgreSQL — эталонная СУБД учебной демонстрации и интеграционных проверок. Seed доступен из CLI с dry-run/явным подтверждением, не затрагивает чужие данные.
-
-**GUI:** в React и PySide6 должны работать списки, формы, редактирование, архивирование/удаление, ошибки/конфликты, выбор предметной области. Оба клиента работают исключительно через REST API.
-
-**Выходной критерий этапа 2 (достигнут по Windows):** реальные Domain/Project/Class сохраняются после перезапуска на SQLite/PostgreSQL/S3; REST/GUI-тесты, чистая и обновляемая PostgreSQL, Windows Stage 1/2 3/3 PASS. **Дополнительные требования итогового задания:** согласование собственной темы с преподавателем подтверждено владельцем 30.11.2026; N+1 проверен по Windows, а итоговый GitHub Actions, public Git и CD для 10/10 остаются отдельными задачами Stage 2.8/3.5. Не заявлять зелёный CI по результатам локального запуска.
-
-**Граница этапа 3:** создание и просмотр Asset, загрузка JPEG/PNG/TIFF/WebP, SHA-256, миниатюры, связи Project↔Asset, галерея, 1 000 изображений и проверка её производительности.
-
-### Этап 3. Изображения, каталог и пагинация — расширение собственного MVP (не обязательный минимум курса)
-
-Загрузка JPEG/PNG/TIFF/WebP, исходники byte-for-byte, SHA-256-дедупликация, привязка M:N, миниатюры, скачивание, каталог с фильтрами/стабильной сортировкой/`limit`/`offset`/`total`, работа React и PySide6 через API. Проверить >=20 реальных изображений (включая 16-битный TIFF), >=1 000 **реально загруженных** изображений для пагинации, отсутствие N+1 (счётчик SQL-запросов и план EXPLAIN), безопасную обработку повреждённого файла. Сохранить FR-003/010…FR-016. **Нормативный рабочий план:** [stage3_implementation_plan.md](stage3_implementation_plan.md) — подэтапы 3-A…3-I, контракт, SQL/S3, тесты, NFR. **Статус 02.12.2026: development-host 9/9 PASS, функциональная аттестация с замечаниями; TARGET перенесён в обязательный предрелизный gate.** Незаполненные фильтры по классам/разметке из FR-014 переносить в Stage 4 явно, не выдавать за готовые.
-
-**Выход:** пользователь самостоятельно создаёт проект → загружает изображения → находит, просматривает, редактирует привязки/метаданные → удаляет связи, затем перезапускает сервис и видит те же данные.
-
-### Этап 3.5. Учебный релиз, CI/CD и Git-поставка — обязательная точка (может предшествовать окончанию Stage 3)
-
-Подтвердить все пункты [course_requirements.md](course_requirements.md): минимум четыре HTTP-операции на реальных ресурсах; PostgreSQL в CI и демо, ограничения, история миграций, 2+ индекса и обоснование, пагинация/N+1/транзакции, seed, тесты, CI-lint, README и CI-бейдж. **Для оценки 10**: автоматическая публикация релизного артефакта (например, GitHub Release ZIP с версией/commit SHA на каждый успешный push/merge `master`) или деплой; схема применяется при деплое, не при публикации одного ZIP. Публичный репозиторий только после проверки всей Git-истории, тема согласована с преподавателем.
-
-**Выход:** готовая к сдаче учебная работа без необходимости дожидаться всех функций расширенного датасет-менеджера.
-
-### Этап 4. Разметка и ревизии — расширенный MVP
-
-Multi-label, классы, независимые наборы, bbox, неизменяемые ревизии, `base_revision_id`, 409/422, редактор в React, поддержка обоих режимов. Проверки геометрии, сериализации и неподвижности прошлых ревизий.
-
-### Этап 5. Датасеты и версии — расширенный MVP
-
-CRUD датасетов, черновики, композиция, Train/Val/Test, детерминированный `seed`, проверки ссылок, публикация неизменяемых версий и статистика; паритет SQL/S3.
-
-### Этап 6. Экспорт, целостность, миграция — завершение исходного MVP
-
-YOLO Detect ZIP + `data.yaml` + `manifest.json`, сохранность UUID/SHA, SQL↔S3 и SQLite↔PostgreSQL с пробным восстановлением и защитой от неудачной миграции. Обязательны UC-01–UC-11, контрактные и end-to-end тесты, документация бэкапа.
-
-### Этап 6.5. Предрелизная аттестация MVP — обязательная
-
-Решение владельца 02.12.2026: TARGET NFR-04/05 (4 vCPU/8 ГиБ/SSD), воспроизводимые зависимости, CI/CD и финальная проверка поставки объединены в [предрелизный план MVP](mvp_pre_release_plan.md). Это перенос сроков проверки, не отмена требований. До релиза выполнить все gates. Этап 3.5 может быть выполнен раньше для учебной сдачи. [Заключительный аудит Stage 3](stage3_final_audit.md).
-
-### Этап 7. Дополнительные форматы и инструменты (после MVP)
-
-Polygon/Segment/OBB, COCO, расширенная таксономия, аудит, распределённая работа после отдельного решения конфликтов.
-
-### Этап 8. ML-платформа (перспектива)
-
-Реестр моделей, инференс, обучение, метрики, эксперименты и расширенные роли — вне учебного обязательного минимума.
+[Дорожная карта](roadmap.md), [Stage 4 предварительно](stage4_preliminary_plan.md), [предрелизный план](mvp_pre_release_plan.md).
 
 ## 11. Стратегия тестирования
 
@@ -661,3 +573,6 @@ Polygon/Segment/OBB, COCO, расширенная таксономия, ауди
 - Amazon S3, ограничения операций по нескольким объектам: https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html
 
 **Итоговый принцип:** меняется *хранилище*, но не модель данных, маршруты API, пользовательские сценарии или формат экспортируемого датасета.
+
+
+[Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/TZ_Image_Dataset_Manager_v1.0.md).

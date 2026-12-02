@@ -1,0 +1,15 @@
+# Документация Image Dataset Manager
+
+Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат.
+
+| Раздел | Документы |
+|---|---|
+| Нормативы | [ТЗ 1.2](TZ_Image_Dataset_Manager_v1.0.md), [курс](course_requirements.md), [лекции](lecture_alignment.md) |
+| Архитектура | [Компоненты](architecture.md), [хранилища](storage.md), [API](api.md), [PySide6](frontend_2.md) |
+| Эксплуатация | [Первый запуск](first_run_windows.md), [БД](database_setup.md), [переключение](storage_switching.md), [preflight](startup_preflight.md), [сервисы](local_services.md), [переносимость](portability.md), [seed](seed.md) |
+| Тестирование | [Руководство](testing_guide.md), [приёмка](acceptance.md), [верификация](verification_report.md), [Closeout](stage3_closeout.md), [аудит](stage3_final_audit.md), [3-I](stage3_i_acceptance_current.md) |
+| Завершённые этапы | [Stage 1](stage1_status.md), [Stage 2](stage2_implementation_plan.md), [Stage 3](stage3_implementation_plan.md), [packages](stage3_i_batch_plan.md), [parallel](stage3_i_parallel_128.md), [S3/PG race](stage3_i_s3_tcp_pg_race.md), [отмена](stage3_transfer_cancellation.md) |
+| Планы | [Roadmap](roadmap.md), [Stage 4 preliminary](stage4_preliminary_plan.md), [Stage 6 migration](migration.md), [Stage 6.5](mvp_pre_release_plan.md), [TARGET](stage3_i_host_resources.md), [CI/CD](github_actions.md) |
+| Архив | [Все прежние документы](history.md), [README](../README.md), [ТЗ 1.0](../TZ_Image_Dataset_Manager_v1.0.md) |
+
+Требования — ТЗ; статус — roadmap/acceptance; точный API — OpenAPI; история — immutable Git snapshot. Не копировать протоколы в README и планы. Обновлять документы по затронутым функциям и проверенному SHA.
