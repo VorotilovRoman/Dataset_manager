@@ -428,6 +428,23 @@ def exercise_sql_annotation_phase_rollback(client):
         assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == first["id"]
         assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
         print(f"STAGE4 SQL ROLLBACK {repo.engine.dialect.name} {table.name} PASS", flush=True)
+    from sqlalchemy.exc import OperationalError
+    fired = []
+    def operational_failure(conn, clauseelement, multiparams, params, execution_options, result):
+        if getattr(clauseelement, "table", None) is models.audit_events and getattr(clauseelement, "is_insert", False):
+            fired.append(True)
+            raise OperationalError("test-only injected after audit INSERT", {}, OSError("temporary SQL failure"))
+    event.listen(repo.engine, "after_execute", operational_failure)
+    try:
+        body = {"base_revision_id": first["id"], "operation_id": str(operation),
+                "image_labels": [{"class_id": cid}],
+                "objects": [{"id": first["objects"][0]["id"], "class_id": cid, "kind": "bbox",
+                             "geometry": {"x":1,"y":1,"width":2,"height":2}}]}
+        response = save(client, sid, body)
+        assert_error(response, 503, "ANNOTATION_STORAGE_UNAVAILABLE")
+    finally:
+        event.remove(repo.engine, "after_execute", operational_failure)
+    assert fired == [True] and snapshot() == before
     result = repo.append_revision(UUID(sid), command)
     assert result.created
     replay = repo.append_revision(UUID(sid), command)

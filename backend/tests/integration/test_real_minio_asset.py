@@ -398,6 +398,27 @@ def exercise_real_annotation_corruption(settings, sid, rid, aid, revision):
                 assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
                 assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
             print(f"STAGE4 REAL S3 CORRUPTION {damage} PASS", flush=True)
+        intent_key = observer._key(f"system/annotations/transactions/{uuid4()}.json")
+        try:
+            observer.client.put_object(Bucket=observer.bucket, Key=intent_key,
+                                       Body=b'{"schema_version":1}', ContentType="application/json")
+            damaged = _prefix_snapshot(observer)
+            app = create_app(settings)
+            try:
+                with pytest.raises(ValueError, match="Invalid annotation intent"):
+                    with TestClient(app):
+                        pytest.fail("Malformed annotation intent accepted")
+            finally:
+                if hasattr(app.state, "storage"):
+                    app.state.storage.close()
+            assert _prefix_snapshot(observer) == damaged
+        finally:
+            observer.client.delete_object(Bucket=observer.bucket, Key=intent_key)
+        assert _prefix_snapshot(observer) == before
+        with TestClient(create_app(settings)) as client:
+            assert client.get(f"{API}/health/ready").status_code == 200
+            assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
+        print("STAGE4 REAL S3 CORRUPTION malformed_intent PASS", flush=True)
     finally:
         observer.close()
 
@@ -432,8 +453,8 @@ def exercise_reverse_annotation_gate(settings, monkeypatch, sid, rid, revision):
             assert client.get(f"{API}/health/ready").status_code == 503
             assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).status_code == 503
             assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).status_code == 503
-            cid = revision["classes_snapshot"][0]["id"] if revision["classes_snapshot"] else str(uuid4())
-            assert save(client, sid, payload(cid, rid)).status_code == 503
+            assert save(client, sid, {"base_revision_id":rid,"operation_id":str(uuid4()),
+                                      "image_labels":[],"objects":[]}).status_code == 503
         with TestClient(create_app(settings)) as client:
             assert client.get(f"{API}/health/ready").status_code == 200
             assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision

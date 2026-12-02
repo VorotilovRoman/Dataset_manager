@@ -4,6 +4,8 @@ import { rectangle, moveBox, validGeometry } from '../../src/features/annotation
 
 const token = process.env.IDM_E2E_TOKEN
 const isolated = process.env.IDM_E2E_STAGE3_ISOLATED === '1'
+const scaled = process.env.IDM_STAGE4_VERIFY_SCALE === '1'
+test.use({ deviceScaleFactor: scaled ? 1.25 : 1 })
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAJCAIAAACJ2loDAAAAGElEQVR4nGOUC8hjIASYCKoYVcTAwMAAACk1AO52Sa8BAAAAAElFTkSuQmCC', 'base64')
 
 test('Stage 4 embedded annotation workspace', async ({ page, request }) => {
@@ -29,6 +31,7 @@ test('Stage 4 embedded annotation workspace', async ({ page, request }) => {
   expect(validGeometry({x:11,y:0,width:2,height:1},12,9)).toBe(false)
 
   await page.goto('/')
+  expect(await page.evaluate(()=>window.devicePixelRatio)).toBeCloseTo(scaled ? 1.25 : 1, 2)
   await page.getByLabel('API Token').fill(token)
   await page.getByRole('button', { name: 'Подключиться' }).last().click()
   await page.getByRole('button', { name: 'Аннотации', exact: true }).click()

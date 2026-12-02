@@ -1,4 +1,5 @@
 """Native embedded annotation E2E on the existing attested isolated runner."""
+import os
 import sys
 from uuid import uuid4
 from unittest.mock import patch
@@ -48,6 +49,8 @@ def main():
         QTest.mouseClick(page.images.viewport(), Qt.MouseButton.LeftButton,
                          pos=page.images.visualItemRect(item).center())
         await_ui(app, lambda: page.canvas.width_px == 640 and not page._busy, "Full image")
+        if os.getenv("IDM_STAGE4_VERIFY_SCALE") == "1":
+            check(abs(page.canvas.devicePixelRatioF() - 1.25) < 0.01, "Scaled Qt device ratio not applied")
         page.name.setText("Defects")
         page.create_btn.click()
         await_ui(app, lambda: page._set is not None and page._edit(), "Create set")
