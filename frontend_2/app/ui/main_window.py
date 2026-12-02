@@ -13,6 +13,7 @@ from frontend_2.app.config import DEFAULT_API_URL
 from frontend_2.app.ui.connection_dialog import ConnectionDialog
 from frontend_2.app.ui.catalog_page import CatalogPage
 from frontend_2.app.ui.gallery_page import GalleryPage
+from frontend_2.app.ui.annotations.page import AnnotationPage
 from frontend_2.app.ui.overview_page import OverviewPage
 from frontend_2.app.ui.storage_page import StoragePage
 
@@ -73,21 +74,22 @@ class MainWindow(QMainWindow):
         self.storage_nav = QPushButton("Хранилище")
         self.catalog_nav = QPushButton("Каталог")
         self.gallery_nav = QPushButton("Галерея")
+        self.annotations_nav = QPushButton("Аннотации")
         for btn, index in ((self.overview_nav, 0), (self.storage_nav, 1),
-                           (self.catalog_nav, 2), (self.gallery_nav, 3)):
+                           (self.catalog_nav, 2), (self.gallery_nav, 3), (self.annotations_nav, 4)):
             btn.setObjectName("nav")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _, i=index: self._show_page(i))
             side_layout.addWidget(btn)
         side_layout.addSpacing(10)
         side_layout.addWidget(QLabel("СЛЕДУЮЩИЕ ЭТАПЫ"))
-        for name in ("Аннотации", "Датасеты", "Экспорт"):
+        for name in ("Датасеты", "Экспорт"):
             disabled = QPushButton(f"{name}   ·   позже")
             disabled.setObjectName("nav")
             disabled.setEnabled(False)
             side_layout.addWidget(disabled)
         side_layout.addStretch(1)
-        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 3 · API v1")
+        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 4 · API v1")
         footer.setObjectName("muted")
         side_layout.addWidget(footer)
         row.addWidget(sidebar)
@@ -117,10 +119,14 @@ class MainWindow(QMainWindow):
         self.storage = StoragePage()
         self.catalog = CatalogPage()
         self.gallery = GalleryPage()
+        self.annotations = AnnotationPage()
         self.stack.addWidget(self.overview)
         self.stack.addWidget(self.storage)
         self.stack.addWidget(self.catalog)
         self.stack.addWidget(self.gallery)
+        self.stack.addWidget(self.annotations)
+        self.annotations.requested.connect(self._catalog_request)
+        self.gallery.annotation_requested.connect(self._open_annotations)
         self.catalog.requested.connect(self._catalog_request)
         self.gallery.requested.connect(self._catalog_request)
         self.overview.open_storage.connect(lambda: self._show_page(1))
@@ -132,15 +138,26 @@ class MainWindow(QMainWindow):
         self._show_page(0)
 
     def _show_page(self, index: int) -> None:
+        if self.stack.currentIndex() == 4 and index != 4 and not self.annotations.leave():
+            self.annotations_nav.setChecked(True)
+            return
         self.stack.setCurrentIndex(index)
         self.overview_nav.setChecked(index == 0)
         self.storage_nav.setChecked(index == 1)
         self.catalog_nav.setChecked(index == 2)
         self.gallery_nav.setChecked(index == 3)
+        self.annotations_nav.setChecked(index == 4)
+        if index == 4:
+            self.annotations.activate()
         self.breadcrumb.setText(
             "Рабочая область / " +
-            ("Обзор", "Хранилище", "Каталог", "Галерея")[index]
+            ("Обзор", "Хранилище", "Каталог", "Галерея", "Аннотации")[index]
         )
+
+    def _open_annotations(self, project_id, asset) -> None:
+        self._show_page(4)
+        if self.stack.currentIndex() == 4:
+            self.annotations.open_asset(project_id, asset)
 
     def _toggle_connection(self) -> None:
         if self._client:
@@ -169,6 +186,8 @@ class MainWindow(QMainWindow):
         self.refresh_status(initial=True)
 
     def disconnect_api(self) -> None:
+        if not self.annotations.may_leave():
+            return
         self._session += 1
         self._client = None
         self._request_in_progress = False
@@ -178,6 +197,7 @@ class MainWindow(QMainWindow):
         self.storage.reset()
         self.catalog.reset()
         self.gallery.reset()
+        self.annotations.reset()
 
     def _start_request(self, operation: Callable[[], dict[str, Any]],
                        on_success: Callable[[dict[str, Any]], None],
@@ -238,6 +258,7 @@ class MainWindow(QMainWindow):
             self.connection_btn.setText("Отключиться")
             self.catalog.set_connected(True)
             self.gallery.set_connected(True)
+            self.annotations.set_connected(True)
             self.connection_btn.setObjectName("disconnect")
             self.connection_btn.style().unpolish(self.connection_btn)
             self.connection_btn.style().polish(self.connection_btn)
@@ -280,6 +301,9 @@ class MainWindow(QMainWindow):
         self._start_request(client.storage_self_test, succeeded, failed)
 
     def closeEvent(self, event) -> None:
+        if not self.annotations.may_leave():
+            event.ignore()
+            return
         # QThread objects cannot be destroyed while their native thread is running.
         # Requests have a 10s timeout; wait only when the user closes the window.
         self._session += 1

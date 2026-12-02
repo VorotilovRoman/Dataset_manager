@@ -36,7 +36,9 @@ def valid_id(value: str) -> str:
 def list_assets(client: ApiClient, *, project_id: str = "", q: str = "",
                 mime_type: str = "", sort: str = "-created_at",
                 offset: int = 0, limit: int = 20,
-                created_from: str = "", created_to: str = "") -> dict:
+                created_from: str = "", created_to: str = "",
+                class_id: str = "", annotation_state: str = "",
+                include_annotation_summary: bool = False) -> dict:
     path = f"/projects/{valid_id(project_id)}/assets" if project_id else "/assets"
     # The REST API treats omitted optional filters as "all", but rejects
     # explicit mime_type="" with INVALID_MIME_FILTER (HTTP 422).
@@ -50,6 +52,12 @@ def list_assets(client: ApiClient, *, project_id: str = "", q: str = "",
         params["created_from"] = created_from
     if created_to:
         params["created_to"] = created_to
+    if class_id:
+        params["class_id"] = valid_id(class_id)
+    if annotation_state:
+        params["annotation_state"] = annotation_state
+    if include_annotation_summary:
+        params["include_annotation_summary"] = "true"
     result = client._page(client._request(path + "?" + urlencode(params)))
     for item in result["items"]:
         if not isinstance(item.get("asset"), dict):

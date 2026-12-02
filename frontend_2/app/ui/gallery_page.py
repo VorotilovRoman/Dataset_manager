@@ -230,6 +230,7 @@ class ImageDialog(QDialog):
 
 class GalleryPage(QWidget):
     requested = Signal(object, object, object)
+    annotation_requested = Signal(str, object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -271,6 +272,9 @@ class GalleryPage(QWidget):
         self.cancel_transfer_btn.setObjectName("galleryCancelTransfer")
         self.cancel_transfer_btn.clicked.connect(lambda: self.cancel_active_transfer())
         row.addWidget(self.cancel_transfer_btn)
+        self.annotate_btn = QPushButton("Разметить")
+        self.annotate_btn.clicked.connect(self._annotate_selected)
+        row.addWidget(self.annotate_btn)
         root.addLayout(row)
 
         filters = QHBoxLayout()
@@ -325,6 +329,7 @@ class GalleryPage(QWidget):
         self.list.setIconSize(QSize(150, 110))
         self.list.setGridSize(QSize(187, 176))
         self.list.itemDoubleClicked.connect(self._open_selected)
+        self.list.currentItemChanged.connect(lambda *_: self._buttons())
         root.addWidget(self.list, 1)
 
         pager = QHBoxLayout()
@@ -344,6 +349,8 @@ class GalleryPage(QWidget):
         self._buttons()
 
     def _buttons(self) -> None:
+        self.annotate_btn.setEnabled(self._connected and not self._busy and bool(self.project.currentData())
+                                     and self._selected_asset(self.list.currentItem()) is not None)
         self.refresh_btn.setEnabled(self._connected and not self._busy)
         self.upload_btn.setEnabled(self._connected and not self._busy and
                                    self._transfer is None and bool(self.project.currentData()))
@@ -539,6 +546,12 @@ class GalleryPage(QWidget):
         if item is None:
             return None
         return self._rows.get(item.data(Qt.ItemDataRole.UserRole))
+
+    def _annotate_selected(self) -> None:
+        asset = self._selected_asset(self.list.currentItem())
+        project = self.project.currentData()
+        if asset and project:
+            self.annotation_requested.emit(project, asset)
 
     def _open_selected(self, item: QListWidgetItem) -> None:
         asset = self._selected_asset(item)
