@@ -1,5 +1,5 @@
 import { ApiError, apiRequest } from './client'
-import type { Asset, AssetPage, AssetQuery, AssetUploadResponse, BatchUploadResponse } from '../types/assets'
+import type { Asset, AssetPage, AssetQuery, AssetUploadResponse, BatchUploadResponse, AssetMembership, AssetIntegrity } from '../types/assets'
 
 function queryString(query: AssetQuery): string {
   const params = new URLSearchParams()
@@ -35,7 +35,7 @@ export function uploadAssets(
 export async function assetBinary(
   token: string,
   assetId: string,
-  kind: 'file' | 'thumbnail',
+  kind: 'file' | 'thumbnail' | 'display',
   signal?: AbortSignal,
 ): Promise<Blob> {
   const response = await fetch(`/api/v1/assets/${encodeURIComponent(assetId)}/${kind}`, {
@@ -95,3 +95,17 @@ export async function verifiedAssetOriginal(
   }
   return blob
 }
+
+export const listMemberships = (token: string, assetId: string, signal?: AbortSignal) =>
+  apiRequest<{ items: AssetMembership[] }>(`/assets/${assetId}/memberships`, token, { signal })
+
+export const attachAsset = (token: string, projectId: string, assetId: string) =>
+  apiRequest<AssetUploadResponse>(`/projects/${projectId}/assets/${assetId}`, token, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  })
+
+export const detachAsset = (token: string, projectId: string, assetId: string) =>
+  apiRequest<void>(`/projects/${projectId}/assets/${assetId}`, token, { method: 'DELETE' })
+
+export const checkAssetIntegrity = (token: string, assetId: string) =>
+  apiRequest<AssetIntegrity>(`/assets/${assetId}/integrity`, token)

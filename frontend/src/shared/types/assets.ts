@@ -31,6 +31,8 @@ export interface AssetQuery {
   offset?: number
   q?: string
   mime_type?: string
+  created_from?: string
+  created_to?: string
   sort?: string
 }
 export interface AssetUploadResponse {
@@ -54,4 +56,17 @@ export interface BatchUploadResponse {
   success: number
   failed: number
   items: BatchUploadItem[]
+}
+
+export interface AssetMembership {
+  project_id: string
+  project_name: string
+  display_name: string | null
+  added_at: string
+}
+export interface AssetIntegrity {
+  ok: boolean
+  asset_id: string
+  sha256: string
+  memberships: number
 }

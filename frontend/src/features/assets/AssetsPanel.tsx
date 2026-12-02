@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { allProjects } from '../../shared/api/catalog'
-import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal } from '../../shared/api/assets'
-import type { Asset, AssetListItem, AssetPage, AssetQuery, BatchUploadResponse } from '../../shared/types/assets'
+import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal, listMemberships, attachAsset, detachAsset, checkAssetIntegrity } from '../../shared/api/assets'
+import type { Asset, AssetListItem, AssetPage, AssetQuery, BatchUploadResponse, AssetMembership } from '../../shared/types/assets'
 import type { Project } from '../../shared/types/catalog'
 
 const PAGE_SIZE = 20
@@ -56,8 +56,10 @@ function Preview({ token, asset }: { token: string; asset: Asset }) {
     </span>
 }
 
-/** Full PNG/JPEG/WebP original; TIFF is downloaded byte-exact but shown as WebP preview. */
-function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClose: () => void }) {
+/** Full-pixel first-frame PNG display, independently of original download. */
+function Viewer({ token, asset, onClose, projects, onChanged }: {
+  token: string; asset: Asset; onClose: () => void; projects: Project[]; onChanged: () => void
+}) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -65,14 +67,75 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
-  const tif = asset.mime_type === 'image/tiff'
+  const [memberships, setMemberships] = useState<AssetMembership[]>([])
+  const [membershipReady, setMembershipReady] = useState(false)
+  const [targetProject, setTargetProject] = useState('')
+  const [membershipBusy, setMembershipBusy] = useState(false)
+  const [membershipError, setMembershipError] = useState('')
+  const [integrity, setIntegrity] = useState('')
+  const membershipLock = useRef(false)
+  const live = useRef(false)
+
+  useEffect(() => {
+    live.current = true
+    const abort = new AbortController()
+    setMembershipReady(false)
+    listMemberships(token, asset.id, abort.signal)
+      .then(data => {
+        if (!abort.signal.aborted) {
+          setMemberships(data.items); setMembershipReady(true)
+        }
+      })
+      .catch(err => { if (!abort.signal.aborted) setMembershipError(message(err)) })
+    return () => { live.current = false; abort.abort() }
+  }, [token, asset.id])
+
+  async function changeMembership(projectId: string, remove: boolean) {
+    if (!projectId || membershipLock.current || !membershipReady) return
+    if (remove && !window.confirm('Удалить только связь с проектом? Оригинал останется в хранилище.')) return
+    membershipLock.current = true
+    setMembershipBusy(true); setMembershipError(''); setIntegrity('')
+    try {
+      if (remove) await detachAsset(token, projectId, asset.id)
+      else await attachAsset(token, projectId, asset.id)
+      onChanged()
+      const data = await listMemberships(token, asset.id)
+      if (live.current) { setMemberships(data.items); setTargetProject('') }
+    } catch (err) {
+      if (live.current) setMembershipError(message(err))
+      // Even an uncertain write must be reconciled; do not retry mutations.
+      onChanged()
+      try {
+        const data = await listMemberships(token, asset.id)
+        if (live.current) setMemberships(data.items)
+      } catch { if (live.current) setMembershipReady(false) }
+    } finally {
+      membershipLock.current = false
+      if (live.current) setMembershipBusy(false)
+    }
+  }
+
+  async function verifyIntegrity() {
+    if (membershipLock.current) return
+    membershipLock.current = true
+    setMembershipBusy(true); setMembershipError(''); setIntegrity('')
+    try {
+      const result = await checkAssetIntegrity(token, asset.id)
+      if (live.current) setIntegrity(result.ok ? 'Проверка оригинала и миниатюры пройдена' : 'Проверка не пройдена')
+    } catch (err) {
+      if (live.current) setMembershipError(message(err))
+    } finally {
+      membershipLock.current = false
+      if (live.current) setMembershipBusy(false)
+    }
+  }
 
   useEffect(() => {
     const abort = new AbortController()
     let blobUrl: string | null = null
     setUrl(null)
     setZoom(1); setPan({ x: 0, y: 0 }); setError('')
-    assetBinary(token, asset.id, tif ? 'thumbnail' : 'file', abort.signal)
+    assetBinary(token, asset.id, 'display', abort.signal)
       .then(blob => {
         if (abort.signal.aborted) return
         blobUrl = URL.createObjectURL(blob)
@@ -83,7 +146,7 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
       abort.abort()
       if (blobUrl) URL.revokeObjectURL(blobUrl)
     }
-  }, [token, asset.id, tif])
+  }, [token, asset.id])
 
   useEffect(() => () => { downloadControl.current?.abort() }, [])
 
@@ -178,7 +241,29 @@ function Viewer({ token, asset, onClose }: { token: string; asset: Asset; onClos
           <button className="button subtle" onClick={onClose} aria-label="Закрыть просмотр"><X size={18}/></button>
         </div>
       </header>
-      {tif && <div className="gallery-tip">TIFF отображается через WebP-превью. Скачивание сохраняет исходный TIFF без преобразования.</div>}
+      <div className="gallery-tip">Полное разрешение первого кадра, без изменения исходных байтов. Высокая разрядность нормализуется только для отображения.</div>
+      <details className="gallery-tip" open>
+        <summary>Принадлежность к проектам</summary>
+        {membershipError && <p role="status">{membershipError}</p>}
+        {!membershipReady && <p>Список принадлежностей пока недоступен.</p>}
+        {memberships.map(item => <div key={item.project_id}>
+          <span>{item.project_name}{item.display_name ? ' — ' + item.display_name : ''} </span>
+          <button className="button subtle" type="button" disabled={membershipBusy || !membershipReady}
+            aria-label={`Отвязать от ${item.project_name}`}
+            onClick={() => void changeMembership(item.project_id, true)}>Отвязать</button>
+        </div>)}
+        <label>Добавить в проект <select aria-label="Добавить в проект" value={targetProject}
+          disabled={membershipBusy || !membershipReady} onChange={event => setTargetProject(event.target.value)}>
+          <option value="">Выберите проект</option>
+          {projects.filter(p => !memberships.some(m => m.project_id === p.id))
+            .map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></label>
+        <button className="button subtle" type="button" disabled={membershipBusy || !membershipReady || !targetProject}
+          onClick={() => void changeMembership(targetProject, false)}>Привязать изображение</button>
+        <button className="button subtle" type="button" disabled={membershipBusy}
+          onClick={() => void verifyIntegrity()}>Проверить целостность</button>
+        {integrity && <p role="status">{integrity}</p>}
+      </details>
       {error && <div className="alert" role="alert"><AlertCircle size={16}/>{error}</div>}
       <div className="gallery-image-stage" onWheel={onWheel} onPointerDown={startDrag}
            onPointerMove={dragImage} onPointerUp={() => { drag.current = null }}
@@ -200,6 +285,8 @@ export default function AssetsPanel({ token }: Props) {
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [mime, setMime] = useState('')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const [sort, setSort] = useState('-created_at')
   const [offset, setOffset] = useState(0)
   const [page, setPage] = useState<AssetPage | null>(null)
@@ -231,13 +318,15 @@ export default function AssetsPanel({ token }: Props) {
     const query: AssetQuery = {
       project_id: projectId || undefined, limit: PAGE_SIZE, offset,
       q: search, mime_type: mime, sort,
+      created_from: fromDate ? fromDate + 'T00:00:00Z' : undefined,
+      created_to: toDate ? toDate + 'T23:59:59.999999Z' : undefined,
     }
     listAssets(token, query)
       .then(data => { if (active) setPage(data) })
       .catch(err => { if (active) { setPage(null); setError(message(err)) } })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [token, projectId, offset, search, mime, sort, version])
+  }, [token, projectId, offset, search, mime, sort, version, fromDate, toDate])
 
   function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -334,6 +423,10 @@ export default function AssetsPanel({ token }: Props) {
           <select aria-label="Формат изображений" value={mime} onChange={event => { setMime(event.target.value); setOffset(0) }}>
             {MIME_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.text}</option>)}
           </select>
+          <label>Дата с (UTC) <input type="date" aria-label="Дата с (UTC)" value={fromDate}
+            onChange={event => { setFromDate(event.target.value); setOffset(0) }}/></label>
+          <label>Дата по (UTC) <input type="date" aria-label="Дата по (UTC)" value={toDate}
+            onChange={event => { setToDate(event.target.value); setOffset(0) }}/></label>
           <select aria-label="Сортировка изображений" value={sort} onChange={event => { setSort(event.target.value); setOffset(0) }}>
             <option value="-created_at">Сначала новые</option><option value="created_at">Сначала старые</option>
             <option value="original_filename">По имени ↑</option><option value="-original_filename">По имени ↓</option>
@@ -373,6 +466,6 @@ export default function AssetsPanel({ token }: Props) {
           </div>
         </div>
       </section>}
-    {selected && <Viewer token={token} asset={selected} onClose={closeViewer}/>}
+    {selected && <Viewer key={selected.id} token={token} asset={selected} onClose={closeViewer} projects={projects} onChanged={refresh}/>}
   </div>
 }

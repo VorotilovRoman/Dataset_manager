@@ -158,6 +158,26 @@ class GalleryWidgetTests(unittest.TestCase):
         finally:
             dialog.close()
 
+    def test_full_display_and_membership_controls(self):
+        dialog = self._owned(ImageDialog(dict(ASSET), _webp()))
+        with Image.new("RGB", (640, 480)) as picture, BytesIO() as stream:
+            picture.save(stream, format="PNG")
+            dialog.set_full_display(stream.getvalue(), 640, 480)
+        self.assertEqual(dialog.view._image.pixmap().width(), 640)
+        other = "44444444-4444-4444-8444-444444444444"
+        dialog.set_memberships(
+            [{"id": PID, "name": "Первый"}, {"id": other, "name": "Второй"}],
+            [{"project_id": PID, "project_name": "Первый"}],
+        )
+        attached, detached = [], []
+        dialog.attach_requested.connect(attached.append)
+        dialog.detach_requested.connect(detached.append)
+        dialog.attach_button.click()
+        dialog.detach_button.click()
+        self.assertEqual(attached, [other])
+        self.assertEqual(detached, [PID])
+        self.assertIn("Первый", dialog.membership_status.text())
+
     def test_main_window_gallery_navigation_without_connection(self):
         window = self._owned(MainWindow(show_connect_dialog=False))
         try:

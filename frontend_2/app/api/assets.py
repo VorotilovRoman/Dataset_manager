@@ -35,7 +35,8 @@ def valid_id(value: str) -> str:
 
 def list_assets(client: ApiClient, *, project_id: str = "", q: str = "",
                 mime_type: str = "", sort: str = "-created_at",
-                offset: int = 0, limit: int = 20) -> dict:
+                offset: int = 0, limit: int = 20,
+                created_from: str = "", created_to: str = "") -> dict:
     path = f"/projects/{valid_id(project_id)}/assets" if project_id else "/assets"
     # The REST API treats omitted optional filters as "all", but rejects
     # explicit mime_type="" with INVALID_MIME_FILTER (HTTP 422).
@@ -45,6 +46,10 @@ def list_assets(client: ApiClient, *, project_id: str = "", q: str = "",
         params["q"] = q
     if mime_type:
         params["mime_type"] = mime_type
+    if created_from:
+        params["created_from"] = created_from
+    if created_to:
+        params["created_to"] = created_to
     result = client._page(client._request(path + "?" + urlencode(params)))
     for item in result["items"]:
         if not isinstance(item.get("asset"), dict):
@@ -68,6 +73,49 @@ def preview(client: ApiClient, asset_id: str) -> bytes:
     if not raw or len(raw) > 4 * CHUNK:
         raise ApiError("Превью пустое или превышает 4 МиБ")
     return raw
+
+
+def display(client: ApiClient, asset: dict) -> bytes:
+    """Full-resolution display PNG, fetched off the GUI thread."""
+    url = f"{client.base_url}/api/v1/assets/{valid_id(asset['id'])}/display"
+    pixels = int(asset["width"]) * int(asset["height"])
+    if not 0 < pixels <= 80_000_000:
+        raise ApiError("Размер изображения превышает лимит просмотра")
+    limit = pixels * 4 + 4 * CHUNK
+    try:
+        with urlopen(Request(url, headers={"Authorization": f"Bearer {client.token}"}),
+                     timeout=client.timeout) as response:
+            if response.headers.get_content_type() != "image/png":
+                raise ApiError("Backend вернул не PNG для просмотра")
+            raw = response.read(limit + 1)
+    except HTTPError as exc:
+        with exc:
+            raise client._failure(exc) from None
+    except (OSError, URLError, TimeoutError):
+        raise ApiError("Не удалось загрузить полноразмерное изображение") from None
+    if not raw or len(raw) > limit:
+        raise ApiError("Некорректный размер изображения для просмотра")
+    return raw
+
+
+def memberships(client: ApiClient, asset_id: str) -> list[dict]:
+    result = client._request(f"/assets/{valid_id(asset_id)}/memberships")
+    rows = result.get("items")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ApiError("Некорректный список принадлежностей")
+    return rows
+
+
+def attach(client: ApiClient, project_id: str, asset_id: str) -> dict:
+    return client._request(f"/projects/{valid_id(project_id)}/assets/{valid_id(asset_id)}", "POST", {})
+
+
+def detach(client: ApiClient, project_id: str, asset_id: str) -> dict:
+    return client._request(f"/projects/{valid_id(project_id)}/assets/{valid_id(asset_id)}", "DELETE")
+
+
+def check_integrity(client: ApiClient, asset_id: str) -> dict:
+    return client._request(f"/assets/{valid_id(asset_id)}/integrity")
 
 
 def previews(client: ApiClient, asset_ids: list[str]) -> dict[str, bytes]:

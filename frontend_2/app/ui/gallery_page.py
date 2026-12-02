@@ -1,12 +1,14 @@
 """Stage 3-G independent PySide6 Asset gallery.
 
 Qt widgets never call HTTP in the GUI thread. MainWindow owns the QThread
-controller. All image bytes are WebP previews; original files are downloaded
+controller. Grid images are WebP previews; the viewer loads full-resolution PNG.
+Original files are downloaded
 through a SHA-verified streaming API operation.
 """
 from __future__ import annotations
 
 from pathlib import Path
+from datetime import date
 from typing import Any
 
 from PySide6.QtCore import Qt, QSize, Signal, QSignalBlocker
@@ -82,6 +84,9 @@ class ZoomView(QGraphicsView):
 class ImageDialog(QDialog):
     download_requested = Signal()
     cancel_requested = Signal()
+    attach_requested = Signal(str)
+    detach_requested = Signal(str)
+    integrity_requested = Signal()
 
     def __init__(self, asset: dict, preview: bytes, parent=None):
         super().__init__(parent)
@@ -95,10 +100,9 @@ class ImageDialog(QDialog):
         )
         info.setWordWrap(True)
         layout.addWidget(info)
-        if asset["mime_type"] == "image/tiff":
-            notice = QLabel("Для TIFF показывается WebP-превью. Скачивание сохранит исходный TIFF.")
-            notice.setObjectName("muted")
-            layout.addWidget(notice)
+        self.display_status = QLabel("Миниатюра — загрузка полного разрешения…")
+        self.display_status.setObjectName("muted")
+        layout.addWidget(self.display_status)
         self.view = ZoomView()
         image = QImage.fromData(preview, "WEBP")
         if image.isNull():
@@ -126,6 +130,52 @@ class ImageDialog(QDialog):
         self.download_status = QLabel("")
         self.download_status.setWordWrap(True)
         layout.addWidget(self.download_status)
+        membership = QHBoxLayout()
+        self.membership_status = QLabel("Загрузка принадлежностей…")
+        self.membership_status.setWordWrap(True)
+        layout.addWidget(self.membership_status)
+        self.available_projects = QComboBox()
+        self.available_projects.setObjectName("assetAttachProject")
+        self.linked_projects = QComboBox()
+        self.linked_projects.setObjectName("assetDetachProject")
+        self.attach_button = QPushButton("Привязать изображение")
+        self.detach_button = QPushButton("Отвязать от проекта")
+        self.integrity_button = QPushButton("Проверить целостность")
+        self.attach_button.clicked.connect(lambda: self.attach_requested.emit(self.available_projects.currentData() or ""))
+        self.detach_button.clicked.connect(lambda: self.detach_requested.emit(self.linked_projects.currentData() or ""))
+        self.integrity_button.clicked.connect(self.integrity_requested.emit)
+        for widget in (self.available_projects, self.attach_button, self.linked_projects,
+                       self.detach_button, self.integrity_button):
+            membership.addWidget(widget)
+        layout.addLayout(membership)
+        self.set_membership_busy(True)
+
+    def set_full_display(self, raw: bytes, width: int, height: int) -> None:
+        image = QImage.fromData(raw, "PNG")
+        if image.isNull() or (image.width(), image.height()) != (width, height):
+            raise ValueError("Некорректное разрешение изображения")
+        self.view.show_image(QPixmap.fromImage(image))
+        self.display_status.setText("Полное разрешение первого кадра; оригинал не изменён")
+
+    def set_membership_busy(self, busy: bool) -> None:
+        self.available_projects.setEnabled(not busy)
+        self.linked_projects.setEnabled(not busy)
+        self.attach_button.setEnabled(not busy and self.available_projects.count() > 0)
+        self.detach_button.setEnabled(not busy and self.linked_projects.count() > 0)
+        self.integrity_button.setEnabled(not busy)
+
+    def set_memberships(self, projects: list[dict], rows: list[dict]) -> None:
+        self.available_projects.clear()
+        self.linked_projects.clear()
+        linked = {row["project_id"] for row in rows}
+        for row in rows:
+            self.linked_projects.addItem(row["project_name"], row["project_id"])
+        for project in projects:
+            if project["id"] not in linked:
+                self.available_projects.addItem(project["name"], project["id"])
+        self.membership_status.setText("Проекты: " + (", ".join(
+            row["project_name"] for row in rows) or "нет"))
+        self.set_membership_busy(False)
 
     def set_downloading(self, active: bool, text: str = "") -> None:
         self.download_button.setEnabled(not active)
@@ -209,6 +259,16 @@ class GalleryPage(QWidget):
         self.sort.currentIndexChanged.connect(self._filters_changed)
         filters.addWidget(self.sort)
         root.addLayout(filters)
+        dates = QHBoxLayout()
+        self.date_from = QLineEdit()
+        self.date_to = QLineEdit()
+        for field, label in ((self.date_from, "Дата с UTC (ГГГГ-ММ-ДД)"),
+                             (self.date_to, "Дата по UTC (ГГГГ-ММ-ДД)")):
+            field.setPlaceholderText(label)
+            field.setAccessibleName(label)
+            field.returnPressed.connect(self._filters_changed)
+            dates.addWidget(field)
+        root.addLayout(dates)
 
         self.list = QListWidget()
         self.list.setObjectName("galleryList")
@@ -269,6 +329,8 @@ class GalleryPage(QWidget):
             self.project.clear()
             self.project.addItem("Все изображения", "")
         self.search.clear()
+        self.date_from.clear()
+        self.date_to.clear()
         self.status.setText("Не подключено")
         self.page_label.setText("0 / 0")
         self._buttons()
@@ -344,6 +406,17 @@ class GalleryPage(QWidget):
         mime = self.mime.currentData() or ""
         sort = self.sort.currentData() or "-created_at"
         offset = self._offset
+        lower, upper = self.date_from.text().strip(), self.date_to.text().strip()
+        try:
+            if lower:
+                lower = date.fromisoformat(lower).isoformat()
+            if upper:
+                upper = date.fromisoformat(upper).isoformat()
+            if lower and upper and lower > upper:
+                raise ValueError("range")
+        except ValueError:
+            self._failed("Укажите корректный диапазон дат ГГГГ-ММ-ДД")
+            return
 
         def success(page: dict) -> None:
             if not self._connected or generation != self._generation:
@@ -385,6 +458,8 @@ class GalleryPage(QWidget):
             lambda client: api.list_assets(
                 client, project_id=project, q=q, mime_type=mime,
                 sort=sort, offset=offset, limit=PAGE_SIZE,
+                created_from=lower + "T00:00:00Z" if lower else "",
+                created_to=upper + "T23:59:59.999999Z" if upper else "",
             ),
             success,
             lambda msg: self._failed(msg) if generation == self._generation else None,
@@ -434,6 +509,87 @@ class GalleryPage(QWidget):
         dialog.download_requested.connect(lambda: self._download(asset))
         dialog.cancel_requested.connect(lambda: self.cancel_active_transfer())
         self._viewer = dialog
+
+        def current():
+            return self._viewer is dialog and self._connected
+
+        def full_loaded(raw):
+            if current():
+                try:
+                    dialog.set_full_display(raw, asset["width"], asset["height"])
+                except ValueError as exc:
+                    dialog.display_status.setText(f"Только миниатюра: {exc}")
+
+        def failed_display(reason):
+            if current():
+                dialog.display_status.setText(f"Только миниатюра: {reason}")
+
+        def memberships_loaded(payload):
+            if current():
+                dialog.set_memberships(payload["projects"], payload["items"])
+
+        def membership_failed(reason):
+            if current():
+                dialog.membership_status.setText(f"Ошибка принадлежностей: {reason}")
+                # Do not allow changes using a stale membership snapshot.
+                dialog.set_membership_busy(True)
+
+        def load_memberships():
+            self.requested.emit(
+                lambda client: {"projects": client.all_projects(),
+                                "items": api.memberships(client, asset["id"])},
+                memberships_loaded, membership_failed,
+            )
+
+        def change_membership(project_id, remove=False):
+            if not current() or not project_id or not dialog.available_projects.isEnabled():
+                return
+            if remove and QMessageBox.question(
+                dialog, "Отвязка", "Удалить только связь с проектом? Оригинал сохранится.",
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            dialog.set_membership_busy(True)
+
+            def changed(_result):
+                self.refresh()
+                if current():
+                    load_memberships()
+
+            def uncertain(reason):
+                self.refresh()
+                if current():
+                    membership_failed(reason)
+                    load_memberships()
+
+            self.requested.emit(
+                lambda client: (api.detach if remove else api.attach)(client, project_id, asset["id"]),
+                changed, uncertain,
+            )
+
+        def verify():
+            if not current():
+                return
+            dialog.set_membership_busy(True)
+
+            def checked(result):
+                if current():
+                    dialog.membership_status.setText(
+                        "Проверка оригинала и миниатюры пройдена" if result.get("ok") else "Ошибка проверки")
+                    dialog.set_membership_busy(False)
+
+            def verification_failed(reason):
+                if current():
+                    dialog.membership_status.setText(f"Ошибка целостности: {reason}")
+                    dialog.set_membership_busy(False)
+
+            self.requested.emit(lambda client: api.check_integrity(client, asset["id"]),
+                                checked, verification_failed)
+
+        dialog.attach_requested.connect(change_membership)
+        dialog.detach_requested.connect(lambda project_id: change_membership(project_id, True))
+        dialog.integrity_requested.connect(verify)
+        self.requested.emit(lambda client: api.display(client, asset), full_loaded, failed_display)
+        load_memberships()
         try:
             dialog.exec()
         finally:

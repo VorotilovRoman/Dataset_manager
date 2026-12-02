@@ -187,6 +187,10 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     await expect(page.getByText('Изображений нет.', { exact: false })).toBeVisible()
     await page.getByLabel('Формат изображений').selectOption('image/png')
     await expect(tile).toBeVisible()
+    await page.getByLabel('Дата с (UTC)').fill('2099-01-01')
+    await expect(page.getByText('Изображений нет.', { exact: false })).toBeVisible()
+    await page.getByLabel('Дата с (UTC)').fill('')
+    await expect(tile).toBeVisible()
 
     await page.getByLabel('Файлы для загрузки').setInputFiles([
       { name: filename, mimeType: 'image/png', buffer: png },
@@ -217,14 +221,14 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     // Cross-project link/unlink runs against the same provider. The actual
     // React project selector and gallery refresh must reflect membership,
     // with the immutable original still available from the first project.
-    const linked = await request.post(
-      `${base}/api/v1/projects/${secondaryProject.id}/assets/${assetId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        data: {},
-      },
-    )
-    expect(linked.status()).toBe(201)
-    expect((await linked.json() as { link_created: boolean }).link_created).toBe(true)
+    await tile.click()
+    const membershipDialog = page.getByRole('dialog', { name: `Просмотр ${filename}` })
+    await membershipDialog.getByLabel('Добавить в проект').selectOption(secondaryProject.id)
+    await membershipDialog.getByRole('button', { name: 'Привязать изображение' }).click()
+    await expect(membershipDialog.getByRole('button', { name: `Отвязать от Stage3 linked UI ${suffix}` })).toBeVisible()
+    await membershipDialog.getByRole('button', { name: 'Проверить целостность' }).click()
+    await expect(membershipDialog.getByText('Проверка оригинала и миниатюры пройдена')).toBeVisible()
+    await membershipDialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
     await page.getByLabel('Проект галереи').selectOption(secondaryProject.id)
     await expect(tile).toBeVisible()
     const repeatLink = await request.post(
@@ -233,13 +237,12 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
       },
     )
     expect(repeatLink.status()).toBe(200)
-    const unlinked = await request.delete(
-      `${base}/api/v1/projects/${secondaryProject.id}/assets/${assetId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    )
-    expect(unlinked.status()).toBe(204)
-    await page.getByRole('button', { name: 'Обновить галерею' }).click()
+    await tile.click()
+    const detachDialog = page.getByRole('dialog', { name: `Просмотр ${filename}` })
+    page.once('dialog', prompt => prompt.accept())
+    await detachDialog.getByRole('button', { name: `Отвязать от Stage3 linked UI ${suffix}` }).click()
+    await expect(detachDialog.getByRole('button', { name: `Отвязать от Stage3 linked UI ${suffix}` })).toHaveCount(0)
+    await detachDialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
     await expect(page.getByText('Изображений нет.', { exact: false })).toBeVisible()
     await page.getByLabel('Проект галереи').selectOption(project.id)
     await expect(tile).toBeVisible()
