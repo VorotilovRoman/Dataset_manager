@@ -445,7 +445,7 @@ def main() -> int:
             qt_env['QT_QPA_PLATFORM'] = 'offscreen'
             qt_env['PYTHONNOUSERSITE'] = '1'
             qt_env['PYTHONFAULTHANDLER'] = '1'
-            completed = run([sys.executable, '-m', 'unittest', 'discover', '-s', 'frontend_2/tests', '-p', 'test_*.py', '-v'], env=qt_env)
+            completed = run([sys.executable, '-m', 'scripts.run_qt_stability'], env=qt_env)
             print(completed.stdout[-3000:], flush=True)
         for profile in (PROFILES if args.profile == 'all' else (args.profile,)):
             exercise_profile(profile, browser=not args.skip_browser, desktop=not args.skip_desktop,
