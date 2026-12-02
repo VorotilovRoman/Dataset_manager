@@ -42,3 +42,5 @@ S3 journal/history and shared lock/recovery in 6964825; project-scoped current a
 ## 02.12.2026 — backend parity slice PASS
 
 Tested SHA e8309a66edc73cefade6f92f329ad3e75858dc40; user Windows log: 60 local passed in 5.84s; exact real PostgreSQL17 annotation parity/concurrency/filter node 1 passed in 1.82s, 0001→0004; exact disposable SILO annotation parity/concurrency/filter/restart node 1 passed in 2.10s; both JUnit gates and container cleanup PASS; wrapper exit 0. Negative 401/409/422 expected. Fake S3 pre/post phase faults covered by local suite, not physical TCP faults. Worktree reports staged .run/Frontend.run.xml deletion and untracked same path; not clean-tree acceptance. Restore index/worktree or review local config before final. Initial backend parity validated, not complete Stage4. TARGET/CI/CD remain 6.5.
+
+Stage 4 as of 02.12.2026: initial backend parity PASS at e8309a6; React and PySide6 embedded editor initial implementation and E2E code committed, NOT RUN. Next: initial GUI gate then close remaining Stage 4 matrix, audit/PR. Stage 5 not started; Stage 6.5 unchanged.

@@ -13,3 +13,5 @@ Stage 0–3 приняты в реализованном функциональ�
 | Архив | [Все прежние документы](history.md), [README](../README.md), [ТЗ 1.0](../TZ_Image_Dataset_Manager_v1.0.md) |
 
 Требования — ТЗ; статус — roadmap/acceptance; точный API — OpenAPI; история — immutable Git snapshot. Не копировать протоколы в README и планы. Обновлять документы по затронутым функциям и проверенному SHA.
+
+Stage4 working-branch evidence: [приёмка Stage 4](stage4_acceptance.md), [технический план](stage4_implementation_plan.md), [матрица](stage4_test_matrix.md). Initial backend gate PASS; both embedded GUI code NOT RUN.

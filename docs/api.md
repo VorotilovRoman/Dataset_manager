@@ -41,3 +41,7 @@ Base path /api/v1. Swagger /docs и OpenAPI /openapi.json работающего
 
 ## Запланировано
 Stage 4 annotation sets/revisions, class/annotation filters; Stage 5 datasets/versions; Stage 6 exports/jobs/migrate/restore. Не считать нормативные будущие маршруты доступными. [ТЗ §6](TZ_Image_Dataset_Manager_v1.0.md).
+
+## Stage 4 annotation API — initial backend parity PASS
+
+Implemented and exercised on SQLite/PostgreSQL17/SILO at e8309a6: GET /projects/{id}/assets/{asset_id}/annotation-sets; POST /annotation-sets; GET /annotation-sets/{id}; GET /annotation-sets/{id}/revisions; GET /annotation-revisions/{id}; POST /annotation-sets/{id}/revisions. Full immutable snapshot with base_revision_id, optional operation_id, image_labels and bbox objects, class snapshots; 201 new / 200 replay, 409 conflict, 422 invalid. Project-scoped GET asset lists support class_id, annotation_state=unstarted|empty|annotated and opt-in include_annotation_summary=true. No new filters without project context; default response shape unchanged. See [contract](stage4_implementation_plan.md), [actual acceptance](stage4_acceptance.md). GUI code present, tests pending; Stage 4 not fully accepted.

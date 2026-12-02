@@ -28,7 +28,6 @@ BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 TIMEOUT_SECONDS = 60
 ASSET_SPEC = "tests/e2e/assets.spec.ts"
-from stage4_gui_gate import ANNOTATION_SPEC, mandatory_browser_pass
 
 
 def free_port() -> int:
@@ -238,6 +237,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--annotations", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
+    if args.annotations:
+        # Imported only for the Stage 4 mode; preserve isolated legacy runner imports.
+        from stage4_gui_gate import ANNOTATION_SPEC, mandatory_browser_pass
     node = shutil.which("node.exe" if sys.platform == "win32" else "node")
     if not node:
         print("[STAGE3 REACT E2E FAIL] Node.js is missing", file=sys.stderr)

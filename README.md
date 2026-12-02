@@ -95,3 +95,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 ## Безопасность
 
 Не коммитить .env, config/storage-profiles.local.json, данные, .venv, node_modules, секреты и необезличенные журналы. Для удалённого API HTTPS. Разрушающие тесты только на одноразовых ресурсах; перед восстановлением бэкап. Git audit не гарантирует отсутствие всех секретов. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/README.md).
+
+## Stage 4 (рабочая ветка stage4, ещё не принята)
+
+Backend аннотаций и project-scoped фильтры прошли первичный паритет SQLite/PostgreSQL17/SILO. Встроенная вкладка «Аннотации» реализована в React/PySide6, испытания GUI пока не проведены. Проверка: `scripts/test_stage4_gui.cmd`. Полный Stage4 Closeout и PR ещё предстоят. Исторический статус master выше относится к принятому Stage 3. [План](docs/stage4_implementation_plan.md) · [Протокол](docs/stage4_acceptance.md).

@@ -42,3 +42,7 @@ PASS = GROUPS PASS=9 FAIL=0 EXPECTED=9, DEVELOPMENT-HOST FINAL REGRESSION PASSED
 .\scripts\test_stage3_i_resources_target.cmd --full
 ```
 TARGET только 4 CPU/8 GiB/SSD с подтверждёнными Docker limits, Stage 6.5. CURRENT 6/6 ранее bda0112. --self-test измерителя не аттестация. [Метрики](stage3_i_host_resources.md). Не тестировать fault/seed на рабочей БД. История: [Closeout](stage3_closeout.md), [приёмка](acceptance.md), [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/testing_guide.md). CI/CD пока не запускать.
+
+## Stage 4 working branch — focused gates
+
+From clean stage4 working tree: scripts/test_stage4_backend.cmd (60 local + two real mandatory provider nodes PASS at e8309a6); scripts/test_stage4_gui.cmd (new, NOT RUN) builds React, checks exact browser result, runs Qt geometry/native tests, then six isolated E2E groups (React and Qt on SQLite/PG/SILO). --local skips live groups and is not acceptance. Keep old Stage3 default runner modes. No TARGET/CI/CD. Full Stage4 final runner remains to implement in 4-G. [Evidence](stage4_acceptance.md).

@@ -33,3 +33,7 @@ Closeout 51/51, stability 8/8, live gallery3/3. Native nonzero exit = FAIL да�
 Общее оформление программы задано пользовательским QSS в `frontend_2/app/ui/theme.py` для сходства с React. **Выбор цвета класса штатный:** `QColorDialog.getColor()` в `catalog_page.py`; отдельного самописного диалога палитры нет. Системный вид QColorDialog зависит от платформы и Qt, а глобальная QSS может влиять на его элементы.
 
 Stage 4: самостоятельный editor labels/bbox/revisions через общий REST. [План](stage4_preliminary_plan.md).
+
+## Stage 4 — embedded Annotations page (stage4 branch)
+
+Permanent «Аннотации» sidebar navigation, no modal editor. Independent project/image lists, set/history, original first-frame canvas via QGraphicsScene, multi-label and bbox, coordinate editor, explicit save/conflict/dirty navigation. Gallery «Разметить» requires selected project. Worker lifecycle uses MainWindow ApiThread. Initial implementation and tests committed; Windows/native and real three-provider E2E NOT RUN. Run scripts/test_stage4_gui.cmd. Remaining UI/closeout items: see [plan](stage4_implementation_plan.md) and [acceptance](stage4_acceptance.md).
