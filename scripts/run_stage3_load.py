@@ -228,10 +228,11 @@ def git_sha() -> str:
 
 def run_load(base: str, token: str, project: str, *, count: int,
              image_mib: int, iterations: int, seed: int,
-             progress: dict | None = None) -> dict:
+             progress: dict | None = None, annotations: bool = False) -> dict:
     first: tuple[str, str] | None = None
     last: tuple[str, str] | None = None
     ids: set[str] = set()
+    ordered_ids = []
     for index in range(count):
         if progress is not None:
             progress.update(phase="upload", image_index=index + 1)
@@ -245,6 +246,7 @@ def run_load(base: str, token: str, project: str, *, count: int,
                 or asset.get("byte_size") != len(original) or not aid or aid in ids):
             raise RuntimeError(f"Invalid upload/dedup result at index {index}")
         ids.add(aid)
+        ordered_ids.append(aid)
         if progress is not None:
             progress["uploaded"] = len(ids)
         if index == 0:
@@ -275,7 +277,7 @@ def run_load(base: str, token: str, project: str, *, count: int,
     durations = measure(base, token, iterations=iterations)
     full = count >= 1000 and iterations >= 30 and 1 <= image_mib <= 10
     p95 = percentile(durations, 95)
-    return {
+    result = {
         "stage": "3-H SQLite NFR-04 catalogue HTTP",
         "status": ("NFR_PASS" if p95 <= 2000 else "NFR_FAIL") if full else "SMOKE_PASS",
         "git_sha": git_sha(), "provider": "sqlite", "assets_uploaded": count,
@@ -286,12 +288,21 @@ def run_load(base: str, token: str, project: str, *, count: int,
         "hardware": {"os": platform.platform(), "cpu_count": os.cpu_count()},
         "pages_complete": True, "samples_sha_verified": 2,
     }
+    if annotations:
+        from stage4_annotation_load import exercise
+        if progress is not None:
+            progress["phase"] = "annotation load"
+        result["annotations"] = exercise(base, token, project, ordered_ids, iterations, full=full)
+        if full and not result["annotations"]["p95_pass"]:
+            result["status"] = "NFR_FAIL"
+    return result
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true",
                         help="Opt in to >=1000 real Assets and 30+ HTTP samples")
+    parser.add_argument("--annotations", action="store_true", help="Also verify annotated project catalogue")
     parser.add_argument("--count", type=int)
     parser.add_argument("--image-mib", type=int, default=1)
     parser.add_argument("--iterations", type=int)
@@ -361,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
             report = run_load(base, token, project_id, count=args.count,
                               image_mib=args.image_mib,
                               iterations=args.iterations, seed=args.seed,
-                              progress=progress)
+                              progress=progress, annotations=args.annotations)
             load_elapsed = time.perf_counter() - load_started
             after = read_process_resources(backend.pid)
             delta_cpu = (max(0.0, after["cpu_seconds"] - before["cpu_seconds"])
@@ -395,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
             report["sqlite_file_size_mib"] = round(
                 sqlite_file_size(db) / MIB, 2)
             print("[STAGE3-H] " + json.dumps(report, ensure_ascii=False), flush=True)
-            passed = report["status"] != "NFR_FAIL"
+            passed = report["status"] != "NFR_FAIL" and (not args.annotations or not args.full or credible)
         except (RuntimeError, ValueError, OSError, KeyError, TypeError,
                 json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
             # Never echo bearer token or underlying HTTP bodies.
@@ -424,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
         output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
                           encoding="utf-8")
     if passed and stopped and cleanup:
+        if args.annotations:
+            print("STAGE4 SQLITE ANNOTATED LOAD " + ("FULL" if args.full else "SMOKE") + " PASS", flush=True)
         print("STAGE 3-H SQLITE CATALOG NFR-04 PASSED" if args.full
               else "STAGE 3-H SQLITE LOAD SMOKE PASSED", flush=True)
         return 0

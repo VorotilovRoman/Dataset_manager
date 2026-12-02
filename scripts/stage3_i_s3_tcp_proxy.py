@@ -37,6 +37,7 @@ class S3FaultGate:
         self._method = ""
         self._limit = 0
         self._path_contains = None
+        self._after_commit = False
         self._cuts = 0
         self._last_bytes = 0
         self.fired = threading.Event()
@@ -55,6 +56,7 @@ class S3FaultGate:
                     or any(char in path_contains for char in "\r\n?%")))):
             raise ValueError("S3 fault needs PUT/GET body cutoff or targeted DELETE pre-dispatch")
         with self._lock:
+            self._after_commit = False
             self._method = method
             self._limit = after_bytes
             self._path_contains = path_contains
@@ -62,8 +64,24 @@ class S3FaultGate:
             self._last_bytes = 0
             self.fired.clear()
 
+    def arm_after_commit(self, method: str, *, path_contains: str) -> None:
+        if method not in ("PUT", "DELETE") or not isinstance(path_contains, str) or not 4 <= len(path_contains) <= 256 or any(c in path_contains for c in "\r\n?%"):
+            raise ValueError("Post-commit loss requires targeted PUT/DELETE")
+        with self._lock:
+            self._method = method
+            self._limit = 0
+            self._path_contains = path_contains
+            self._after_commit = True
+            self._cuts = self._last_bytes = 0
+            self.fired.clear()
+
+    def after_commit_for(self, method: str, path: str) -> bool:
+        with self._lock:
+            return self._after_commit and method == self._method and self._path_contains in path
+
     def disarm(self) -> None:
         with self._lock:
+            self._after_commit = False
             self._method = ""
             self._limit = 0
             self._path_contains = None
@@ -81,7 +99,7 @@ class S3FaultGate:
         test verifies the metadata+audit phase has already committed.
         """
         with self._lock:
-            match = (self._method == "DELETE" and method == "DELETE"
+            match = (not self._after_commit and self._method == "DELETE" and method == "DELETE"
                      and self._path_contains is not None
                      and self._path_contains in path)
             if match:
@@ -172,6 +190,7 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
             # status and headers regardless of recv() fragmentation.
             get_relay = _GetResponseBodyRelay(client, threshold, server.gate) if method == "GET" else None
             upstream_bytes = 0
+            drop_response = _CommittedResponseRelay(client, server.gate) if server.gate.after_commit_for(method, request_path) else None
             while not server.stopping.is_set():
                 ready, _, _ = select.select([client, target], [], [], 0.15)
                 if not ready:
@@ -190,7 +209,10 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
                         if sent < 0:
                             return
                     else:
-                        if get_relay is not None:
+                        if drop_response is not None:
+                            if not drop_response.feed(data):
+                                return
+                        elif get_relay is not None:
                             if not get_relay.feed(data):
                                 return
                         else:
@@ -225,6 +247,44 @@ class _LoopbackHandler(socketserver.BaseRequestHandler):
             return -1
         dest.sendall(data)
         return previous + len(data)
+
+
+class _CommittedResponseRelay:
+    """Forward interim 1xx, withhold complete final 2xx before closing socket."""
+    def __init__(self, client, gate):
+        self.client, self.gate = client, gate
+        self.buffer = bytearray()
+        self.passthrough = False
+
+    def feed(self, data):
+        if self.passthrough:
+            self.client.sendall(data)
+            return True
+        self.buffer.extend(data)
+        while True:
+            end = self.buffer.find(b"\r\n\r\n")
+            if end < 0:
+                if len(self.buffer) > 65536:
+                    raise ConnectionError("Oversized S3 response header")
+                return True
+            if end > 65536:
+                raise ConnectionError("Oversized S3 response header")
+            head = bytes(self.buffer[:end+4])
+            del self.buffer[:end+4]
+            parts = head.split(b"\r\n",1)[0].split()
+            if len(parts) < 2 or not parts[0].startswith(b"HTTP/1."):
+                raise ConnectionError("Invalid S3 response status")
+            status = int(parts[1])
+            if 100 <= status < 200:
+                self.client.sendall(head)
+                continue
+            if 200 <= status < 300:
+                self.gate.cut(0)
+                return False
+            self.client.sendall(head + bytes(self.buffer))
+            self.buffer.clear()
+            self.passthrough = True
+            return True
 
 
 class _GetResponseBodyRelay:

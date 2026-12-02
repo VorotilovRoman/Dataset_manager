@@ -22,7 +22,7 @@ from typing import Any, BinaryIO
 from uuid import UUID, uuid4
 
 from app.domain.assets import (
-    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetUserMetadata, AssetWriteResult,
+    AnnotationSummary, AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetUserMetadata, AssetWriteResult,
     ImageFacts, StoredAsset, Thumbnail, validate_original_filename, validate_user_description,
 )
 from app.domain.catalog import normalize_search, stale_revision
@@ -51,11 +51,12 @@ class S3AssetRepository:
         self.bucket = backend.bucket
         self.prefix = backend.prefix
         self.catalog = catalog
-        self._lock = catalog._lock  # Single process-wide writer lock for catalog/Asset.
+        self._lock = catalog.writer_lock  # Shared single-process writer lock.
         self._dirty = True
         self._assets: dict[str, dict[str, Any]] = {}
         self._links: dict[tuple[str, str], dict[str, Any]] = {}
         self._sha_ids: dict[str, str] = {}
+        self._annotation_index = None
 
     def _key(self, suffix: str) -> str:
         return f"{self.prefix}/{suffix}"
@@ -521,6 +522,17 @@ class S3AssetRepository:
         with self._lock:
             self._check_available()
 
+    def bind_annotation_index(self, index) -> None:
+        """Bind once at composition, with the same shared writer lock."""
+        with self._lock:
+            self._annotation_index = index
+
+    def has_membership(self, project_id: UUID, asset_id: UUID) -> bool:
+        with self._lock:
+            self._check_available()
+            link = self._links.get((str(project_id), str(asset_id)))
+            return bool(link and link["active"])
+
     def list_memberships(self, asset_id: UUID) -> list[AssetMembership]:
         with self._lock:
             self._check_available()
@@ -676,6 +688,15 @@ class S3AssetRepository:
             if key not in allowed:
                 raise AssetError(422, "INVALID_SORT", "Unsupported asset sort field")
 
+            use_annotations = (query.class_id is not None or query.annotation_state is not None
+                               or query.include_annotation_summary)
+            if use_annotations and self._annotation_index is None:
+                raise AssetError(503, "ANNOTATION_STORAGE_UNAVAILABLE", "Annotation index unavailable")
+            if query.class_id is not None:
+                cls = self.catalog.get_class(query.class_id)
+                if cls is None or cls.project_id != query.project_id:
+                    raise AssetError(422, "INVALID_ANNOTATION_FILTER", "Class is outside the selected project")
+            summaries = {}
             search = normalize_search(query.q or "")
             records: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
             for aid, row in self._assets.items():
@@ -704,6 +725,14 @@ class S3AssetRepository:
                         hit = hit or search in normalize_search(link["display_name"])
                     if not hit:
                         continue
+                if use_annotations:
+                    state, count, saved, classes = self._annotation_index.current_summary(query.project_id, UUID(aid))
+                    if query.annotation_state is not None and query.annotation_state != state:
+                        continue
+                    if query.class_id is not None and query.class_id not in classes:
+                        continue
+                    if query.include_annotation_summary:
+                        summaries[aid] = AnnotationSummary(state, count, saved)
                 records.append((row, link))
 
             # Secondary Asset.id ASC always, regardless of descending primary.
@@ -728,6 +757,7 @@ class S3AssetRepository:
                         project_id=query.project_id,
                         display_name=link["display_name"] if link else None,
                         added_at=_date(link["added_at"]) if link else None,
+                        annotation_summary=summaries.get(row["id"]),
                     ) for row, link in page
                 ],
                 total=total, limit=query.limit, offset=query.offset,

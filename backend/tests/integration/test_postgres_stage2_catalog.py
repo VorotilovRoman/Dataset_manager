@@ -251,7 +251,7 @@ def test_postgres_upgrade_existing_0001_keeps_all_rows(pg_schema):
     with storage.engine.connect() as conn:
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0003_asset_search"
+        ).scalar_one() == "0004_annotation_revisions"
         for table, row_id, original, search in (
             (domains, ids[0], "  СВАРКА  ", "сварка"),
             (projects, ids[1], "  ПРОЕКТ  ", "проект"),
@@ -522,7 +522,7 @@ def test_postgres_stage3_asset_metadata_listing_and_unicode_attach(pg_schema):
         assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0003_asset_search"
+        ).scalar_one() == "0004_annotation_revisions"
 
 
 def test_postgres_stage3_asset_rest_parity(pg_schema):
@@ -623,3 +623,27 @@ def test_postgres_stage3_verified_original_stream_http_and_failure(pg_schema, mo
             client.get(f"{API}/assets/{aid}/file", headers=AUTH),
             503, "ASSET_INTEGRITY_ERROR",
         )
+
+
+
+def test_postgres_stage4_annotation_parity_and_concurrent_save(pg_schema):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.support.annotation_parity import exercise_annotation_filters, exercise_annotation_parity, exercise_annotation_race
+
+    from tests.integration.test_annotation_migration import exercise_populated_postgres_upgrade
+    exercise_populated_postgres_upgrade(pg_schema)
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-token-change-me-123")
+    with TestClient(create_app(settings)) as client:
+        exercise_annotation_parity(client)
+        exercise_annotation_race(client)
+        exercise_annotation_filters(client)
+        from tests.support.annotation_parity import exercise_annotation_cross_operations, exercise_sql_annotation_budget
+        exercise_annotation_cross_operations(client)
+        from tests.support.annotation_parity import exercise_annotation_security, exercise_annotation_display
+        exercise_annotation_security(client)
+        exercise_annotation_display(client)
+        exercise_sql_annotation_budget(client)
+        from tests.support.annotation_parity import exercise_sql_annotation_phase_rollback
+        exercise_sql_annotation_phase_rollback(client)

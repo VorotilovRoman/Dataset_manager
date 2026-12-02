@@ -13,12 +13,25 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_FILE = "backend/tests/integration/test_postgres_stage2_catalog.py"
 READY_TIMEOUT_SECONDS = 60
+STAGE4_TEST = "test_postgres_stage4_annotation_parity_and_concurrent_save"
+
+
+def _stage4_passed(report: Path) -> bool:
+    """A successful pytest process alone does not prove a mandatory test ran."""
+    try:
+        cases = list(ET.parse(report).getroot().iter("testcase"))
+    except (OSError, ET.ParseError):
+        return False
+    return (len(cases) == 1 and cases[0].get("name") == STAGE4_TEST
+            and not any(child.tag in {"skipped", "failure", "error"} for child in cases[0]))
 
 
 def _docker(docker: str, *args: str, timeout: float = 30) -> subprocess.CompletedProcess[str]:
@@ -65,10 +78,13 @@ def _await_ready(docker: str, container_id: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--all-postgres", action="store_true",
-        help="Run the full dedicated Stage 2/3 PostgreSQL file instead of only two Stage 3-C cases",
+        help="Run the full dedicated PostgreSQL test file",
     )
+    modes.add_argument("--stage4-annotations", action="store_true",
+                       help="Require the exact Stage 4 annotation parity/concurrency test")
     args = parser.parse_args(argv)
     docker = shutil.which("docker")
     if not docker:
@@ -111,13 +127,24 @@ def main(argv: list[str] | None = None) -> int:
             ),
             "PGCONNECT_TIMEOUT": "5",
         })
-        cmd = [sys.executable, "-m", "pytest", TEST_FILE, "-v", "-s"]
-        if not args.all_postgres:
-            cmd.extend(["-k", "postgres_stage3"])
-        print("[STAGE3 PG] Executing real PostgreSQL tests.", flush=True)
-        exit_code = subprocess.run(
-            cmd, cwd=ROOT, env=env, check=False,
-        ).returncode
+        if args.stage4_annotations:
+            # Select the mandatory node explicitly; a renamed/missing node
+            # fails pytest. JUnit additionally rejects a skipped test.
+            with tempfile.TemporaryDirectory(prefix="idm-stage4-pg-") as directory:
+                report = Path(directory) / "annotations.xml"
+                cmd = [sys.executable, "-m", "pytest", f"{TEST_FILE}::{STAGE4_TEST}",
+                       "-v", "-s", "--junitxml", str(report)]
+                print("[STAGE4 PG] Executing mandatory annotation parity/concurrency.", flush=True)
+                exit_code = subprocess.run(cmd, cwd=ROOT, env=env, check=False).returncode
+                if exit_code == 0 and not _stage4_passed(report):
+                    print("[STAGE4 PG FAIL] Mandatory test did not report a passing result.", file=sys.stderr)
+                    exit_code = 1
+        else:
+            cmd = [sys.executable, "-m", "pytest", TEST_FILE, "-v", "-s"]
+            if not args.all_postgres:
+                cmd.extend(["-k", "postgres_stage3"])
+            print("[STAGE3 PG] Executing real PostgreSQL tests.", flush=True)
+            exit_code = subprocess.run(cmd, cwd=ROOT, env=env, check=False).returncode
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         # Do not print commands or DSNs that contain the ephemeral password.
         print(f"[STAGE3 PG FAIL] {exc}", file=sys.stderr, flush=True)
@@ -141,8 +168,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
 
     if exit_code == 0 and cleanup_ok:
-        label = "FULL POSTGRESQL TEST FILE" if args.all_postgres else "POSTGRESQL ASSET"
-        print(f"STAGE 3-C {label} ACCEPTANCE PASSED")
+        if args.stage4_annotations:
+            print("STAGE 4 POSTGRESQL ANNOTATION ACCEPTANCE PASSED")
+        else:
+            label = "FULL POSTGRESQL TEST FILE" if args.all_postgres else "POSTGRESQL ASSET"
+            print(f"STAGE 3-C {label} ACCEPTANCE PASSED")
         return 0
     return 1
 

@@ -4,8 +4,10 @@ cd /d "%~dp0.."
 rem One consolidated development-host acceptance; independent suites execute
 rem sequentially to avoid competing for resources and Docker test isolation.
 rem No target hardware certification: that requires an independent target.
-if not "%~1"=="" (
-  echo [STAGE3 FINAL] Usage: %~nx0
+set "ANNOTATION_LOAD="
+if /i "%~1"=="--stage4-annotations" set "ANNOTATION_LOAD=--annotations"
+if not "%~1"=="" if not defined ANNOTATION_LOAD (
+  echo [STAGE3 FINAL] Usage: %~nx0 [--stage4-annotations]
   exit /b 2
 )
 if not exist ".venv\Scripts\python.exe" exit /b 1
@@ -37,9 +39,9 @@ call :run "02 React production build" scripts\test_stage3_react.cmd
 call :run "03 Three-provider GUI/TCP/HTTP faults and 128MiB boundaries" scripts\test_stage3_i_extended_matrix.cmd --full
 call :run "04 SQL/S3 integrity and parallel 2x128MiB on three providers" scripts\test_stage3_i_integrity_parallel.cmd --full
 call :run "05 Physical S3 journal TCP and PostgreSQL 8-client race" scripts\test_stage3_i_store_tcp_and_sql_race.cmd --full
-call :run "06 SQLite full catalog load" scripts\test_stage3_h_load.cmd --full
-call :run "07 PostgreSQL full catalog load" scripts\test_stage3_h_postgres_load.cmd --full
-call :run "08 SILO/S3 full catalog load" scripts\test_stage3_h_s3_load.cmd --full
+call :run "06 SQLite full catalog load" scripts\test_stage3_h_load.cmd --full %ANNOTATION_LOAD%
+call :run "07 PostgreSQL full catalog load" scripts\test_stage3_h_postgres_load.cmd --full %ANNOTATION_LOAD%
+call :run "08 SILO/S3 full catalog load" scripts\test_stage3_h_s3_load.cmd --full %ANNOTATION_LOAD%
 echo [STAGE3 FINAL] START 09 tracked Git history audit
 ".venv\Scripts\python.exe" scripts\audit_git_history.py
 if errorlevel 1 (

@@ -1,6 +1,6 @@
 # Сводная приёмка
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/acceptance.md).
+> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — все три заключительные группы испытаний PASS (full 3/3, audit 5/5, residual 3/3); рекомендован к приёмке в реализованном функциональном объёме на рабочем ПК, утверждение владельцем и merge ещё не выполнены. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/acceptance.md).
 
 | Этап | Доказательство |
 |---|---|
@@ -8,7 +8,8 @@
 | 2.0–2.7 | PR #2, a6642fd, Windows 140/8, Qt20/20, React9/9, seed/Compose3/3 |
 | 2.8-A/B, E тема | CLOSED: dependency repair и SQL 2/2/3 statement budget, подтверждение темы |
 | 3 + Closeout | PR #4 MERGED; 9/9 development host |
-| 4–6 | PLANNED |
+| 4 | READY FOR OWNER ACCEPTANCE — full 3/3, audit 5/5, residual 3/3 |
+| 5–6 | PLANNED |
 | 6.5 | REQUIRED / OPEN |
 
 ## 02.12.2026 — Closeout Windows acceptance: 9/9 PASS
@@ -45,3 +46,24 @@ Decision: **Stage 3 / Closeout ACCEPTED on development host in implemented funct
 
 ## После merge
 PR #4 MERGED 02.12.2026. Дерево master совпало с принятой stage3; 15 docs-only файлов после испытания. Тесты после merge заново не запускались. TARGET/CI/CD сохраняются. [История](history.md).
+
+## 02.12.2026 — latest observed regression
+
+Stage 0–4 final gate 3/3 PASS, baseline 9/9, focused 4/4, exit 0 at 9f197886c27978d183734f764fd90eb94ffcb6d7. Full backend 485 passed/24 skipped, both GUI matrices 6/6, physical annotation TCP 10/10, annotated 1000-Asset loads 3/3 including maximum 1000 labels + 10000 objects. [Detailed evidence](stage4_acceptance.md). This supersedes older NOT RUN/FAILED entries as current regression status, not as proof of every individual matrix row. [Remaining audit](stage4_final_audit.md); TARGET/CI/CD Stage6.5.
+
+## 02.12.2026 — additional coverage gate PASS
+
+Owner-provided Windows log (1105 logical lines), clean SHA `20754e2d70ca5d996f27a32e3e39d7c90f9f58e0`, command `scripts/test_stage4_audit.cmd`. Final GROUPS PASS=5 FAIL=0 EXPECTED=5, explicit exit 0. Group 1: local 73 passed (10.30s), real PG17 mandatory node 1 passed (8.82s), real SILO node 1 passed (4.04s), isolated containers stopped. PG populated 0003→0004 / legacy refusal marker PASS; same catalog/assets/blobs/previews/memberships/audit snapshot, unchanged original bytes, old head ready503, new head ready200. JPEG EXIF and multi-frame TIFF original-grid display/edge bbox/original bytes shared checks passed, including explicit PG and S3 markers; all six annotation routes auth missing/invalid, immutable routes 405, CORS 200/400 and malformed JSON 422 without new revision. PG EXPLAIN and fixed 3/4 SELECT at limits 1/20/100 PASS. Group 2: React build 1.12s, gate 5 passed in 0.03s, local Qt 6 passed in 0.069s, Chromium SQLite/PG/S3 3/3 (5.1/5.5/5.4s), native Qt SQLite/PG/S3 3/3. Extended cases: real pointer move/resize, reclassification, delete, multi-label, classification/detection sets, toggle labels/boxes, pan/fit invariance, same operation retry, archived object removal; invalid display browser and local Qt late callback. Group 3: full backend 486 passed / 24 skipped in 39.97s. Group 4: Qt stability 23/23 processes, 20×7 + 3×57 = 311 executions, all exit0. Group 5: Git audit 1783 tracked text blobs PASS, clean diff/tree gate PASS. SQLite temporary file lock resolved on attempt2, offscreen propagateSizeHints warning nonfatal.
+
+GitHub comparison `9f19788..20754e2`: 3 commits, 19 changed files, none under backend/app, backend/migrations, frontend/src, frontend_2/app. Earlier full 3/3 regression and 9/9 baseline with 3 full annotated workloads and 10 physical faults remain valid evidence for unchanged runtime. No additional 1000-image workload or physical fault run was performed in this coverage gate. No TARGET or CI/CD claim.
+
+## 02.12.2026 — residual verification PASS / решение о готовности к приёмке
+
+Источник: предоставленный владельцем Windows console log (683 строки), `scripts/test_stage4_residual.cmd`, clean SHA `c8c5c037d133252f0a8607db165728f08859f34a`. Финальные маркеры `STAGE4 RESIDUAL GROUPS PASS=3 FAIL=0 EXPECTED=3`, `STAGE4 RESIDUAL VERIFICATION GATE PASS`, явный exit 0.
+
+- Backend: 74 local passed (10.49s); PostgreSQL17 mandatory annotation node 1 passed (8.22s), real isolated SILO/MinIO mandatory node 1 passed (12.77s). Both disposable services stopped. SQLite phase rollback included in local run; PG explicit PASS for annotation_revisions, image_labels, object_annotations, annotation_sets, audit_events. Shared after_execute tests verify exact rows, previous revision, latest pointer and original bytes; audit INSERT OperationalError maps to HTTP503, rollback, successful retry and idempotent replay.
+- Real S3: five actual corrupt-document scenarios missing/wrong_parent/wrong_pointer/malformed_json/malformed_intent PASS, byte snapshots unchanged by failed startup, original test bytes restored, ready/history verified; first four also verify original image bytes directly. Reverse gate catalog/asset PASS with injected boto3 EndpointConnectionError on real provider, readiness and annotation reads/writes 503, restart restores readiness and history. Annotation-free existing layout PASS; current runtime fixture, NOT historical Stage3 executable upgrade.
+- GUI: production build 1.02s, mandatory-gate local 5/5, native local 6/6; Chromium SQLite/PG/S3 3/3 (5.9/6.5/6.1s), Qt native 3/3. Runner sets IDM_STAGE4_VERIFY_SCALE=1 and both cases assert actual DPR 1.25. Source assertions cover historical stroke/text after rename/recolor, viewport resize preserving geometry, read-only history, gallery detach, detached REST save 409, relink and reopen same revision history. SQLite temporary lock resolved on retry2; Qt propagateSizeHints warning nonfatal.
+- Git audit 1811 tracked text blobs PASS; clean tree gate PASS. Expected injected HTTP errors are not failures. Earlier full regression and additional coverage remain linked to their own tested SHAs. GitHub compare 9f19788..c8c5c03 shows only tests, runners and documentation (21 changed files, no production/runtime/migration files); no rerun of 3000-image load, 40 physical TCP cuts or full regression merely for these changes.
+
+**Decision:** mandatory consolidated, additional and residual execution gates all PASS on the development host. Stage 4 implementation is ready for owner acceptance in the implemented functional scope, with explicit limitations in [final audit](stage4_final_audit.md); do not claim every fine-grained planning permutation independently tested. No new product changes, no merge, no Stage 5 implementation. TARGET and CI/CD remain required Stage 6.5 (NOT RUN); backup/restore and canonical transfer remain Stage 6. The documentation-only closeout commit is not a new execution SHA.

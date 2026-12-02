@@ -9,6 +9,7 @@ No test writes to a developer database, even when local services are active.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import secrets
@@ -232,7 +233,13 @@ def _cleanup_isolated_directory(
     return False
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--annotations", action="store_true")
+    args = parser.parse_args([] if argv is None else argv)
+    if args.annotations:
+        # Imported only for the Stage 4 mode; preserve isolated legacy runner imports.
+        from stage4_gui_gate import ANNOTATION_SPEC, mandatory_browser_pass
     node = shutil.which("node.exe" if sys.platform == "win32" else "node")
     if not node:
         print("[STAGE3 REACT E2E FAIL] Node.js is missing", file=sys.stderr)
@@ -304,11 +311,14 @@ def main() -> int:
             }
             phase = "Chromium Playwright gallery test"
             print("[STAGE3 REACT E2E] Running real Chromium gallery test", flush=True)
-            result = subprocess.run(
-                [node, str(playwright), "test", ASSET_SPEC, "--workers=1"],
-                cwd=FRONTEND, env=e2e_env, check=False, timeout=240,
-            )
-            passed = result.returncode == 0
+            command = [node, str(playwright), "test", ASSET_SPEC, "--workers=1"]
+            report = temp / "annotation-e2e.xml"
+            if args.annotations:
+                command[3] = ANNOTATION_SPEC
+                command.append("--reporter=list,junit")
+                e2e_env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
+            result = subprocess.run(command, cwd=FRONTEND, env=e2e_env, check=False, timeout=240)
+            passed = result.returncode == 0 and (not args.annotations or mandatory_browser_pass(report))
         except (OSError, RuntimeError, ValueError, HTTPError, URLError,
                 subprocess.TimeoutExpired) as exc:
             print(f"[STAGE3 REACT E2E FAIL] phase={phase}: "
@@ -338,10 +348,11 @@ def main() -> int:
             cleaned = frontend_clean and backend_clean and files_clean
 
     if passed and cleaned:
-        print("STAGE 3-F REACT ISOLATED BROWSER ACCEPTANCE PASSED", flush=True)
+        print("STAGE 4 REACT SQLITE ANNOTATION E2E PASSED" if args.annotations else
+              "STAGE 3-F REACT ISOLATED BROWSER ACCEPTANCE PASSED", flush=True)
         return 0
     return 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

@@ -13,15 +13,20 @@ from run_stage3_h_provider_load import (
 def test_isolated_postgres_smoke_and_full_are_explicit():
     smoke = parse_args(["--provider", "postgres"])
     assert (smoke.count, smoke.image_mib, smoke.iterations) == (5, 1, 5)
-    assert not smoke.full
+    assert not smoke.full and not smoke.annotations
     full = parse_args(["--provider", "postgres", "--full"])
     assert (full.count, full.iterations) == (1000, 30)
-    assert full.full
+    assert full.full and not full.annotations
+    annotated = parse_args(["--provider", "postgres", "--full", "--annotations"])
+    assert annotated.full and annotated.annotations
+    assert (annotated.count, annotated.iterations) == (1000, 30)
 
 
 def test_s3_uses_same_nfr_samples_and_rejects_implicit_heavy_work():
     args = parse_args(["--provider", "s3", "--full"])
     assert (args.count, args.iterations, args.image_mib) == (1000, 30, 1)
+    assert not args.annotations
+    assert parse_args(["--provider", "s3", "--full", "--annotations"]).annotations
     for bad in (
         ["--provider", "s3", "--count", "1000"],
         ["--provider", "postgres", "--iterations", "30"],
@@ -146,13 +151,19 @@ def test_windows_load_wrappers_run_existing_python_file(name, provider):
     # Only the actual commands (not echo/comments/file existence guard).
     matches = re.findall(
         r'^  "\.venv\\Scripts\\python\.exe" scripts\\([-\w]+\.py)'
-        r' --provider (postgres|s3)( --full)?$',
+        r' --provider (postgres|s3)( --full)?( %ANNOTATION_LOAD%)?$',
         content,
         flags=re.MULTILINE,
     )
     assert matches == [
-        ("run_stage3_h_provider_load.py", provider, " --full"),
-        ("run_stage3_h_provider_load.py", provider, ""),
+        ("run_stage3_h_provider_load.py", provider, " --full", " %ANNOTATION_LOAD%"),
+        ("run_stage3_h_provider_load.py", provider, "", ""),
     ]
     assert 'if not exist "scripts\\run_stage3_h_provider_load.py"' in content
     assert "run_stage3_provider_load.py" not in content
+    # The flag is opt-in, not inherited from the caller's environment.
+    assert 'set "ANNOTATION_LOAD="' in content
+    assert 'if /i "%~2"=="--annotations" set "ANNOTATION_LOAD=--annotations"' in content
+    assert 'if not "%~2"=="" if not defined ANNOTATION_LOAD exit /b 2' in content
+    assert 'if defined ANNOTATION_LOAD if /i not "%~1"=="--full" exit /b 2' in content
+    assert 'if not "%~3"=="" exit /b 2' in content

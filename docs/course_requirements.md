@@ -51,6 +51,11 @@
 
 
 
-Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат.
+Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — все три заключительные группы испытаний PASS (full 3/3, audit 5/5, residual 3/3); рекомендован к приёмке в реализованном функциональном объёме на рабочем ПК, утверждение владельцем и merge ещё не выполнены.
 
 Открытые gates: [Stage 6.5](mvp_pre_release_plan.md). [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/course_requirements.md).
+## Stage 4 supplement (branch stage4, 02.12.2026)
+
+Current branch evidence, not a master release: full 3/3 at 9f19788; additional 5/5 at 20754e2. Python/FastAPI, PostgreSQL17, SQLite dev and optional SILO, API DTO/repository boundaries preserved. Migration chain now includes additive 0004_annotation_revisions, populated PostgreSQL upgrade and unsupported legacy refusal verified; schema and old records remain unchanged after rejection. Class/set indexes and 3/4 SELECT budget demonstrate pagination/no N+1 for current annotations filters. SQL append+CAS+audit transaction and S3 durable intent/replay tested in stated scope; S3 single-process writer only, no distributed ACID claim. Existing CLI seed 0004 compatibility and three-provider full seed matrix PASS. Additional 486 backend pass /24 conditional skips and 6/6 native/browser provider groups. See [Stage 4 audit](stage4_final_audit.md) and [acceptance](stage4_acceptance.md). This strengthens rows 2b–2ж/3/6; remaining precise Stage4 evidence tracked separately. CI on push/PR, CD, exact reproducibility, target machine, public repo/LMS and final backup/restore remain open; no course grade claim.
+
+Residual gate 3/3 at c8c5c03 confirms SQL atomic rollback on SQLite/PG and real S3 corruption/recovery, six GUI cases with historical snapshots and device scale. Ready for owner acceptance on stage4; not a master release or course-grade claim. [Final audit](stage4_final_audit.md).

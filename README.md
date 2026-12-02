@@ -2,7 +2,7 @@
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
-**Состояние на 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат.
+**Состояние на 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — все три заключительные группы испытаний PASS (full 3/3, audit 5/5, residual 3/3); рекомендован к приёмке в реализованном функциональном объёме на рабочем ПК, утверждение владельцем и merge ещё не выполнены.
 
 [![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -13,7 +13,8 @@
 - JPEG/PNG/TIFF/WebP: одиночная и пакетная загрузка, byte-exact original, SHA-256, глобальная дедупликация, миниатюры, связи с проектами.
 - React и PySide6: галерея, фильтры дат, полноразмерное представление первого кадра, zoom/pan, скачивание, привязка/отвязка, описание с ревизией и проверка целостности.
 - Независимые SQL/S3 repositories, verified streams, S3 journal/recovery, диагностика и изолированные тесты.
-- Разметка, датасеты, экспорт и каноническая миграция пока не реализованы; таблицы-заготовки не означают готовность.
+- Аннотации: отдельная вкладка в обоих клиентах, multi-label, BBox, независимые наборы, неизменяемые ревизии, фильтры, конфликты и безопасное повторение операций. Все заключительные gates PASS; готово к утверждению владельцем.
+- Датасеты, экспорт и каноническая миграция — последующие этапы.
 
 ## Хранилище и модель данных
 
@@ -25,10 +26,10 @@
 
 - Domain → Project, Project → Class; Project ↔ Asset через project_assets.
 - Глобальный SHA определяет оригинал; удаление связи не удаляет общий файл.
-- SQL: NOT NULL, FK, UNIQUE, CHECK, транзакции, audit; миграции 0001 → 0002 → 0003. S3: один writer на prefix, durable journal/replay, не distributed ACID.
+- SQL: NOT NULL, FK, UNIQUE, CHECK, транзакции, audit; миграции 0001 → 0002 → 0003 → 0004. S3: один writer на prefix, durable journal/replay, не distributed ACID.
 - `ix_projects_domain_active_created` обслуживает список проектов по domain_id, активности и created_at; `ix_classes_project_active_code` — список классов проекта по code. Реальные PostgreSQL EXPLAIN и бюджет запросов проверены.
 - Asset search: `0003_asset_search`, нормализованные поля поиска и индексы; исторические миграции неизменяемы.
-- Annotation sets/revisions и dataset versions — будущие бизнес-функции Stage 4/5.
+- Annotation sets/revisions реализованы (Stage 4); dataset versions — Stage 5.
 - Переключение профиля не переносит данные. Канонический перенос и backup/restore приложения — Stage 6.
 
 ## Быстрый запуск Windows
@@ -95,3 +96,9 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 ## Безопасность
 
 Не коммитить .env, config/storage-profiles.local.json, данные, .venv, node_modules, секреты и необезличенные журналы. Для удалённого API HTTPS. Разрушающие тесты только на одноразовых ресурсах; перед восстановлением бэкап. Git audit не гарантирует отсутствие всех секретов. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/README.md).
+
+## Stage 4 (рабочая ветка stage4, ещё не принята)
+
+Backend аннотаций и project-scoped фильтры прошли первичный паритет SQLite/PostgreSQL17/SILO. Встроенная вкладка «Аннотации» реализована в React/PySide6, испытания GUI пока не проведены. Проверка: `scripts/test_stage4_gui.cmd`. Полный Stage4 Closeout и PR ещё предстоят. Исторический статус master выше относится к принятому Stage 3. [План](docs/stage4_implementation_plan.md) · [Протокол](docs/stage4_acceptance.md).
+
+Stage 4 update 02.12.2026: full development-host regression 3/3 and additional audit 5/5 PASS, 486 backend tests, 6/6 expanded GUI groups. Current evidence and remaining direct subcases: [Stage 4 final audit](docs/stage4_final_audit.md). Not merged or formally accepted yet.

@@ -100,3 +100,53 @@ def test_failed_pg_tests_still_stop_test_owned_container(monkeypatch, capsys):
     assert runner.main([]) == 1
     assert calls[-1][0] == "stop"
     assert "ACCEPTANCE PASSED" not in capsys.readouterr().out
+
+
+
+@pytest.mark.parametrize("result,expected", [
+    ("pass", 0), ("skipped", 1), ("missing", 1), ("wrong", 1),
+    ("failure", 1), ("error", 1), ("malformed", 1),
+])
+def test_stage4_requires_exact_executed_test(monkeypatch, capsys, result, expected):
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "docker")
+    calls = []
+
+    def fake_docker(docker, *args, **kwargs):
+        calls.append(args)
+        if args[0] == "run":
+            return cp(stdout="c" * 64)
+        if args[0] == "port":
+            return cp(stdout="127.0.0.1:40771")
+        return cp(stdout="true")
+
+    def fake_pytest(args, **kwargs):
+        assert f"{runner.TEST_FILE}::{runner.STAGE4_TEST}" in args
+        assert "-k" not in args
+        assert kwargs["env"]["IDM_STAGE2_PG_ACCEPTANCE"] == "1"
+        report = Path(args[args.index("--junitxml") + 1])
+        if result == "missing":
+            return cp()
+        if result == "malformed":
+            report.write_text("<broken", encoding="utf-8")
+            return cp()
+        name = "other_test" if result == "wrong" else runner.STAGE4_TEST
+        child = f"<{result}/>" if result in ("skipped", "failure", "error") else ""
+        report.write_text(f'<testsuites><testsuite><testcase name="{name}">{child}</testcase>'
+                          '</testsuite></testsuites>', encoding="utf-8")
+        return cp()
+
+    monkeypatch.setattr(runner, "_docker", fake_docker)
+    monkeypatch.setattr(runner, "_await_ready", lambda *args: None)
+    monkeypatch.setattr(runner.subprocess, "run", fake_pytest)
+    assert runner.main(["--stage4-annotations"]) == expected
+    assert calls[-1][0] == "stop"
+    assert ("STAGE 4 POSTGRESQL ANNOTATION ACCEPTANCE PASSED" in capsys.readouterr().out) == (expected == 0)
+
+
+def test_stage4_sql_wrapper_requires_annotation_gate():
+    wrapper = (SCRIPT.parent / "test_stage4_sql.cmd").read_text(encoding="utf-8")
+    gate = "call scripts\\test_stage3_postgres.cmd --stage4-annotations"
+    success = "echo STAGE 4 SQL SLICE PASS"
+    assert gate in wrapper
+    assert wrapper.index(gate) < wrapper.index(success)
+    assert "if errorlevel 1 exit /b 1" in wrapper.split(gate, 1)[1].split(success, 1)[0]

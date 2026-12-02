@@ -286,3 +286,177 @@ def test_real_minio_injected_s3_transport_error_on_put_requires_restart(settings
         downloaded = restarted.get(f"{API}/assets/{asset_id}/file", headers=AUTH)
         assert downloaded.status_code == 200 and downloaded.content == original
         assert downloaded.headers["X-Content-SHA256"] == hashlib.sha256(original).hexdigest()
+
+
+def test_real_minio_stage4_annotations(settings, monkeypatch):
+    from tests.support.annotation_parity import exercise_annotation_filters, exercise_annotation_parity, exercise_annotation_race
+
+    exercise_annotation_free_s3_layout(settings)
+    with TestClient(create_app(settings)) as client:
+        sid, rid, aid = exercise_annotation_parity(client)
+        exercise_annotation_race(client)
+        exercise_annotation_filters(client)
+        from tests.support.annotation_parity import exercise_annotation_cross_operations
+        exercise_annotation_cross_operations(client)
+        from tests.support.annotation_parity import exercise_annotation_security, exercise_annotation_display
+        exercise_annotation_security(client)
+        exercise_annotation_display(client)
+        revision = client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json()
+    with TestClient(create_app(settings)) as client:
+        assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
+        assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == rid
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
+
+    exercise_real_annotation_corruption(settings, sid, rid, aid, revision)
+    exercise_reverse_annotation_gate(settings, monkeypatch, sid, rid, revision)
+
+
+def _prefix_snapshot(backend):
+    result = {}
+    paginator = backend.client.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=backend.bucket, Prefix=backend.prefix + "/"):
+        for item in page.get("Contents", []):
+            key = item["Key"]
+            body = backend.client.get_object(Bucket=backend.bucket, Key=key)["Body"]
+            try:
+                result[key] = body.read()
+            finally:
+                body.close()
+    return result
+
+
+def exercise_annotation_free_s3_layout(settings):
+    """Existing Stage3-compatible data layout, not execution of a historical binary."""
+    from app.storage.s3.backend import S3Backend
+    from tests.support.annotation_parity import new_class, create_set, payload, save
+
+    observer = S3Backend(settings)
+    try:
+        with TestClient(create_app(settings)) as client:
+            pid = new_project(client, "existing-layout")
+            cid = new_class(client, pid)
+            aid = upload(client, pid, make_image()).json()["asset"]["id"]
+        before = _prefix_snapshot(observer)
+        assert before and not any("/annotation_sets/" in k or "/annotation_revisions/" in k
+                                  or "/system/annotations/" in k for k in before)
+        with TestClient(create_app(settings)) as client:
+            assert _prefix_snapshot(observer) == before
+            assert client.get(f"{API}/projects/{pid}/assets/{aid}/annotation-sets", headers=AUTH).json()["total"] == 0
+            assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
+            sid = create_set(client, pid, aid)["id"]
+            saved = save(client, sid, payload(cid))
+            assert saved.status_code == 201
+        after = _prefix_snapshot(observer)
+        assert all(after[k] == value for k, value in before.items())
+        print("STAGE4 REAL S3 EXISTING ANNOTATION-FREE LAYOUT PASS", flush=True)
+    finally:
+        observer.close()
+
+
+def exercise_real_annotation_corruption(settings, sid, rid, aid, revision):
+    import json
+    from app.domain.annotations import AnnotationError
+    from app.storage.s3.backend import S3Backend
+
+    observer = S3Backend(settings)
+    try:
+        before = _prefix_snapshot(observer)
+        revkey = observer._key(f"records/annotation_revisions/{rid}.json")
+        setkey = observer._key(f"records/annotation_sets/{sid}.json")
+        for damage, key in (("missing", revkey), ("wrong_parent", revkey),
+                            ("wrong_pointer", setkey), ("malformed_json", revkey)):
+            original = before[key]
+            try:
+                if damage == "missing":
+                    observer.client.delete_object(Bucket=observer.bucket, Key=key)
+                else:
+                    row = json.loads(original)
+                    if damage == "wrong_parent":
+                        row["parent_revision_id"] = rid
+                    elif damage == "wrong_pointer":
+                        row["latest_revision_id"] = None
+                    raw = b"{" if damage == "malformed_json" else json.dumps(row).encode()
+                    observer.client.put_object(Bucket=observer.bucket, Key=key,
+                                               Body=raw, ContentType="application/json")
+                damaged = _prefix_snapshot(observer)
+                app = create_app(settings)
+                try:
+                    with pytest.raises((ValueError, AnnotationError)):
+                        with TestClient(app):
+                            pytest.fail("Corrupt real S3 history accepted")
+                finally:
+                    # Startup can fail before entering the application's yield/finally.
+                    if hasattr(app.state, "storage"):
+                        app.state.storage.close()
+                assert _prefix_snapshot(observer) == damaged
+            finally:
+                observer.client.put_object(Bucket=observer.bucket, Key=key,
+                                           Body=original, ContentType="application/json")
+            assert _prefix_snapshot(observer) == before
+            with TestClient(create_app(settings)) as client:
+                assert client.get(f"{API}/health/ready").status_code == 200
+                assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
+                assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
+            print(f"STAGE4 REAL S3 CORRUPTION {damage} PASS", flush=True)
+        intent_key = observer._key(f"system/annotations/transactions/{uuid4()}.json")
+        try:
+            observer.client.put_object(Bucket=observer.bucket, Key=intent_key,
+                                       Body=b'{"schema_version":1}', ContentType="application/json")
+            damaged = _prefix_snapshot(observer)
+            app = create_app(settings)
+            try:
+                with pytest.raises(ValueError, match="Invalid annotation intent"):
+                    with TestClient(app):
+                        pytest.fail("Malformed annotation intent accepted")
+            finally:
+                if hasattr(app.state, "storage"):
+                    app.state.storage.close()
+            assert _prefix_snapshot(observer) == damaged
+        finally:
+            observer.client.delete_object(Bucket=observer.bucket, Key=intent_key)
+        assert _prefix_snapshot(observer) == before
+        with TestClient(create_app(settings)) as client:
+            assert client.get(f"{API}/health/ready").status_code == 200
+            assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
+        print("STAGE4 REAL S3 CORRUPTION malformed_intent PASS", flush=True)
+    finally:
+        observer.close()
+
+
+def exercise_reverse_annotation_gate(settings, monkeypatch, sid, rid, revision):
+    """Real provider with injected client-side write failure, not a physical TCP cut."""
+    from botocore.exceptions import EndpointConnectionError
+    from tests.support.annotation_parity import payload, save
+
+    for component, target in (("catalog", "/system/catalog/transactions/"),
+                              ("asset", "/blobs/assets/")):
+        with TestClient(create_app(settings)) as client:
+            project = new_project(client, "reverse-gate-" + component)
+            s3 = client.app.state.storage.client
+            actual_put = s3.put_object
+            fired = []
+            def fail(**kwargs):
+                if target in kwargs["Key"]:
+                    fired.append(kwargs["Key"])
+                    raise EndpointConnectionError(endpoint_url=settings.s3_endpoint_url)
+                return actual_put(**kwargs)
+            with monkeypatch.context() as local:
+                local.setattr(s3, "put_object", fail)
+                if component == "catalog":
+                    response = client.post(f"{API}/projects", headers=AUTH,
+                                           json={"name":"Failed catalog", "slug":"failed-catalog"})
+                else:
+                    with Image.new("RGB", (17, 13), (12, 34, 56)) as image, BytesIO() as stream:
+                        image.save(stream, format="PNG")
+                        response = upload(client, project, stream.getvalue())
+                assert response.status_code == 503 and fired
+            assert client.get(f"{API}/health/ready").status_code == 503
+            assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).status_code == 503
+            assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).status_code == 503
+            assert save(client, sid, {"base_revision_id":rid,"operation_id":str(uuid4()),
+                                      "image_labels":[],"objects":[]}).status_code == 503
+        with TestClient(create_app(settings)) as client:
+            assert client.get(f"{API}/health/ready").status_code == 200
+            assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
+            assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == rid
+        print(f"STAGE4 REAL S3 REVERSE GATE {component} PASS", flush=True)

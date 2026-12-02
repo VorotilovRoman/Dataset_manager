@@ -230,10 +230,13 @@ class ImageDialog(QDialog):
 
 class GalleryPage(QWidget):
     requested = Signal(object, object, object)
+    annotation_requested = Signal(str, object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._connected = False
+        self._class_project = None
+        self._class_scope = None
         self._generation = 0
         self._offset = 0
         self._rows: dict[str, dict[str, Any]] = {}
@@ -271,6 +274,9 @@ class GalleryPage(QWidget):
         self.cancel_transfer_btn.setObjectName("galleryCancelTransfer")
         self.cancel_transfer_btn.clicked.connect(lambda: self.cancel_active_transfer())
         row.addWidget(self.cancel_transfer_btn)
+        self.annotate_btn = QPushButton("Разметить")
+        self.annotate_btn.clicked.connect(self._annotate_selected)
+        row.addWidget(self.annotate_btn)
         root.addLayout(row)
 
         filters = QHBoxLayout()
@@ -314,6 +320,22 @@ class GalleryPage(QWidget):
             field.returnPressed.connect(self._filters_changed)
             dates.addWidget(field)
         root.addLayout(dates)
+        annotations = QHBoxLayout()
+        self.annotation_filter = QComboBox()
+        self.annotation_filter.setAccessibleName("Состояние разметки в галерее")
+        for label, value in (("Все состояния", ""), ("Не начата", "unstarted"), ("Пустая", "empty"), ("Размечено", "annotated")):
+            self.annotation_filter.addItem(label, value)
+        self.annotation_filter.currentIndexChanged.connect(self._filters_changed)
+        annotations.addWidget(self.annotation_filter)
+        self.class_filter = QComboBox()
+        self.class_filter.setAccessibleName("Класс разметки в галерее")
+        self.class_filter.addItem("Все классы", "")
+        self.class_filter.currentIndexChanged.connect(self._filters_changed)
+        annotations.addWidget(self.class_filter, 1)
+        self.reset_annotations_btn = QPushButton("Сбросить фильтры разметки")
+        self.reset_annotations_btn.clicked.connect(self._reset_annotation_filters)
+        annotations.addWidget(self.reset_annotations_btn)
+        root.addLayout(annotations)
 
         self.list = QListWidget()
         self.list.setObjectName("galleryList")
@@ -325,6 +347,7 @@ class GalleryPage(QWidget):
         self.list.setIconSize(QSize(150, 110))
         self.list.setGridSize(QSize(187, 176))
         self.list.itemDoubleClicked.connect(self._open_selected)
+        self.list.currentItemChanged.connect(lambda *_: self._buttons())
         root.addWidget(self.list, 1)
 
         pager = QHBoxLayout()
@@ -344,6 +367,12 @@ class GalleryPage(QWidget):
         self._buttons()
 
     def _buttons(self) -> None:
+        scoped = self._connected and bool(self.project.currentData()) and not self._busy
+        self.annotation_filter.setEnabled(scoped)
+        self.class_filter.setEnabled(scoped)
+        self.reset_annotations_btn.setEnabled(scoped)
+        self.annotate_btn.setEnabled(self._connected and not self._busy and bool(self.project.currentData())
+                                     and self._selected_asset(self.list.currentItem()) is not None)
         self.refresh_btn.setEnabled(self._connected and not self._busy)
         self.upload_btn.setEnabled(self._connected and not self._busy and
                                    self._transfer is None and bool(self.project.currentData()))
@@ -371,6 +400,12 @@ class GalleryPage(QWidget):
         self._total = 0
         self._rows.clear()
         self._thumbs.clear()
+        self._class_project = None
+        self._class_scope = None
+        with QSignalBlocker(self.class_filter), QSignalBlocker(self.annotation_filter):
+            self.class_filter.clear()
+            self.class_filter.addItem("Все классы", "")
+            self.annotation_filter.setCurrentIndex(0)
         self.list.clear()
         with QSignalBlocker(self.project):
             self.project.clear()
@@ -402,6 +437,12 @@ class GalleryPage(QWidget):
                 "нажмите «Обновить» для сверки каталога."
             )
 
+    def _reset_annotation_filters(self):
+        with QSignalBlocker(self.class_filter), QSignalBlocker(self.annotation_filter):
+            self.class_filter.setCurrentIndex(0)
+            self.annotation_filter.setCurrentIndex(0)
+        self._filters_changed()
+
     def _filters_changed(self, *_args) -> None:
         self._offset = 0
         self.refresh()
@@ -432,6 +473,7 @@ class GalleryPage(QWidget):
                 index = self.project.findData(previous)
                 self.project.setCurrentIndex(index if index >= 0 else 0)
             self._busy = False
+            self._class_project = None
             self.refresh()
 
         self.requested.emit(
@@ -449,6 +491,37 @@ class GalleryPage(QWidget):
         self._buttons()
         self.status.setText("Загрузка списка изображений…")
         project = self.project.currentData() or ""
+        if project != self._class_project:
+            same_scope = self._class_scope == project
+            previous_class = self.class_filter.currentData() or "" if same_scope else ""
+            with QSignalBlocker(self.class_filter), QSignalBlocker(self.annotation_filter):
+                if not same_scope:
+                    self.class_filter.clear()
+                    self.class_filter.addItem("Все классы", "")
+                    self.annotation_filter.setCurrentIndex(0)
+            self._class_scope = project
+            if project:
+                def classes_loaded(rows):
+                    if generation != self._generation or not self._connected:
+                        return
+                    self._class_project = project
+                    with QSignalBlocker(self.class_filter):
+                        self.class_filter.clear()
+                        self.class_filter.addItem("Все классы", "")
+                        for cls in rows:
+                            self.class_filter.addItem(cls["name"] + ("" if cls["is_active"] else " (архив)"), cls["id"])
+                        self.class_filter.setCurrentIndex(max(0, self.class_filter.findData(previous_class)))
+                    self._busy = False
+                    self.refresh()
+                def classes_failed(msg):
+                    if generation == self._generation:
+                        self._class_project = None
+                        self._failed(msg)
+                self.requested.emit(lambda client: client.all_classes(project), classes_loaded, classes_failed)
+                return
+            self._class_project = project
+        class_id = self.class_filter.currentData() or "" if project else ""
+        state = self.annotation_filter.currentData() or "" if project else ""
         q = self.search.text().strip()
         mime = self.mime.currentData() or ""
         sort = self.sort.currentData() or "-created_at"
@@ -482,6 +555,10 @@ class GalleryPage(QWidget):
                     f"{label}\n{asset['width']}×{asset['height']} · "
                     f"{asset['bit_depth']} бит",
                 )
+                summary = row.get("annotation_summary")
+                if summary:
+                    state_text = {"unstarted": "Не начата", "empty": "Пустая", "annotated": "Размечено"}
+                    item.setText(item.text() + "\n" + state_text[summary["state"]] + f" · наборов {summary['set_count']}")
                 item.setData(Qt.ItemDataRole.UserRole, aid)
                 item.setToolTip(
                     f"{asset['original_filename']}\n{asset['mime_type']}\n"
@@ -505,6 +582,7 @@ class GalleryPage(QWidget):
             lambda client: api.list_assets(
                 client, project_id=project, q=q, mime_type=mime,
                 sort=sort, offset=offset, limit=PAGE_SIZE,
+                class_id=class_id, annotation_state=state, include_annotation_summary=bool(project),
                 created_from=lower + "T00:00:00Z" if lower else "",
                 created_to=upper + "T23:59:59.999999Z" if upper else "",
             ),
@@ -539,6 +617,12 @@ class GalleryPage(QWidget):
         if item is None:
             return None
         return self._rows.get(item.data(Qt.ItemDataRole.UserRole))
+
+    def _annotate_selected(self) -> None:
+        asset = self._selected_asset(self.list.currentItem())
+        project = self.project.currentData()
+        if asset and project:
+            self.annotation_requested.emit(project, asset)
 
     def _open_selected(self, item: QListWidgetItem) -> None:
         asset = self._selected_asset(item)

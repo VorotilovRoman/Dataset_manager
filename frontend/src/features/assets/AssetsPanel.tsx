@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { allProjects } from '../../shared/api/catalog'
+import { allProjects, allClasses } from '../../shared/api/catalog'
 import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal, listMemberships, attachAsset, detachAsset, checkAssetIntegrity, getAssetMetadata, saveAssetMetadata } from '../../shared/api/assets'
 import type { Asset, AssetListItem, AssetPage, AssetQuery, BatchUploadResponse, AssetMembership } from '../../shared/types/assets'
-import type { Project } from '../../shared/types/catalog'
+import type { Project, CatalogClass } from '../../shared/types/catalog'
 
 const PAGE_SIZE = 20
 const IMAGE_TYPES = 'image/png,image/jpeg,image/tiff,image/webp,.tif,.tiff'
@@ -57,8 +57,8 @@ function Preview({ token, asset }: { token: string; asset: Asset }) {
 }
 
 /** Full-pixel first-frame PNG display, independently of original download. */
-function Viewer({ token, asset, onClose, projects, onChanged }: {
-  token: string; asset: Asset; onClose: () => void; projects: Project[]; onChanged: () => void
+function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
+  token: string; asset: Asset; onClose: () => void; projects: Project[]; onChanged: () => void; onAnnotate?: () => void
 }) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -270,6 +270,7 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
           {busy && <button className="button subtle" aria-label="Отменить скачивание" onClick={cancelDownload}>
             <X size={17}/> Отменить скачивание
           </button>}
+          {onAnnotate && <button className="button subtle" disabled={metadataBusy || busy} onClick={onAnnotate}>Разметить</button>}
           <button className="button subtle" onClick={onClose} aria-label="Закрыть просмотр"><X size={18}/></button>
         </div>
       </header>
@@ -321,10 +322,14 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
   </div>
 }
 
-interface Props { token: string }
-export default function AssetsPanel({ token }: Props) {
+interface Props { token: string; onAnnotate?: (projectId: string, asset: Asset) => void }
+export default function AssetsPanel({ token, onAnnotate }: Props) {
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState('')
+  const [classes, setClasses] = useState<CatalogClass[]>([])
+  const [classFilter, setClassFilter] = useState('')
+  const [annotationFilter, setAnnotationFilter] = useState<NonNullable<AssetQuery['annotation_state']> | ''>('')
+  const annotationStates = { unstarted: 'Не начата', empty: 'Пустая', annotated: 'Размечено' }
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [mime, setMime] = useState('')
@@ -357,20 +362,33 @@ export default function AssetsPanel({ token }: Props) {
 
   useEffect(() => {
     let active = true
+    setClasses([])
+    if (token && projectId) allClasses(token, projectId)
+      .then(rows => { if (active) setClasses(rows) })
+      .catch(err => { if (active) setError(message(err)) })
+    return () => { active = false }
+  }, [token, projectId, version])
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
     if (!token) { setPage(null); return }
     setError(''); setPage(null); setLoading(true)
     const query: AssetQuery = {
       project_id: projectId || undefined, limit: PAGE_SIZE, offset,
       q: search, mime_type: mime, sort,
+      class_id: projectId && classFilter ? classFilter : undefined,
+      annotation_state: projectId && annotationFilter ? annotationFilter : undefined,
+      include_annotation_summary: projectId ? true : undefined,
       created_from: fromDate ? fromDate + 'T00:00:00Z' : undefined,
       created_to: toDate ? toDate + 'T23:59:59.999999Z' : undefined,
     }
-    listAssets(token, query)
+    listAssets(token, query, controller.signal)
       .then(data => { if (active) setPage(data) })
       .catch(err => { if (active) { setPage(null); setError(message(err)) } })
       .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [token, projectId, offset, search, mime, sort, version, fromDate, toDate])
+    return () => { active = false; controller.abort() }
+  }, [token, projectId, offset, search, mime, sort, version, fromDate, toDate, classFilter, annotationFilter])
 
   function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -431,7 +449,7 @@ export default function AssetsPanel({ token }: Props) {
         <div className="gallery-toolbar">
           <label>Проект
             <select aria-label="Проект галереи" value={projectId} onChange={event => {
-              setProjectId(event.target.value); setOffset(0); setSelected(null)
+              setProjectId(event.target.value); setOffset(0); setSelected(null); setClassFilter(''); setAnnotationFilter(''); setClasses([])
             }}>
               <option value="">Все изображения</option>
               {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
@@ -477,6 +495,15 @@ export default function AssetsPanel({ token }: Props) {
             <option value="-byte_size">По размеру ↓</option>
           </select>
         </form>
+        {projectId && <div className="gallery-filters">
+          <label>Разметка <select aria-label="Состояние разметки в галерее" value={annotationFilter} onChange={e => { setAnnotationFilter(e.target.value as typeof annotationFilter); setOffset(0) }}>
+            <option value="">Все состояния</option>{Object.entries(annotationStates).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
+          <label>Класс <select aria-label="Класс разметки в галерее" value={classFilter} onChange={e => { setClassFilter(e.target.value); setOffset(0) }}>
+            <option value="">Все классы</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}{c.is_active ? '' : ' (архив)'}</option>)}
+          </select></label>
+          <button className="button subtle" onClick={() => { setClassFilter(''); setAnnotationFilter(''); setOffset(0) }}>Сбросить фильтры разметки</button>
+        </div>}
         {error && <div className="alert" role="alert"><AlertCircle size={16}/>{error}</div>}
         {notice && <div className="catalog-notice" role="status">{notice}</div>}
         {uploadReport.length > 0 && <details className="gallery-upload-report">
@@ -493,6 +520,7 @@ export default function AssetsPanel({ token }: Props) {
             <div className="gallery-tile-info">
               <strong title={item.display_name || item.asset.original_filename}>{item.display_name || item.asset.original_filename}</strong>
               <small>{item.asset.width} × {item.asset.height} · {item.asset.bit_depth} бит</small>
+              {item.annotation_summary && <small>Разметка: {annotationStates[item.annotation_summary.state]} · наборов {item.annotation_summary.set_count}</small>}
               <small>{fileSize(item.asset.byte_size)} · {item.asset.mime_type.replace('image/', '').toUpperCase()}</small>
             </div>
           </button>)}
@@ -510,6 +538,6 @@ export default function AssetsPanel({ token }: Props) {
           </div>
         </div>
       </section>}
-    {token && selected && <Viewer key={selected.id} token={token} asset={selected} onClose={closeViewer} projects={projects} onChanged={refresh}/>}
+    {token && selected && <Viewer key={selected.id} token={token} asset={selected} onClose={closeViewer} projects={projects} onChanged={refresh} onAnnotate={projectId && onAnnotate ? () => onAnnotate(projectId, selected) : undefined}/>}
   </div>
 }

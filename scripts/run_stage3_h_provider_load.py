@@ -41,6 +41,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         choices=("postgres", "s3"))
     parser.add_argument("--full", action="store_true",
                         help="1000 genuine PNG Assets + 30 timed list requests")
+    parser.add_argument("--annotations", action="store_true", help="Also verify annotated project catalogue")
     parser.add_argument("--count", type=int,
                         help="1..20 for smoke; full requires >=1000")
     parser.add_argument("--image-mib", type=int, default=1,
@@ -271,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
             run_report = run_load(
                 base, token, project["id"], count=args.count,
                 image_mib=args.image_mib, iterations=args.iterations,
-                seed=args.seed, progress=progress)
+                seed=args.seed, progress=progress, annotations=args.annotations)
             wall = time.perf_counter() - started
             after = read_process_resources(backend.pid)
             delta = (after["cpu_seconds"] - start_resources["cpu_seconds"]
@@ -288,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("Backend process exited under load")
             phase = "provider Docker resource and storage snapshots"
             storage = container_snapshot(docker, cid, args.provider)
-            nfr_ok = run_report["p95_ms"] <= 2000
+            nfr_ok = run_report["p95_ms"] <= 2000 and (not args.annotations or run_report["annotations"]["p95_pass"])
             report = {
                 **run_report,
                 "stage": "3-H real provider NFR-04 first-page HTTP",
@@ -367,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2)
                           + "\n", encoding="utf-8")
     if passed and stopped and cleaned and container_stopped:
+        if args.annotations:
+            print("STAGE4 " + args.provider.upper() + " ANNOTATED LOAD " + ("FULL" if args.full else "SMOKE") + " PASS", flush=True)
         print("STAGE 3-H "
               + ("POSTGRESQL17" if args.provider == "postgres" else "REAL SILO/S3")
               + (" 1000-ASSET NFR-04 PASSED" if args.full

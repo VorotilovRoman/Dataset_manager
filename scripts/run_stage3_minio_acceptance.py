@@ -76,7 +76,14 @@ def _await_ready(docker: str, container_id: str, port: int) -> None:
     raise RuntimeError("Disposable S3 server failed readiness in 120 seconds")
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    import argparse
+    import tempfile
+    import xml.etree.ElementTree as ET
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage4-annotations", action="store_true")
+    args = parser.parse_args([] if argv is None else argv)
     docker = shutil.which("docker")
     if not docker:
         print("[STAGE3 MINIO FAIL] Docker CLI missing", file=sys.stderr)
@@ -125,10 +132,27 @@ def main() -> int:
             "IDM_STAGE3_MINIO_SECRET": secret,
         })
         print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
-        status = subprocess.run(
-            [sys.executable, "-m", "pytest", TEST_FILE, "-v", "-s"],
-            env=env, cwd=ROOT, check=False,
-        ).returncode
+        if args.stage4_annotations:
+            required = "test_real_minio_stage4_annotations"
+            with tempfile.TemporaryDirectory(prefix="idm-stage4-s3-") as directory:
+                report = Path(directory) / "annotations.xml"
+                status = subprocess.run(
+                    [sys.executable, "-m", "pytest", f"{TEST_FILE}::{required}", "-v", "-s",
+                     "--junitxml", str(report)], env=env, cwd=ROOT, check=False,
+                ).returncode
+                if status == 0:
+                    try:
+                        cases = list(ET.parse(report).getroot().iter("testcase"))
+                        if (len(cases) != 1 or cases[0].get("name") != required
+                                or any(child.tag in ("skipped", "failure", "error") for child in cases[0])):
+                            status = 1
+                    except (OSError, ET.ParseError):
+                        status = 1
+        else:
+            status = subprocess.run(
+                [sys.executable, "-m", "pytest", TEST_FILE, "-v", "-s"],
+                env=env, cwd=ROOT, check=False,
+            ).returncode
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         # Do not print generated access/secret keys or Docker command.
         print(f"[STAGE3 MINIO FAIL] {exc}", file=sys.stderr, flush=True)
@@ -149,10 +173,11 @@ def main() -> int:
                     flush=True,
                 )
     if status == 0 and cleaned:
-        print("STAGE 3-D REAL MINIO ASSET ACCEPTANCE PASSED", flush=True)
+        print("STAGE 4 REAL S3 ANNOTATION ACCEPTANCE PASSED" if args.stage4_annotations
+              else "STAGE 3-D REAL MINIO ASSET ACCEPTANCE PASSED", flush=True)
         return 0
     return 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

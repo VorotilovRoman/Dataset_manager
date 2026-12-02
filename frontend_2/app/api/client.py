@@ -73,7 +73,10 @@ class ApiClient:
                         status=error.code, code=code)
 
     def _request(self, path: str, method: str = "GET",
-                 payload: dict[str, Any] | None = None, revision: int | None = None) -> dict[str, Any]:
+                 payload: dict[str, Any] | None = None, revision: int | None = None,
+                 *, max_response_bytes: int = 1024 * 1024) -> dict[str, Any]:
+        if not 1 <= max_response_bytes <= 32 * 1024 * 1024:
+            raise ValueError("Invalid API response limit")
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
         if payload is not None:
             headers["Content-Type"] = "application/json"
@@ -91,7 +94,7 @@ class ApiClient:
             with urlopen(request, timeout=self.timeout) as response:
                 if response.status == 204:
                     return {}
-                raw = response.read(1024 * 1024 + 1)
+                raw = response.read(max_response_bytes + 1)
         except HTTPError as exc:
             with exc:
                 raise self._failure(exc) from None
@@ -100,8 +103,9 @@ class ApiClient:
             raise ApiError(
                 f"Не удалось подключиться к backend: {type(exc).__name__}. Проверьте адрес и запуск сервера"
             ) from None
-        if len(raw) > 1024 * 1024:
-            raise ApiError("Ответ API превышает 1 МиБ")
+        if len(raw) > max_response_bytes:
+            raise ApiError("Ответ API превышает 1 МиБ" if max_response_bytes == 1024 * 1024
+                           else "Ответ API превышает допустимый размер")
         try:
             value = json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -179,6 +183,9 @@ class ApiClient:
 
     def all_domains(self) -> list[dict[str, Any]]:
         return self._all(self.list_domains)
+
+    def all_classes(self, project_id: str) -> list[dict[str, Any]]:
+        return self._all(self.list_classes, project_id=project_id, include_inactive=True)
 
     def all_projects(self) -> list[dict[str, Any]]:
         return self._all(self.list_projects)

@@ -12,12 +12,12 @@ import tempfile
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, insert, or_, select, update
+from sqlalchemy import and_, delete, exists, func, insert, not_, or_, select, update
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.domain.assets import (
-    AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetUserMetadata, AssetWriteResult,
+    AnnotationSummary, AssetError, AssetListEntry, AssetListQuery, AssetMembership, AssetUserMetadata, AssetWriteResult,
     ImageFacts, StoredAsset, Thumbnail, validate_original_filename, validate_user_description,
 )
 from app.domain.catalog import normalize_search, stale_revision
@@ -358,10 +358,50 @@ class SQLAssetRepository:
             [pa.c.display_name, pa.c.added_at]
             if query.project_id is not None else []
         )
+        if query.class_id is not None or query.annotation_state is not None or query.include_annotation_summary:
+            sets = models.annotation_sets
+            revisions = models.annotation_revisions
+            labels = models.image_labels
+            objects = models.object_annotations
+            pair = and_(sets.c.project_id == str(query.project_id), sets.c.asset_id == a.c.id)
+            current = sets.join(revisions, and_(sets.c.latest_revision_id == revisions.c.id,
+                                               revisions.c.set_id == sets.c.id))
+
+            def has_content(class_id=None):
+                label_where = [labels.c.revision_id == revisions.c.id]
+                object_where = [objects.c.revision_id == revisions.c.id]
+                if class_id is not None:
+                    label_where.append(labels.c.class_id == str(class_id))
+                    object_where.append(objects.c.class_id == str(class_id))
+                return or_(exists(select(1).select_from(labels).where(*label_where).correlate(revisions)),
+                           exists(select(1).select_from(objects).where(*object_where).correlate(revisions)))
+
+            saved = exists(select(1).select_from(current).where(pair).correlate(a))
+            annotated = exists(select(1).select_from(current).where(pair, has_content()).correlate(a))
+            if query.annotation_state == "unstarted":
+                conditions.append(not_(saved))
+            elif query.annotation_state == "empty":
+                conditions.extend([saved, not_(annotated)])
+            elif query.annotation_state == "annotated":
+                conditions.append(annotated)
+            if query.class_id is not None:
+                conditions.append(exists(select(1).select_from(current).where(
+                    pair, has_content(query.class_id)).correlate(a)))
+            if query.include_annotation_summary:
+                extra.extend([
+                    select(func.count()).select_from(sets).where(pair).correlate(a).scalar_subquery().label("ann_sets"),
+                    select(func.count()).select_from(current).where(pair).correlate(a).scalar_subquery().label("ann_saved"),
+                    annotated.label("ann_has_content"),
+                ])
         stmt = select(*a.c, *extra).select_from(relation).where(*conditions)
         with self.engine.connect() as conn:
             if query.project_id is not None:
                 self._ensure_project(conn, query.project_id)
+            if query.class_id is not None:
+                classes = models.classes
+                if conn.scalar(select(classes.c.id).where(classes.c.id == str(query.class_id),
+                                                          classes.c.project_id == str(query.project_id))) is None:
+                    raise AssetError(422, "INVALID_ANNOTATION_FILTER", "Class is outside the selected project")
             total = int(conn.scalar(
                 select(func.count()).select_from(relation).where(*conditions)
             ) or 0)
@@ -375,6 +415,10 @@ class SQLAssetRepository:
                     project_id=query.project_id,
                     display_name=row.display_name if query.project_id else None,
                     added_at=row.added_at if query.project_id else None,
+                    annotation_summary=AnnotationSummary(
+                        "annotated" if row.ann_has_content else "empty" if row.ann_saved else "unstarted",
+                        row.ann_sets, row.ann_saved,
+                    ) if query.include_annotation_summary else None,
                 ) for row in rows
             ],
             total=total, limit=query.limit, offset=query.offset,
