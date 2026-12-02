@@ -34,3 +34,5 @@ TARGET, CI/CD, canonical migration, backup/restore and export jobs remain later 
 D04/D05 partial domain: user Windows log 17 passed in 0.08s after aade4cf, exact SHA not supplied. D01 and D02 empty draft, R02 initial races, M01 and R03 initial rollback: SQL test code added, NOT RUN. Full D02–D10, real S3, publication and GUI remain open. Run scripts/test_stage5_sql.cmd (local + exact real PG mandatory node), no full Stage 4 rerun needed at this initial slice.
 
 SQL D01/empty draft D02/initial R02/rollback/legacy refusal M01: PASS on ceda2b3 (38 local + 1 mandatory PG17; Windows clean tree). S3 catalog parity, replay and corruption tests planned with 5-C; NOT RUN.
+
+5-C test packet: shared CRUD/race/restart, eight fake S3 pre/post write phases, four startup corruption cases, real SILO mandatory node with four injected transport failures and restart, skip rejection, prior S3 annotation/asset regression. All CODE / NOT RUN. Physical TCP and publication-specific faults remain 5-G/5-K. Run scripts/test_stage5_s3.cmd.

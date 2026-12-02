@@ -82,7 +82,9 @@ def main(argv=None) -> int:
     import xml.etree.ElementTree as ET
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage4-annotations", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--stage4-annotations", action="store_true")
+    modes.add_argument("--stage5-datasets", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
     docker = shutil.which("docker")
     if not docker:
@@ -132,8 +134,9 @@ def main(argv=None) -> int:
             "IDM_STAGE3_MINIO_SECRET": secret,
         })
         print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
-        if args.stage4_annotations:
-            required = "test_real_minio_stage4_annotations"
+        if args.stage4_annotations or args.stage5_datasets:
+            required = ("test_real_minio_stage5_datasets" if args.stage5_datasets
+                        else "test_real_minio_stage4_annotations")
             with tempfile.TemporaryDirectory(prefix="idm-stage4-s3-") as directory:
                 report = Path(directory) / "annotations.xml"
                 status = subprocess.run(
@@ -173,7 +176,8 @@ def main(argv=None) -> int:
                     flush=True,
                 )
     if status == 0 and cleaned:
-        print("STAGE 4 REAL S3 ANNOTATION ACCEPTANCE PASSED" if args.stage4_annotations
+        print("STAGE 5 REAL S3 DATASET ACCEPTANCE PASSED" if args.stage5_datasets
+              else "STAGE 4 REAL S3 ANNOTATION ACCEPTANCE PASSED" if args.stage4_annotations
               else "STAGE 3-D REAL MINIO ASSET ACCEPTANCE PASSED", flush=True)
         return 0
     return 1

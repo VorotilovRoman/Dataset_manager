@@ -59,7 +59,7 @@ def exercise_catalog(client):
     return url, v
 
 
-def exercise_races(client):
+def exercise_races(client, *, sql_rollback=True):
     project = new_project(client, "dataset-race-" + uuid4().hex)
     created = client.post(f"{API}/projects/{project}/datasets", headers=AUTH, json={"name": "Race"})
     assert created.status_code == 201, created.text
@@ -83,6 +83,8 @@ def exercise_races(client):
     race(lambda i: repo.create_draft(did, 2))
     assert repo.get_dataset(did).revision == 3
     assert repo.list_versions(did, 20, 0).total == 1
+    if not sql_rollback:
+        return
     # Failure after executing the business INSERT: audit and entity must rollback together.
     original = repo._audit
     def fail(conn, action, kind, entity_id):

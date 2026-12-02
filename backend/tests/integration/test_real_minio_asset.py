@@ -460,3 +460,23 @@ def exercise_reverse_annotation_gate(settings, monkeypatch, sid, rid, revision):
             assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
             assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == rid
         print(f"STAGE4 REAL S3 REVERSE GATE {component} PASS", flush=True)
+
+
+def test_real_minio_stage5_datasets(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.integration.test_dataset_api import exercise_catalog, exercise_races
+    from tests.integration.test_dataset_s3 import exercise_write_failure
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 datasets accessed SQL")))
+    def client_factory():
+        return TestClient(create_app(settings))
+    with client_factory() as client:
+        url, version = exercise_catalog(client)
+        exercise_races(client, sql_rollback=False)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json()["deleted_at"] is not None
+        assert client.get(url + "/versions", headers=AUTH).json()["items"] == [version]
+    for phase, after in (("intent", False), ("record", False), ("audit", True), ("delete", True)):
+        exercise_write_failure(client_factory, monkeypatch, phase, after)
+    print("STAGE5 REAL S3 DATASET CATALOG PASS", flush=True)
