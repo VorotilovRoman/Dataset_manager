@@ -174,13 +174,14 @@ def _asset_page(page) -> AssetPage:
                 project_id=item.project_id,
                 display_name=item.display_name,
                 added_at=item.added_at,
+                **({"annotation_summary": asdict(item.annotation_summary)} if item.annotation_summary else {}),
             ) for item in page.items
         ],
         total=page.total, limit=page.limit, offset=page.offset,
     )
 
 
-@router.get("/assets", response_model=AssetPage)
+@router.get("/assets", response_model=AssetPage, response_model_exclude_unset=True)
 def list_assets(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -190,17 +191,21 @@ def list_assets(
     created_from: datetime | None = Query(None),
     created_to: datetime | None = Query(None),
     sort: str = Query("-created_at"),
+    class_id: UUID | None = Query(None),
+    annotation_state: str | None = Query(None),
+    include_annotation_summary: bool = Query(False),
     service: AssetService = Depends(get_asset_service),
 ):
     """Metadata-only global page; optional Project membership filter."""
     return _asset_page(service.list_assets(AssetListQuery(
         limit=limit, offset=offset, q=q, project_id=project_id,
         mime_type=mime_type, created_from=created_from,
-        created_to=created_to, sort=sort,
+        created_to=created_to, sort=sort, class_id=class_id,
+        annotation_state=annotation_state, include_annotation_summary=include_annotation_summary,
     )))
 
 
-@router.get("/projects/{project_id}/assets", response_model=AssetPage)
+@router.get("/projects/{project_id}/assets", response_model=AssetPage, response_model_exclude_unset=True)
 def list_project_assets(
     project_id: UUID,
     limit: int = Query(20, ge=1, le=100),
@@ -210,13 +215,17 @@ def list_project_assets(
     created_from: datetime | None = Query(None),
     created_to: datetime | None = Query(None),
     sort: str = Query("-created_at"),
+    class_id: UUID | None = Query(None),
+    annotation_state: str | None = Query(None),
+    include_annotation_summary: bool = Query(False),
     service: AssetService = Depends(get_asset_service),
 ):
     """Only assets linked to this active Project, including its display names."""
     return _asset_page(service.list_assets(AssetListQuery(
         limit=limit, offset=offset, q=q, project_id=project_id,
         mime_type=mime_type, created_from=created_from,
-        created_to=created_to, sort=sort,
+        created_to=created_to, sort=sort, class_id=class_id,
+        annotation_state=annotation_state, include_annotation_summary=include_annotation_summary,
     )))
 
 

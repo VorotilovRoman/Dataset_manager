@@ -64,3 +64,21 @@ def test_annotation_uncertain_commit_recovery(monkeypatch, phase, after):
     assert not any("/system/annotations/transactions/" in key for key in fake.objects)
     audits = [json.loads(value) for key, value in fake.objects.items() if "/records/audit/" in key]
     assert sum(a.get("entity_type") == "annotation_revision" for a in audits) == 1
+
+
+def test_s3_annotation_filters_ram_only(monkeypatch):
+    from tests.support.annotation_parity import exercise_annotation_filters
+
+    fake = MemoryS3Client()
+    with s3_client(monkeypatch, fake) as client:
+        exercise_annotation_filters(client)
+        def forbidden(*args, **kwargs):
+            raise AssertionError("Gallery annotation filters must use RAM indexes")
+        with monkeypatch.context() as patch:
+            patch.setattr(fake, "get_object", forbidden)
+            patch.setattr(fake, "list_objects_v2", forbidden)
+            projects = client.get(f"{API}/projects", headers=AUTH).json()["items"]
+            for project in projects:
+                response = client.get(f"{API}/projects/{project['id']}/assets", headers=AUTH,
+                                      params={"include_annotation_summary": True})
+                assert response.status_code == 200, response.text

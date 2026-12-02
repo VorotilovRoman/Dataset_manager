@@ -58,3 +58,10 @@ def test_json_limit_before_route(tmp_path):
         assert response.status_code == 413, response.text
         assert response.json()["error"]["code"] == "REQUEST_TOO_LARGE"
         assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] is None
+
+
+def test_annotation_filters_current_project(tmp_path):
+    from tests.support.annotation_parity import exercise_annotation_filters
+
+    with make_client(tmp_path) as client:
+        exercise_annotation_filters(client)

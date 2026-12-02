@@ -286,3 +286,17 @@ def test_real_minio_injected_s3_transport_error_on_put_requires_restart(settings
         downloaded = restarted.get(f"{API}/assets/{asset_id}/file", headers=AUTH)
         assert downloaded.status_code == 200 and downloaded.content == original
         assert downloaded.headers["X-Content-SHA256"] == hashlib.sha256(original).hexdigest()
+
+
+def test_real_minio_stage4_annotations(settings):
+    from tests.support.annotation_parity import exercise_annotation_filters, exercise_annotation_parity, exercise_annotation_race
+
+    with TestClient(create_app(settings)) as client:
+        sid, rid, aid = exercise_annotation_parity(client)
+        exercise_annotation_race(client)
+        exercise_annotation_filters(client)
+        revision = client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json()
+    with TestClient(create_app(settings)) as client:
+        assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
+        assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == rid
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()

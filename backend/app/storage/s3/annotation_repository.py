@@ -338,7 +338,10 @@ class S3AnnotationRepository:
         intent = {"schema_version": VERSION, "kind": action, "before": before, "after": after,
                   "revision": revision, "audit": audit}
         # Validation before durable write, and deterministic replay after.
-        self._validate_intent(key, intent)
+        try:
+            self._validate_intent(key, intent)
+        except Exception as exc:
+            raise _unavailable() from exc
         try:
             self._put(key, intent)
             self._apply(key, intent)

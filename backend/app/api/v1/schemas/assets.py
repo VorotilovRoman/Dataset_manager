@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -111,6 +112,12 @@ class AssetLinkRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=500)
 
 
+class AnnotationSummaryRead(BaseModel):
+    state: Literal["unstarted", "empty", "annotated"]
+    set_count: int = Field(ge=0)
+    saved_set_count: int = Field(ge=0)
+
+
 class AssetListItemRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -118,6 +125,7 @@ class AssetListItemRead(BaseModel):
     project_id: UUID | None = None
     display_name: str | None = None
     added_at: datetime | None = None
+    annotation_summary: AnnotationSummaryRead | None = None
 
 
 class AssetPage(BaseModel):

@@ -122,3 +122,53 @@ def exercise_annotation_race(client):
         results = list(pool.map(append, range(8)))
     assert results.count(1) == 1 and results.count(409) == 7
     assert repo.list_revisions(sid, 20, 0).total == 1
+
+
+def exercise_annotation_filters(client):
+    from io import BytesIO
+    from PIL import Image
+
+    pid = new_project(client, "annotation-filter")
+    other = new_project(client, "annotation-filter-other")
+    cid, foreign = new_class(client, pid), new_class(client, other)
+    ids = []
+    for value in (17, 42, 99):
+        with Image.new("RGB", (12, 9), (value, 0, 0)) as image, BytesIO() as stream:
+            image.save(stream, format="PNG")
+            result = upload(client, pid, stream.getvalue(), filename=f"filter-{value}.png")
+            assert result.status_code == 201, result.text
+            ids.append(result.json()["asset"]["id"])
+    unstarted, empty, annotated = ids
+    sid = create_set(client, pid, empty)["id"]
+    first = save(client, sid, payload(cid))
+    assert first.status_code == 201, first.text
+    assert save(client, sid, {"base_revision_id": first.json()["id"], "image_labels": [], "objects": []}).status_code == 201
+    for name in ("First", "Second"):
+        sid = create_set(client, pid, annotated, name)["id"]
+        assert save(client, sid, payload(cid)).status_code == 201
+    url = f"{API}/projects/{pid}/assets"
+
+    def page(**params):
+        response = client.get(url, headers=AUTH, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert all("annotation_summary" not in item for item in page()["items"])
+    for state, aid, count in (("unstarted", unstarted, 0), ("empty", empty, 1), ("annotated", annotated, 2)):
+        result = page(annotation_state=state, include_annotation_summary=True)
+        assert result["total"] == 1 and result["items"][0]["asset"]["id"] == aid
+        assert result["items"][0]["annotation_summary"] == {
+            "state": state, "set_count": count, "saved_set_count": count,
+        }
+    assert page(class_id=cid)["total"] == 1
+    assert page(class_id=cid, annotation_state="empty")["total"] == 0
+    assert page(class_id=cid, q="filter", mime_type="image/png", limit=1)["items"][0]["asset"]["id"] == annotated
+    assert page(class_id=cid, limit=1, offset=1)["items"] == []
+    assert_error(client.get(url, headers=AUTH, params={"class_id": foreign}), 422, "INVALID_ANNOTATION_FILTER")
+    assert_error(client.get(f"{API}/assets", headers=AUTH, params={"class_id": cid}), 422, "INVALID_ANNOTATION_FILTER")
+    assert client.get(f"{API}/assets", headers=AUTH, params={"project_id": pid, "class_id": cid}).json()["total"] == 1
+    assert client.post(f"{API}/projects/{other}/assets/{annotated}", headers=AUTH, json={}).status_code == 201
+    assert client.get(f"{API}/projects/{other}/assets", headers=AUTH,
+                      params={"annotation_state": "unstarted"}).json()["total"] == 1
+    assert client.delete(f"{API}/classes/{cid}", headers={**AUTH, "If-Match": '"rev-1"'}).status_code == 204
+    assert page(class_id=cid)["total"] == 1

@@ -34,3 +34,7 @@ Stage 4: подготовлены [технический план](stage4_imple
 Stage 4 packet 1: SQL slice CODE / NOT RUN (3583043 + tests). S3, filters and embedded Annotations tabs remain planned. [Current plan](stage4_implementation_plan.md).
 
 Stage 4 packet 1: local SQL/domain gate 42/42 PASS and legacy PostgreSQL Asset regression 5/5 PASS at e6180c4. Mandatory PG annotation test deselected; explicit gate corrected, rerun pending. No full SQL acceptance yet.
+
+## 4-C / 4-D — code update, NOT RUN
+
+S3 journal/history and shared lock/recovery in 6964825; project-scoped current annotation filters, opt-in summary, SQLite/PG correlated EXISTS and S3 RAM summary integration, shared filter tests on three providers, exact real SILO annotation node with JUnit skip rejection, test_stage4_backend.cmd [--local]. Default Asset list omits annotation_summary; class matches latest only. New gate runs focused tests and both mandatory real-provider nodes, not full Stage3. New code and test runners NOT RUN. Remaining: physical TCP annotation journal faults, cross-domain concurrent unlink/archive/delete and corruption validation, query-budget/EXPLAIN and representative load, both embedded GUI and final regression. No claim of complete 4-C/4-D acceptance. S3 summary indexes store class IDs/digests per revision, not full historical geometry. TARGET/CI/CD unchanged.

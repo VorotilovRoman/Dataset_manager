@@ -65,6 +65,23 @@ class AssetListQuery:
     mime_type: str | None = None
     created_from: datetime | None = None
     created_to: datetime | None = None
+    class_id: UUID | None = None
+    annotation_state: str | None = None
+    include_annotation_summary: bool = False
+
+    def __post_init__(self):
+        if self.annotation_state not in (None, "unstarted", "empty", "annotated"):
+            raise AssetError(422, "INVALID_ANNOTATION_FILTER", "Unknown annotation state")
+        if self.project_id is None and (self.class_id is not None or self.annotation_state is not None
+                                        or self.include_annotation_summary):
+            raise AssetError(422, "INVALID_ANNOTATION_FILTER", "Annotation filters require project scope")
+
+
+@dataclass(frozen=True, slots=True)
+class AnnotationSummary:
+    state: str
+    set_count: int
+    saved_set_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +90,7 @@ class AssetListEntry:
     project_id: UUID | None = None
     display_name: str | None = None
     added_at: datetime | None = None
+    annotation_summary: AnnotationSummary | None = None
 
 
 @dataclass(frozen=True, slots=True)

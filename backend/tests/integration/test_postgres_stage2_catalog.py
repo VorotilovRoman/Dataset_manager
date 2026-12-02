@@ -629,10 +629,11 @@ def test_postgres_stage3_verified_original_stream_http_and_failure(pg_schema, mo
 def test_postgres_stage4_annotation_parity_and_concurrent_save(pg_schema):
     from fastapi.testclient import TestClient
     from app.main import create_app
-    from tests.support.annotation_parity import exercise_annotation_parity, exercise_annotation_race
+    from tests.support.annotation_parity import exercise_annotation_filters, exercise_annotation_parity, exercise_annotation_race
 
     settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
                         database_url=pg_schema.database_url, api_token="test-token-change-me-123")
     with TestClient(create_app(settings)) as client:
         exercise_annotation_parity(client)
         exercise_annotation_race(client)
+        exercise_annotation_filters(client)
