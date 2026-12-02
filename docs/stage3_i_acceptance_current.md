@@ -1,6 +1,4 @@
-> **Stage 3 Closeout (02.12.2026): CODE / WINDOWS NOT RUN.** Реализован пакет исправлений по замечаниям заключительного аудита: единый verified stream, SQLite incremental write, S3 bounded spool/readiness, full-resolution first-frame display, принадлежности/даты/описание/целостность в обоих GUI и расширенная регрессия. Предыдущие 9/9 на 10d7f5f относятся к прежнему коду. Проверка: `scripts/test_stage3_closeout.cmd --full`. TARGET и CI/CD остаются на Stage 6.5. [Реализация и ограничения](stage3_closeout.md).
-
-> **02.12.2026 — актуальное решение:** Stage 3 development-host regression **ACCEPTED 9/9** (tested SHA 10d7f5f), функциональная аттестация с открытыми замечаниями. По решению владельца TARGET перенесён в обязательный [предрелизный этап MVP](mvp_pre_release_plan.md) вместе с CI/CD; нормативные требования сохранены, TARGET NOT RUN. [Заключительный аудит и остаток работ](stage3_final_audit.md). Исторические статусы ниже относятся к своим SHA, а не к текущим задачам.
+> **02.12.2026 — Stage 3 Closeout ACCEPTED (development host), 9/9 PASS** на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`. Backend 416 passed/22 skipped, PySide6 51/51, Qt stability 8/8, React 12/12 выполненных E2E, live gallery обоих GUI на всех трёх хранилищах, seed 3/3, 1000 PNG и 2×128 МиБ на каждом, Git audit 1512 blobs PASS. Функциональный объём Stage 3 принят в испытанных границах; TARGET/CI/CD — обязательный Stage 6.5, NOT RUN. [Протокол и ограничения](stage3_closeout.md). Следующий функциональный этап — Stage 4. Исторические записи ниже сохраняются для трассировки SHA.
 
 # Stage 3-I — текущая приёмка и только открытые проверки
 
@@ -158,3 +156,36 @@ User Windows log, clean worktree, exact SHA `217d7df539de08c664f50b2133af5c4aa94
 ## Closeout implementation, 02.12.2026
 
 Code changed after accepted 10d7f5f. Commits e9ccdf5 (repository streaming/SQLite/readiness/display/membership), f4fb75d (GUI date/membership/full display), 22c7405 (metadata CAS/journal + integrity inventory), 9e80a0b (both GUI metadata and live controls, PG dedup memory), 819aae6 (lifecycle safeguards, acceptance runner). [Details and limits](stage3_closeout.md). All new repository and real provider tests NOT RUN. New full regression one command test_stage3_closeout.cmd --full. TARGET and CI/CD unchanged deferred Stage 6.5. Prior 9/9 retained as historical, not current PASS.
+
+## 02.12.2026 — Closeout Windows acceptance: 9/9 PASS
+
+Tested SHA `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`. Source: owner-provided `stage3_closeout_full.log`, command `scripts/test_stage3_closeout.cmd --full`. Git diff gate passed (matrix started); final marker GROUPS PASS=9 FAIL=0 EXPECTED=9 and DEVELOPMENT-HOST FINAL REGRESSION PASSED. Shell exit-code line is not included in this attachment; successful final marker is present. Windows 11, 24 logical CPUs, 136763199488 bytes RAM, TEMP SSD; Docker memory limit reported 62.48 GiB. Not target hardware.
+
+| Group | Observed |
+|---|---|
+| 01 | PASS: 416 passed/22 skipped, Qt 51/51, stability 4/4, SQLite/PG/S3 Compose, catalog REST, React 9 executed E2E + 3 intentional gallery skips, native catalog CRUD, seed full 3/3, cleanup |
+| 02 | PASS: tsc and Vite production build |
+| 03 | PASS: TCP faults 3 providers, local HTTP 23/23, Qt gallery 7/7, Qt full 51/51 and stability 4/4, Qt and React live galleries 3/3 each, backend 416/22 repeated, 16MiB eight-client GET/six socket closes, 128MiB boundaries and SHA all three, real PG Asset 5 passed, real MinIO 6 passed |
+| 04 | PASS: SQL/S3 integrity and rollback, query budget, fake-S3 metadata recovery/readiness, 2x128MiB distinct Assets, SHA/dedup and cleanup all three |
+| 05 | PASS: physical S3 PUT/GET/link/audit/intent-delete/new-Asset journal TCP faults and replay, PG17 eight-client SHA/link/unlink race |
+| 06–08 | PASS: 1000 genuine 1MiB PNG per provider, 50 per page, five warmups, 30 timings, complete pages, two sample SHA each |
+| 09 | PASS: 1512 tracked text blobs, no known secret patterns/private files |
+
+New actual PySide6 gallery scenarios explicitly report full-display/membership/metadata/integrity/date-filter/disconnect PASS for all three providers. React gallery E2E passes all three; the test exercises actual membership buttons and description/integrity/date filter. Shared REST parity confirms membership, display, integrity report, metadata ETag / HTTP 428/412/422 and original bytes, including real PG and real MinIO. Local tests include TIFF original dimensions, bounded SQLite source reads, metadata CAS, corrupt preview and fake-S3 metadata journal recovery. Real physical S3 journal tests are existing create/link fault scenarios, not a dedicated physical TCP failure during user-description PATCH. Expected 401/412/413/422/428/503 are negative scenarios, not failed groups. Qt 8/8 stability processes over two embedded gates; no observed native crash. Temporary SQLite lock released on second cleanup attempt. Ordinary backend suite ran twice (27.78/27.74s); do not sum repeated tests or count 22 skipped as pass.
+
+| Metric | SQLite | PostgreSQL17 | SILO/S3 |
+|---|---:|---:|---:|
+| Catalog wall s | 50.067 | 68.796 | 148.032 |
+| Catalog p50 ms | 13.199 | 17.680 | 12.880 |
+| Catalog p95 ms | 17.336 | 20.236 | 14.149 |
+| Catalog max ms | 33.545 | 20.258 | 14.737 |
+| Catalog backend peak MiB | 100.00 | 106.70 | 98.43 |
+| Single 128MiB POST s | 1.211 | 10.715 | 3.644 |
+| Single boundary backend lifetime peak MiB | 343.75 | 366.06 | 255.79 |
+| Parallel 2x128MiB cycle s | 3.301 | 20.781 | 9.218 |
+| Parallel backend lifetime peak MiB | 427.79 | 652.56 | 427.04 |
+
+Compared with 10d7f5f on same reported host class, SQLite parallel peak 729.33 -> 427.79 MiB (-41.35%), single boundary 470.74 -> 343.75 (-26.98%); S3 single boundary 341.38 -> 255.79 (-25.07%), parallel essentially unchanged 426.23 -> 427.04; PG parallel 650.79 -> 652.56. These are separate observed runs, not controlled benchmark repeats; backend lifetime RSS only, not whole-host or container peaks. All p95 below 2000ms; +1 byte 413 and original SHA PASS. No target certification. Earlier CURRENT 6/6 at bda0112 remains separate historical evidence.
+
+Decision: **Stage 3 / Closeout ACCEPTED on development host in implemented functional scope; TARGET and CI/CD deferred to mandatory Stage 6.5.** A-01/A-03, FR-003 UI, FR-014 date controls, FR-015 first-frame full-pixel view and membership list, description PATCH and FR-016 bounded active-asset read-only diagnostic are accepted within tested scope. A-02 improvement verified, residual fresh PG BYTEA and decoder memory risks assigned to release resource assessment; no constant-memory claim. Class/annotation filters Stage 4, full integrity/orphan jobs and repair Stage 6, target corpus/reproducible install/public delivery and CI/CD Stage 6.5. No raw 16-bit measurement or multi-frame navigation claim. CDP ingress byte counter not measured. No code changes or fresh tests in documentation acceptance commit. No merge or CI run. Stage 4 may be planned from this baseline; formal PR/merge requires owner decision.
+
