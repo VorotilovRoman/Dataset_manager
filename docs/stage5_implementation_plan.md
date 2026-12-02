@@ -30,3 +30,7 @@
 | 5-K | Consolidated full Stage 0–5 regression, audit, acceptance | Clean SHA + logs + cleanup |
 
 Рабочие решения (one draft, split v1, policy default, class conflict) уточнять по ТЗ и тестам, фиксировать изменение контракта до реализации. Не считать код PASS без запуска. Не проводить CI/CD или TARGET сейчас. Не повторять Stage 4 full после чисто документационных правок. Windows runner должен проверять dependencies, обязательные real-provider nodes и исключать skipped gate. Финальный audit включает stage5_test_matrix.md и точные SHA.
+
+## 03.12.2026 — first SQL slice
+
+Owner Windows log: 17/17 domain tests PASS in 0.08s (reported after aade4cf; exact execution SHA and clean tree not supplied). Stage 5-B packet: migration 0005, SQL CRUD/archive and empty draft, REST, tests. CODE / NOT RUN; S3 routes return 503 until 5-C. Dataset names reserved even after archive; active draft uniqueness enforced in SQL. New draft creation increments dataset revision; expected_revision mandatory. No publish, copying from published, item edits or stats yet. Dataset schema readiness requires 0005; annotation compatibility includes 0004 and 0005. No TARGET/CI/CD.

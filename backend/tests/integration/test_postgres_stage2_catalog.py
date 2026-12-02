@@ -251,7 +251,7 @@ def test_postgres_upgrade_existing_0001_keeps_all_rows(pg_schema):
     with storage.engine.connect() as conn:
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0004_annotation_revisions"
+        ).scalar_one() == "0005_dataset_catalog"
         for table, row_id, original, search in (
             (domains, ids[0], "  СВАРКА  ", "сварка"),
             (projects, ids[1], "  ПРОЕКТ  ", "проект"),
@@ -522,7 +522,7 @@ def test_postgres_stage3_asset_metadata_listing_and_unicode_attach(pg_schema):
         assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0004_annotation_revisions"
+        ).scalar_one() == "0005_dataset_catalog"
 
 
 def test_postgres_stage3_asset_rest_parity(pg_schema):

@@ -92,7 +92,7 @@ class SQLAnnotationRepository:
     def check_ready(self) -> None:
         with self.engine.connect() as conn:
             version = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()
-            if version != HEAD:
+            if version not in (HEAD, "0005_dataset_catalog"):
                 raise AnnotationError(503, "ANNOTATION_STORAGE_UNAVAILABLE", "Annotation schema upgrade required")
 
     @contextmanager

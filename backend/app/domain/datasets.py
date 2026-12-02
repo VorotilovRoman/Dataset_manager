@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
+import unicodedata
 from hashlib import sha256
 from typing import Iterable, Literal
 from uuid import UUID
+
+from app.domain.catalog import normalize_name
 
 Split = Literal["train", "val", "test", "unassigned"]
 SPLITS = ("train", "val", "test")
@@ -80,3 +84,57 @@ def assign_split(items: Iterable[DraftItem], spec: SplitSpec) -> tuple[DraftItem
                   "train" if i < train else "val" if i < train + val else "test")
         for i, item in enumerate(ranked)
     )
+
+
+# Stage 5-B catalog records and common input validation.
+def dataset_name(value: str) -> str:
+    if not isinstance(value, str) or any(unicodedata.category(c).startswith("C") for c in value):
+        raise DatasetError(422, "INVALID_DATASET_NAME", "Invalid dataset name")
+    name = normalize_name(value)
+    if not 1 <= len(name) <= 200:
+        raise DatasetError(422, "INVALID_DATASET_NAME", "Dataset name must contain 1–200 characters")
+    return name
+
+
+def dataset_values(values: dict, *, create: bool = False) -> dict:
+    if not values or set(values) - {"name", "description"} or (create and "name" not in values):
+        raise DatasetError(422, "VALIDATION_ERROR", "Invalid dataset fields")
+    result = dict(values)
+    if "name" in result:
+        result["name"] = dataset_name(result["name"])
+    if "description" in result and result["description"] is not None:
+        if not isinstance(result["description"], str) or len(result["description"]) > 2000:
+            raise DatasetError(422, "VALIDATION_ERROR", "Invalid description")
+    return result
+
+
+def require_revision(value: int) -> None:
+    if type(value) is not int or not 1 <= value < 2**31 - 1:
+        raise DatasetError(422, "VALIDATION_ERROR", "Invalid expected_revision")
+
+
+def dataset_conflict(message: str) -> DatasetError:
+    return DatasetError(409, "DATASET_CONFLICT", message)
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetRecord:
+    id: UUID
+    project_id: UUID
+    name: str
+    description: str | None
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetVersionRecord:
+    id: UUID
+    dataset_id: UUID
+    version_no: int
+    state: Literal["draft", "published"]
+    revision: int
+    created_at: datetime
+    published_at: datetime | None

@@ -1,0 +1,50 @@
+"""Stage 5-B HTTP schemas."""
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field, StrictInt, model_validator
+
+from app.api.v1.schemas.catalog import CatalogSchema
+
+
+class DatasetCreate(CatalogSchema):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class DatasetPatch(CatalogSchema):
+    expected_revision: StrictInt = Field(ge=1, lt=2**31 - 1)
+    name: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def nonempty(self):
+        if not self.model_fields_set - {"expected_revision"}:
+            raise ValueError("PATCH requires at least one field")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name cannot be null")
+        return self
+
+
+class DraftCreate(CatalogSchema):
+    expected_revision: StrictInt = Field(ge=1, lt=2**31 - 1)
+
+
+class DatasetRead(DatasetCreate):
+    id: UUID
+    project_id: UUID
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+
+
+class DatasetVersionRead(CatalogSchema):
+    id: UUID
+    dataset_id: UUID
+    version_no: int
+    state: Literal["draft", "published"]
+    revision: int
+    created_at: datetime
+    published_at: datetime | None
