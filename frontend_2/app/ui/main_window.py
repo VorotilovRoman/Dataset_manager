@@ -138,7 +138,8 @@ class MainWindow(QMainWindow):
         self._show_page(0)
 
     def _show_page(self, index: int) -> None:
-        if self.stack.currentIndex() == 4 and index != 4 and not self.annotations.leave():
+        previous = self.stack.currentIndex()
+        if previous == 4 and index != 4 and not self.annotations.leave():
             for button in (self.overview_nav, self.storage_nav, self.catalog_nav, self.gallery_nav):
                 button.setChecked(False)
             self.annotations_nav.setChecked(True)
@@ -151,6 +152,8 @@ class MainWindow(QMainWindow):
         self.annotations_nav.setChecked(index == 4)
         if index == 4:
             self.annotations.activate()
+        elif index == 3 and previous == 4:
+            self.gallery.refresh_projects()
         self.breadcrumb.setText(
             "Рабочая область / " +
             ("Обзор", "Хранилище", "Каталог", "Галерея", "Аннотации")[index]

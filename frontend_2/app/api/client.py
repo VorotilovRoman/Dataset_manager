@@ -184,6 +184,9 @@ class ApiClient:
     def all_domains(self) -> list[dict[str, Any]]:
         return self._all(self.list_domains)
 
+    def all_classes(self, project_id: str) -> list[dict[str, Any]]:
+        return self._all(self.list_classes, project_id=project_id, include_inactive=True)
+
     def all_projects(self) -> list[dict[str, Any]]:
         return self._all(self.list_projects)
 

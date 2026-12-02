@@ -91,6 +91,13 @@ def main():
         await_ui(app, lambda: gallery.project.findData(pid) >= 0 and not gallery._busy, "Gallery project")
         gallery.project.setCurrentIndex(gallery.project.findData(pid))
         await_ui(app, lambda: gallery.list.count() == 1 and not gallery._busy, "Gallery asset")
+        gallery.annotation_filter.setCurrentIndex(gallery.annotation_filter.findData('empty'))
+        await_ui(app, lambda: not gallery._busy and gallery.list.count() == 0, 'Gallery empty filter')
+        gallery.annotation_filter.setCurrentIndex(gallery.annotation_filter.findData('annotated'))
+        await_ui(app, lambda: not gallery._busy and gallery.list.count() == 1, 'Gallery annotated filter')
+        gallery.class_filter.setCurrentIndex(gallery.class_filter.findData(cls['id']))
+        await_ui(app, lambda: not gallery._busy and gallery.list.count() == 1, 'Gallery class filter')
+        check('Размечено' in gallery.list.item(0).text(), 'Gallery missing summary')
         gallery.list.setCurrentRow(0)
         gallery.annotate_btn.click()
         await_ui(app, lambda: window.stack.currentWidget() is page and not page._busy

@@ -42,3 +42,5 @@ async function allPages<T>(fetchPage: (query: CatalogQuery) => Promise<CatalogPa
 }
 export const allDomains = (token: string) => allPages(query => listDomains(token, query), 'name')
 export const allProjects = (token: string) => allPages(query => listProjects(token, query), 'name')
+
+export const allClasses = (token: string, projectId: string) => allPages(query => listClasses(token, projectId, { ...query, include_inactive: true }), 'code')

@@ -36,6 +36,9 @@ ASSET = {
 
 
 class StubClient:
+    def all_classes(self, project_id):
+        return []
+
     def all_projects(self):
         return [{"id": PID, "name": "Испытания"}]
 
