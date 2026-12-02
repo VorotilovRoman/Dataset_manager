@@ -479,7 +479,7 @@ git rev-parse HEAD
 # Этап 3 — изображения, глобальные Asset, каталог, превью и два клиента
 
 **Статус документа:** IN PROGRESS. 3-A/B/C/D/E REST accepted. 3-F React ACCEPTED Windows: Vite build, 10 runner unit + 1 Chromium E2E, cleanup retry2 success; backend 248 passed/19 skipped twice. 3-G Qt gallery code prepared but Windows NOT RUN; 4 HTTP+4 Qt tests pending. Stage2 React regression, 3-H load, 3-I full matrix, 2.8-C/D/E/F remain OPEN; prodis Git pull auth issue unresolved.
-**Дата актуализации:** 30.11.2026 · **Рабочая ветка:** `stage3` (от `master` @ `d15245b`) · **Подтверждено Windows:** SQL/S3 Asset REST с одинаковыми контрактами четырёх тестовых профилей. **Stage 3 целиком не принят**, пока не проверены оба GUI, нагрузки/NFR и 3-I.  
+**Дата актуализации:** 30.11.2026 · **Рабочая ветка:** `stage3` (от `master` @ `d15245b`) · **Подтверждено Windows:** SQL/S3 Asset REST с одинаковыми контрактами четырёх тестовых профилей. **Stage 3 целиком не принят**, пока не проверены оба GUI, нагрузки/NFR и 3-I.
 **Область:** FR-003, FR-010–FR-016, UC-02/03/08/11, NFR-01–07/09/10 из [ТЗ](TZ_Image_Dataset_Manager_v1.0.md); согласование с [дорожной картой](roadmap.md), [архитектурой](architecture.md), [API](api.md) и [итоговым заданием](course_requirements.md).
 
 > **Важно:** `ACCEPTED Windows` означает проверенный код/тесты и приложенный Windows-журнал для конкретного SHA ветки `stage3`; это **не** означает merge в `master` или окончательную приёмку Stage 3. Merge/release — отдельные гейты. Не закрывать CI/CD и пункты 2.8 без собственного подтверждения.

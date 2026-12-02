@@ -450,7 +450,7 @@ Remaining: real TCP disconnect and concurrent HTTP load, temporary disk quota/cl
 
 **New cancellation safety slice (code committed, NOT RUN Windows):** `backend/app/api/v1/assets.py` wraps the verified SQLite `StreamingResponse` in `VerifiedSQLiteDownloadResponse`; the stream's close is enforced in the ASGI response `__call__` finally even if cancellation occurs before the generator first executes, while the chunk generator also closes the source after normal completion. New tests in `test_asset_api.py` exercise regular ASGI response and simulated header/body send cancellation; three additional test instances (one completion, two cancellation parameter cases), **expected backend 272 passed/19 skipped if verified**, **no claim yet**. PostgreSQL/S3 original GET and storage schema unchanged. Real network abort, multiple simultaneous GETs/temp disk budgeting, PG17/S3 and fault/security still need separate validation. GitHub Actions disabled by user decision.
 
-**Operational note:** user's `git pull --ff-only origin stage3` returned `Repository not found`, but printed local SHA matched the published revision under test. Credential problem is separate; failed pull does not mean future branch updates were fetched. 
+**Operational note:** user's `git pull --ff-only origin stage3` returned `Repository not found`, but printed local SHA matched the published revision under test. Credential problem is separate; failed pull does not mean future branch updates were fetched.
 
 ---
 
