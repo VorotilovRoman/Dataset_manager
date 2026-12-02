@@ -38,3 +38,5 @@ SQL D01/empty draft D02/initial R02/rollback/legacy refusal M01: PASS on ceda2b3
 5-C test packet: shared CRUD/race/restart, eight fake S3 pre/post write phases, four startup corruption cases, real SILO mandatory node with four injected transport failures and restart, skip rejection, prior S3 annotation/asset regression. All CODE / NOT RUN. Physical TCP and publication-specific faults remain 5-G/5-K. Run scripts/test_stage5_s3.cmd.
 
 5-C PASS on 2c77255: 38 local + 1 mandatory real SILO; clean SHA, container stop PASS. D01 and empty draft D02 parity established across three providers. 5-D draft items code NOT RUN; tests follow. No full publication/TCP/GUI claim.
+
+5-D gate: scripts/test_stage5_items.cmd, local SQLite/fake S3 plus mandatory PG and SILO nodes extended with shared item parity. Tests for historical/foreign/missing refs, duplicate, split, pagination revision, unlink/clear/archive, race, SQL rollback, S3 uncertain item write, restart, encoded body cap. CODE / NOT RUN. Limit boundary and resource load not yet proven. No automatic split or publish claim.

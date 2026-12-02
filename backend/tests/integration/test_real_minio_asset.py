@@ -479,4 +479,10 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
         assert client.get(url + "/versions", headers=AUTH).json()["items"] == [version]
     for phase, after in (("intent", False), ("record", False), ("audit", True), ("delete", True)):
         exercise_write_failure(client_factory, monkeypatch, phase, after)
-    print("STAGE5 REAL S3 DATASET CATALOG PASS", flush=True)
+    from tests.integration.test_dataset_items import exercise_items, exercise_s3_item_failure
+    with client_factory() as client:
+        url, expected = exercise_items(client)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json() == expected
+    exercise_s3_item_failure(client_factory, monkeypatch)
+    print("STAGE5 REAL S3 DATASET CATALOG AND ITEMS PASS", flush=True)

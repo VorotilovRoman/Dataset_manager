@@ -660,4 +660,7 @@ def test_postgres_stage5_dataset_catalog(pg_schema):
     with TestClient(create_app(settings)) as client:
         exercise_catalog(client)
         exercise_races(client)
-    print("STAGE5 REAL POSTGRESQL DATASET CATALOG PASS", flush=True)
+        from tests.integration.test_dataset_items import exercise_items, exercise_sql_rollback
+        exercise_items(client)
+        exercise_sql_rollback(client)
+    print("STAGE5 REAL POSTGRESQL DATASET CATALOG AND ITEMS PASS", flush=True)
