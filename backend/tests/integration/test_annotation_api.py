@@ -77,3 +77,42 @@ def test_annotation_sql_query_budget(tmp_path):
     from tests.support.annotation_parity import exercise_sql_annotation_budget
     with make_client(tmp_path) as client:
         exercise_sql_annotation_budget(client)
+
+
+def test_annotation_route_security_matrix(tmp_path):
+    from tests.support.annotation_parity import payload, save
+    from uuid import uuid4
+    with make_client(tmp_path) as client:
+        pid = new_project(client, "annotation-security")
+        aid = upload(client, pid, make_image()).json()["asset"]["id"]
+        cid = new_class(client, pid)
+        sid = create_set(client, pid, aid)["id"]
+        command = payload(cid)
+        rev = save(client, sid, command).json()
+        rid = rev["id"]
+        path = f"{API}/annotation-sets/{sid}/revisions"
+        calls = [
+            ("GET", f"{API}/projects/{pid}/assets/{aid}/annotation-sets", None),
+            ("POST", f"{API}/annotation-sets", {"project_id": pid, "asset_id": aid, "name": "Unauthorized", "task_kind":"mixed"}),
+            ("GET", f"{API}/annotation-sets/{sid}", None),
+            ("GET", path, None),
+            ("POST", path, payload(cid, rid)),
+            ("GET", f"{API}/annotation-revisions/{rid}", None),
+        ]
+        for method, route, body in calls:
+            for headers in ({}, {"Authorization":"Bearer invalid-test-token"}):
+                kwargs = {"json":body} if body is not None else {}
+                response = client.request(method, route, headers=headers, **kwargs)
+                assert response.status_code == 401, (method, route, response.status_code)
+                assert response.json().get("request_id")
+                assert "invalid-test-token" not in response.text
+        for route in (f"{API}/annotation-sets/{sid}", f"{API}/annotation-revisions/{rid}"):
+            for method in ("PATCH", "DELETE", "PUT"):
+                response = client.request(method, route, headers=AUTH, json={})
+                assert response.status_code == 405
+        for patch in ({"extra":True}, {"base_revision_id":"invalid"}, {"operation_id":str(uuid4()), "objects":[{"kind":"polygon"}]}):
+            response = save(client, sid, {**payload(cid, rid), **patch})
+            assert response.status_code == 422, response.text
+            assert response.json().get("request_id")
+        assert client.get(path, headers=AUTH).json()["total"] == 1
+        assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == rev

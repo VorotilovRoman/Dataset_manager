@@ -366,3 +366,69 @@ def test_s3_tcp_runner_refuses_to_print_pass_before_cleanup():
     assert "if cleanup_ok:" in source
     assert '"target_4vcpu_8gib_ssd_attested": False' in source
     assert 'env["S3_ENDPOINT_URL"]' not in source or "s3_fault_proxy" in source
+
+
+@pytest.mark.parametrize("method,status", [("PUT", 200), ("DELETE", 204)])
+def test_stage4_proxy_drops_success_after_real_upstream_write(method, status):
+    stored = {}
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        def log_message(self, *_args):
+            pass
+        def do_PUT(self):
+            stored[self.path] = self.rfile.read(int(self.headers["Content-Length"]))
+            self.finish_response(200)
+        def do_DELETE(self):
+            stored.pop(self.path, None)
+            self.finish_response(204)
+        def finish_response(self, code):
+            self.send_response(code)
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    thread.start()
+    path = "/bucket/records/annotation_sets/one.json"
+    stored[path] = b"old"
+    try:
+        with s3_fault_proxy(upstream.server_address[1]) as (port, gate):
+            gate.arm_after_commit(method, path_contains="records/annotation_sets/")
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+            try:
+                conn.request(method, path, body=b"new" if method == "PUT" else None)
+                with pytest.raises((http.client.HTTPException, OSError)):
+                    conn.getresponse()
+            finally:
+                conn.close()
+            assert gate.fired.wait(2)
+            assert gate.snapshot().cut_count == 1
+            assert stored.get(path) == (b"new" if method == "PUT" else None)
+    finally:
+        upstream.shutdown()
+        upstream.server_close()
+        thread.join(3)
+
+
+def test_stage4_response_gate_forwards_interim_and_non_success():
+    from scripts.stage3_i_s3_tcp_proxy import _CommittedResponseRelay
+    class Sink:
+        def __init__(self):
+            self.data = bytearray()
+        def sendall(self, data):
+            self.data.extend(data)
+    gate = S3FaultGate()
+    gate.arm_after_commit("PUT", path_contains="records/annotation_sets/")
+    sink = Sink()
+    relay = _CommittedResponseRelay(sink, gate)
+    interim = b"HTTP/1.1 100 Continue\r\n\r\n"
+    assert relay.feed(interim + b"HTTP/1.1 20")
+    assert not relay.feed(b"0 OK\r\nContent-Length: 0\r\n\r\n")
+    assert bytes(sink.data) == interim
+    assert gate.fired.is_set()
+    gate.arm_after_commit("DELETE", path_contains="records/annotation_sets/")
+    sink = Sink()
+    relay = _CommittedResponseRelay(sink, gate)
+    error = b"HTTP/1.1 403 Forbidden\r\nContent-Length: 1\r\n\r\nx"
+    assert relay.feed(error)
+    assert bytes(sink.data) == error and not gate.fired.is_set()

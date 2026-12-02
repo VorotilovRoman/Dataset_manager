@@ -69,3 +69,20 @@ def test_duplicates_empty_and_normalization():
     assert annotation_state(None, 0, 0) == "unstarted"
     assert annotation_state(1, 0, 0) == "empty"
     assert annotation_state(2, 1, 0) == "annotated"
+
+
+def test_annotation_exact_maximum_cardinality():
+    from app.domain.annotations import MAX_LABELS, MAX_OBJECTS
+    pid = uuid4()
+    classes = {cid: ClassRecord(cid, pid, str(i), str(i), "#112233", "both", True, 1)
+               for i, cid in enumerate(uuid4() for _ in range(MAX_LABELS))}
+    labels = tuple(ImageLabel(cid) for cid in classes)
+    objects = tuple(ObjectAnnotation(uuid4(), labels[0].class_id, Geometry(0, 0, 1, 1))
+                    for _ in range(MAX_OBJECTS))
+    command = AppendRevision(None, labels, objects)
+    assert len(validate_revision(command, project_id=pid, task_kind="mixed",
+                                 width=12, height=9, classes=classes)) == MAX_LABELS
+    with pytest.raises(AnnotationError):
+        AppendRevision(None, labels + (ImageLabel(uuid4()),), ())
+    with pytest.raises(AnnotationError):
+        AppendRevision(None, (), objects + (ObjectAnnotation(uuid4(), labels[0].class_id, Geometry(0, 0, 1, 1)),))
