@@ -1,0 +1,112 @@
+# Stage 4 — матрица тестирования и приёмки
+
+**PLAN / NOT RUN, 02.12.2026.** [Технический план](stage4_implementation_plan.md). Baseline master 893cbeee023b6d2180de7bdd2ddd4da929e6c3b6. Никакие новые тесты или скрипты из этого документа пока не существуют; это обязательства реализации. Предыдущий Closeout 9/9 PASS на 6e33d7e; не переносить PASS на будущий код. TARGET/CI/CD — Stage 6.5.
+
+## 1. Общие правила и фикстуры
+Shared deterministic corpus: 3 active projects P1/P2/P3, deleted project fixture; Asset A linked P1/P2, B linked P1, C unlinked, D linked only P2; 640×480 PNG, 16-bit TIFF first frame, valid JPEG/WebP and asymmetric EXIF image (verify no transpose); 5 classes per project with image/object/both, archived and other-project class. Sets classification/detection/mixed, independent names, first/null, nonempty/empty/latest states, >=3 revisions incl logical same bbox id, snapshots across class rename/color/kind/archive. Use unique temp paths/prefixes, random IDs with fixed data seed, real PG17 and disposable SILO; fake S3 only for precise injection. No fixtures on working data. Verify original SHA and memberships before/after relevant mutations, audit event count and rows/keys exact. For read-only expected errors assert no mutation. Same shared contract assertions for 3 providers, no provider-specific relaxation.
+
+## 2. Mandatory test inventory
+
+| ID | Requirement / scenario | Assertion | Layer |
+|---|---|---|---|
+| U01 | Geometry min/max edges, fractional, reversed drag via UI | valid bounds exact, no hidden rounding | domain + GUI math |
+| U02 | Negative, zero width/height, x+w>W, y+h>H, NaN/Inf/bool/string/null | 422; no partial mutation | unit/REST |
+| U03 | image/object/both × classification/detection/mixed | only allowed class use | unit/contract |
+| U04 | UUID duplicates, unknown geometry kind/fields, invalid name/control, oversized lists | 422 | unit/REST |
+| U05 | Empty snapshot, first base null; missing base | empty vs unstarted, 422 missing | unit/contract |
+| M01 | Clean upgrade 0001→0002→0003→0004 | tables/index/constraints ready, SQLite/PG | real SQL |
+| M02 | Populated 0003 → 0004 | original bytes, SHA, metadata, catalog, seed, links identical | real SQL |
+| M03 | Unsupported legacy annotation rows | migration fail before change, source preserved; valid backfill only if separately designed | real SQL |
+| M04 | AUTO_MIGRATE=false old revision; seed dry-run/apply/idempotency on 0004 | readiness fails old head; compatible seed and no dry-run writes | real SQL/CLI |
+| R01 | Create named set, read/list/pagination | 201+Location, stable counts/ordering, duplicate name 409 | all 3 |
+| R02 | Multiple sets same Asset, independent revisions | no cross-set interference | all 3 |
+| R03 | P1/P2 same SHA original, different classes and labels | project isolation, no new binary | all 3 |
+| R04 | First save, second save, same logical object ID | 1/2, parent correct, fresh SQL PK, old unchanged | all 3 |
+| R05 | Restore historical payload as new revision | append, latest moves forward, old unchanged | all 3 |
+| R06 | Stale/mismatched base, missing base | 409/422, no rows/audit changes | all 3 |
+| R07 | Replay same operation_id, changed payload same ID | 200 same rev, 409 on mismatch, audit once, latest unchanged | all 3 |
+| R08 | Empty saved revision after annotated | latest counts zero, history retains labels/bbox | all 3 |
+| R09 | Foreign/unknown/archived/incompatible class | reject, no partial write | all 3 |
+| R10 | Rename/recolor/archive/class kind change | historical snapshot unchanged; new save validates current class | all 3 |
+| R11 | Unlink with history, read-only, reattach | no delete original/history, 409 save detached, edit after relink | all 3 |
+| R12 | Project soft-delete | 404 API access, rows/docs preserved | all 3 |
+| R13 | Restart after success | same latest/history/counts/snapshot/SHA | all 3 |
+| R14 | Concurrent same base from 2/8 clients, first save null | exactly one new rev, other 409; audit once | SQLite/real PG/real S3 |
+| R15 | Concurrent duplicate operation_id | exactly one commit; replays same revision | all 3 |
+| R16 | Concurrent unlink vs save/create | serial outcome, no new save after unlink; prior history intact | all 3 |
+| R17 | Concurrent archive/PATCH kind/project delete vs save | serial outcome, no invalid new references; historic snapshots safe | all 3 |
+| R18 | Simultaneous saves on independent sets | both succeed, no global lost updates | all 3 |
+| R19 | Inject failure after revision/labels/objects/CAS/audit | rollback whole SQL transaction, no phantom revision | SQLite/PG |
+| R20 | Unique conflicts vs unexpected integrity errors/DB busy | expected 409, unexpected safe failure, no swallow | SQL |
+| R21 | S3 failure intent PUT/revision PUT/set pointer PUT/audit PUT/intent DELETE, before and after server applied | 503 uncertain, shared dirty gate, restart exact once | fake + real SILO TCP |
+| R22 | S3 corrupt intent/keys, before/after mismatch, corrupt/missing revision, broken chain | fail closed, no destructive repair | fake + disposable real |
+| R23 | Cross-component recovery gating | annotation failure blocks catalog/asset and vice versa, readiness/status503; replay restores all | S3 |
+| R24 | Stage3-only S3 bucket upgrade/restart | old docs/objects intact, no SQL | real SILO |
+| F01 | unstarted/empty/annotated across 0/1/multiple sets | correct aggregate current state | all 3 |
+| F02 | class matches labels/bbox in latest only; old-only not matched | no duplicate Asset/count | all 3 |
+| F03 | class + state + search/MIME/date + project + pagination/sort | AND, exact total and stable tie-break | all 3 |
+| F04 | unknown/foreign class, filters without scope; archive filter allowed | 422/no cross-project leakage | all 3 |
+| F05 | Default Stage3 list unchanged; optional summary | prior shape and 2/3 budget, summary only opt-in | all 3 |
+| F06 | SQL query budget 1/20/100, EXPLAIN, no blob read | bounded counts (plan §5), justified indices | SQLite/PG |
+| F07 | S3 current filter/read summary | no per-asset GET/LIST during list, no original reads | fake instrumentation + real |
+| A01 | auth missing/wrong token on every route, CORS | 401, preflight allowed, no secrets | REST |
+| A02 | Request 4MiB/+1 actual bytes, Content-Length and chunked, interrupted body | 413 before writes, cleanup, valid bounded payload | ASGI/TCP |
+| A03 | nested/unknown fields, malformed UUID/JSON, task/status | standardized error + request_id | REST |
+| A04 | latest/history read-only, protected mutation paths | no unintended PATCH/DELETE routes, never update old rev | REST/contract |
+| A05 | Backend unavailable/recovery; GET original/readiness compatibility | safe 503, no broken 200 stream; health/live unaffected | all 3 |
+| G01 | Open actual full display with W/H, first frame | not thumbnail; geometry aligns; invalid display disables edit | both GUI |
+| G02 | Create classification/mixed/detection sets via UI | real POST, list/selection and task-specific controls | both GUI ×3 |
+| G03 | Select multi-label, remove/change, save and reopen | real persisted revision and history | both GUI ×3 |
+| G04 | Draw bbox both drag directions, move/resize/class/Del, manual numeric | real pointer interactions; persisted original coords | both GUI ×3 |
+| G05 | Fit/zoom/pan/resize/device scale | inverse transform, geometry unchanged after viewport actions | both GUI math/E2E |
+| G06 | Toggle bbox/labels, class color, selected object/history snapshot | visual overlay correct, no mutation | both GUI |
+| G07 | Conflict caused by second real REST/client save | 409, draft retained, explicit reload/rebase only | both GUI ×3 |
+| G08 | Network timeout/lost response, operation reconciliation | no silent new write, explicit retry same id | both GUI ×3 |
+| G09 | Unsaved close/set/project switch, cancel/save | no lost changes silently, no commit on cancel | both GUI |
+| G10 | Archive/incompatible class during edit, unlink/reattach | read-only history, validation message, new save blocked | both GUI ×3 |
+| G11 | Real class/state filter, reset and search/paging | server results and summary refreshed after save | both GUI ×3 |
+| G12 | React AbortController and Qt stale session/worker cleanup | no late update into closed editor, no native nonzero exit | both GUI |
+| G13 | Qt repeated dialog create/destroy, overlay replacement | stable item ownership, deferred deletes, stability | Qt |
+| L01 | 1000 genuine 1MiB PNG each provider + deterministic annotation states | first page50, 5 warmups+30 p95 unfiltered/filtered, full counts/pages/SHA sample | SQLite/PG/S3 |
+| L02 | Revision 1/20/100 and max valid labels/objects; reads/append/filters | no N+1, bounded payload; record wall/RSS | all 3 |
+| L03 | Stage3 128MiB +1, 2×128MiB, cancellation/faults | old Closeout unchanged and PASS | all 3 |
+| Z01 | Full Stage0–3 Closeout | 9/9 baseline groups on current Stage4 SHA | Windows |
+| Z02 | git diff --check, tracked history audit, no test data/secret, cleanup | clean tree, exact actual SHA | final |
+
+## 3. Proposed test files / commands
+
+Names are proposed, create with code. Reuse existing fixtures, scripts and contract support rather than duplicate environment setup.
+
+| Location | Coverage |
+|---|---|
+| backend/tests/unit/test_annotation_geometry.py, test_annotation_domain.py | U01–U05 |
+| backend/tests/contract/test_annotation_repository.py and support/annotation_parity.py | R01–R13, F01–F05 shared |
+| backend/tests/integration/test_annotation_sql.py, test_annotation_postgres.py, test_annotation_migration.py | M, races, rollback, budget, real PG |
+| backend/tests/integration/test_annotation_s3.py, test_annotation_minio.py | fake/real parity, recovery, gating, restart |
+| backend/tests/integration/test_annotation_api.py | REST envelope/auth/limits, shared profile parity |
+| backend/tests/unit/test_annotation_body_limit.py | ASGI actual size and disconnect |
+| frontend/tests/e2e/annotations.spec.ts | React live editor, all 3 |
+| frontend_2/tests/test_annotation_geometry.py, test_annotation_api.py, test_annotation_ui.py | pure/HTTP/local Qt |
+| scripts/run_stage4_qt_gui_case.py | real Qt actual controls, same scenarios |
+| scripts/run_stage4_annotation_load.py | load and metrics |
+| scripts/run_stage4_s3_faults.py | physical fault injection; reuse existing TCP proxy/gates |
+| scripts/test_stage4_final.cmd + runner module | grouped execution and reports |
+
+## 4. Full gate design (single user command)
+Proposed scripts/test_stage4_final.cmd --full (no args equivalent; --local optional targeted no Docker; --profile sqlite/postgres/s3 optional partial diagnostics explicitly NOT FULL). Preflight: clean Git, diff check against origin/master, dependencies, Docker Linux Engine, Node/Chromium. No TARGET/CI/CD execution. Sequential groups, each runs despite independent group failure, with exit/status/elapsed; setup/cleanup failure fails its group. Suggested 9 groups (Stage3 nested counts remain separate):
+1. Stage 0–3 Closeout full existing 9/9 (including old 1000/128MiB/Qt).
+2. Stage4 unit/domain/body limits and SQL migration/SQLite contracts (reuse discovered tests where already run but explicit mandatory gates).
+3. Real PG annotation parity, migration, constraints, races and EXPLAIN.
+4. Real SILO annotation parity/restart and physical journal faults.
+5. Shared REST/security/filter parity all 3 (do not claim duplicate as extra unique tests).
+6. React editor E2E all 3; production build covered by group1 unless new code built separately for diagnostic.
+7. PySide6 live editor all 3 + stability with new module discovered; native exits checked.
+8. Annotated 1000-Asset catalog performance all 3 plus max payload and bounded queries.
+9. Final architecture/data integrity/Git clean audit; aggregate JSON summary.
+
+Exact group decomposition can be optimized during 4-G to avoid duplicate suites while preserving every mandatory scenario. Proposed final marker STAGE 0-4 DEVELOPMENT-HOST FINAL REGRESSION PASSED; groups PASS=9 FAIL=0 EXPECTED=9 for this proposed layout; runner determines actual counts, never fake markers. Exit 0 only all mandatory groups passed and cleanup/clean tree confirmed. Skipped allowed for irrelevant profiles in generic suite, but required real-provider/GUI gate cannot skip. Separate --local not acceptance.
+
+## 5. Measurement and evidence
+Use same Stage3 workload convention (1000 genuine 1MiB PNG per provider, not inserted metadata only; deterministic 0/empty/annotated distributions and >1 set per some assets; record actual distribution, class UUID filters). 30 first-page timings after 5 warmups, page size50, p50/p95/max unfiltered and class/state filtered; verify complete pagination and sample original SHA. Measure backend peak RSS and wall; no whole-host certification claim. p95 2s is normative target; observe on dev host and flag any breach for investigation; target hardware still 6.5. Annotation payload max/boundary measured separately; record DB queries and S3 request counts. SQL bounded budgets in plan, use real PG EXPLAIN and representative fixtures. Avoid duplicate huge runs during development; use full final once after all fixes, targeted reruns when fail. Resource/cleanup measurements recorded without leaking secrets.
+
+Each result: exact SHA and dirty status, command line, provider/version, host/Docker profile, pass/fail/skips and reason, group time, negative expected status, trace location, original SHA and audit count, cleanup, process exit. Save temp logs/JSON and add concise evidence to docs/stage4_acceptance.md after actual execution; no forecast counts. CI/CD/TARGET NOT RUN status unchanged. PR only after final audit and owner approval.

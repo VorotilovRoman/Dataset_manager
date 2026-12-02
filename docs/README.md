@@ -9,7 +9,7 @@ Stage 0–3 приняты в реализованном функциональ�
 | Эксплуатация | [Первый запуск](first_run_windows.md), [БД](database_setup.md), [переключение](storage_switching.md), [preflight](startup_preflight.md), [сервисы](local_services.md), [переносимость](portability.md), [seed](seed.md) |
 | Тестирование | [Руководство](testing_guide.md), [приёмка](acceptance.md), [верификация](verification_report.md), [Closeout](stage3_closeout.md), [аудит](stage3_final_audit.md), [3-I](stage3_i_acceptance_current.md) |
 | Завершённые этапы | [Stage 1](stage1_status.md), [Stage 2](stage2_implementation_plan.md), [Stage 3](stage3_implementation_plan.md), [packages](stage3_i_batch_plan.md), [parallel](stage3_i_parallel_128.md), [S3/PG race](stage3_i_s3_tcp_pg_race.md), [отмена](stage3_transfer_cancellation.md) |
-| Планы | [Roadmap](roadmap.md), [Stage 4 preliminary](stage4_preliminary_plan.md), [Stage 6 migration](migration.md), [Stage 6.5](mvp_pre_release_plan.md), [TARGET](stage3_i_host_resources.md), [CI/CD](github_actions.md) |
+| Планы | [Roadmap](roadmap.md), [Stage 4 технический план](stage4_implementation_plan.md), [матрица](stage4_test_matrix.md), [предварительная история](stage4_preliminary_plan.md), [Stage 6 migration](migration.md), [Stage 6.5](mvp_pre_release_plan.md), [TARGET](stage3_i_host_resources.md), [CI/CD](github_actions.md) |
 | Архив | [Все прежние документы](history.md), [README](../README.md), [ТЗ 1.0](../TZ_Image_Dataset_Manager_v1.0.md) |
 
 Требования — ТЗ; статус — roadmap/acceptance; точный API — OpenAPI; история — immutable Git snapshot. Не копировать протоколы в README и планы. Обновлять документы по затронутым функциям и проверенному SHA.
