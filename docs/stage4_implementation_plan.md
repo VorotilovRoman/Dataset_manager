@@ -254,3 +254,5 @@ Tested SHA e8309a66edc73cefade6f92f329ad3e75858dc40; user Windows log: 60 local 
 4-E React initial embedded annotation workspace, independent navigation, SVG geometry, draft/history and operation replay implemented in code. Build/live GUI tests pending. 4-F remains open until its code commit.
 
 4-F initial embedded PySide6 AnnotationPage/Canvas and HTTP wrapper added. Uses MainWindow queued worker/session lifecycle; project/image selection, label/object operations, history and explicit conflict retry. Revision detail response cap is opt-in 32 MiB, legacy API cap unchanged. CODE / NOT RUN; native lifecycle and live tests required.
+
+UI static review corrections: Qt bounds handling, shared native scene ownership, tab dirty navigation, refresh summaries/classes after save; React suppress invalid geometry overlay and require verified display. Native widget and geometry tests committed; Windows execution pending.

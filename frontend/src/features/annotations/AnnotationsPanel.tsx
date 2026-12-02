@@ -181,7 +181,7 @@ export default function AnnotationsPanel({ token, initial, guard }: Props) {
   const active = classes.filter(c => c.is_active)
   const labelClasses = active.filter(c => c.kind !== 'object')
   const objectClasses = active.filter(c => c.kind !== 'image')
-  const editable = !!current?.is_editable && ready && !historical && !busy && !pending
+  const editable = !!current?.is_editable && ready && !historical && !busy && !pending && !!url
   const box = boxes.find(b => b.id === selected)
   const compatible = labels.every(l => labelClasses.some(c => c.id === l.class_id)) &&
     boxes.every(b => objectClasses.some(c => c.id === b.class_id) && !!asset && validGeometry(b.geometry, asset.width, asset.height))

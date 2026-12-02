@@ -104,7 +104,8 @@ class ApiClient:
                 f"Не удалось подключиться к backend: {type(exc).__name__}. Проверьте адрес и запуск сервера"
             ) from None
         if len(raw) > max_response_bytes:
-            raise ApiError("Ответ API превышает допустимый размер")
+            raise ApiError("Ответ API превышает 1 МиБ" if max_response_bytes == 1024 * 1024
+                           else "Ответ API превышает допустимый размер")
         try:
             value = json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError):

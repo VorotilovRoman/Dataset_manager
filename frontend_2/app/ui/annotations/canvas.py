@@ -1,6 +1,6 @@
 """QGraphicsScene uses original pixel coordinates, never thumbnail coordinates."""
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QImage, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView
 
 from frontend_2.app.ui.annotations.geometry import clamp, move, rectangle, valid
@@ -16,7 +16,7 @@ class AnnotationCanvas(QGraphicsView):
         super().__init__(parent)
         self.setObjectName("annotationCanvas")
         self.setScene(QGraphicsScene(self))
-        self.setBackgroundBrush(QColor("#17243b"))
+        self.setBackgroundBrush(QBrush(QColor("#17243b")))
         self.pixmap_item = self.scene().addPixmap(QPixmap())
         self.pixmap_item.setZValue(-10)
         self.ghost = self.scene().addRect(QRectF(), QPen(QColor("white")))
@@ -31,6 +31,7 @@ class AnnotationCanvas(QGraphicsView):
         self.show_boxes = self.show_names = True
         self._gesture = None
         self._fitted = True
+        self._fitting = False
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
@@ -52,10 +53,16 @@ class AnnotationCanvas(QGraphicsView):
         self.fit()
 
     def fit(self):
-        self.resetTransform()
-        if self.width_px and self.height_px:
-            self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
-        self._fitted = True
+        if self._fitting:
+            return
+        self._fitting = True
+        try:
+            self.resetTransform()
+            if self.width_px and self.height_px:
+                self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+            self._fitted = True
+        finally:
+            self._fitting = False
 
     def zoom(self, factor):
         if not self.width_px:
@@ -64,10 +71,11 @@ class AnnotationCanvas(QGraphicsView):
         if 0.005 <= current * factor <= 300:
             self.scale(factor, factor)
             self._fitted = False
+            self.render(self.boxes, self.colors, self.selected_id)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self._fitted and self.width_px:
+        if getattr(self, "_fitted", False) and self.width_px:
             self.fit()
 
     def render(self, boxes, colors, selected):
@@ -90,14 +98,14 @@ class AnnotationCanvas(QGraphicsView):
             self._overlays.append(rect)
             if self.show_names:
                 label = self.scene().addSimpleText(cls.get("name", box["class_id"]))
-                label.setBrush(color)
+                label.setBrush(QBrush(color))
                 label.setPos(g["x"], g["y"])
                 label.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
                 self._overlays.append(label)
             if box["id"] == selected and self.editable:
                 size = 8 / max(self.transform().m11(), .0001)
                 handle = self.scene().addRect(g["x"] + g["width"] - size/2,
-                                              g["y"] + g["height"] - size/2, size, size, pen, color)
+                                              g["y"] + g["height"] - size/2, size, size, pen, QBrush(color))
                 self._overlays.append(handle)
 
     def _point(self, event):
@@ -107,7 +115,6 @@ class AnnotationCanvas(QGraphicsView):
     def wheelEvent(self, event):
         if self._gesture is None:
             self.zoom(1.2 if event.angleDelta().y() > 0 else 1/1.2)
-            self.render(self.boxes, self.colors, self.selected_id)
         event.accept()
 
     def mousePressEvent(self, event):
@@ -126,6 +133,8 @@ class AnnotationCanvas(QGraphicsView):
                 if self.show_boxes:
                     for box in reversed(self.boxes):
                         g = box["geometry"]
+                        if not valid(g, self.width_px, self.height_px):
+                            continue
                         corner = self.mapFromScene(QPointF(g["x"]+g["width"], g["y"]+g["height"]))
                         if box["id"] == self.selected_id and (corner-pos).manhattanLength() <= 12:
                             hit, resize = box, True

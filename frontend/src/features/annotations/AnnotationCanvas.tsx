@@ -87,7 +87,7 @@ export default function AnnotationCanvas(p: Props) {
       onWheel={e => { if (!drag.current) zoom(e.deltaY > 0 ? 1.15 : .87, point(e.clientX, e.clientY)) }}
       tabIndex={0} onKeyDown={e => { if (e.key === 'Escape') { drag.current = null; setGhost(null) } }}>
       <image href={p.url} width={p.width} height={p.height} />
-      {p.showBoxes && p.boxes.map(b => {
+      {p.showBoxes && p.boxes.filter(b => validGeometry(b.geometry, p.width, p.height)).map(b => {
         const g = b.geometry, color = p.colors[b.class_id]?.color_hex || '#ffcc00'
         return <g key={b.id} data-box={b.id}>
           <rect {...g} fill="transparent" stroke={color} strokeWidth={b.id === p.selected ? 3 : 1.5} vectorEffect="non-scaling-stroke"/>

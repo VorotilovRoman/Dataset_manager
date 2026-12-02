@@ -139,6 +139,8 @@ class MainWindow(QMainWindow):
 
     def _show_page(self, index: int) -> None:
         if self.stack.currentIndex() == 4 and index != 4 and not self.annotations.leave():
+            for button in (self.overview_nav, self.storage_nav, self.catalog_nav, self.gallery_nav):
+                button.setChecked(False)
             self.annotations_nav.setChecked(True)
             return
         self.stack.setCurrentIndex(index)
@@ -259,6 +261,8 @@ class MainWindow(QMainWindow):
             self.catalog.set_connected(True)
             self.gallery.set_connected(True)
             self.annotations.set_connected(True)
+            if self.stack.currentIndex() == 4:
+                self.annotations.activate()
             self.connection_btn.setObjectName("disconnect")
             self.connection_btn.style().unpolish(self.connection_btn)
             self.connection_btn.style().polish(self.connection_btn)

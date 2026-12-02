@@ -33,6 +33,7 @@ class AnnotationPage(QWidget):
         self._projects_loaded = False
         self._pid = self._sid = self._selected = ""
         self._base = None
+        self._geometry_valid = True
         self._offset = self._total = 0
         self._rows, self._classes, self._sets, self._history = [], [], [], []
         self._labels, self._boxes = [], []
@@ -306,6 +307,7 @@ class AnnotationPage(QWidget):
         self._base = None
         self._labels, self._boxes, self._history = [], [], []
         self._dirty = self._historical = False
+        self._geometry_valid = True
         self._pending = None
         self._render()
 
@@ -419,14 +421,21 @@ class AnnotationPage(QWidget):
         if sid:
             self._load_set(sid)
 
-    def _load_set(self, sid):
+    def _load_set(self, sid, *, refresh_images=False):
         self._sid = sid
+        pid = self._pid
         def fetch(client):
             row = api.get_set(client, sid)
             history = api.list_revisions(client, sid)
             revision = api.get_revision(client, row["latest_revision_id"]) if row["latest_revision_id"] else None
-            return row, history, revision
-        self._run(fetch, self._apply_set)
+            classes = client._all(client.list_classes, project_id=pid, include_inactive=True)
+            return row, history, revision, classes
+        def done(result):
+            self._classes = result[3]
+            self._apply_set(result[:3])
+            if refresh_images:
+                self._load_images()
+        self._run(fetch, done)
 
     def _apply_set(self, result):
         self._set, self._history, self._revision = result
@@ -436,6 +445,7 @@ class AnnotationPage(QWidget):
         self._labels = deepcopy(self._revision["image_labels"]) if self._revision else []
         self._boxes = deepcopy(self._revision["objects"]) if self._revision else []
         self._dirty = False
+        self._geometry_valid = True
         self._pending = None
         self._selected = ""
         self.status.setText("Историческая ревизия · чтение" if self._historical else "Готово")
@@ -475,6 +485,7 @@ class AnnotationPage(QWidget):
 
     def _mark(self):
         self._dirty = True
+        self._geometry_valid = True
         self.status.setText("Несохранённые изменения")
         self._render()
         self._sync()
@@ -561,7 +572,7 @@ class AnnotationPage(QWidget):
         self.save_btn.setText("Повторить ту же операцию" if self._pending is not None else "Сохранить ревизию")
         self.save_btn.setEnabled(self._connected and not self._busy and bool(self._set and self._set["is_editable"])
                                  and not self._historical and bool(self._pending is not None or
-                                      self.canvas.width_px and self._compatible()))
+                                      self.canvas.width_px and self._geometry_valid and self._compatible()))
 
     def _label_changed(self, item):
         if not self._edit():
@@ -577,8 +588,11 @@ class AnnotationPage(QWidget):
 
     def _select_box(self, ident):
         self._selected = ident
+        self._geometry_valid = True
         # Do not rebuild the emitting objects list during currentItemChanged.
         with QSignalBlocker(self.objects):
+            if not ident:
+                self.objects.setCurrentRow(-1)
             for index in range(self.objects.count()):
                 if self.objects.item(index).data(USER) == ident:
                     self.objects.setCurrentRow(index)
@@ -621,16 +635,23 @@ class AnnotationPage(QWidget):
         try:
             geometry = {key: float(field.text()) for key, field in self.fields.items()}
         except ValueError:
+            self._geometry_valid = False
+            self._dirty = True
             self.status.setText("Некорректные координаты")
-            self.save_btn.setEnabled(False)
+            self._sync()
             return
         if not valid(geometry, self.canvas.width_px, self.canvas.height_px):
+            self._geometry_valid = False
+            self._dirty = True
             self.status.setText("Некорректные координаты")
-            self.save_btn.setEnabled(False)
+            self._sync()
             return
         box = next((b for b in self._boxes if b["id"] == self._selected), None)
+        self._geometry_valid = True
         if box and geometry != box["geometry"]:
             self._change_box(self._selected, geometry)
+        else:
+            self._sync()
 
     def _object_class_changed(self, *_):
         if self._edit() and self._selected and self.object_class.currentData():
@@ -682,5 +703,5 @@ class AnnotationPage(QWidget):
                 return
             self._pending = None
             self._dirty = False
-            self._load_set(sid)
+            self._load_set(sid, refresh_images=True)
         self._run(fetch, done)
