@@ -77,3 +77,18 @@ CODE / WINDOWS NOT RUN. Финальная девятигрупповая мат
 SHA `c34855c69b1ab08879d613a9393d84bb1356b9dd`, Windows 20 logical CPUs / 33968644096 bytes RAM / TEMP SSD. Final **6/9 PASS**: 02–05, 07, 09; 01 FAIL (48 Qt tests OK, process exit 3221226356 / 0xC0000374, later same 48 PASS in group 03), 06 FAIL (SQLite POST #250, 249 confirmed, WinError 10060), 08 FAIL (S3 POST after >=130, WinError 10060). Backend 404/22; real Qt/React E2E and all exact 128MiB boundary and parallel tests PASS. PG17 catalog 1000, p95 64.943 ms. CURRENT self-test + TARGET self-test each 16/16 unit + native sampling PASS. CURRENT full: all three parallel workloads PASS; SQLite/PG/S3 catalog launcher import failures before load, overall FAIL. TARGET correctly rejected 20 CPU/31.64 GiB host before load; target workload NOT RUN. Whole-host sampled RAM peaks for parallel SQLite/PG/S3: 26955452416/27266740224/27078393856 bytes; CPU peaks 62.90/100/87.69 percent; minimum commit headroom 3601924096/1694519296/2596319232 bytes. Not an attribution of all host use to IDM. Logs supplied by user: stage3_final.log, stage3_resources_current.log, stage3_resources_target.log.
 
 Correction: use existing direct-file entrypoints for catalog and retain module entrypoint for parallel. New subprocess --help regression checks actual imports without workload. Add HTTP phase/elapsed and provider upload index/backend tail diagnostics, no retry or timeout relaxation. Native heap corruption and catalog timeout root causes remain OPEN. Windows verification of correction NOT RUN; no claims of new PASS. Re-run failed groups and CURRENT, target separately on suitable host.
+
+## 02.12.2026 — CURRENT full accepted on bda0112
+
+User Windows log: `Вставленный текст(20261202-000537).txt`, exact tested SHA `bda0112bec28fe1f6be920610b9bd1b075fe6a16`. 17/17 resource/target unit tests, Docker Linux READY, six workload runs PASS, [RESOURCE FINAL] PASS, exit 0. All catalog entrypoints now execute; prior SQLite/S3 POST timeouts not reproduced (root cause remains unproven). 1000 genuine 1MiB PNG per provider, complete pagination, two sample SHA checks per provider, 30 latency measurements. Parallel distinct 2x128MiB, SHA/dedup/cleanup PASS for each provider.
+
+| Provider | Workload | Load wall s | p95 ms | Host peak CPU % | Host mean CPU % | Host peak used RAM bytes | Host RAM delta bytes | Minimum commit headroom bytes | Backend peak MiB | Samples |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| SQLite | parallel | 15.495 | — | 63.46 | 28.33 | 25746853888 | 1144025088 | 3527692288 | 730.06 | 120 |
+| SQLite | catalog | 215.223 | 45.005 | 88.97 | 30.31 | 25373941760 | 1040687104 | 3012898816 | 104.27 | 1080 |
+| PostgreSQL17 | parallel | 113.882 | — | 87.55 | 34.31 | 27074420736 | 2482438144 | 1652363264 | 657.23 | 639 |
+| PostgreSQL17 | catalog | 261.475 | 59.309 | 100 | 34.84 | 27881418752 | 2725445632 | 47271936 | 109.89 | 1352 |
+| SILO/S3 | parallel | 29.753 | — | 100 | 51.69 | 28215140352 | 573485056 | 1216745472 | 427.04 | 225 |
+| SILO/S3 | catalog | 382.589 | 34.465 | 100 | 35.76 | 26697445376 | 1058004992 | 3205517312 | 99.89 | 1918 |
+
+Host: 20 logical CPUs, 33968644096 bytes physical RAM. Measurements include unrelated host processes and Docker VM. Sampled maxima, not continuous peaks; largest sample interval 0.547 s. PostgreSQL catalog minimum commit headroom only 47271936 bytes (~45 MiB), environmental risk, not proven cause of previous failures. CURRENT accepted on observed host; no claim of 4CPU/8GiB certification. TARGET rejection already verified at c34855c. Stage1/2 rerun and consolidated final 9/9 remain open; native Qt heap corruption not proven fixed. Target full remains open. No new functional scope.
