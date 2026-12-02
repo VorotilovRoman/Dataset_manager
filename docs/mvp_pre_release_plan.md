@@ -1,4 +1,4 @@
-> **02.12.2026 — Stage 3 Closeout ACCEPTED (development host), 9/9 PASS** на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`. Backend 416 passed/22 skipped, PySide6 51/51, Qt stability 8/8, React 12/12 выполненных E2E, live gallery обоих GUI на всех трёх хранилищах, seed 3/3, 1000 PNG и 2×128 МиБ на каждом, Git audit 1512 blobs PASS. Функциональный объём Stage 3 принят в испытанных границах; TARGET/CI/CD — обязательный Stage 6.5, NOT RUN. [Протокол и ограничения](stage3_closeout.md). Следующий функциональный этап — Stage 4. Исторические записи ниже сохраняются для трассировки SHA.
+> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/mvp_pre_release_plan.md).
 
 # MVP pre-release — обязательная аттестация перед релизом
 
@@ -15,4 +15,4 @@
 
 CURRENT 6/6 was observed on bda0112, development-host final Closeout 9/9 on 6e33d7e (previous baseline 10d7f5f); neither replaces TARGET. No need to rerun on unchanged code now. Target script intentionally reports target_certified=false until separate hardware and result review; do not remove safeguards or simulate target via a simple process affinity setting. No CI/CD changes/Actions runs in this planning commit. See [audit](stage3_final_audit.md).
 
-Closeout: release TARGET must remeasure current code after SQLite incremental write and S3 download spool. Fresh PG BYTEA binding and decoded full-display memory remain measurable risks; don't assume constant memory or remove actual hardware gate. R5 includes new Closeout parity and GUI tests. No release gate closed by code publication.
+Closeout: release TARGET must remeasure current code after SQLite incremental write and S3 download spool. Fresh PG BYTEA binding and decoded full-display memory remain measurable risks; don't assume constant memory or remove actual hardware gate. R5 includes new Closeout parity and GUI tests. Closeout development-host PASS and merge do not close the release gates.

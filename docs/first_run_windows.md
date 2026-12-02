@@ -1,9 +1,9 @@
+> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/first_run_windows.md).
+
 # Установка и первый запуск Image Dataset Manager на Windows
 
-> **Учебная сдача и дорожная карта:** установка хранилищ по этому руководству завершает только инфраструктуру. Для REST CRUD, seed, индексов и CI/CD см. [roadmap.md](roadmap.md), [course_requirements.md](course_requirements.md). На 18.11.2026 Stage 1 CI прошёл (`015a166`); старые PENDING ниже — исторические записи. Постоянные базы создают `switch_*.cmd`, не `test_stage1_matrix.cmd`.
 
-
-**Редакция:** 29.11.2026 · **Код проекта:** `master` — **этап 2.0–2.7 ACCEPTED (Windows), MERGED** через [PR № 2](https://github.com/VorotilovRoman/Dataset_manager/pull/2) (`a6642fd`). GitHub Actions для итогового Stage 2 остаётся отложенным в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3); это не CI PASS и не подтверждение учебного релиза.
+**Редакция:** 02.12.2026 · master после PR #4; Stage 0–3 приняты. CI/CD отложены до Stage 6.5.
 
 **Кому предназначено:** разработчику, который впервые клонирует проект в PyCharm на новом ПК или переносит исходники в другую папку.
 
@@ -149,7 +149,7 @@ AUTO_MIGRATE=true
 .\scripts\switch_sqlite.cmd
 ```
 
-Команда выбирает SQLite, обновляет настройки `.env`, запускает управляемый backend на `http://127.0.0.1:8000` и проверяет `/health/ready`, реальный провайдер и запись/чтение. При первом запуске автоматически применяется миграция схемы v1.
+Команда выбирает SQLite, обновляет настройки `.env`, запускает управляемый backend на `http://127.0.0.1:8000` и проверяет `/health/ready`, реальный провайдер и запись/чтение. При первом запуске автоматически применяется SQL Alembic upgrade head (0003_asset_search при AUTO_MIGRATE=true).
 
 Пример ожидаемого вывода (сокращённый):
 
@@ -241,9 +241,10 @@ Swagger / документация API: **http://127.0.0.1:8000/docs**.
 | Проверить PySide6 на тестовом API | `.\scripts\test_frontend_2.cmd` | PySide6; Docker/backend не нужны |
 | Проверить текущее хранилище + React | `.\scripts\test_storage.cmd` | Предварительно `switch_*.cmd`, Node/Chromium; Vite стартует автоматически |
 | Историческая инфраструктурная матрица этапа 1 | `.\scripts\test_stage1_matrix.cmd` | Docker Desktop, Node/Chromium, Python, PySide6 |
-| **Текущая полная матрица этапа 2 (seed + React CRUD + PySide6 CRUD)** | `.\scripts\test_stage2_catalog.cmd` | Docker Desktop, Node/Chromium, Python, PySide6; используются одноразовые базы |
+| Регрессия Stage 2 catalog/seed | `.\scripts\test_stage2_catalog.cmd` | Docker Desktop, Node/Chromium, Python, PySide6; используются одноразовые базы |
+| Полная регрессия Stage 0–3 Closeout | `.\scripts\test_stage3_closeout.cmd --full` | Docker, Python, Node/Chromium, PySide6; одноразовые хранилища |
 
-**Для текущей проверки этапа 2 запускайте `test_stage2_catalog.cmd` без ограничения профилей.** Для исторической регрессии этапа 1 используйте `test_stage1_matrix.cmd` без `--skip-*`. Процесс может требовать загрузки Docker-образов и сборки. Отличие обычного теста от полной матрицы, ожидаемые PASS, признаки ошибок и очистка данных подробно описаны в [testing_guide.md](testing_guide.md).
+**Для полной регрессии Stage 0–3 используйте `scripts/test_stage3_closeout.cmd --full`.** Для исторической регрессии этапа 1 используйте `test_stage1_matrix.cmd` без `--skip-*`. Процесс может требовать загрузки Docker-образов и сборки. Отличие обычного теста от полной матрицы, ожидаемые PASS, признаки ошибок и очистка данных подробно описаны в [testing_guide.md](testing_guide.md).
 
 ## 9. Если что-то пошло не так
 
@@ -269,7 +270,7 @@ Swagger / документация API: **http://127.0.0.1:8000/docs**.
 - Для повторной регрессии уже принятого по Windows этапа 2: `test_stage2_catalog.cmd` + [план этапа 2](stage2_implementation_plan.md). GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) и отдельно потребует проверки.
 - Для переноса на другой ПК: клонировать исходники, выполнить **свой** `setup_windows.ps1`, задать **свой** `.env` и `.venv`.
 
-**Актуальный статус `master`:** этапы 2.0–2.7 приняты по Windows, PR № 2 объединён 29.11.2026 (`a6642fd`). Исторические CI-проверки отдельных подэтапов не заменяют будущую проверку финального Stage 2 в GitHub Actions ([Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)). Для повторной локальной матрицы используйте `scripts/test_stage2_catalog.cmd`. [Протоколы приёмки](acceptance.md).
+**Актуальный статус master:** Stage 3 Closeout ACCEPTED, PR #4 MERGED. [Приёмка](acceptance.md), [тестирование](testing_guide.md).
 
 ## 11. Общая проверка хранилища перед стартом (preflight)
 

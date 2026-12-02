@@ -1,3 +1,5 @@
+> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/seed.md).
+
 # Этап 2.4 — безопасный демонстрационный seed (ACCEPTED 22.11.2026)
 
 Команда запускается **из корня проекта** и использует выбранный профиль из корневого `.env`. Относительный путь SQLite (`sqlite:///./data/idm.sqlite3`) разрешается относительно текущего рабочего каталога, поэтому запуск непосредственно из `backend` может выбрать другую базу. Предварительно запустите/инициализируйте выбранное хранилище штатным способом. Seed не выполняет миграции, не создаёт SQL-файл или S3 bucket.
@@ -25,7 +27,7 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 
 **Ограничения проверки:** удалённый Project резервирует slug и не отображается в обычном списке. Попытка создать такой slug будет остановлена на проверке уникальности репозитория, но если предыдущие объекты уже записаны, возможно частичное выполнение. Повторный прогон в штатном состоянии безопасен; перед применением на рабочем профиле рекомендуется отдельный namespace. Отчёт включает `create`, `skip`, `conflicts` и выбранный провайдер без вывода URL подключения или секретов.
 
-**Статус: ACCEPTED 22.11.2026 в feature-ветке.** Windows: `test_stage2_seed.cmd` — 105 passed / 8 skipped backend, Qt 12/12, Compose 3/3, Playwright 3/3. Реальные SQLite/PostgreSQL/S3 seed, audit, конфликты, рестарт и очистка проверены; [CI 4/4 SUCCESS](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/44961255471). Для слияния в `master` осталась итоговая приёмка 2.7; 2.5 и 2.6 уже приняты.
+**Статус:** Stage 2 seed принят, PR #2 MERGED; повторно подтверждён Closeout 3/3. Совместим с SQL 0002_stage2_catalog и 0003_asset_search.
 
 
 ## Автоматическая Windows-приёмка в Docker (предпочтительный способ)
@@ -55,4 +57,4 @@ scripts\seed.cmd --namespace stage2-demo --projects 10 --apply --confirm-provide
 
 Полный успех: `STAGE 2.4 FULL SEED MATRIX PASSED`. При ошибке: ненулевой код, сохранённый вывод с точной причиной; при отказе очистки скрипт сообщает уникальное имя временного проекта. Не выполняйте `docker volume prune`.
 
-Этот сценарий также запускается в GitHub Actions через `scripts/test_stage1_matrix.py --profile ... --skip-unit --with-seed`. Приёмка подтверждена реальными CI и Windows-прогонами 22.11.2026; все последующие изменения должны снова пройти CI. Предметные GUI (React 2.5 и PySide6 2.6) уже реализованы и приняты в feature-ветке 22.11.2026. Итоговая приёмка 2.7 ещё не выполнена.
+Этот сценарий также запускается в GitHub Actions через `scripts/test_stage1_matrix.py --profile ... --skip-unit --with-seed`. Историческая приёмка подтверждена CI/Windows 22.11.2026; финальный Windows Closeout принят, актуальный CI — Stage 6.5. Предметные GUI и итоговая приёмка Stage 2 завершены; повторный seed 3/3 подтверждён Closeout. Итоговый CI остаётся Stage 6.5.
