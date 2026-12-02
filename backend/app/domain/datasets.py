@@ -138,3 +138,31 @@ class DatasetVersionRecord:
     revision: int
     created_at: datetime
     published_at: datetime | None
+
+
+MAX_DATASET_ITEMS = 10000
+MAX_DATASET_JSON_BYTES = 4 * 1024 * 1024
+
+
+def bounded_items(items: Iterable[DraftItem]) -> tuple[DraftItem, ...]:
+    result = []
+    for item in items:
+        if len(result) >= MAX_DATASET_ITEMS:
+            raise DatasetError(422, "TOO_MANY_DATASET_ITEMS", "Dataset item limit exceeded")
+        if not isinstance(item, DraftItem):
+            raise DatasetError(422, "INVALID_DATASET_ITEM", "Invalid draft item")
+        result.append(item)
+    return canonical_items(result)
+
+
+def invalid_item_reference():
+    return DatasetError(422, "INVALID_DATASET_REFERENCE",
+                        "Asset or annotation revision does not belong to the project and image")
+
+
+def check_draft_revision(state: str, archived: bool, actual: int, expected: int) -> None:
+    require_revision(expected)
+    if archived or state != "draft":
+        raise dataset_conflict("Only active drafts can be changed")
+    if actual != expected:
+        raise dataset_conflict("Dataset version revision has changed")

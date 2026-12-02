@@ -4,14 +4,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.v1.schemas.catalog import CatalogErrorResponse, Page
-from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate
+from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems
 from app.core.security import require_api_token
 from app.domain.catalog import entity_tag
 from app.domain.datasets import DatasetError
 from app.storage.contracts.repositories import DatasetRepository
 
 router = APIRouter(tags=["Datasets"], dependencies=[Depends(require_api_token)],
-                   responses={code: {"model": CatalogErrorResponse} for code in (401, 404, 409, 422, 503)})
+                   responses={code: {"model": CatalogErrorResponse} for code in (401, 404, 409, 413, 422, 503)})
 
 
 def get_datasets(request: Request) -> DatasetRepository:
@@ -84,3 +84,20 @@ def create_draft(dataset_id: UUID, payload: DraftCreate, response: Response,
 @router.get("/dataset-versions/{version_id}", response_model=DatasetVersionRead)
 def get_version(version_id: UUID, response: Response, repo: DatasetRepository = Depends(get_datasets)):
     return _etag(response, repo.get_version(version_id))
+
+
+@router.get("/dataset-versions/{version_id}/items", response_model=DatasetItemsPage)
+def list_items(version_id: UUID, response: Response, limit: int = Query(20, ge=1, le=100),
+               offset: int = Query(0, ge=0), repo: DatasetRepository = Depends(get_datasets)):
+    revision, page = repo.list_items(version_id, limit, offset)
+    response.headers["ETag"] = entity_tag(revision)
+    return DatasetItemsPage(items=[DatasetItemRead.model_validate(row) for row in page.items],
+                            total=page.total, limit=page.limit, offset=page.offset, revision=revision)
+
+
+@router.put("/dataset-versions/{version_id}/items", response_model=DatasetVersionRead)
+def replace_items(version_id: UUID, payload: ReplaceItems, response: Response,
+                  repo: DatasetRepository = Depends(get_datasets)):
+    result = repo.replace_items(version_id, payload.expected_revision,
+                                tuple(item.command() for item in payload.items))
+    return _etag(response, result)

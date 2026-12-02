@@ -476,3 +476,14 @@ class S3AnnotationRepository:
             classes = frozenset(cid for _, _, values in current for cid in values)
             state = "annotated" if classes else "empty" if current else "unstarted"
             return state, len(ids), len(current), classes
+
+
+    def revision_scope(self, revision_id):
+        """Historical identity from the validated RAM index, even after unlink/archive."""
+        with self._lock:
+            self.check_ready()
+            entry = self._revisions.get(revision_id)
+            if entry is None:
+                return None
+            row = self._sets[entry[0].set_id]
+            return _uuid(row["project_id"]), _uuid(row["asset_id"])

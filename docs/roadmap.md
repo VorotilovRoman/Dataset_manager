@@ -17,3 +17,5 @@ Stage 3.5 — возможная ранняя учебная сдача; при�
 Stage 5: [план](stage5_implementation_plan.md), [матрица](stage5_test_matrix.md). 5-A: 17 PASS (Windows log, SHA not supplied). 5-B: SQL CRUD/empty draft/0005 and mandatory PG gate CODE / NOT RUN. Next: execute focused gate, then 5-C S3 parity.
 
 Stage 5-B SQL catalog gate PASS at ceda2b3: 38 local, 1 real PostgreSQL17, cleanup PASS. Stage 5-C S3 catalog CODE / NOT RUN; subsequent item/split/publication work remains open.
+
+5-C S3 gate PASS at 2c77255 (38 local + 1 real SILO); 5-D draft items CODE / NOT RUN. Auto split, validation, publish, stats and both clients remain open.

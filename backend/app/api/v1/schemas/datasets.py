@@ -5,7 +5,8 @@ from uuid import UUID
 
 from pydantic import Field, StrictInt, model_validator
 
-from app.api.v1.schemas.catalog import CatalogSchema
+from app.api.v1.schemas.catalog import CatalogSchema, Page
+from app.domain.datasets import DraftItem, Split, MAX_DATASET_ITEMS
 
 
 class DatasetCreate(CatalogSchema):
@@ -48,3 +49,21 @@ class DatasetVersionRead(CatalogSchema):
     revision: int
     created_at: datetime
     published_at: datetime | None
+
+
+class DatasetItemRead(CatalogSchema):
+    asset_id: UUID
+    annotation_revision_id: UUID | None = None
+    split: Split = "unassigned"
+
+    def command(self):
+        return DraftItem(self.asset_id, self.annotation_revision_id, self.split)
+
+
+class ReplaceItems(CatalogSchema):
+    expected_revision: StrictInt = Field(ge=1, lt=2**31 - 1)
+    items: list[DatasetItemRead] = Field(max_length=MAX_DATASET_ITEMS)
+
+
+class DatasetItemsPage(Page[DatasetItemRead]):
+    revision: int

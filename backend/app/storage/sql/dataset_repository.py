@@ -3,14 +3,15 @@ from contextlib import contextmanager
 from datetime import timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.domain.catalog import normalize_search
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
-    dataset_values, require_revision,
+    dataset_values, require_revision, DraftItem, bounded_items,
+    invalid_item_reference, check_draft_revision,
 )
 from app.storage.contracts.repositories import CatalogPage
 from app.storage.sql import models
@@ -184,3 +185,76 @@ class SQLDatasetRepository:
             self._change(conn, dataset_id, expected_revision)
             self._audit(conn, "create", "dataset_version", vid)
             return _version(self._row(conn, V, vid))
+
+
+    def list_items(self, version_id, limit, offset):
+        # One statement: the version revision and all rows are from the same
+        # statement snapshot (including empty versions). Bounded by the write cap.
+        I = models.dataset_items
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(V.c.revision, I.c.asset_id, I.c.annotation_revision_id, I.c.split)
+                                .select_from(V.outerjoin(I, I.c.version_id == V.c.id))
+                                .where(V.c.id == str(version_id)).order_by(I.c.asset_id)).all()
+            if not rows:
+                raise _missing("Dataset version")
+            items = [DraftItem(UUID(row.asset_id), UUID(row.annotation_revision_id)
+                               if row.annotation_revision_id else None, row.split)
+                     for row in rows if row.asset_id is not None]
+            return rows[0].revision, CatalogPage(items[offset:offset+limit], len(items), limit, offset)
+
+    def _draft_for_write(self, conn, version_id, expected):
+        require_revision(expected)
+        v = self._row(conn, V, version_id)
+        d = self._row(conn, D, v.dataset_id)
+        self._project(conn, d.project_id, write=True)
+        d = conn.execute(self._lock(select(D).where(D.c.id == d.id))).one()
+        v = conn.execute(self._lock(select(V).where(V.c.id == str(version_id)))).one()
+        check_draft_revision(v.state, d.deleted_at is not None, v.revision, expected)
+        return d, v
+
+    def _validate_items(self, conn, project_id, items):
+        # Chunk IN predicates for portable SQLite bind counts. Lock memberships
+        # against concurrent unlink; project lock orders against annotation saves.
+        A, PA = models.assets, models.project_assets
+        R, S = models.annotation_revisions, models.annotation_sets
+        for start in range(0, len(items), 400):
+            chunk = items[start:start+400]
+            aids = [str(item.asset_id) for item in chunk]
+            query = (select(PA.c.asset_id).select_from(PA.join(A, PA.c.asset_id == A.c.id))
+                     .where(PA.c.project_id == project_id, PA.c.asset_id.in_(aids),
+                            A.c.deleted_at.is_(None)).order_by(PA.c.asset_id))
+            linked = set(conn.scalars(self._lock(query)))
+            if linked != set(aids):
+                raise invalid_item_reference()
+            pairs = {str(item.annotation_revision_id): str(item.asset_id)
+                     for item in chunk if item.annotation_revision_id is not None}
+            if pairs:
+                # Compare each pair, not just the set of revision IDs.
+                refs = dict(conn.execute(select(R.c.id, S.c.asset_id)
+                            .select_from(R.join(S, R.c.set_id == S.c.id))
+                            .where(S.c.project_id == project_id, R.c.id.in_(list(pairs)),
+                                   R.c.status == "saved")).all())
+                if any(refs.get(str(item.annotation_revision_id)) != str(item.asset_id)
+                       for item in chunk if item.annotation_revision_id is not None):
+                    raise invalid_item_reference()
+
+    def replace_items(self, version_id, expected_revision, items):
+        items = bounded_items(items)
+        I = models.dataset_items
+        with self._write() as conn:
+            d, v = self._draft_for_write(conn, version_id, expected_revision)
+            self._validate_items(conn, d.project_id, items)
+            conn.execute(delete(I).where(I.c.version_id == v.id))
+            if items:
+                conn.execute(insert(I), [
+                    {"version_id": v.id, "asset_id": str(item.asset_id), "split": item.split,
+                     "annotation_revision_id": str(item.annotation_revision_id) if item.annotation_revision_id else None}
+                    for item in items])
+            changed = conn.execute(update(V).where(V.c.id == v.id, V.c.revision == expected_revision,
+                                                   V.c.state == "draft")
+                                   .values(revision=expected_revision + 1))
+            if changed.rowcount != 1:
+                raise dataset_conflict("Dataset version revision has changed")
+            self._change(conn, d.id, d.revision)
+            self._audit(conn, "items", "dataset_version", version_id)
+            return _version(self._row(conn, V, version_id))

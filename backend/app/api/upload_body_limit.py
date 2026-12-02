@@ -12,10 +12,13 @@ import tempfile
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.domain.datasets import MAX_DATASET_JSON_BYTES
+
 UPLOAD_PATH = re.compile(
     r"^/api/v1/projects/[^/]+/assets(?:/batch)?/?$"
 )
 ANNOTATION_PATH = re.compile(r"^/api/v1/annotation-sets(?:/[^/]+/revisions)?/?$")
+DATASET_ITEMS_PATH = re.compile(r"^/api/v1/dataset-versions/[^/]+/items/?$")
 REPLAY_CHUNK_BYTES = 1024 * 1024
 SPOOL_MEMORY_BYTES = 8 * 1024 * 1024
 
@@ -48,19 +51,21 @@ class UploadBodyLimitMiddleware:
         await send({"type": "http.response.body", "body": data})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST":
+        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT"}:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        annotation = self.annotation_limit is not None and ANNOTATION_PATH.fullmatch(path)
-        if not UPLOAD_PATH.fullmatch(path) and not annotation:
+        dataset = scope["method"] == "PUT" and DATASET_ITEMS_PATH.fullmatch(path)
+        annotation = scope["method"] == "POST" and self.annotation_limit is not None and ANNOTATION_PATH.fullmatch(path)
+        upload = scope["method"] == "POST" and UPLOAD_PATH.fullmatch(path)
+        if not upload and not annotation and not dataset:
             await self.app(scope, receive, send)
             return
 
-        limit = (self.annotation_limit if annotation else
+        limit = (MAX_DATASET_JSON_BYTES if dataset else self.annotation_limit if annotation else
                  self.batch_limit if path.rstrip("/").endswith("/batch") else self.single_limit)
         assert limit is not None
-        label = "Annotation JSON" if annotation else "Multipart request"
+        label = "Dataset JSON" if dataset else "Annotation JSON" if annotation else "Multipart request"
         raw_length = [value for key, value in scope.get("headers", [])
                       if key.lower() == b"content-length"]
         if raw_length:

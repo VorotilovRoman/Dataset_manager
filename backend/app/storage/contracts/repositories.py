@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, BinaryIO, Generic, Protocol, TypeVar
 from uuid import UUID
 
-from app.domain.datasets import DatasetRecord, DatasetVersionRecord
+from app.domain.datasets import DatasetRecord, DatasetVersionRecord, DraftItem
 from app.domain.catalog import ClassRecord, DomainRecord, ProjectRecord
 from app.domain.annotations import (
     AnnotationRevision, AnnotationSet, AppendResult, AppendRevision, CreateAnnotationSet, RevisionSummary,
@@ -125,6 +125,8 @@ class DatasetRepository(Protocol):
     def list_versions(self, dataset_id: UUID, limit: int, offset: int) -> CatalogPage[DatasetVersionRecord]: ...
     def create_draft(self, dataset_id: UUID, expected_revision: int) -> DatasetVersionRecord: ...
     def get_version(self, version_id: UUID) -> DatasetVersionRecord: ...
+    def list_items(self, version_id: UUID, limit: int, offset: int) -> tuple[int, CatalogPage[DraftItem]]: ...
+    def replace_items(self, version_id: UUID, expected_revision: int, items: tuple[DraftItem, ...]) -> DatasetVersionRecord: ...
 
 
 class JobRepository(Protocol):

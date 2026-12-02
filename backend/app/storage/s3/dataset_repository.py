@@ -12,7 +12,8 @@ from botocore.exceptions import ClientError
 from app.domain.catalog import normalize_search
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
-    dataset_values, require_revision,
+    dataset_values, require_revision, DraftItem, bounded_items,
+    invalid_item_reference, check_draft_revision,
 )
 from app.storage.contracts.repositories import CatalogPage
 
@@ -138,7 +139,8 @@ class S3DatasetRepository:
             raise ValueError("Invalid dataset versions")
         drafts = 0
         for number, version in enumerate(row["versions"], 1):
-            if set(version) != {"id", "dataset_id", "version_no", "state", "revision", "created_at", "published_at"}:
+            fields = {"id", "dataset_id", "version_no", "state", "revision", "created_at", "published_at"}
+            if set(version) not in (fields, fields | {"items"}):
                 raise ValueError("Invalid version fields")
             item = _version(version)
             require_revision(item.revision)
@@ -148,6 +150,9 @@ class S3DatasetRepository:
             # Publication is not implemented in this slice; never invent published history.
             if item.state != "draft" or item.published_at is not None:
                 raise ValueError("Unsupported dataset version state")
+            if "items" in version:
+                items = self._decode_items(version)
+                self._validate_references(record.project_id, items, membership=False)
             drafts += 1
         if drafts > 1:
             raise ValueError("Multiple active dataset drafts")
@@ -192,9 +197,20 @@ class S3DatasetRepository:
                 mutable.add("deleted_at")
                 if after["deleted_at"] is None:
                     raise ValueError("Invalid archive intent")
+            elif action == "items":
+                mutable.add("versions")
+                if len(before["versions"]) != 1 or len(after["versions"]) != 1:
+                    raise ValueError("Invalid item replacement intent")
+                old, new = before["versions"][0], after["versions"][0]
+                if (new["revision"] != old["revision"] + 1 or "items" not in new
+                        or any(old[k] != new.get(k) for k in old if k not in {"items", "revision"})):
+                    raise ValueError("Invalid draft item transition")
+                self._validate_references(_uuid(after["project_id"]), self._decode_items(new), membership=True)
+                entity_type, entity_id = "dataset_version", new["id"]
             elif action == "draft":
                 mutable.add("versions")
-                if before["versions"] or len(after["versions"]) != 1:
+                if (before["versions"] or len(after["versions"]) != 1
+                        or after["versions"][0]["revision"] != 1 or after["versions"][0].get("items", [])):
                     raise ValueError("Invalid draft intent")
                 entity_type, entity_id = "dataset_version", after["versions"][0]["id"]
             else:
@@ -253,8 +269,8 @@ class S3DatasetRepository:
                 raise
 
     def _commit(self, before, after, action):
-        entity_type = "dataset_version" if action == "draft" else "dataset"
-        entity_id = after["versions"][-1]["id"] if action == "draft" else after["id"]
+        entity_type = "dataset_version" if action in {"draft", "items"} else "dataset"
+        entity_id = after["versions"][-1]["id"] if action in {"draft", "items"} else after["id"]
         audit = {"schema_version": VERSION, "id": str(uuid4()), "entity_type": entity_type,
                  "entity_id": entity_id, "action": "create" if action == "draft" else action, "created_at": _now()}
         intent = {"schema_version": VERSION, "action": action, "before": before, "after": after, "audit": audit}
@@ -367,3 +383,61 @@ class S3DatasetRepository:
             after = {**before, "revision": expected_revision + 1, "updated_at": now, "versions": [version]}
             self._commit(before, after, "draft")
             return _version(version)
+
+
+    @staticmethod
+    def _encode_items(items):
+        return [{"asset_id": str(item.asset_id), "split": item.split,
+                 "annotation_revision_id": str(item.annotation_revision_id) if item.annotation_revision_id else None}
+                for item in items]
+
+    def _decode_items(self, version):
+        raw = version.get("items", [])
+        if not isinstance(raw, list):
+            raise ValueError("Invalid dataset item list")
+        items = bounded_items(DraftItem(_uuid(row["asset_id"]),
+                             _uuid(row["annotation_revision_id"]) if row["annotation_revision_id"] is not None else None,
+                             row["split"]) for row in raw)
+        if self._encode_items(items) != raw:
+            raise ValueError("Noncanonical dataset item list")
+        return items
+
+    def _validate_references(self, project_id, items, *, membership):
+        assets = self.annotations.assets
+        for item in items:
+            if assets.get_asset(item.asset_id) is None or (
+                membership and not assets.has_membership(project_id, item.asset_id)
+            ):
+                raise invalid_item_reference()
+            if item.annotation_revision_id is not None and self.annotations.revision_scope(
+                item.annotation_revision_id
+            ) != (project_id, item.asset_id):
+                raise invalid_item_reference()
+
+    def list_items(self, version_id, limit, offset):
+        with self._lock:
+            self.check_ready()
+            if version_id not in self._versions:
+                raise _missing("Dataset version")
+            version = self._versions[version_id]
+            items = self._decode_items(version)
+            return version["revision"], CatalogPage(list(items[offset:offset+limit]), len(items), limit, offset)
+
+    def replace_items(self, version_id, expected_revision, items):
+        items = bounded_items(items)
+        with self._lock:
+            self.check_ready()
+            if version_id not in self._versions:
+                raise _missing("Dataset version")
+            version = self._versions[version_id]
+            before = self._row(_uuid(version["dataset_id"]))
+            pid = _uuid(before["project_id"])
+            self._project(pid)
+            check_draft_revision(version["state"], before["deleted_at"] is not None,
+                                 version["revision"], expected_revision)
+            self._validate_references(pid, items, membership=True)
+            changed = {**version, "revision": expected_revision + 1, "items": self._encode_items(items)}
+            after = {**before, "revision": before["revision"] + 1, "updated_at": _now(),
+                     "versions": [changed if row["id"] == changed["id"] else row for row in before["versions"]]}
+            self._commit(before, after, "items")
+            return _version(changed)
