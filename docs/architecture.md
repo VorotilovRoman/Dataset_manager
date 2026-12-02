@@ -1,6 +1,6 @@
 # Архитектура принятой версии
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/architecture.md).
+> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — реализация и комплексная регрессия на рабочем ПК PASS (3/3, SHA 9f19788), заключительный аудит покрытия и аттестация ещё открыты. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/architecture.md).
 
 ## Слои
 
@@ -38,3 +38,6 @@ Upload limits → inspection → SHA → preview → repository/link. SQLite zer
 
 ## Расширение
 Stage 4 sets/revisions; Stage 5 dataset versions; Stage 6 jobs/export/migrate/restore; Stage 6.5 TARGET/CI/CD. Контракт API v1 сохранять, новые миграции 0004+, UI не имеют прямого доступа к БД/S3. [План Stage 4](stage4_preliminary_plan.md).
+## Stage 4 — архитектурное дополнение
+
+Project/Asset → AnnotationSet → immutable AnnotationRevision → image labels и logical bbox objects. Исторический snapshot классов хранится в ревизии; последующие изменения класса не переписывают историю. SQL migration 0004 добавляет nullable metadata/object_key и четыре индекса, отказывается от неподдерживаемой старой истории до DDL; запись нового контракта требует валидных snapshots. S3 хранит неизменяемые ревизии и latest pointer с durable intent/replay, использует общий process-local writer_lock с каталогом и Asset; distributed multi-writer вне текущего объёма. GUI — встроенная вкладка в React и PySide6, не отдельное приложение. Обе реализации используют REST. Результаты 9f19788: regression PASS, [аудит покрытия](stage4_final_audit.md) открыт.

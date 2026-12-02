@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/roadmap.md).
+> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — реализация и комплексная регрессия на рабочем ПК PASS (3/3, SHA 9f19788), заключительный аудит покрытия и аттестация ещё открыты. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/roadmap.md).
 
 | Рубеж | Состояние |
 |---|---|
@@ -8,7 +8,7 @@
 | Stage 2.0–2.7 | ACCEPTED, MERGED PR #2 — Domain/Project/Class, seed, оба GUI |
 | Stage 2.8-A/B, E (тема) | CLOSED — среда, N+1, согласование темы |
 | Stage 3 + Closeout | ACCEPTED на рабочем ПК, MERGED PR #4 |
-| Stage 4 | PRELIMINARY — разметка и ревизии |
+| Stage 4 | REGRESSION PASS — заключительный аудит разметки и ревизий |
 | Stage 5 | PLANNED — датасеты, split, версии и публикация |
 | Stage 6 | PLANNED — YOLO, jobs, целостность, миграция, backup/restore |
 | Stage 6.5 | REQUIRED / OPEN — TARGET, CI/CD, воспроизводимость, публичная поставка |
@@ -18,7 +18,7 @@
 
 | Этап | Содержание | Критерий |
 |---|---|---|
-| 4 | FR-020–025, остаток FR-014: class/annotation filters | Наборы, multi-label, bbox, immutable revisions, конфликт 409, оба GUI и три профиля |
+| 4 | Заключительный аудит FR-020–025, FR-014 | Проверить оставшиеся строки матрицы и подготовить PR; [аудит](stage4_final_audit.md) |
 | 5 | FR-030–036 | CRUD датасетов, draft/split, deterministic seed, pinned revisions/classes_snapshot, immutable published version, stats |
 | 6 | FR-040–046, NFR-08 | YOLO Detect ZIP + manifest, integrity/orphan jobs, SQL↔S3 и SQLite↔PG, проверенный restore |
 | 6.5 | TARGET NFR-04/05; 2.8-C/D/E/F | R1–R6 [предрелизного плана](mvp_pre_release_plan.md), PASS на release SHA |

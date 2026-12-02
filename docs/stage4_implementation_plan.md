@@ -1,8 +1,8 @@
 # Stage 4 — технический план реализации разметки и ревизий
 
-**Редакция 1.1, 02.12.2026. Статус: SQL slice CODE / NOT RUN; S3/UI PLANNED.** Рабочая ветка stage4. Базовый master 893cbeee023b6d2180de7bdd2ddd4da929e6c3b6 (код принятого Stage 3, документационная ревизия после PR #4). Этот документ конкретизирует, но не изменяет нормативные требования [ТЗ 1.2](TZ_Image_Dataset_Manager_v1.0.md). Новые численные лимиты, политика исторических классов и дополнительные API-поля ниже — предлагаемые проектные решения, подлежащие проверке при 4-A; это не уже реализованный контракт. [Матрица приёмки Stage 4](stage4_test_matrix.md). TARGET и CI/CD остаются обязательными на [Stage 6.5](mvp_pre_release_plan.md). Master и stage3 не изменять в ходе Stage 4.
+**Редакция 1.1, 02.12.2026. Статус: реализация SQL/S3 и обоих GUI, DEVELOPMENT-HOST REGRESSION PASS; аудит покрытия открыт.** Рабочая ветка stage4. Базовый master 893cbeee023b6d2180de7bdd2ddd4da929e6c3b6 (код принятого Stage 3, документационная ревизия после PR #4). Этот документ конкретизирует, но не изменяет нормативные требования [ТЗ 1.2](TZ_Image_Dataset_Manager_v1.0.md). Новые численные лимиты, политика исторических классов и дополнительные API-поля ниже — предлагаемые проектные решения, подлежащие проверке при 4-A; это не уже реализованный контракт. [Матрица приёмки Stage 4](stage4_test_matrix.md). TARGET и CI/CD остаются обязательными на [Stage 6.5](mvp_pre_release_plan.md). Master и stage3 не изменять в ходе Stage 4.
 
-## 1. Результаты изучения принятого кода
+## 1. Результаты изучения принятого кода (исторический baseline до Stage 4)
 
 | Файл / компонент | Фактическое состояние | Необходимое изменение |
 |---|---|---|
@@ -71,7 +71,7 @@ POST ревизии требует явное поле base_revision_id (null д
 
 ## 4. REST API v1 — предлагаемый контракт
 
-Все маршруты Bearer, JSON, существующий error envelope/request_id, extra=forbid. Нормативные маршруты сохраняются. Ни один из следующих endpoint ещё не существует. Публичные read DTO не раскрывают SQL PK отдельных object rows, S3 keys или journal internals.
+Все маршруты Bearer, JSON, существующий error envelope/request_id, extra=forbid. Нормативные маршруты сохраняются. Следующие endpoint реализованы на ветке stage4; исходное проектное описание сохранено, сверять текущий контракт с OpenAPI и docs/api.md. Публичные read DTO не раскрывают SQL PK отдельных object rows, S3 keys или journal internals.
 
 | Метод и путь (prefix /api/v1) | Запрос | Успех |
 |---|---|---|
@@ -290,3 +290,7 @@ Load clarification: the full annotated gate now persists and reads back 1000 dis
 Observed Windows run on clean f2fa2c1c4dd82be8180f9637d54dd1b70d4936ed, Python 3.12.10, 24 logical CPUs / 127.37 GiB RAM, SSD TEMP. Final exit 1, outer 2/3, baseline 3/9 (groups 02, 06, 09 pass; 01, 03, 04, 05, 07, 08 fail). Do not mark Stage 4 accepted. Focused Closeout 4/4 passed: 72 local tests in 12.16s; PG17 parity 1 passed in 7.92s, SQL 3/4 SELECT budget; SILO parity 1 passed in 3.68s; React build 1.10s, both GUI provider matrices 6/6, Qt stability 23/23 processes (308 executions). Physical S3 pre/post-commit faults 10/10, four cuts per phase (40 total), journal empty after every restart, one revision/audit and preserved original SHA, cleanup true. Intent pre-commit retry HTTP 201; other nine HTTP 200. Git audit 1748 text blobs PASS. SQLite annotated load FULL PASS: 1000 PNGs; 333 unstarted / 333 empty / 334 annotated; exact pages and two sampled original SHA checks; 101 revisions; 1000 labels + 10000 objects persisted and read back; 100 historical append/read 1.945s, maximum payload append/read 0.549s; base catalogue p95 14.028ms; seven annotated p95 values 17.239 / 16.864 / 19.261 / 18.518 / 19.680 / 19.477 / 19.073ms (unfiltered/unstarted/empty/annotated/class_0/class_1/combined), all below 2000ms. Backend peak working set 136.67 MiB, CPU 37.891s, load wall 103.067s, SQLite 1024.41 MiB. PG and S3 full loads blocked before actual workload by failing wrapper unit tests; no performance claim.
 
 Seven unique failures: two provider wrapper static tests failed because the expected full command omitted the explicit %ANNOTATION_LOAD% suffix; five legacy MemoryS3 journal tests failed in fixture construction due to missing public catalog.writer_lock. Full backend reported 478 passed / 24 skipped / 7 failed in repeated runs. Correction: synchronize the wrapper assertion with the exact opt-in flag contract, exercise annotation argument parsing, and provide the same RLock through the public fixture attribute, asserting identity. No runtime code, migration, workload threshold, or journal assertions changed. Correction NOT RUN; rerun the two focused unit modules before consolidated final regression. Existing physical evidence remains attached to the tested SHA. TARGET and CI/CD still deferred to Stage 6.5; final architecture/requirements and remaining GUI coverage review open.
+
+## 02.12.2026 — latest observed regression
+
+Stage 0–4 final gate 3/3 PASS, baseline 9/9, focused 4/4, exit 0 at 9f197886c27978d183734f764fd90eb94ffcb6d7. Full backend 485 passed/24 skipped, both GUI matrices 6/6, physical annotation TCP 10/10, annotated 1000-Asset loads 3/3 including maximum 1000 labels + 10000 objects. [Detailed evidence](stage4_acceptance.md). This supersedes older NOT RUN/FAILED entries as current regression status, not as proof of every individual matrix row. [Remaining audit](stage4_final_audit.md); TARGET/CI/CD Stage6.5.

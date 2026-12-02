@@ -1,6 +1,6 @@
 # REST API v1 — реализованные маршруты
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/api.md).
+> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — реализация и комплексная регрессия на рабочем ПК PASS (3/3, SHA 9f19788), заключительный аудит покрытия и аттестация ещё открыты. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/api.md).
 
 Base path /api/v1. Swagger /docs и OpenAPI /openapi.json работающего backend — точные DTO/параметры. Health публичный; storage/catalog/asset routes Bearer.
 
@@ -45,3 +45,14 @@ Stage 4 annotation sets/revisions, class/annotation filters; Stage 5 datasets/ve
 ## Stage 4 annotation API — initial backend parity PASS
 
 Implemented and exercised on SQLite/PostgreSQL17/SILO at e8309a6: GET /projects/{id}/assets/{asset_id}/annotation-sets; POST /annotation-sets; GET /annotation-sets/{id}; GET /annotation-sets/{id}/revisions; GET /annotation-revisions/{id}; POST /annotation-sets/{id}/revisions. Full immutable snapshot with base_revision_id, optional operation_id, image_labels and bbox objects, class snapshots; 201 new / 200 replay, 409 conflict, 422 invalid. Project-scoped GET asset lists support class_id, annotation_state=unstarted|empty|annotated and opt-in include_annotation_summary=true. No new filters without project context; default response shape unchanged. See [contract](stage4_implementation_plan.md), [actual acceptance](stage4_acceptance.md). GUI code present, tests pending; Stage 4 not fully accepted.
+## Stage 4 — аннотации (реализованы, регрессия PASS)
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | /projects/{project_id}/assets/{asset_id}/annotation-sets | Наборы в контексте проекта, пагинация |
+| POST | /annotation-sets | Создание именованного набора classification/detection/mixed |
+| GET | /annotation-sets/{set_id} | Метаданные набора и latest |
+| GET / POST | /annotation-sets/{set_id}/revisions | История / добавление полной ревизии |
+| GET | /annotation-revisions/{revision_id} | Неизменяемый snapshot |
+
+Bearer, закрытые DTO; обязательный base_revision_id (null для первой), optional operation_id для безопасного replay; 201 new/200 replay, 409 stale/conflicting operation, 422 invalid payload, 413 >4 MiB. Максимум 1000 image labels и 10000 bbox, координаты первого кадра в исходных пикселях. Фильтры Asset по project-scoped class_id/annotation_state и include_annotation_summary. Подробная семантика — [план Stage 4](stage4_implementation_plan.md), [испытания](stage4_acceptance.md).

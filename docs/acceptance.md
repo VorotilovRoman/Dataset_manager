@@ -1,6 +1,6 @@
 # Сводная приёмка
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/acceptance.md).
+> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — реализация и комплексная регрессия на рабочем ПК PASS (3/3, SHA 9f19788), заключительный аудит покрытия и аттестация ещё открыты. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/acceptance.md).
 
 | Этап | Доказательство |
 |---|---|
@@ -8,7 +8,8 @@
 | 2.0–2.7 | PR #2, a6642fd, Windows 140/8, Qt20/20, React9/9, seed/Compose3/3 |
 | 2.8-A/B, E тема | CLOSED: dependency repair и SQL 2/2/3 statement budget, подтверждение темы |
 | 3 + Closeout | PR #4 MERGED; 9/9 development host |
-| 4–6 | PLANNED |
+| 4 | DEVELOPMENT-HOST REGRESSION PASS 3/3; финальный аудит открыт |
+| 5–6 | PLANNED |
 | 6.5 | REQUIRED / OPEN |
 
 ## 02.12.2026 — Closeout Windows acceptance: 9/9 PASS
@@ -45,3 +46,7 @@ Decision: **Stage 3 / Closeout ACCEPTED on development host in implemented funct
 
 ## После merge
 PR #4 MERGED 02.12.2026. Дерево master совпало с принятой stage3; 15 docs-only файлов после испытания. Тесты после merge заново не запускались. TARGET/CI/CD сохраняются. [История](history.md).
+
+## 02.12.2026 — latest observed regression
+
+Stage 0–4 final gate 3/3 PASS, baseline 9/9, focused 4/4, exit 0 at 9f197886c27978d183734f764fd90eb94ffcb6d7. Full backend 485 passed/24 skipped, both GUI matrices 6/6, physical annotation TCP 10/10, annotated 1000-Asset loads 3/3 including maximum 1000 labels + 10000 objects. [Detailed evidence](stage4_acceptance.md). This supersedes older NOT RUN/FAILED entries as current regression status, not as proof of every individual matrix row. [Remaining audit](stage4_final_audit.md); TARGET/CI/CD Stage6.5.

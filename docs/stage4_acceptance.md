@@ -1,5 +1,7 @@
 # Stage 4 — протокол испытаний
 
+**Текущее состояние: DEVELOPMENT-HOST REGRESSION PASS, 02.12.2026.** Проверен `9f197886c27978d183734f764fd90eb94ffcb6d7`, итоговый gate 3/3, exit 0. Окончательная аттестация после проверки оставшихся строк матрицы. Предыдущие записи ниже — исторические результаты на указанных SHA, не текущие блокеры.
+
 ## 02.12.2026 — первый Windows-прогон SQL slice
 
 Tested SHA e6180c45083e35879e68486a2225b498c604dc45. User-provided console log: local dependencies PASS; 42 passed in 5.72s; real isolated PostgreSQL17 migration 0001→0004 PASS, five Stage3 Asset cases passed in 2.74s, 10 deselected, container cleanup PASS, wrapper exit 0. **Stage4 PostgreSQL annotation test NOT RUN**: legacy runner default -k postgres_stage3 excluded the mandatory Stage4 node. Previous wrapper success marker is insufficient. Local worktree had staged deletion .run/Frontend.run.xml and untracked .run/Frontend (Vite).run.xml; no source-code changes were reported, but not a clean-tree acceptance.
@@ -51,3 +53,37 @@ Load clarification: the full annotated gate now persists and reads back 1000 dis
 Observed Windows run on clean f2fa2c1c4dd82be8180f9637d54dd1b70d4936ed, Python 3.12.10, 24 logical CPUs / 127.37 GiB RAM, SSD TEMP. Final exit 1, outer 2/3, baseline 3/9 (groups 02, 06, 09 pass; 01, 03, 04, 05, 07, 08 fail). Do not mark Stage 4 accepted. Focused Closeout 4/4 passed: 72 local tests in 12.16s; PG17 parity 1 passed in 7.92s, SQL 3/4 SELECT budget; SILO parity 1 passed in 3.68s; React build 1.10s, both GUI provider matrices 6/6, Qt stability 23/23 processes (308 executions). Physical S3 pre/post-commit faults 10/10, four cuts per phase (40 total), journal empty after every restart, one revision/audit and preserved original SHA, cleanup true. Intent pre-commit retry HTTP 201; other nine HTTP 200. Git audit 1748 text blobs PASS. SQLite annotated load FULL PASS: 1000 PNGs; 333 unstarted / 333 empty / 334 annotated; exact pages and two sampled original SHA checks; 101 revisions; 1000 labels + 10000 objects persisted and read back; 100 historical append/read 1.945s, maximum payload append/read 0.549s; base catalogue p95 14.028ms; seven annotated p95 values 17.239 / 16.864 / 19.261 / 18.518 / 19.680 / 19.477 / 19.073ms (unfiltered/unstarted/empty/annotated/class_0/class_1/combined), all below 2000ms. Backend peak working set 136.67 MiB, CPU 37.891s, load wall 103.067s, SQLite 1024.41 MiB. PG and S3 full loads blocked before actual workload by failing wrapper unit tests; no performance claim.
 
 Seven unique failures: two provider wrapper static tests failed because the expected full command omitted the explicit %ANNOTATION_LOAD% suffix; five legacy MemoryS3 journal tests failed in fixture construction due to missing public catalog.writer_lock. Full backend reported 478 passed / 24 skipped / 7 failed in repeated runs. Correction: synchronize the wrapper assertion with the exact opt-in flag contract, exercise annotation argument parsing, and provide the same RLock through the public fixture attribute, asserting identity. No runtime code, migration, workload threshold, or journal assertions changed. Correction NOT RUN; rerun the two focused unit modules before consolidated final regression. Existing physical evidence remains attached to the tested SHA. TARGET and CI/CD still deferred to Stage 6.5; final architecture/requirements and remaining GUI coverage review open.
+
+## 02.12.2026 — consolidated Stage 0–4 regression PASS
+
+Source: owner-provided Windows console log (3696 lines), command scripts/test_stage4_final.cmd --full, clean checkout SHA 9f197886c27978d183734f764fd90eb94ffcb6d7. Final GROUPS PASS=3 FAIL=0 EXPECTED=3, explicit exit 0. Previous 7 fixture/wrapper failures resolved: focused 13 passed in 0.10s. Backend full 485 passed / 24 skipped / 0 failed in four runs (39.17/42.54/35.00/35.31s); repeated suites are not distinct tests. Focused Stage4 4/4: local 72 passed in 11.68s, real PostgreSQL 1 passed in 7.62s (3/4 SELECT at page limits 1/20/100, EXPLAIN), real SILO 1 passed in 3.77s; React build 1.04s, gate 5/5, local Qt 5/5; React and Qt native live E2E 6/6 provider groups. TCP annotation pre/post-commit phases 10/10, 40 cuts, all pending journals empty afterward, retry HTTP 201 for pre-intent and 200 for others, cleanup true. Qt 23/23 subprocesses (20×7+3×56=308 executions), no nonzero exit. Offscreen size-hint and temporary SQLite cleanup retry nonfatal.
+
+Baseline 9/9 PASS: catalog/seed/Compose, production build, three-provider GUI/TCP/HTTP faults and 128MiB boundaries, integrity and parallel 2×128MiB, real S3 journal and PG eight-client race, SQLite/PG/S3 full catalog loads, Git audit. Git audit 1755 tracked text blobs PASS, clean exit gate PASS. 24 conditional skips in generic pytest are not counted as passes; mandatory real-provider gates ran separately.
+
+### Full annotated load on observed host
+
+Each provider: 1000 genuine PNGs (1 MiB nominal), 333 unstarted/333 empty/334 annotated; exact pages, two sampled original SHA checks; seven query scenarios, five warmups and 30 samples each, limit50; 100 historical append/read operations and 101 total revisions including maximum snapshot, 1000 labels and 10000 bbox objects together. All three full markers PASS.
+
+| p95 ms | SQLite | PostgreSQL17 | SILO/S3 |
+|---|---:|---:|---:|
+| Baseline first page | 14.088 | 17.904 | 17.423 |
+| Unfiltered with summary | 16.146 | 24.813 | 27.075 |
+| Unstarted | 17.724 | 25.596 | 19.792 |
+| Empty | 18.567 | 32.415 | 20.976 |
+| Annotated | 17.949 | 41.206 | 20.474 |
+| Class 0 | 18.822 | 36.316 | 19.740 |
+| Class 1 | 18.546 | 37.118 | 20.792 |
+| Combined | 20.565 | 40.820 | 21.943 |
+
+| Metric | SQLite | PostgreSQL17 | SILO/S3 |
+|---|---:|---:|---:|
+| 100 historical append/read, s | 2.116 | 3.324 | 7.300 |
+| Max snapshot append/read, s | 0.539 | 0.947 | 1.799 |
+| Full load wall, s | 102.724 | 137.355 | 249.368 |
+| Backend peak working set, MiB | 136.87 | 145.36 | 147.76 |
+| Backend CPU, s | 37.953 | 36.969 | 58.594 |
+| Storage footprint, MiB | 1024.41 | 1073.24 | 1135.95 |
+
+All 21 annotated p95 <= 2000ms on observed host. Storage footprint uses different provider-specific measures (SQLite file, PG database, S3 data directory); not equivalent physical disk usage. Windows 11, 24 logical CPUs, 136763199488 bytes RAM, SSD TEMP, Docker limit 62.48 GiB. Docker memory snapshots 228.7 MiB PG / 418.5 MiB S3 are not peaks. Host not TARGET 4vCPU/8GiB/SSD; no whole-host peak or Docker resource certification. TARGET and CI/CD Stage6.5 remain NOT RUN.
+
+Decision: consolidated gate closed successfully; no blanket Stage4 acceptance or merge yet. The remaining explicit matrix coverage and architecture review are tracked in [stage4_final_audit.md](stage4_final_audit.md).
