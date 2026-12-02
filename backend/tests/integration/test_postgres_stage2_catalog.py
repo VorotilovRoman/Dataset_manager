@@ -645,3 +645,5 @@ def test_postgres_stage4_annotation_parity_and_concurrent_save(pg_schema):
         exercise_annotation_security(client)
         exercise_annotation_display(client)
         exercise_sql_annotation_budget(client)
+        from tests.support.annotation_parity import exercise_sql_annotation_phase_rollback
+        exercise_sql_annotation_phase_rollback(client)

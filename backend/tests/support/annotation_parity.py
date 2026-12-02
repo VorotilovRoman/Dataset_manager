@@ -374,3 +374,62 @@ def exercise_annotation_display(client):
         assert saved.status_code == 201 and saved.json()["objects"] == command["objects"]
         assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == original
     print("STAGE4 ANNOTATION DISPLAY ORIGINAL GRID PASS", flush=True)
+
+
+def exercise_sql_annotation_phase_rollback(client):
+    """Raise after real SQL writes, including audit, on each isolated SQL engine."""
+    import pytest
+    from sqlalchemy import event, select
+    from app.domain.annotations import Geometry, ObjectAnnotation
+    from app.storage.sql import models
+
+    pid = new_project(client, "annotation-phase-rollback")
+    aid = upload(client, pid, make_image()).json()["asset"]["id"]
+    cid = new_class(client, pid)
+    sid = create_set(client, pid, aid)["id"]
+    first = save(client, sid, payload(cid))
+    assert first.status_code == 201
+    first = first.json()
+    repo = client.app.state.annotations
+    tables = (models.annotation_sets, models.annotation_revisions, models.image_labels,
+              models.object_annotations, models.audit_events)
+
+    def snapshot():
+        with repo.engine.connect() as conn:
+            return {t.name: sorted((dict(row) for row in conn.execute(select(t)).mappings()),
+                                   key=repr) for t in tables}
+
+    before = snapshot()
+    operation = uuid4()
+    command = AppendRevision(UUID(first["id"]), (ImageLabel(UUID(cid)),),
+                            (ObjectAnnotation(UUID(first["objects"][0]["id"]), UUID(cid),
+                                              Geometry(1, 1, 2, 2)),), operation)
+
+    class InjectedFailure(RuntimeError):
+        pass
+
+    for table in (models.annotation_revisions, models.image_labels, models.object_annotations,
+                  models.annotation_sets, models.audit_events):
+        fired = []
+        def after_execute(conn, clauseelement, multiparams, params, execution_options, result):
+            if getattr(clauseelement, "table", None) is table and (
+                    getattr(clauseelement, "is_insert", False) or getattr(clauseelement, "is_update", False)):
+                fired.append(table.name)
+                raise InjectedFailure(table.name)
+        event.listen(repo.engine, "after_execute", after_execute)
+        try:
+            with pytest.raises(InjectedFailure, match=table.name):
+                repo.append_revision(UUID(sid), command)
+        finally:
+            event.remove(repo.engine, "after_execute", after_execute)
+        assert fired == [table.name]
+        assert snapshot() == before, table.name
+        assert client.get(f"{API}/annotation-revisions/{first['id']}", headers=AUTH).json() == first
+        assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == first["id"]
+        assert client.get(f"{API}/assets/{aid}/file", headers=AUTH).content == make_image()
+        print(f"STAGE4 SQL ROLLBACK {repo.engine.dialect.name} {table.name} PASS", flush=True)
+    result = repo.append_revision(UUID(sid), command)
+    assert result.created
+    replay = repo.append_revision(UUID(sid), command)
+    assert not replay.created and replay.revision == result.revision
+    assert repo.list_revisions(UUID(sid), 20, 0).total == 2

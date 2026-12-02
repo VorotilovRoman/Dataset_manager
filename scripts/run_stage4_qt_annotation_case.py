@@ -4,7 +4,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from PIL import Image
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -224,6 +224,75 @@ def main():
             check(len(saved["image_labels"]) == (1 if kind == "classification" else 0), "Wrong task labels")
             check(len(saved["objects"]) == (1 if kind == "detection" else 0), "Wrong task objects")
         check(api.get_revision(client, revision["id"]) == revision, "Original revision changed")
+        # Recolor current class, then inspect the actual historical rectangle and text.
+        page.sets.setCurrentIndex(page.sets.findData(sid))
+        await_ui(app, lambda: not page._busy and page._sid == sid and page._set["latest_revision_no"] == 7,
+                 "Return to mixed set")
+        client.patch_class(cls["id"], {"name":"Renamed defect", "color_hex":"#2244FF"}, cls["revision"])
+        page.cancel_btn.click()
+        await_ui(app, lambda: not page._busy and any(c["name"] == "Renamed defect" for c in page._classes),
+                 "Refresh renamed class")
+        old = page.history.item(page.history.count()-1)
+        page.history.setCurrentItem(old)
+        QTest.mouseClick(page.history.viewport(), Qt.MouseButton.LeftButton,
+                         pos=page.history.visualItemRect(old).center())
+        await_ui(app, lambda: not page._busy and page._historical, "Historical color")
+        check(canvas._overlays[0].pen().color().name() == "#ff0000", "Wrong historical stroke")
+        check(canvas._overlays[1].text() == "Defect", "Wrong historical label")
+        old_geometry = dict(page._boxes[0]["geometry"])
+        window.resize(1500, 950)
+        app.processEvents()
+        canvas.fit()
+        check(page._boxes[0]["geometry"] == old_geometry, "Resize changed geometry")
+        check(not page.save_btn.isEnabled(), "Historical revision editable")
+
+        window.gallery_nav.click()
+        await_ui(app, lambda: not gallery._busy, "Gallery before membership")
+        gallery.project.setCurrentIndex(gallery.project.findData(""))
+        await_ui(app, lambda: not gallery._busy and gallery.list.count() == 1, "Global gallery")
+        failures = []
+        def membership_case():
+            try:
+                viewer = gallery._viewer
+                check(viewer is not None, "Viewer missing")
+                await_ui(app, lambda: viewer.linked_projects.findData(pid) >= 0
+                         and viewer.available_projects.isEnabled(), "Membership loaded")
+                viewer.linked_projects.setCurrentIndex(viewer.linked_projects.findData(pid))
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                    viewer.detach_button.click()
+                await_ui(app, lambda: viewer.linked_projects.findData(pid) < 0
+                         and viewer.available_projects.isEnabled(), "Detach annotated image")
+                detached = api.get_set(client, sid)
+                check(not detached["is_editable"] and detached["latest_revision_no"] == 7, "Detached history changed")
+                try:
+                    api.save_revision(client, sid, {"base_revision_id":detached["latest_revision_id"],
+                                      "operation_id":str(uuid4()), "image_labels":[], "objects":[]})
+                except ApiError as error:
+                    check(error.status == 409, "Wrong detached save status")
+                else:
+                    raise AssertionError("Detached save succeeded")
+                viewer.available_projects.setCurrentIndex(viewer.available_projects.findData(pid))
+                viewer.attach_button.click()
+                await_ui(app, lambda: viewer.linked_projects.findData(pid) >= 0
+                         and viewer.detach_button.isEnabled(), "Reattach annotated image")
+            except Exception as exc:
+                failures.append(exc)
+            finally:
+                if gallery._viewer is not None:
+                    gallery._viewer.accept()
+        QTimer.singleShot(0, membership_case)
+        gallery.list.itemDoubleClicked.emit(gallery.list.item(0))
+        check(not failures, str(failures[0]) if failures else "")
+        await_ui(app, lambda: not gallery._busy and not window._threads, "Viewer cleanup")
+        gallery.project.setCurrentIndex(gallery.project.findData(pid))
+        await_ui(app, lambda: not gallery._busy and gallery.list.count() == 1, "Relinked project gallery")
+        gallery.list.setCurrentRow(0)
+        gallery.annotate_btn.click()
+        await_ui(app, lambda: not page._busy and page._set is not None and page._set["is_editable"], "Reopen relinked editor")
+        page.sets.setCurrentIndex(page.sets.findData(sid))
+        await_ui(app, lambda: not page._busy and page._sid == sid and page._set["latest_revision_no"] == 7,
+                 "Relinked mixed history")
+        check(page._edit() and api.get_revision(client, revision["id"]) == revision, "Relink lost original history")
         await_ui(app, lambda: not window._threads, "Qt thread cleanup")
     finally:
         window.annotations.reset()

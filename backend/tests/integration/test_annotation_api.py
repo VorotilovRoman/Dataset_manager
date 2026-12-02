@@ -89,3 +89,9 @@ def test_annotation_display_original_pixel_grid(tmp_path):
     from tests.support.annotation_parity import exercise_annotation_display
     with make_client(tmp_path) as client:
         exercise_annotation_display(client)
+
+
+def test_annotation_rollback_after_each_sql_statement(tmp_path):
+    from tests.support.annotation_parity import exercise_sql_annotation_phase_rollback
+    with make_client(tmp_path) as client:
+        exercise_sql_annotation_phase_rollback(client)
