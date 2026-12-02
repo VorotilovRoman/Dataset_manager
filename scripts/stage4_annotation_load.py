@@ -9,7 +9,7 @@ from uuid import uuid4
 from run_stage3_load import json_request, request, percentile
 
 
-def exercise(base, token, project, ordered_ids, iterations):
+def exercise(base, token, project, ordered_ids, iterations, *, full):
     def get(path):
         return json_request(base, token, path)
     def post(path, doc):
@@ -74,7 +74,8 @@ def exercise(base, token, project, ordered_ids, iterations):
     prior = None
     checkpoints = {}
     start = time.perf_counter()
-    for n in range(1, 101):
+    history_size = 100 if full else 20
+    for n in range(1, history_size + 1):
         rev = append(sid, prior, [classes[0]], [])
         assert rev["revision_no"] == n and rev["parent_revision_id"] == prior
         prior = rev["id"]
@@ -86,12 +87,19 @@ def exercise(base, token, project, ordered_ids, iterations):
             for earlier in checkpoints.values():
                 assert get(f"/api/v1/annotation-revisions/{earlier['id']}") == earlier
     history_seconds = time.perf_counter() - start
-    # Maximum object payload (same class, distinct logical IDs). Maximum
-    # label cardinality has a separate domain boundary test.
-    objects = [object_(classes[0]) for _ in range(10000)]
+    # Full gate persists both maximum label and object cardinalities together.
+    # Separate class creation is excluded from append/read timing, included in
+    # total load wall/CPU/RSS. Only two classes are needed for diagnostic smoke.
+    label_count = 1000 if full else 2
+    object_count = 10000 if full else 100
+    labels = classes + [create_class(f"LOAD_EXTRA_{i:04d}") for i in range(label_count - 2)]
+    expected_class[classes[1]].add(history_aid)
+    objects = [object_(classes[0]) for _ in range(object_count)]
     start = time.perf_counter()
-    maximum = append(sid, prior, [classes[0]], objects)
-    assert maximum["object_count"] == 10000 and maximum["revision_no"] == 101
+    maximum = append(sid, prior, labels, objects)
+    assert maximum["object_count"] == object_count and maximum["revision_no"] == history_size + 1
+    assert maximum["image_label_count"] == label_count
+    assert {row["class_id"] for row in maximum["image_labels"]} == set(labels)
     status, raw = request(base, token, f"/api/v1/annotation-revisions/{maximum['id']}", limit=32*1024*1024)
     assert status == 200 and json.loads(raw) == maximum
     assert {row["id"] for row in maximum["objects"]} == {row["id"] for row in objects}
@@ -138,8 +146,8 @@ def exercise(base, token, project, ordered_ids, iterations):
         print("[STAGE4 LOAD]", name, json.dumps(metrics[name]), flush=True)
     result = {"assets":len(ordered_ids), "distribution":{k:len(v) for k,v in expected.items()},
               "metrics":metrics, "warmups":5,"samples":iterations,"page_size":50,
-              "history_revisions":101,"history_100_seconds":round(history_seconds,3),
-              "max_objects":10000,"max_object_append_read_seconds":round(max_seconds,3),
+              "history_revisions":history_size+1,"history_append_read_seconds":round(history_seconds,3),
+              "max_objects":object_count,"max_labels":label_count,"max_payload_append_read_seconds":round(max_seconds,3),
               "p95_pass":all(m["p95_ms"] <= 2000 for m in metrics.values()),
               "target_certified":False}
     print("[STAGE4 ANNOTATED LOAD]", json.dumps(result), flush=True)

@@ -292,7 +292,7 @@ def run_load(base: str, token: str, project: str, *, count: int,
         from stage4_annotation_load import exercise
         if progress is not None:
             progress["phase"] = "annotation load"
-        result["annotations"] = exercise(base, token, project, ordered_ids, iterations)
+        result["annotations"] = exercise(base, token, project, ordered_ids, iterations, full=full)
         if full and not result["annotations"]["p95_pass"]:
             result["status"] = "NFR_FAIL"
     return result
