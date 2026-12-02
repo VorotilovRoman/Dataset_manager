@@ -1,4 +1,4 @@
-> **Актуально 02.12.2026 — Stage 3-I: DEVELOPMENT-HOST FINAL PASS 9/9** на `10d7f5f6fd97d699fa7ceb4b44ad3efd155c97bc`, exit 0. Backend 411/22, Qt 50/50 + stability 4/4, React 12/12 выполненных E2E, seed 3/3, 1000 PNG и 2×128 МиБ на каждом из трёх хранилищ, S3 TCP journal/PG race, Git audit PASS. CURRENT 6/6 ранее на bda0112. **Открыто:** целевая ресурсная аттестация 4 CPU/8 GiB/SSD, заключительный аудит требований и формальная приёмка/PR. Не считать Stage 3 полностью ACCEPTED; CDP ingress-byte не измерен (дополнительная проверка). Старые записи ниже — история испытанных SHA, не текущий список задач. [Актуальный протокол](stage3_i_acceptance_current.md).
+> **02.12.2026 — актуальное решение:** Stage 3 development-host regression **ACCEPTED 9/9** (tested SHA 10d7f5f), функциональная аттестация с открытыми замечаниями. По решению владельца TARGET перенесён в обязательный [предрелизный этап MVP](mvp_pre_release_plan.md) вместе с CI/CD; нормативные требования сохранены, TARGET NOT RUN. [Заключительный аудит и остаток работ](stage3_final_audit.md). Исторические статусы ниже относятся к своим SHA, а не к текущим задачам.
 
 ---
 

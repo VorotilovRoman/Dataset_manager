@@ -1,3 +1,5 @@
+> **02.12.2026 — актуальное решение:** Stage 3 development-host regression **ACCEPTED 9/9** (tested SHA 10d7f5f), функциональная аттестация с открытыми замечаниями. По решению владельца TARGET перенесён в обязательный [предрелизный этап MVP](mvp_pre_release_plan.md) вместе с CI/CD; нормативные требования сохранены, TARGET NOT RUN. [Заключительный аудит и остаток работ](stage3_final_audit.md). Исторические статусы ниже относятся к своим SHA, а не к текущим задачам.
+
 > **Stage 3-I, 01.12.2026:** I-2n Windows PASS на `f1f82f5`: React POST Cancel 3/3, GUI 6/6, backend 392/22. Единый `scripts/test_stage3_final.cmd` (9 групп) ожидает запуска. Target NFR 4 CPU/8 GiB/SSD OPEN; дополнительный React POST ingress-byte счётчик не измерен. [Актуальный протокол](stage3_i_acceptance_current.md).
 
 ---
