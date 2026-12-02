@@ -57,8 +57,8 @@ function Preview({ token, asset }: { token: string; asset: Asset }) {
 }
 
 /** Full-pixel first-frame PNG display, independently of original download. */
-function Viewer({ token, asset, onClose, projects, onChanged }: {
-  token: string; asset: Asset; onClose: () => void; projects: Project[]; onChanged: () => void
+function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
+  token: string; asset: Asset; onClose: () => void; projects: Project[]; onChanged: () => void; onAnnotate?: () => void
 }) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -270,6 +270,7 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
           {busy && <button className="button subtle" aria-label="Отменить скачивание" onClick={cancelDownload}>
             <X size={17}/> Отменить скачивание
           </button>}
+          {onAnnotate && <button className="button subtle" disabled={metadataBusy || busy} onClick={onAnnotate}>Разметить</button>}
           <button className="button subtle" onClick={onClose} aria-label="Закрыть просмотр"><X size={18}/></button>
         </div>
       </header>
@@ -321,8 +322,8 @@ function Viewer({ token, asset, onClose, projects, onChanged }: {
   </div>
 }
 
-interface Props { token: string }
-export default function AssetsPanel({ token }: Props) {
+interface Props { token: string; onAnnotate?: (projectId: string, asset: Asset) => void }
+export default function AssetsPanel({ token, onAnnotate }: Props) {
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState('')
   const [searchInput, setSearchInput] = useState('')
@@ -510,6 +511,6 @@ export default function AssetsPanel({ token }: Props) {
           </div>
         </div>
       </section>}
-    {token && selected && <Viewer key={selected.id} token={token} asset={selected} onClose={closeViewer} projects={projects} onChanged={refresh}/>}
+    {token && selected && <Viewer key={selected.id} token={token} asset={selected} onClose={closeViewer} projects={projects} onChanged={refresh} onAnnotate={projectId && onAnnotate ? () => onAnnotate(projectId, selected) : undefined}/>}
   </div>
 }

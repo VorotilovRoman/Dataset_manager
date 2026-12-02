@@ -18,6 +18,7 @@ export interface AssetListItem {
   project_id: string | null
   display_name: string | null
   added_at: string | null
+  annotation_summary?: { state: 'unstarted' | 'empty' | 'annotated'; set_count: number; saved_set_count: number }
 }
 export interface AssetPage {
   items: AssetListItem[]
@@ -33,6 +34,9 @@ export interface AssetQuery {
   mime_type?: string
   created_from?: string
   created_to?: string
+  class_id?: string
+  annotation_state?: 'unstarted' | 'empty' | 'annotated'
+  include_annotation_summary?: boolean
   sort?: string
 }
 export interface AssetUploadResponse {

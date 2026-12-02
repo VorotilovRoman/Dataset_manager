@@ -10,10 +10,10 @@ function queryString(query: AssetQuery): string {
 }
 
 /** Always send the bearer token in a header; never in an image URL. */
-export function listAssets(token: string, query: AssetQuery): Promise<AssetPage> {
+export function listAssets(token: string, query: AssetQuery, signal?: AbortSignal): Promise<AssetPage> {
   const { project_id: projectId, ...filters } = query
   const path = projectId ? `/projects/${projectId}/assets` : '/assets'
-  return apiRequest<AssetPage>(path + queryString(filters), token)
+  return apiRequest<AssetPage>(path + queryString(filters), token, { signal })
 }
 
 export function uploadAssets(
