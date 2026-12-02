@@ -112,7 +112,7 @@ def test_sql_dry_run_does_not_create_database(monkeypatch, tmp_path):
     assert not path.exists()
 
 
-@pytest.mark.parametrize("revision", ["0002_stage2_catalog", "0003_asset_search"])
+@pytest.mark.parametrize("revision", ["0002_stage2_catalog", "0003_asset_search", "0004_annotation_revisions"])
 def test_cli_seed_compatible_catalog_revisions(monkeypatch, tmp_path, capsys, revision):
     import json
     from argparse import Namespace

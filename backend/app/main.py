@@ -12,9 +12,11 @@ from fastapi.responses import JSONResponse
 from app.api.v1.system import router as system_router
 from app.api.v1.catalog import router as catalog_router
 from app.api.v1.assets import router as assets_router
+from app.api.v1.annotations import router as annotations_router
 from app.api.upload_body_limit import UploadBodyLimitMiddleware
 from app.domain.catalog import CatalogError
 from app.domain.assets import AssetError
+from app.domain.annotations import AnnotationError
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.storage.factory import make_storage_backend
@@ -37,6 +39,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             from app.services.assets_service import AssetService
             from app.storage.sql.asset_repository import SQLAssetRepository
             app.state.assets = AssetService(SQLAssetRepository(backend.engine), current)
+            from app.storage.sql.annotation_repository import SQLAnnotationRepository
+            app.state.annotations = SQLAnnotationRepository(backend.engine)
         else:
             from app.storage.s3.catalog_repository import S3CatalogRepository
             catalog = S3CatalogRepository(backend)
@@ -63,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         UploadBodyLimitMiddleware,
         single_limit=current.max_upload_bytes + current.max_http_multipart_overhead_bytes,
         batch_limit=current.max_batch_bytes + current.max_http_multipart_overhead_bytes,
+        annotation_limit=current.max_annotation_json_bytes,
     )
     api.add_middleware(
         CORSMiddleware,
@@ -102,6 +107,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "code": exc.code, "message": exc.message, "details": exc.details,
             }, "request_id": getattr(request.state, "request_id", "")},
         )
+
+    @api.exception_handler(AnnotationError)
+    async def annotation_error(request: Request, exc: AnnotationError):
+        return JSONResponse(status_code=exc.status, content={"error": {
+            "code": exc.code, "message": exc.message, "details": exc.details,
+        }, "request_id": getattr(request.state, "request_id", "")})
 
     @api.exception_handler(AssetError)
     async def asset_error(request: Request, exc: AssetError):
@@ -145,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(system_router, prefix="/api/v1")
     api.include_router(catalog_router, prefix="/api/v1")
     api.include_router(assets_router, prefix="/api/v1")
+    api.include_router(annotations_router, prefix="/api/v1")
     return api
 
 

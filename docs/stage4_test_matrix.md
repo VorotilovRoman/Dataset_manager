@@ -66,7 +66,7 @@ Shared deterministic corpus: 3 active projects P1/P2/P3, deleted project fixture
 | G10 | Archive/incompatible class during edit, unlink/reattach | read-only history, validation message, new save blocked | both GUI ×3 |
 | G11 | Real class/state filter, reset and search/paging | server results and summary refreshed after save | both GUI ×3 |
 | G12 | React AbortController and Qt stale session/worker cleanup | no late update into closed editor, no native nonzero exit | both GUI |
-| G13 | Qt repeated dialog create/destroy, overlay replacement | stable item ownership, deferred deletes, stability | Qt |
+| G13 | Qt repeated annotation page activation/reset, overlay replacement | stable item ownership, deferred deletes, stability | Qt |
 | L01 | 1000 genuine 1MiB PNG each provider + deterministic annotation states | first page50, 5 warmups+30 p95 unfiltered/filtered, full counts/pages/SHA sample | SQLite/PG/S3 |
 | L02 | Revision 1/20/100 and max valid labels/objects; reads/append/filters | no N+1, bounded payload; record wall/RSS | all 3 |
 | L03 | Stage3 128MiB +1, 2×128MiB, cancellation/faults | old Closeout unchanged and PASS | all 3 |
@@ -87,7 +87,7 @@ Names are proposed, create with code. Reuse existing fixtures, scripts and contr
 | backend/tests/unit/test_annotation_body_limit.py | ASGI actual size and disconnect |
 | frontend/tests/e2e/annotations.spec.ts | React live editor, all 3 |
 | frontend_2/tests/test_annotation_geometry.py, test_annotation_api.py, test_annotation_ui.py | pure/HTTP/local Qt |
-| scripts/run_stage4_qt_gui_case.py | real Qt actual controls, same scenarios |
+| scripts/run_stage4_qt_gui_case.py | real Qt embedded tab controls, same scenarios |
 | scripts/run_stage4_annotation_load.py | load and metrics |
 | scripts/run_stage4_s3_faults.py | physical fault injection; reuse existing TCP proxy/gates |
 | scripts/test_stage4_final.cmd + runner module | grouped execution and reports |
@@ -110,3 +110,5 @@ Exact group decomposition can be optimized during 4-G to avoid duplicate suites 
 Use same Stage3 workload convention (1000 genuine 1MiB PNG per provider, not inserted metadata only; deterministic 0/empty/annotated distributions and >1 set per some assets; record actual distribution, class UUID filters). 30 first-page timings after 5 warmups, page size50, p50/p95/max unfiltered and class/state filtered; verify complete pagination and sample original SHA. Measure backend peak RSS and wall; no whole-host certification claim. p95 2s is normative target; observe on dev host and flag any breach for investigation; target hardware still 6.5. Annotation payload max/boundary measured separately; record DB queries and S3 request counts. SQL bounded budgets in plan, use real PG EXPLAIN and representative fixtures. Avoid duplicate huge runs during development; use full final once after all fixes, targeted reruns when fail. Resource/cleanup measurements recorded without leaking secrets.
 
 Each result: exact SHA and dirty status, command line, provider/version, host/Docker profile, pass/fail/skips and reason, group time, negative expected status, trace location, original SHA and audit count, cleanup, process exit. Save temp logs/JSON and add concise evidence to docs/stage4_acceptance.md after actual execution; no forecast counts. CI/CD/TARGET NOT RUN status unchanged. PR only after final audit and owner approval.
+
+UI supplement: G01/G09/G12 must include direct permanent Annotations tab entry, gallery-to-tab navigation, independent asset paging, tab switch with unsaved draft, disconnect/reset and no separate modal editor. Test actual controls.

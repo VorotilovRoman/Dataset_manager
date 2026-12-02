@@ -109,6 +109,8 @@ annotation_revisions = Table(
     Column("revision_no", Integer, nullable=False),
     Column("parent_revision_id", String(36), ForeignKey("annotation_revisions.id")),
     created_col(), Column("status", String(30), nullable=False, default="saved"),
+    Column("classes_snapshot", JSON),
+    Column("operation_id", String(36)),
     UniqueConstraint("set_id", "revision_no", name="uq_revision_per_set"),
 )
 image_labels = Table(
@@ -121,6 +123,7 @@ object_annotations = Table(
     "object_annotations", metadata,
     id_col(), Column("revision_id", String(36), ForeignKey("annotation_revisions.id"), nullable=False),
     Column("class_id", String(36), ForeignKey("classes.id"), nullable=False),
+    Column("object_key", String(36)),
     Column("kind", String(20), nullable=False, default="bbox"),
     Column("x", Float, nullable=False), Column("y", Float, nullable=False),
     Column("width", Float, nullable=False), Column("height", Float, nullable=False),
@@ -185,6 +188,10 @@ Index("ix_project_assets_display_search", project_assets.c.project_id,
       project_assets.c.display_name_search, project_assets.c.asset_id)
 Index("ix_annotation_sets_project_asset", annotation_sets.c.project_id, annotation_sets.c.asset_id)
 Index("ix_annotation_revisions_set_no", annotation_revisions.c.set_id, annotation_revisions.c.revision_no)
+Index("ux_annotation_operation", annotation_revisions.c.set_id, annotation_revisions.c.operation_id, unique=True)
+Index("ux_annotation_object_key", object_annotations.c.revision_id, object_annotations.c.object_key, unique=True)
+Index("ix_annotation_label_class", image_labels.c.class_id, image_labels.c.revision_id)
+Index("ix_annotation_object_class", object_annotations.c.class_id, object_annotations.c.revision_id)
 Index("ix_datasets_project", datasets.c.project_id)
 Index("ix_dataset_versions_dataset_no", dataset_versions.c.dataset_id, dataset_versions.c.version_no)
 Index("ix_dataset_items_version_split", dataset_items.c.version_id, dataset_items.c.split)
