@@ -11,4 +11,4 @@
 
 Target PASS означает успешное прохождение наблюдаемого профиля и нагрузки, не полную сертификацию физического диска Docker/жёстких лимитов. Поле target_certified намеренно false до отдельного подтверждения. Для проверки инструмента на обычном ПК выполнить оба --self-test, затем current smoke и current --full; target smoke на неподходящем ПК должен отказать. Для target --full нужен настоящий подходящий стенд.
 
-Статус: CODE / WINDOWS NOT RUN. Ранее принятые результаты относятся к своим SHA. См. [текущую приёмку](stage3_i_acceptance_current.md).
+Статус 02.12.2026: self-test обоих входов PASS на c34855c; CURRENT full 6/6 PASS на bda0112; TARGET неподходящий хост отклонён, target full NOT RUN. Финальная development-host матрица 9/9 на 10d7f5f не заменяет whole-host TARGET. Ранее принятые результаты относятся к своим SHA. См. [текущую приёмку](stage3_i_acceptance_current.md).

@@ -1,7 +1,37 @@
 # Stage 3-I — текущая приёмка и только открытые проверки
 
-Дата актуализации: 01.12.2026. Git SHA каждого PASS фиксирует **именно испытанный
+Дата актуализации: 02.12.2026. Git SHA каждого PASS фиксирует **именно испытанный
 код**. Новые коммиты не получают статус PASS автоматически.
+
+## 02.12.2026 — финальная регрессия Stage 1–3: 9/9 PASS (development host)
+
+Испытанный SHA `10d7f5f6fd97d699fa7ceb4b44ad3efd155c97bc`, чистый worktree перед запуском. Источник: пользовательский Windows-журнал `stage3_final_v7.log` (вставленный текст 20261202-090438, 1987 строк). Команда `scripts/test_stage3_final.cmd`; exit 0, GROUPS PASS=9 FAIL=0 EXPECTED=9. Windows 11 / 24 logical CPU / 136763199488 bytes RAM (~127.37 GiB), TEMP SSD, Docker Linux reported memory 62.48 GiB. Это не целевой стенд.
+
+| Группа | Фактический результат |
+|---|---|
+| 01 | PASS: Stage 1–2, изолированные Compose SQLite/PG17/S3, REST, React 9/9 + 3 intentional gallery skips, PySide6, seed full 3/3 (dry-run/apply/idempotency/conflict/restart), disposable cleanup. |
+| 02 | PASS: TypeScript/Vite production build. |
+| 03 | PASS: real TCP faults 3/3, Qt live gallery 3/3, React live gallery 3/3, local HTTP 23/23, backend 411 passed/22 skipped, SQLite 16MiB/8 clients/6 real socket closes, exact 128MiB boundary/+1 byte 413/SHA all three. |
+| 04 | PASS: SQL/S3 integrity, migrations, rollback, parallel distinct 2x128MiB all three, SHA/dedup/cleanup. |
+| 05 | PASS: physical S3 backend-to-store PUT/GET and journal TCP faults, restart/replay, no phantom/orphan in tested scenario, PG17 8-client SHA/link/unlink race and EXPLAIN. |
+| 06–08 | PASS: 1000 genuine 1MiB PNG per provider, page size 50, 5 warmups, 30 timings, complete pagination and 2 sample SHA per provider. |
+| 09 | PASS: 1421 tracked text blobs, no known secret patterns/private files. |
+
+Backend 411/22 twice (26.44 and 23.56 s; same suite, not 822 unique tests), Qt local 50/50 and stability 4/4 twice. React POST Cancel real network abort and reconciliation, committed_membership=0 all providers. CDP does not measure bytes accepted at server ingress. Earlier Qt native failure and HTTP timeouts not reproduced; precise historical root causes not proven. SQLite, PostgreSQL and S3 seed and stale-revision regression now verified on same SHA. Expected negative HTTP responses in fault tests are not group failures.
+
+| Metric | SQLite | PostgreSQL17 | SILO/S3 |
+|---|---:|---:|---:|
+| Catalog wall s | 52.100 | 66.808 | 143.474 |
+| Catalog p50 ms | 14.561 | 17.263 | 12.687 |
+| Catalog p95 ms | 16.112 | 20.588 | 13.749 |
+| Catalog max ms | 16.306 | 39.532 | 14.012 |
+| Catalog uvicorn peak MiB | 101.55 | 107.05 | 96.88 |
+| Single exact 128MiB POST s | 0.960 | 9.645 | 3.379 |
+| Single boundary uvicorn lifetime peak MiB | 470.74 | 364.68 | 341.38 |
+| Parallel 2x128MiB cycle s | 2.962 | 21.909 | 8.818 |
+| Parallel uvicorn lifetime peak MiB | 729.33 | 650.79 | 426.23 |
+
+NFR-04 p95 below 2000 ms on observed development host; NFR-05 exact size, rejection +1 byte and integrity PASS on observed host. These process peaks are not whole-system peaks, Docker stats are snapshots. CURRENT whole-host 6/6 PASS was obtained separately at `bda0112bec28fe1f6be920610b9bd1b075fe6a16` on 20-CPU/31.64-GiB host; do not combine hardware or imply latest full matrix measured whole-host resources. TARGET workload still NOT RUN, full certification NOT granted. On suitable Windows 4-logical-CPU / 8 GiB / SSD host with matching local Docker limits run `scripts/test_stage3_i_resources_target.cmd --full` and retain summary JSON and log; verify SSD backing Docker data and effective limits separately. Final requirements/architecture/documentation audit, diff check and formal acceptance/PR remain open. No merge, no GitHub Actions. No additional mandatory functional scope introduced. Prior dated entries are historical evidence, not current pending actions.
 
 ## Принято на Windows
 
@@ -42,7 +72,7 @@ S3 physical journal/PG race, три полных каталожных нагру
 Git audit. Каждая группа использует существующие сценарии; никаких новых
 функциональных требований не добавлено. Отдельные группы могут повторять
 backend regression; их результаты не суммировать как уникальные тесты.
-Новый wrapper ещё не запускался на Windows. Записывать точный HEAD,
+Wrapper подтверждён финальным прогоном 9/9 на SHA 10d7f5f; исторические отказы см. ниже. Записывать точный HEAD,
 все PASS/FAIL, итог 9/9 и exit code. Независимые группы продолжаются
 после отдельного FAIL, но финальная матрица не получает PASS при любом FAIL.
 Требуются существующие зависимости, запущенный Docker Linux Engine, Node,
@@ -50,11 +80,11 @@ Chromium и чистый Git. Не запускать несколько мат�
 
 ## Оставшиеся критерии
 
-- **Обязательный:** финальный Windows development-host прогон единой матрицы.
+- **Выполнено:** финальный Windows development-host прогон единой матрицы 9/9.
 - **Обязательный NFR-05:** выделенный 4 vCPU/8GiB/SSD стенд и ресурсные
   пики всей системы при 2x128MiB. Текущий 24-CPU/127GiB хост не подходит.
-  `test_stage3_i_target_profile.cmd --full` проверяет профиль и workload,
-  но сам по себе не подтверждает whole-system peaks. Отдельная аттестация OPEN.
+  `test_stage3_i_resources_target.cmd --full` измеряет whole-host peaks;
+  доказательство SSD Docker data и эффективных ограничений отдельно. Аттестация OPEN.
 - **Дополнительный:** server-ingress счётчик реально принятых POST bytes
   непосредственно для React UI Cancel. Отдельный существующий
   `test_stage3_tcp_abort_three_providers.cmd` уже проверяет неполный
@@ -70,7 +100,7 @@ Chromium и чистый Git. Не запускать несколько мат�
 
 Добавлены два режима current/target, общий монитор и unit/self-test, smoke/full
 на трёх провайдерах для NFR-04 и NFR-05. [Инструкция и ограничения](stage3_i_host_resources.md).
-CODE / WINDOWS NOT RUN. Финальная девятигрупповая матрица остаётся независимой.
+CURRENT full 6/6 подтверждён на bda0112; TARGET full NOT RUN. Финальная девятигрупповая матрица остаётся независимой.
 
 ## 02.12.2026 — фактический Windows прогон c34855c
 

@@ -1,4 +1,4 @@
-> **Stage 3-I, 01.12.2026:** I-2n Windows PASS на `f1f82f5`: React POST Cancel 3/3, GUI 6/6, backend 392/22. Единый `scripts/test_stage3_final.cmd` (9 групп) ожидает запуска. Target NFR 4 CPU/8 GiB/SSD OPEN; дополнительный React POST ingress-byte счётчик не измерен. [Актуальный протокол](stage3_i_acceptance_current.md).
+> **Актуально 02.12.2026 — Stage 3-I: DEVELOPMENT-HOST FINAL PASS 9/9** на `10d7f5f6fd97d699fa7ceb4b44ad3efd155c97bc`, exit 0. Backend 411/22, Qt 50/50 + stability 4/4, React 12/12 выполненных E2E, seed 3/3, 1000 PNG и 2×128 МиБ на каждом из трёх хранилищ, S3 TCP journal/PG race, Git audit PASS. CURRENT 6/6 ранее на bda0112. **Открыто:** целевая ресурсная аттестация 4 CPU/8 GiB/SSD, заключительный аудит требований и формальная приёмка/PR. Не считать Stage 3 полностью ACCEPTED; CDP ingress-byte не измерен (дополнительная проверка). Старые записи ниже — история испытанных SHA, не текущий список задач. [Актуальный протокол](stage3_i_acceptance_current.md).
 
 ---
 
@@ -211,9 +211,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Stage 3-I extended full matrix FAILED' }
 | Пакет | Объём изменений и проверок | Критерий завершения | Статус |
 |---|---|---|---|
 | **I-1: HTTP/TCP + client GUI** | HTTP/1.0+1.1 cancel, 23 local HTTP, Qt 48, оба GUI ×3, real TCP ×3, backend 334/22 | Полная `--full` матрица на SHA `518db73` | **ACCEPTED / Windows PASS** |
-| **I-2: SQL/S3 integrity** | PG17 rollback и реальные SILO fault-injection/restart-replay уже PASS на `518db73`; остаются настоящие mid-transfer S3 128MiB outages, SQL race/security/EXPLAIN | Расширенная негативная матрица и orphan/recovery под конкурентной нагрузкой | **PARTIAL ACCEPTED / ещё OPEN** |
+| **I-2: SQL/S3 integrity** | PG17 rollback и реальные SILO fault-injection/restart-replay уже PASS на `518db73`; остаются настоящие mid-transfer S3 128MiB outages, SQL race/security/EXPLAIN | Расширенная негативная матрица и orphan/recovery под конкурентной нагрузкой | **PASS observed host, 10d7f5f** |
 | **I-3: Parallel NFR-05** | Реальные 2×128MiB POST/GET ×3 storage, SHA/dedup, CPU/RSS и cleanup | Windows `test_stage3_i_integrity_parallel.cmd --full` PASS на bac3fe1 | **ACCEPTED (observed host); target 4vCPU/8GiB OPEN** |
-| **I-4: Target environment / consolidated acceptance** | Реальные 4vCPU/8GiB/SSD + >=1000 Assets, React/Qt parity, S3 recovery, security, retained SHA reports, документация | Сводный PASS на зафиксированном SHA и целевом профиле; `Stage 3-I ACCEPTED` | OPEN |
+| **I-4: Target environment / consolidated acceptance** | Реальные 4vCPU/8GiB/SSD + >=1000 Assets, React/Qt parity, S3 recovery, security, retained SHA reports, документация | Сводный PASS на зафиксированном SHA и целевом профиле; `Stage 3-I ACCEPTED` | Development-host 9/9 PASS; TARGET и заключительный аудит OPEN |
 
 ### Что завершено и не требуется переделывать без регрессии
 
