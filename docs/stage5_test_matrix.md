@@ -40,3 +40,5 @@ SQL D01/empty draft D02/initial R02/rollback/legacy refusal M01: PASS on ceda2b3
 5-C PASS on 2c77255: 38 local + 1 mandatory real SILO; clean SHA, container stop PASS. D01 and empty draft D02 parity established across three providers. 5-D draft items code NOT RUN; tests follow. No full publication/TCP/GUI claim.
 
 5-D gate: scripts/test_stage5_items.cmd, local SQLite/fake S3 plus mandatory PG and SILO nodes extended with shared item parity. Tests for historical/foreign/missing refs, duplicate, split, pagination revision, unlink/clear/archive, race, SQL rollback, S3 uncertain item write, restart, encoded body cap. CODE / NOT RUN. Limit boundary and resource load not yet proven. No automatic split or publish claim.
+
+5-D D02/D03 and initial R02/R03/R04: PASS on clean 624c2dd (39 local, 1 PG17, 1 SILO; cleanup PASS). Actual 10k boundary, TCP and complete race matrix still open. 5-E automatic split and 0006 CODE / NOT RUN.

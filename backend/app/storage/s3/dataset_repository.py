@@ -13,7 +13,7 @@ from app.domain.catalog import normalize_search
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
     dataset_values, require_revision, DraftItem, bounded_items,
-    invalid_item_reference, check_draft_revision,
+    invalid_item_reference, check_draft_revision, assign_split, split_provenance, read_split_provenance,
 )
 from app.storage.contracts.repositories import CatalogPage
 
@@ -54,7 +54,7 @@ def _dataset(row):
 def _version(row):
     return DatasetVersionRecord(_uuid(row["id"]), _uuid(row["dataset_id"]), row["version_no"],
                                 row["state"], row["revision"], _date(row["created_at"]),
-                                _date(row["published_at"]) if row["published_at"] else None)
+                                _date(row["published_at"]) if row["published_at"] else None, row.get("split_provenance"))
 
 
 class S3DatasetRepository:
@@ -140,7 +140,7 @@ class S3DatasetRepository:
         drafts = 0
         for number, version in enumerate(row["versions"], 1):
             fields = {"id", "dataset_id", "version_no", "state", "revision", "created_at", "published_at"}
-            if set(version) not in (fields, fields | {"items"}):
+            if not fields <= set(version) <= fields | {"items", "split_provenance"}:
                 raise ValueError("Invalid version fields")
             item = _version(version)
             require_revision(item.revision)
@@ -153,6 +153,10 @@ class S3DatasetRepository:
             if "items" in version:
                 items = self._decode_items(version)
                 self._validate_references(record.project_id, items, membership=False)
+            if version.get("split_provenance") is not None:
+                items = self._decode_items(version)
+                if assign_split(items, read_split_provenance(version["split_provenance"])) != items:
+                    raise ValueError("Split provenance does not match dataset items")
             drafts += 1
         if drafts > 1:
             raise ValueError("Multiple active dataset drafts")
@@ -197,20 +201,26 @@ class S3DatasetRepository:
                 mutable.add("deleted_at")
                 if after["deleted_at"] is None:
                     raise ValueError("Invalid archive intent")
-            elif action == "items":
+            elif action in {"items", "split"}:
                 mutable.add("versions")
                 if len(before["versions"]) != 1 or len(after["versions"]) != 1:
                     raise ValueError("Invalid item replacement intent")
                 old, new = before["versions"][0], after["versions"][0]
                 if (new["revision"] != old["revision"] + 1 or "items" not in new
-                        or any(old[k] != new.get(k) for k in old if k not in {"items", "revision"})):
+                        or any(old[k] != new.get(k) for k in old if k not in {"items", "revision", "split_provenance"})):
                     raise ValueError("Invalid draft item transition")
+                if action == "items" and new.get("split_provenance") is not None:
+                    raise ValueError("Manual edit must clear split provenance")
+                if action == "split":
+                    spec = read_split_provenance(new.get("split_provenance"))
+                    if assign_split(self._decode_items(old), spec) != self._decode_items(new):
+                        raise ValueError("Split changed membership or pinned revisions")
                 self._validate_references(_uuid(after["project_id"]), self._decode_items(new), membership=True)
                 entity_type, entity_id = "dataset_version", new["id"]
             elif action == "draft":
                 mutable.add("versions")
                 if (before["versions"] or len(after["versions"]) != 1
-                        or after["versions"][0]["revision"] != 1 or after["versions"][0].get("items", [])):
+                        or after["versions"][0]["revision"] != 1 or after["versions"][0].get("items", []) or after["versions"][0].get("split_provenance") is not None):
                     raise ValueError("Invalid draft intent")
                 entity_type, entity_id = "dataset_version", after["versions"][0]["id"]
             else:
@@ -269,8 +279,8 @@ class S3DatasetRepository:
                 raise
 
     def _commit(self, before, after, action):
-        entity_type = "dataset_version" if action in {"draft", "items"} else "dataset"
-        entity_id = after["versions"][-1]["id"] if action in {"draft", "items"} else after["id"]
+        entity_type = "dataset_version" if action in {"draft", "items", "split"} else "dataset"
+        entity_id = after["versions"][-1]["id"] if action in {"draft", "items", "split"} else after["id"]
         audit = {"schema_version": VERSION, "id": str(uuid4()), "entity_type": entity_type,
                  "entity_id": entity_id, "action": "create" if action == "draft" else action, "created_at": _now()}
         intent = {"schema_version": VERSION, "action": action, "before": before, "after": after, "audit": audit}
@@ -423,21 +433,35 @@ class S3DatasetRepository:
             items = self._decode_items(version)
             return version["revision"], CatalogPage(list(items[offset:offset+limit]), len(items), limit, offset)
 
+    def _edit_context(self, version_id, expected_revision):
+        self.check_ready()
+        if version_id not in self._versions:
+            raise _missing("Dataset version")
+        version = self._versions[version_id]
+        before = self._row(_uuid(version["dataset_id"]))
+        pid = _uuid(before["project_id"])
+        self._project(pid)
+        check_draft_revision(version["state"], before["deleted_at"] is not None,
+                             version["revision"], expected_revision)
+        return before, version, pid
+
+    def _store_items(self, before, version, pid, items, provenance, action):
+        self._validate_references(pid, items, membership=True)
+        changed = {**version, "revision": version["revision"] + 1,
+                   "items": self._encode_items(items), "split_provenance": provenance}
+        after = {**before, "revision": before["revision"] + 1, "updated_at": _now(),
+                 "versions": [changed if row["id"] == changed["id"] else row for row in before["versions"]]}
+        self._commit(before, after, action)
+        return _version(changed)
+
     def replace_items(self, version_id, expected_revision, items):
         items = bounded_items(items)
         with self._lock:
-            self.check_ready()
-            if version_id not in self._versions:
-                raise _missing("Dataset version")
-            version = self._versions[version_id]
-            before = self._row(_uuid(version["dataset_id"]))
-            pid = _uuid(before["project_id"])
-            self._project(pid)
-            check_draft_revision(version["state"], before["deleted_at"] is not None,
-                                 version["revision"], expected_revision)
-            self._validate_references(pid, items, membership=True)
-            changed = {**version, "revision": expected_revision + 1, "items": self._encode_items(items)}
-            after = {**before, "revision": before["revision"] + 1, "updated_at": _now(),
-                     "versions": [changed if row["id"] == changed["id"] else row for row in before["versions"]]}
-            self._commit(before, after, "items")
-            return _version(changed)
+            before, version, pid = self._edit_context(version_id, expected_revision)
+            return self._store_items(before, version, pid, items, None, "items")
+
+    def auto_split(self, version_id, expected_revision, spec):
+        with self._lock:
+            before, version, pid = self._edit_context(version_id, expected_revision)
+            items = assign_split(self._decode_items(version), spec)
+            return self._store_items(before, version, pid, items, split_provenance(spec), "split")

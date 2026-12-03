@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.v1.schemas.catalog import CatalogErrorResponse, Page
-from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems
+from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems, AutoSplit
 from app.core.security import require_api_token
 from app.domain.catalog import entity_tag
 from app.domain.datasets import DatasetError
@@ -101,3 +101,9 @@ def replace_items(version_id: UUID, payload: ReplaceItems, response: Response,
     result = repo.replace_items(version_id, payload.expected_revision,
                                 tuple(item.command() for item in payload.items))
     return _etag(response, result)
+
+
+@router.post("/dataset-versions/{version_id}/split", response_model=DatasetVersionRead)
+def auto_split(version_id: UUID, payload: AutoSplit, response: Response,
+               repo: DatasetRepository = Depends(get_datasets)):
+    return _etag(response, repo.auto_split(version_id, payload.expected_revision, payload.command()))

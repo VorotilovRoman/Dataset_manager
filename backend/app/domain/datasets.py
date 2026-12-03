@@ -138,6 +138,7 @@ class DatasetVersionRecord:
     revision: int
     created_at: datetime
     published_at: datetime | None
+    split_provenance: dict | None = None
 
 
 MAX_DATASET_ITEMS = 10000
@@ -166,3 +167,36 @@ def check_draft_revision(state: str, archived: bool, actual: int, expected: int)
         raise dataset_conflict("Only active drafts can be changed")
     if actual != expected:
         raise dataset_conflict("Dataset version revision has changed")
+
+
+def parse_split_seed(value: int | str) -> int:
+    # Decimal string wire form preserves all signed 64-bit values in JavaScript.
+    if type(value) is str:
+        if len(value) > 20:
+            raise DatasetError(422, "INVALID_SPLIT", "Invalid seed")
+        try:
+            parsed = int(value)
+        except ValueError as exc:
+            raise DatasetError(422, "INVALID_SPLIT", "Invalid seed") from exc
+        if str(parsed) != value:
+            raise DatasetError(422, "INVALID_SPLIT", "Seed must be canonical decimal")
+        value = parsed
+    if type(value) is not int or not -(2**63) <= value < 2**63:
+        raise DatasetError(422, "INVALID_SPLIT", "Seed must be signed 64-bit")
+    return value
+
+
+def split_provenance(spec: SplitSpec) -> dict:
+    return {"algorithm": SPLIT_ALGORITHM, "train": spec.train, "val": spec.val,
+            "test": spec.test, "seed": str(spec.seed)}
+
+
+def read_split_provenance(value: dict) -> SplitSpec:
+    if not isinstance(value, dict) or set(value) != {"algorithm", "train", "val", "test", "seed"}:
+        raise ValueError("Invalid split provenance fields")
+    if value["algorithm"] != SPLIT_ALGORITHM or type(value["seed"]) is not str:
+        raise ValueError("Invalid split provenance algorithm or seed")
+    spec = SplitSpec(value["train"], value["val"], value["test"], parse_split_seed(value["seed"]))
+    if split_provenance(spec) != value:
+        raise ValueError("Noncanonical split provenance")
+    return spec

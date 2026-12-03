@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, BinaryIO, Generic, Protocol, TypeVar
 from uuid import UUID
 
-from app.domain.datasets import DatasetRecord, DatasetVersionRecord, DraftItem
+from app.domain.datasets import DatasetRecord, DatasetVersionRecord, DraftItem, SplitSpec
 from app.domain.catalog import ClassRecord, DomainRecord, ProjectRecord
 from app.domain.annotations import (
     AnnotationRevision, AnnotationSet, AppendResult, AppendRevision, CreateAnnotationSet, RevisionSummary,
@@ -127,6 +127,7 @@ class DatasetRepository(Protocol):
     def get_version(self, version_id: UUID) -> DatasetVersionRecord: ...
     def list_items(self, version_id: UUID, limit: int, offset: int) -> tuple[int, CatalogPage[DraftItem]]: ...
     def replace_items(self, version_id: UUID, expected_revision: int, items: tuple[DraftItem, ...]) -> DatasetVersionRecord: ...
+    def auto_split(self, version_id: UUID, expected_revision: int, spec: SplitSpec) -> DatasetVersionRecord: ...
 
 
 class JobRepository(Protocol):

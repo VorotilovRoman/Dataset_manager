@@ -11,13 +11,13 @@ from app.domain.catalog import normalize_search
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
     dataset_values, require_revision, DraftItem, bounded_items,
-    invalid_item_reference, check_draft_revision,
+    invalid_item_reference, check_draft_revision, assign_split, split_provenance,
 )
 from app.storage.contracts.repositories import CatalogPage
 from app.storage.sql import models
 
 D, V, P = models.datasets, models.dataset_versions, models.projects
-HEAD = "0005_dataset_catalog"
+HEAD = "0006_dataset_split"
 
 
 def _missing(entity):
@@ -41,7 +41,7 @@ def _dataset(row):
 def _version(row):
     return DatasetVersionRecord(UUID(row.id), UUID(row.dataset_id), row.version_no,
                                 row.state, row.revision, _utc(row.created_at),
-                                _utc(row.published_at) if row.published_at else None)
+                                _utc(row.published_at) if row.published_at else None, row.split_provenance)
 
 
 class SQLDatasetRepository:
@@ -238,23 +238,36 @@ class SQLDatasetRepository:
                        for item in chunk if item.annotation_revision_id is not None):
                     raise invalid_item_reference()
 
+    def _store_items(self, conn, d, v, items, provenance, action):
+        I = models.dataset_items
+        self._validate_items(conn, d.project_id, items)
+        conn.execute(delete(I).where(I.c.version_id == v.id))
+        if items:
+            conn.execute(insert(I), [
+                {"version_id": v.id, "asset_id": str(item.asset_id), "split": item.split,
+                 "annotation_revision_id": str(item.annotation_revision_id) if item.annotation_revision_id else None}
+                for item in items])
+        changed = conn.execute(update(V).where(V.c.id == v.id, V.c.revision == v.revision,
+                                               V.c.state == "draft")
+                               .values(revision=v.revision + 1, split_provenance=provenance))
+        if changed.rowcount != 1:
+            raise dataset_conflict("Dataset version revision has changed")
+        self._change(conn, d.id, d.revision)
+        self._audit(conn, action, "dataset_version", UUID(v.id))
+        return _version(self._row(conn, V, v.id))
+
     def replace_items(self, version_id, expected_revision, items):
         items = bounded_items(items)
+        with self._write() as conn:
+            d, v = self._draft_for_write(conn, version_id, expected_revision)
+            return self._store_items(conn, d, v, items, None, "items")
+
+    def auto_split(self, version_id, expected_revision, spec):
         I = models.dataset_items
         with self._write() as conn:
             d, v = self._draft_for_write(conn, version_id, expected_revision)
-            self._validate_items(conn, d.project_id, items)
-            conn.execute(delete(I).where(I.c.version_id == v.id))
-            if items:
-                conn.execute(insert(I), [
-                    {"version_id": v.id, "asset_id": str(item.asset_id), "split": item.split,
-                     "annotation_revision_id": str(item.annotation_revision_id) if item.annotation_revision_id else None}
-                    for item in items])
-            changed = conn.execute(update(V).where(V.c.id == v.id, V.c.revision == expected_revision,
-                                                   V.c.state == "draft")
-                                   .values(revision=expected_revision + 1))
-            if changed.rowcount != 1:
-                raise dataset_conflict("Dataset version revision has changed")
-            self._change(conn, d.id, d.revision)
-            self._audit(conn, "items", "dataset_version", version_id)
-            return _version(self._row(conn, V, version_id))
+            rows = conn.execute(select(I).where(I.c.version_id == v.id)).all()
+            items = bounded_items(DraftItem(UUID(row.asset_id),
+                                  UUID(row.annotation_revision_id) if row.annotation_revision_id else None,
+                                  row.split) for row in rows)
+            return self._store_items(conn, d, v, assign_split(items, spec), split_provenance(spec), "split")

@@ -19,6 +19,7 @@ UPLOAD_PATH = re.compile(
 )
 ANNOTATION_PATH = re.compile(r"^/api/v1/annotation-sets(?:/[^/]+/revisions)?/?$")
 DATASET_ITEMS_PATH = re.compile(r"^/api/v1/dataset-versions/[^/]+/items/?$")
+DATASET_SPLIT_PATH = re.compile(r"^/api/v1/dataset-versions/[^/]+/split/?$")
 REPLAY_CHUNK_BYTES = 1024 * 1024
 SPOOL_MEMORY_BYTES = 8 * 1024 * 1024
 
@@ -55,7 +56,8 @@ class UploadBodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        dataset = scope["method"] == "PUT" and DATASET_ITEMS_PATH.fullmatch(path)
+        dataset = (scope["method"] == "PUT" and DATASET_ITEMS_PATH.fullmatch(path)) or (
+            scope["method"] == "POST" and DATASET_SPLIT_PATH.fullmatch(path))
         annotation = scope["method"] == "POST" and self.annotation_limit is not None and ANNOTATION_PATH.fullmatch(path)
         upload = scope["method"] == "POST" and UPLOAD_PATH.fullmatch(path)
         if not upload and not annotation and not dataset:

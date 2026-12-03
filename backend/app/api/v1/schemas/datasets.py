@@ -3,10 +3,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, StrictInt, model_validator
+from pydantic import Field, StrictInt, StrictStr, model_validator
 
 from app.api.v1.schemas.catalog import CatalogSchema, Page
-from app.domain.datasets import DraftItem, Split, MAX_DATASET_ITEMS
+from app.domain.datasets import DraftItem, Split, MAX_DATASET_ITEMS, SplitSpec, parse_split_seed
 
 
 class DatasetCreate(CatalogSchema):
@@ -49,6 +49,7 @@ class DatasetVersionRead(CatalogSchema):
     revision: int
     created_at: datetime
     published_at: datetime | None
+    split_provenance: dict | None = None
 
 
 class DatasetItemRead(CatalogSchema):
@@ -67,3 +68,13 @@ class ReplaceItems(CatalogSchema):
 
 class DatasetItemsPage(Page[DatasetItemRead]):
     revision: int
+
+
+class AutoSplit(DraftCreate):
+    train: StrictInt = Field(ge=0, le=100)
+    val: StrictInt = Field(ge=0, le=100)
+    test: StrictInt = Field(ge=0, le=100)
+    seed: StrictInt | StrictStr
+
+    def command(self):
+        return SplitSpec(self.train, self.val, self.test, parse_split_seed(self.seed))
