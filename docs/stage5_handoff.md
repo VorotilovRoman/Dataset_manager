@@ -6,7 +6,7 @@
 
 Stage 0–4 приняты в проверенном объёме (PR #2/#4/#5 merged). Stage 2: каталог Domain/Project/Class. Stage 3: оригиналы, превью, SHA-256/dedup, проектные связи, SQLite/PostgreSQL17/SILO-S3 и оба GUI. Stage 4: classification и BBox, immutable revisions, editor в обоих GUI, исторические snapshots, транзакции, аудит, реальные provider gates. TARGET/CI/CD не выполнены и перенесены на 6.5.
 
-Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix после последнего gate ещё NOT RUN. 8 из 11 пакетов прошли свои исходные gates; весь Stage 5 не принят. Не суммировать перекрывающиеся регрессии.
+Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 8 из 11 пакетов прошли свои исходные gates; весь Stage 5 не принят. Не суммировать перекрывающиеся регрессии.
 
 | Пакет | Результат | Evidence |
 |---|---|---|
@@ -17,27 +17,17 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 | 5-E | Детерминированный split, seed/provenance, migration 0006 | c9d3622: 62 + 1 + 1 |
 | 5-F | Read-only validate, policy, classes_snapshot | c20dd8b: 66 + 1 + 1 |
 | 5-G | Publish atomically, immutable metadata, idempotent retry, next draft, migration 0007 | 8f2a95b: 77 + 1 + 1 |
-| 5-H | Stats по pinned revisions, split/state/class и bytes, no blob reads | dded3d8: 80 + 1 + 1 = 82 PASS |
-| Review fix | Structured 503 for malformed historical UUID; 4 new tests | 2ff1ee6: CODE / NOT RUN |
+| 5-H | Stats по pinned revisions, split/state/class и bytes, no blob reads | 0cda04d: 84 + 1 + 1 = 86 PASS |
+| Review fix | Structured 503 for malformed historical UUID; 4 new tests | 0cda04d: PASS (4 additional cases) |
 | 5-I | React — вкладка «Датасеты и версии» | OPEN |
 | 5-J | PySide6 — аналогичная встроенная вкладка | OPEN |
 | 5-K | Полная аттестация и PR | OPEN |
 
-Последний фактический Windows gate: `dded3d89eae5c2a9f84cd73c46d83fdefda4274e`, clean tree, 80 in 11.12s, PG17 1 in 4.18s, SILO 1 in 12.65s; cleanup and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. Негативные HTTP 401/409/422/503 ожидаемы. Исправление `2ff1ee611ff663835cdc06e635f32db19d9ab744` устраняет нештатный 500/422 для повреждённых сохранённых идентификаторов; новых результатов ещё нет.
+Последний фактический Windows gate: `0cda04da983ca8544fa190267751519353680677`, clean tree, 84 in 11.51s, PG17 1 in 4.01s, SILO 1 in 12.69s; cleanup and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86. Review fix `2ff1ee611ff663835cdc06e635f32db19d9ab744` принят. Негативные HTTP 401/409/422/503 ожидаемы. Предыдущий gate 82/82 на dded3d8 сохранён в evidence.
 
 ## Немедленное продолжение
 
-На Windows PowerShell из корня проекта:
-
-```powershell
-git switch stage5
-git pull --ff-only origin stage5
-git rev-parse HEAD
-git status --short
-.\scripts\test_stage5_statistics.cmd
-```
-
-Ожидается 84 local (80 + 4 новых случая), 1 PG17, 1 SILO; это прогноз, не результат. После фактического PASS обновить evidence; при ошибке исправить и повторить. Не повторять отдельно 5-B–G, поскольку они входят в gate.
+5-I React. Повторный gate статистики на неизменённом коде не требуется. Сверить текущий HEAD и изучить интерфейсы/контракты; затем реализовать и протестировать 5-I. Весь Stage 5 ещё не принят.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -60,3 +50,7 @@ Stage 6 FR-040–046 / NFR-08: YOLO Detect ZIP + manifest, jobs, integrity/orpha
 - Один draft; version_id и revision CAS; unique asset per version; null pin unstarted, saved empty negative; history survives unlink/archive; no blob duplication; split SHA256 + largest remainder; manual replacement invalidates provenance; publish revalidates and freezes refs/snapshot/policy/digest; exact retry by operation_id; stats depend on pinned metadata.
 - S3 single writer shared lock, journal/readiness fail closed, RAM index rebuilt on startup; stats intentionally no GET, live external tampering not detected on stats path. SQL stats uses grouped counts and coherent version lock, logical bytes not disk usage. No claim of complete corruption detection or production performance.
 - Источники: [roadmap](roadmap.md), [implementation plan](stage5_implementation_plan.md), [test matrix](stage5_test_matrix.md), [API](api.md), [MVP gates](mvp_pre_release_plan.md), [Stage 4 acceptance](stage4_acceptance.md), [Stage 4 audit](stage4_final_audit.md), actual code/tests and normative TZ in repo. Earlier NOT RUN entries describe historical states. Each new commit update docs; do not mark unexecuted tests PASS.
+
+## Stage 5-H review retest acceptance — 2026-12-03
+
+Owner-supplied Windows log, clean HEAD `0cda04da983ca8544fa190267751519353680677`, `scripts/test_stage5_statistics.cmd`: 84 local passed in 11.51 s (including four added negative cases), mandatory real PostgreSQL 17 1 passed in 4.01 s, mandatory real SILO/S3 1 passed in 12.69 s. Dependency checks PASS, migrations through 0007, both disposable cleanup markers and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86 PASS, no failures or skips reported. Review fix accepted; earlier NOT RUN is superseded. No further isolated retest needed on unchanged code. Next 5-I React, 5-J PySide6, 5-K full acceptance. Residual load, fault, migration, history capacity and GUI matrix remain open; TARGET/CI/CD not run.

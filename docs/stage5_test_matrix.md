@@ -1,6 +1,6 @@
 # Stage 5 — матрица испытаний
 
-Статус: 5-A–5-H пройдены в реализованном объёме; 5-H review fix NOT RUN, остаточная матрица и GUI открыты. Таблица задаёт целевые сценарии; фактическое покрытие — в evidence ниже и [handoff](stage5_handoff.md). Параметры и evidence привязывать к SHA. SQLite, PostgreSQL17, SILO/S3 — обязательные реальные provider gates; fake S3 дополнительно, не замена реального.
+Статус: 5-A–5-H пройдены в реализованном объёме; 5-H review fix PASS (86/86), остаточная матрица и GUI открыты. Таблица задаёт целевые сценарии; фактическое покрытие — в evidence ниже и [handoff](stage5_handoff.md). Параметры и evidence привязывать к SHA. SQLite, PostgreSQL17, SILO/S3 — обязательные реальные provider gates; fake S3 дополнительно, не замена реального.
 
 | ID | FR | Сценарий / ожидаемый результат |
 |---|---|---|
@@ -64,3 +64,7 @@ Owner-supplied Windows execution log, clean working tree, HEAD c20dd8bc61c1b4757
 Owner Windows clean HEAD `dded3d89eae5c2a9f84cd73c46d83fdefda4274e`: `scripts/test_stage5_statistics.cmd` — dependency checks PASS, 80 local passed in 11.12 s, mandatory real PostgreSQL17 1 passed in 4.18 s, real SILO/S3 1 passed in 12.65 s, both disposable-container cleanup markers and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. Total 82/82, no skips reported. D10 and initial R05 query-budget scope accepted on that SHA. This is not a 1000-asset provider load certification.
 
 Static review follow-up `2ff1ee611ff663835cdc06e635f32db19d9ab744`: malformed/noncanonical persisted SQL item UUIDs and domain class UUIDs now mapped to structured 503 instead of uncaught ValueError/422; reject bool label count. Added three parametrized domain negative cases and one SQLite corruption/recovery test. CODE / NOT RUN; run the existing consolidated statistics gate once on new HEAD before advancing acceptance. No schema change, no blob reads. This does not certify detection of all out-of-band corruption (S3 RAM snapshot is not a live tamper detector; SQL metadata digest is not a blob digest). Full R05 actual load, physical TCP, migrations and remaining concurrency/history capacity still open for 5-K. Next: 5-I React, 5-J PySide6, then 5-K. See [handoff](stage5_handoff.md).
+
+## Stage 5-H review retest acceptance — 2026-12-03
+
+Owner-supplied Windows log, clean HEAD `0cda04da983ca8544fa190267751519353680677`, `scripts/test_stage5_statistics.cmd`: 84 local passed in 11.51 s (including four added negative cases), mandatory real PostgreSQL 17 1 passed in 4.01 s, mandatory real SILO/S3 1 passed in 12.69 s. Dependency checks PASS, migrations through 0007, both disposable cleanup markers and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86 PASS, no failures or skips reported. Review fix accepted; earlier NOT RUN is superseded. No further isolated retest needed on unchanged code. Next 5-I React, 5-J PySide6, 5-K full acceptance. Residual load, fault, migration, history capacity and GUI matrix remain open; TARGET/CI/CD not run.
