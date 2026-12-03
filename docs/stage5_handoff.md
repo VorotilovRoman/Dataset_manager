@@ -1,12 +1,12 @@
 # Image Dataset Manager — сводка и передача Stage 5
 
-Актуально 03.12.2026. Рабочая ветка `stage5`. Репозиторий https://github.com/VorotilovRoman/Dataset_manager. Master `d4aec67013f6f8c773d64953c26c8c4ff4e33ee0` не изменялся при текущей проверке. Актуальный HEAD проверять через GitHub / git rev-parse; этот документ не содержит SHA собственного коммита.
+Актуально 04.12.2026. Рабочая ветка `stage5`. Репозиторий https://github.com/VorotilovRoman/Dataset_manager. Master `d4aec67013f6f8c773d64953c26c8c4ff4e33ee0` не изменялся при текущей проверке. Актуальный HEAD проверять через GitHub / git rev-parse; этот документ не содержит SHA собственного коммита.
 
 ## Текущее состояние
 
 Stage 0–4 приняты в проверенном объёме (PR #2/#4/#5 merged). Stage 2: каталог Domain/Project/Class. Stage 3: оригиналы, превью, SHA-256/dedup, проектные связи, SQLite/PostgreSQL17/SILO-S3 и оба GUI. Stage 4: classification и BBox, immutable revisions, editor в обоих GUI, исторические snapshots, транзакции, аудит, реальные provider gates. TARGET/CI/CD не выполнены и перенесены на 6.5.
 
-Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 8 из 11 пакетов прошли свои исходные gates; весь Stage 5 не принят. Не суммировать перекрывающиеся регрессии.
+Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 9 из 11 пакетов прошли свои исходные gates; весь Stage 5 не принят. Не суммировать перекрывающиеся регрессии.
 
 | Пакет | Результат | Evidence |
 |---|---|---|
@@ -19,7 +19,7 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 | 5-G | Publish atomically, immutable metadata, idempotent retry, next draft, migration 0007 | 8f2a95b: 77 + 1 + 1 |
 | 5-H | Stats по pinned revisions, split/state/class и bytes, no blob reads | 0cda04d: 84 + 1 + 1 = 86 PASS |
 | Review fix | Structured 503 for malformed historical UUID; 4 new tests | 0cda04d: PASS (4 additional cases) |
-| 5-I | React — вкладка «Датасеты и версии» | Initial 3/3 PASS on 543b4f4; extended 0/3 FAIL at final archive filter; test fix NOT RUN |
+| 5-I | React — вкладка «Датасеты и версии» | ACCEPTED — extended 3/3 PASS on b3251b3 |
 | 5-J | PySide6 — аналогичная встроенная вкладка | OPEN |
 | 5-K | Полная аттестация и PR | OPEN |
 
@@ -27,7 +27,7 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 
 ## Немедленное продолжение
 
-5-I React: initial gate 3/3 PASS on 543b4f4; extended gate 0/3 FAIL at final archive filter on 421b995, preceding assertions completed; test-only fix NOT RUN. Run `scripts/test_stage5_react.cmd`; after successful review continue 5-J. Повторный gate статистики на неизменённом коде не требуется. Сверить текущий HEAD и изучить интерфейсы/контракты; затем реализовать и протестировать 5-I. Весь Stage 5 ещё не принят.
+5-I React: extended gate 3/3 PASS on b3251b3. Next: 5-J PySide6. No isolated React/statistics rerun on unchanged code. Stage 5 not fully accepted.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -72,3 +72,7 @@ Extended React packet CODE / NOT RUN: shared authenticated thumbnail (abort/obje
 ## Stage 5-I — extended Windows run / asynchronous archive filter test fix (2026-12-04)
 
 Owner-supplied Windows log: clean HEAD `421b995adfb4240f4f5904ccd46077ee7e5ce89e`; `scripts/test_stage5_react.cmd`: dependency checks and TypeScript/Vite build PASS (5.36 s); all three isolated Chromium nodes reached line 346 and failed on `locator.check` for the controlled archive filter (SQLite 23.0 s, PG17 27.1 s, real SILO/S3 25.4 s). Final marker FAIL, failed provider groups=3. Earlier assertions in the expanded lifecycle completed on all three, including historical pins, explicit null/policy, actual gallery pagination and cancellation, competing CAS, mixed-revision pages, exact publish retry, stats, archive and initial project switch; the complete mandatory node remains FAIL, final archive-filter/re-entry assertions not reached. Diagnosis from React source: checked state commits only after async REST load; Playwright check() requires immediate checked state. Test-only fix: click and wait for checked state and enabled controls; explicitly wait for committed project selection; assert archived dataset hidden with filter off, visible with filter on, isolated across projects, and readable after return. No sleep, assertion removal, production/backend/schema/CI changes. Fix NOT RUN; rerun `scripts/test_stage5_react.cmd` once. Initial gate 3/3 PASS on 543b4f4 and 5-H evidence remain valid; full 5-I acceptance open.
+
+## Stage 5-I — extended React gate acceptance (2026-12-04)
+
+Owner Windows clean SHA `b3251b39d742cb71d7419ca1cecc14615834ebd2`, `scripts/test_stage5_react.cmd`: dependencies and TypeScript/Vite build PASS (5.16 s); mandatory SQLite Chromium 1 PASS (20.0 s, total 24.0 s), PostgreSQL17 1 PASS (27.9/31.6 s), real SILO/S3 1 PASS (25.4/29.2 s); SQLite temporary file lock released on cleanup attempt 2, all three final provider markers and STAGE 5 REACT INITIAL 3/3 PROVIDER GROUPS PASS. No failures/skips reported. Extended lifecycle accepted in implemented scope; earlier FAIL superseded. G01–G03 React evidence and three G04 combinations covered by this node, not full six-client/provider matrix or real restart/fault/load coverage. Same-page publish replay/reconciliation only; browser reload requires inspecting durable server state. 5-I accepted in tested scope; next 5-J PySide6, then 5-K. No isolated React or 5-H rerun needed on unchanged code before final regression.
