@@ -27,3 +27,5 @@ Stage 5-B SQL catalog gate PASS at ceda2b3: 38 local, 1 real PostgreSQL17, clean
 ## Stage 5-F acceptance — 2026-12-03
 
 Owner-supplied Windows execution log, clean working tree, HEAD c20dd8bc61c1b475756273b9975d60798b09d681, scripts/test_stage5_validation.cmd: dependency checks PASS; 66 local tests passed in 8.76 s; mandatory real PostgreSQL 17 test passed in 2.92 s; mandatory real SILO/S3 test passed in 6.69 s; both disposable-container cleanup markers and STAGE5 VALIDATION THREE PROVIDERS GATE PASS observed. Total 68 passed, no skips reported. Stage 5-F accepted in implemented scope; earlier CODE / NOT RUN entries are historical. No claim of byte-level original verification, full load or physical TCP fault coverage. Stage 5-G publication and next draft cloning not implemented at this SHA. Next: implementation and mandatory publication acceptance. TARGET/CI/CD not run.
+
+5-G publication and next draft implementation CODE / NOT RUN. Run scripts/test_stage5_publication.cmd; after successful acceptance, continue 5-H statistics. S3 history scalability and remaining fault/load scenarios still open.
