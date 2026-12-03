@@ -498,4 +498,12 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
                                json={"expected_revision": expected["revision"]})
         assert response.status_code == 200, response.text
         assert response.json() == expected
-    print("STAGE5 REAL S3 DATASET VALIDATION PASS", flush=True)
+    from tests.integration.test_dataset_publication import exercise_publication, exercise_s3_publish_fault
+    with client_factory() as client:
+        url, published, items = exercise_publication(client)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json() == published
+        assert client.get(url + "/items", headers=AUTH).json() == items
+    for phase, after in (("intent", False), ("record", True), ("audit", False), ("delete", True)):
+        exercise_s3_publish_fault(client_factory, monkeypatch, phase, after)
+    print("STAGE5 REAL S3 DATASET PUBLICATION PASS", flush=True)
