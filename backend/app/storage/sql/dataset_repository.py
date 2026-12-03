@@ -8,6 +8,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.domain.catalog import normalize_search
+from app.domain.annotations import AnnotationError
 from app.domain.dataset_validation import validate_dataset
 from app.storage.sql.annotation_repository import SQLAnnotationRepository
 from app.domain.datasets import (
@@ -311,7 +312,10 @@ class SQLDatasetRepository:
             scope = scopes.get(str(item.annotation_revision_id))
             if scope is None or scope[0] != str(item.asset_id):
                 return None
-            pinned = annotations.read_revision_in_transaction(conn, item.annotation_revision_id)
+            try:
+                pinned = annotations.read_revision_in_transaction(conn, item.annotation_revision_id)
+            except (AnnotationError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                raise _unavailable() from exc
             return (*dimensions, scope[1], pinned)
 
         return validate_dataset(version_id=UUID(v.id), revision=v.revision,

@@ -46,3 +46,5 @@ SQL D01/empty draft D02/initial R02/rollback/legacy refusal M01: PASS on ceda2b3
 5-E split gate: scripts/test_stage5_split.cmd. Golden UUID vector, strict seed round-trip signed 64-bit and invalid forms, provider HTTP parity, empty split, pinned revisions, repeatable seed, manual invalidation, stale/race, detached membership, restart and fake S3 corrupt provenance rejection. Migration 0006 schema and prior compatibility checks. All CODE / NOT RUN; actual cross-provider identical fixed UUID dataset and dedicated split fault phases remain later coverage.
 
 5-E PASS clean c9d3622: 62 local + 1 PG17 + 1 SILO; final gate and cleanup. 5-F validation/snapshot code NOT RUN; publish and full integrity/load still open.
+
+5-F gate: scripts/test_stage5_validation.cmd includes prior split/migration/local regression and mandatory real PG/SILO nodes, historical rename/archive and conflict, strict policy, null vs saved negative, empty/unassigned, detached/relink, read-only state and restart; SQLite malformed snapshot and fake S3 live tamper negative tests. CODE / NOT RUN. No blob byte-level verification or publication yet; performance and all fault permutations remain open.

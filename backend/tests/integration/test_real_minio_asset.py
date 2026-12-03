@@ -490,4 +490,12 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
         url, version = exercise_split(client)
     with client_factory() as client:
         assert client.get(url, headers=AUTH).json() == version
-    print("STAGE5 REAL S3 DATASET CATALOG ITEMS AND SPLIT PASS", flush=True)
+    from tests.integration.test_dataset_validation import exercise_validation
+    with client_factory() as client:
+        url, expected = exercise_validation(client)
+    with client_factory() as client:
+        response = client.post(url + "/validate", headers=AUTH,
+                               json={"expected_revision": expected["revision"]})
+        assert response.status_code == 200, response.text
+        assert response.json() == expected
+    print("STAGE5 REAL S3 DATASET VALIDATION PASS", flush=True)
