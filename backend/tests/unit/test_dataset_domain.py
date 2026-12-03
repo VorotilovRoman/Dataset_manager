@@ -56,3 +56,24 @@ def test_invalid_item():
         DraftItem(UUID(int=1), split="invalid")
     with pytest.raises(DatasetError):
         DraftItem("not-a-uuid")
+
+
+def test_split_golden_vector():
+    items = [DraftItem(UUID(int=i)) for i in range(1, 11)]
+    assert [i.split for i in assign_split(items, SplitSpec(70, 20, 10, 42))] == [
+        "train", "test", "train", "train", "train", "train", "val", "val", "train", "train"]
+
+
+@pytest.mark.parametrize("seed", [-2**63, 0, 2**63-1])
+def test_seed_wire_roundtrip(seed):
+    from app.domain.datasets import parse_split_seed, split_provenance, read_split_provenance
+    assert parse_split_seed(str(seed)) == parse_split_seed(seed) == seed
+    spec = SplitSpec(70, 20, 10, seed)
+    assert read_split_provenance(split_provenance(spec)) == spec
+
+
+@pytest.mark.parametrize("seed", [True, 1.0, "01", "+1", "-0", " 1", "1e1", "١", str(2**63), str(-2**63-1)])
+def test_invalid_seed_wire(seed):
+    from app.domain.datasets import parse_split_seed
+    with pytest.raises(DatasetError):
+        parse_split_seed(seed)

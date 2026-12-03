@@ -42,3 +42,5 @@ SQL D01/empty draft D02/initial R02/rollback/legacy refusal M01: PASS on ceda2b3
 5-D gate: scripts/test_stage5_items.cmd, local SQLite/fake S3 plus mandatory PG and SILO nodes extended with shared item parity. Tests for historical/foreign/missing refs, duplicate, split, pagination revision, unlink/clear/archive, race, SQL rollback, S3 uncertain item write, restart, encoded body cap. CODE / NOT RUN. Limit boundary and resource load not yet proven. No automatic split or publish claim.
 
 5-D D02/D03 and initial R02/R03/R04: PASS on clean 624c2dd (39 local, 1 PG17, 1 SILO; cleanup PASS). Actual 10k boundary, TCP and complete race matrix still open. 5-E automatic split and 0006 CODE / NOT RUN.
+
+5-E split gate: scripts/test_stage5_split.cmd. Golden UUID vector, strict seed round-trip signed 64-bit and invalid forms, provider HTTP parity, empty split, pinned revisions, repeatable seed, manual invalidation, stale/race, detached membership, restart and fake S3 corrupt provenance rejection. Migration 0006 schema and prior compatibility checks. All CODE / NOT RUN; actual cross-provider identical fixed UUID dataset and dedicated split fault phases remain later coverage.

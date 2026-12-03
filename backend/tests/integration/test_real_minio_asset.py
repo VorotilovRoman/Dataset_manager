@@ -485,4 +485,9 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
     with client_factory() as client:
         assert client.get(url, headers=AUTH).json() == expected
     exercise_s3_item_failure(client_factory, monkeypatch)
-    print("STAGE5 REAL S3 DATASET CATALOG AND ITEMS PASS", flush=True)
+    from tests.integration.test_dataset_split import exercise_split
+    with client_factory() as client:
+        url, version = exercise_split(client)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json() == version
+    print("STAGE5 REAL S3 DATASET CATALOG ITEMS AND SPLIT PASS", flush=True)

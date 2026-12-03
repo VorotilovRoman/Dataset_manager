@@ -663,4 +663,6 @@ def test_postgres_stage5_dataset_catalog(pg_schema):
         from tests.integration.test_dataset_items import exercise_items, exercise_sql_rollback
         exercise_items(client)
         exercise_sql_rollback(client)
-    print("STAGE5 REAL POSTGRESQL DATASET CATALOG AND ITEMS PASS", flush=True)
+        from tests.integration.test_dataset_split import exercise_split
+        exercise_split(client)
+    print("STAGE5 REAL POSTGRESQL DATASET CATALOG ITEMS AND SPLIT PASS", flush=True)
