@@ -19,7 +19,7 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 | 5-G | Publish atomically, immutable metadata, idempotent retry, next draft, migration 0007 | 8f2a95b: 77 + 1 + 1 |
 | 5-H | Stats по pinned revisions, split/state/class и bytes, no blob reads | 0cda04d: 84 + 1 + 1 = 86 PASS |
 | Review fix | Structured 503 for malformed historical UUID; 4 new tests | 0cda04d: PASS (4 additional cases) |
-| 5-I | React — вкладка «Датасеты и версии» | OPEN |
+| 5-I | React — вкладка «Датасеты и версии» | Initial CODE / NOT RUN |
 | 5-J | PySide6 — аналогичная встроенная вкладка | OPEN |
 | 5-K | Полная аттестация и PR | OPEN |
 
@@ -27,7 +27,7 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 
 ## Немедленное продолжение
 
-5-I React. Повторный gate статистики на неизменённом коде не требуется. Сверить текущий HEAD и изучить интерфейсы/контракты; затем реализовать и протестировать 5-I. Весь Stage 5 ещё не принят.
+5-I React: initial code published; run `scripts/test_stage5_react.cmd` and close remaining GUI coverage. Повторный gate статистики на неизменённом коде не требуется. Сверить текущий HEAD и изучить интерфейсы/контракты; затем реализовать и протестировать 5-I. Весь Stage 5 ещё не принят.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -54,3 +54,7 @@ Stage 6 FR-040–046 / NFR-08: YOLO Detect ZIP + manifest, jobs, integrity/orpha
 ## Stage 5-H review retest acceptance — 2026-12-03
 
 Owner-supplied Windows log, clean HEAD `0cda04da983ca8544fa190267751519353680677`, `scripts/test_stage5_statistics.cmd`: 84 local passed in 11.51 s (including four added negative cases), mandatory real PostgreSQL 17 1 passed in 4.01 s, mandatory real SILO/S3 1 passed in 12.69 s. Dependency checks PASS, migrations through 0007, both disposable cleanup markers and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86 PASS, no failures or skips reported. Review fix accepted; earlier NOT RUN is superseded. No further isolated retest needed on unchanged code. Next 5-I React, 5-J PySide6, 5-K full acceptance. Residual load, fault, migration, history capacity and GUI matrix remain open; TARGET/CI/CD not run.
+
+## Stage 5-I — initial React implementation (2026-12-03)
+
+CODE / NOT RUN. Embedded datasets workspace, project/catalog/archive, version selection and draft creation, paginated project asset selection, explicit historical pin/null, local composition and split changes, guarded save/cancel, revisioned reads with ETag and consistent item pagination, auto split with string seed, validation and explicit policy, confirmed publication with stable in-memory operation UUID and retry/reconcile, published read-only history, next draft, totals/split/class statistics. No backend or migration changes. Initial browser lifecycle test includes historical pin, dirty navigation, int64 seed, lost publish response and next draft. Run `scripts/test_stage5_react.cmd` (build plus isolated SQLite/PostgreSQL17/SILO; mandatory JUnit). `--local` build only. Remaining coverage: catalog edit/archive, pagination race, conflicting writes, explicit null and invalid report, detailed stats and full G01–G04, richer gallery preview/metadata and persisted uncertain operation across browser reload; not accepted. Stage 5-J/K remain open; TARGET/CI/CD deferred.

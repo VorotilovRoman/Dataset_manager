@@ -1,0 +1,12 @@
+.datasets-workspace { display: grid; gap: 16px; min-width: 0; }
+.dataset-card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px; min-width: 0; }
+.dataset-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 10px 0; }
+.dataset-controls label { display: flex; flex-direction: column; gap: 4px; }
+.dataset-controls label:has(input[type=checkbox]) { flex-direction: row; align-items: center; }
+.dataset-controls input:not([type=checkbox]), .dataset-controls select { max-width: 360px; min-width: 100px; padding: 6px; }
+.dataset-table { overflow-x: auto; }
+.dataset-table table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+.dataset-table th, .dataset-table td { padding: 7px; text-align: left; border-bottom: 1px solid #cbd5e1; overflow-wrap: anywhere; }
+.dataset-gallery { list-style: none; padding: 0; }
+.dataset-gallery li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px; }
+.dataset-card code { overflow-wrap: anywhere; }

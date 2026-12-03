@@ -1,6 +1,6 @@
 # Stage 5 — технический план
 
-Статус на 03.12.2026: 5-A–5-H gates PASS в проверенном объёме; 5-H review fix PASS (86/86); 5-I/J/K OPEN. Последняя сводка: [stage5_handoff.md](stage5_handoff.md). История ниже. База master d4aec67013f6f8c773d64953c26c8c4ff4e33ee0. Норматив: FR-030–036, §6.4–6.5, UC-06–08 ТЗ. Экспорт и перенос — Stage 6; TARGET/CI/CD — 6.5.
+Статус на 03.12.2026: 5-A–5-H gates PASS в проверенном объёме; 5-H review fix PASS (86/86); 5-I initial CODE / NOT RUN; 5-J/K OPEN. Последняя сводка: [stage5_handoff.md](stage5_handoff.md). История ниже. База master d4aec67013f6f8c773d64953c26c8c4ff4e33ee0. Норматив: FR-030–036, §6.4–6.5, UC-06–08 ТЗ. Экспорт и перенос — Stage 6; TARGET/CI/CD — 6.5.
 
 ## Архитектурные решения
 - Существующие datasets/dataset_versions/dataset_items (0001) расширить миграцией 0005, не менять 0001–0004. Проверить наличие legacy rows до DDL; несовместимые данные не удалять автоматически. Добавить optimistic revision для dataset и draft, split seed/ratios/algorithm version, признаки архивирования и publication metadata по необходимости.
@@ -82,3 +82,7 @@ Static review follow-up `2ff1ee611ff663835cdc06e635f32db19d9ab744`: malformed/no
 ## Stage 5-H review retest acceptance — 2026-12-03
 
 Owner-supplied Windows log, clean HEAD `0cda04da983ca8544fa190267751519353680677`, `scripts/test_stage5_statistics.cmd`: 84 local passed in 11.51 s (including four added negative cases), mandatory real PostgreSQL 17 1 passed in 4.01 s, mandatory real SILO/S3 1 passed in 12.69 s. Dependency checks PASS, migrations through 0007, both disposable cleanup markers and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86 PASS, no failures or skips reported. Review fix accepted; earlier NOT RUN is superseded. No further isolated retest needed on unchanged code. Next 5-I React, 5-J PySide6, 5-K full acceptance. Residual load, fault, migration, history capacity and GUI matrix remain open; TARGET/CI/CD not run.
+
+## Stage 5-I — initial React implementation (2026-12-03)
+
+CODE / NOT RUN. Embedded datasets workspace, project/catalog/archive, version selection and draft creation, paginated project asset selection, explicit historical pin/null, local composition and split changes, guarded save/cancel, revisioned reads with ETag and consistent item pagination, auto split with string seed, validation and explicit policy, confirmed publication with stable in-memory operation UUID and retry/reconcile, published read-only history, next draft, totals/split/class statistics. No backend or migration changes. Initial browser lifecycle test includes historical pin, dirty navigation, int64 seed, lost publish response and next draft. Run `scripts/test_stage5_react.cmd` (build plus isolated SQLite/PostgreSQL17/SILO; mandatory JUnit). `--local` build only. Remaining coverage: catalog edit/archive, pagination race, conflicting writes, explicit null and invalid report, detailed stats and full G01–G04, richer gallery preview/metadata and persisted uncertain operation across browser reload; not accepted. Stage 5-J/K remain open; TARGET/CI/CD deferred.

@@ -12,7 +12,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, token: string, init: RequestInit = {}, onResponse?: (response: Response) => void): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
@@ -22,6 +22,7 @@ export async function apiRequest<T>(path: string, token: string, init: RequestIn
     try { error = await res.json() as ErrorResponse } catch { /* unexpected server payload */ }
     throw new ApiError(res.status, error?.error?.code || '', error?.error?.message || `HTTP ${res.status}`, error?.request_id)
   }
+  onResponse?.(res)
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
