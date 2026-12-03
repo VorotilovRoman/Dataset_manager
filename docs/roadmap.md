@@ -5,7 +5,7 @@
 | Этап | Статус |
 |---|---|
 | 0–4 | ACCEPTED, PR #2/#4/#5 merged |
-| 5 | IN PROGRESS — FR-030–036: CRUD, draft, split/seed, pinned revisions, classes_snapshot, publication, next draft, stats, оба GUI |
+| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix NOT RUN; 5-I React, 5-J PySide6, 5-K OPEN |
 | 6 | PLANNED — FR-040–046, NFR-08: YOLO ZIP, jobs, integrity, migration, backup/restore |
 | 6.5 | REQUIRED / OPEN — [R1–R6](mvp_pre_release_plan.md), TARGET, CI/CD, release |
 | 7–8 | После MVP — Segment/OBB/COCO и ML |
@@ -13,6 +13,8 @@
 Stage 3.5 — возможная ранняя учебная сдача; применимые R2/R3/R4/R6 выполнить раньше при необходимости.
 
 Правила: рабочая ветка от master, независимые SQL/S3, общий REST API v1, два GUI. Миграции additive 0005+, 0001–0004 неизменны. Документировать SHA, результаты, cleanup; SKIP/NOT RUN не PASS. Не повторять нагрузку без причины. [Приёмка Stage 4](stage4_acceptance.md), [границы](stage4_final_audit.md). TARGET/CI/CD NOT RUN; CI/CD только с разрешения владельца.
+
+## История выполнения Stage 5 (прежние статусы — на дату соответствующей записи)
 
 Stage 5: [план](stage5_implementation_plan.md), [матрица](stage5_test_matrix.md). 5-A: 17 PASS (Windows log, SHA not supplied). 5-B: SQL CRUD/empty draft/0005 and mandatory PG gate CODE / NOT RUN. Next: execute focused gate, then 5-C S3 parity.
 
@@ -31,3 +33,9 @@ Owner-supplied Windows execution log, clean working tree, HEAD c20dd8bc61c1b4757
 5-G publication and next draft implementation CODE / NOT RUN. Run scripts/test_stage5_publication.cmd; after successful acceptance, continue 5-H statistics. S3 history scalability and remaining fault/load scenarios still open.
 
 5-G publication gate PASS at 8f2a95b (77 local + 1 PG17 + 1 SILO). 5-H stats CODE / NOT RUN; run scripts/test_stage5_statistics.cmd. Full R05 load and physical TCP, S3 version history capacity remain open. Next 5-I/J GUI and 5-K acceptance.
+
+## Stage 5-H acceptance and review — 2026-12-03
+
+Owner Windows clean HEAD `dded3d89eae5c2a9f84cd73c46d83fdefda4274e`: `scripts/test_stage5_statistics.cmd` — dependency checks PASS, 80 local passed in 11.12 s, mandatory real PostgreSQL17 1 passed in 4.18 s, real SILO/S3 1 passed in 12.65 s, both disposable-container cleanup markers and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. Total 82/82, no skips reported. D10 and initial R05 query-budget scope accepted on that SHA. This is not a 1000-asset provider load certification.
+
+Static review follow-up `2ff1ee611ff663835cdc06e635f32db19d9ab744`: malformed/noncanonical persisted SQL item UUIDs and domain class UUIDs now mapped to structured 503 instead of uncaught ValueError/422; reject bool label count. Added three parametrized domain negative cases and one SQLite corruption/recovery test. CODE / NOT RUN; run the existing consolidated statistics gate once on new HEAD before advancing acceptance. No schema change, no blob reads. This does not certify detection of all out-of-band corruption (S3 RAM snapshot is not a live tamper detector; SQL metadata digest is not a blob digest). Full R05 actual load, physical TCP, migrations and remaining concurrency/history capacity still open for 5-K. Next: 5-I React, 5-J PySide6, then 5-K. See [handoff](stage5_handoff.md).

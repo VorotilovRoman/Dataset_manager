@@ -1,6 +1,6 @@
 # Stage 5 — матрица испытаний
 
-Статус всех сценариев: PLAN / NOT RUN. Параметры и evidence привязывать к SHA. SQLite, PostgreSQL17, SILO/S3 — обязательные реальные provider gates; fake S3 дополнительно, не замена реального.
+Статус: 5-A–5-H пройдены в реализованном объёме; 5-H review fix NOT RUN, остаточная матрица и GUI открыты. Таблица задаёт целевые сценарии; фактическое покрытие — в evidence ниже и [handoff](stage5_handoff.md). Параметры и evidence привязывать к SHA. SQLite, PostgreSQL17, SILO/S3 — обязательные реальные provider gates; fake S3 дополнительно, не замена реального.
 
 | ID | FR | Сценарий / ожидаемый результат |
 |---|---|---|
@@ -58,3 +58,9 @@ Owner-supplied Windows execution log, clean working tree, HEAD c20dd8bc61c1b4757
 5-G PASS clean 8f2a95b: 77 local + 1 PG17 + 1 SILO, cleanup and publication gate. D07/D08/D09 in implemented scope, R02/R03/R04 partial injected cases, no physical TCP or full deletion matrix claim.
 
 5-H D10/R05 initial gate CODE / NOT RUN: scripts/test_stage5_statistics.cmd includes exact three-image fixture (PNG/TIFF/JPEG, 2 classes, 1 label, 3 BBoxes, all annotation states, byte totals and split buckets), historical latest/class/archive/unlink/next draft/restart stability, auth/404, <=6 SQL SELECTs and no blob/preview query, no S3 GET/PUT/DELETE during stats, synthetic 1000-item domain fixture. Full actual 1000-asset provider load, EXPLAIN, p95/resource measurements and S3 history scaling remain open for 5-K. Previous Stage 5 tests included.
+
+## Stage 5-H acceptance and review — 2026-12-03
+
+Owner Windows clean HEAD `dded3d89eae5c2a9f84cd73c46d83fdefda4274e`: `scripts/test_stage5_statistics.cmd` — dependency checks PASS, 80 local passed in 11.12 s, mandatory real PostgreSQL17 1 passed in 4.18 s, real SILO/S3 1 passed in 12.65 s, both disposable-container cleanup markers and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. Total 82/82, no skips reported. D10 and initial R05 query-budget scope accepted on that SHA. This is not a 1000-asset provider load certification.
+
+Static review follow-up `2ff1ee611ff663835cdc06e635f32db19d9ab744`: malformed/noncanonical persisted SQL item UUIDs and domain class UUIDs now mapped to structured 503 instead of uncaught ValueError/422; reject bool label count. Added three parametrized domain negative cases and one SQLite corruption/recovery test. CODE / NOT RUN; run the existing consolidated statistics gate once on new HEAD before advancing acceptance. No schema change, no blob reads. This does not certify detection of all out-of-band corruption (S3 RAM snapshot is not a live tamper detector; SQL metadata digest is not a blob digest). Full R05 actual load, physical TCP, migrations and remaining concurrency/history capacity still open for 5-K. Next: 5-I React, 5-J PySide6, then 5-K. See [handoff](stage5_handoff.md).
