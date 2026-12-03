@@ -8,6 +8,7 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   test.skip(process.env.IDM_E2E_STAGE3_ISOLATED !== '1', 'Disposable provider only')
   if (!token) throw new Error('Missing isolated token')
   test.setTimeout(120_000)
+  page.setDefaultTimeout(10_000)
   const headers = { Authorization: 'Bearer ' + token }
   const suffix = randomUUID().slice(0,8)
   const name = 'ds-' + suffix + '.png'
@@ -50,7 +51,10 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   await page.getByLabel('Split ' + asset.id).selectOption('train')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
   await expect(page.getByRole('button', { name: 'Валидировать' })).toBeEnabled()
-  const version = await page.getByLabel('Версия', { exact: true }).inputValue()
+  const versionSelector = page.getByRole('combobox', { name: 'Версия', exact: true })
+  await expect(versionSelector).toBeVisible()
+  await expect(versionSelector).toHaveValue(/^[0-9a-f-]{36}$/)
+  const version = await versionSelector.inputValue()
   const url = '/api/v1/dataset-versions/' + version
   const items = await (await request.get(url + '/items', { headers })).json()
   expect(items.items).toEqual([{asset_id: asset.id, annotation_revision_id: first.id, split: 'train'}])
@@ -80,7 +84,9 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   await expect(page.getByLabel('Split ' + asset.id)).toBeDisabled()
   await page.getByRole('button', { name: 'Создать черновик' }).click()
   await expect(page.getByRole('heading', { name: /Версия 2 · draft/ })).toBeVisible()
-  const next = await page.getByLabel('Версия', { exact: true }).inputValue()
+  await expect(versionSelector).not.toHaveValue(version)
+  await expect(versionSelector).toHaveValue(/^[0-9a-f-]{36}$/)
+  const next = await versionSelector.inputValue()
   expect(next).not.toBe(version)
   expect((await (await request.get('/api/v1/dataset-versions/' + next + '/items', { headers })).json()).items[0].annotation_revision_id).toBe(first.id)
   expect(await (await request.get(url, { headers })).json()).toEqual(published)

@@ -5,7 +5,7 @@
 | Этап | Статус |
 |---|---|
 | 0–4 | ACCEPTED, PR #2/#4/#5 merged |
-| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix PASS (86/86); 5-I React initial CODE / NOT RUN; 5-J PySide6, 5-K OPEN |
+| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix PASS (86/86); 5-I React build PASS, E2E 0/3 FAIL; selector fix NOT RUN; 5-J PySide6, 5-K OPEN |
 | 6 | PLANNED — FR-040–046, NFR-08: YOLO ZIP, jobs, integrity, migration, backup/restore |
 | 6.5 | REQUIRED / OPEN — [R1–R6](mvp_pre_release_plan.md), TARGET, CI/CD, release |
 | 7–8 | После MVP — Segment/OBB/COCO и ML |
@@ -47,3 +47,7 @@ Owner-supplied Windows log, clean HEAD `0cda04da983ca8544fa190267751519353680677
 ## Stage 5-I — initial React implementation (2026-12-03)
 
 CODE / NOT RUN. Embedded datasets workspace, project/catalog/archive, version selection and draft creation, paginated project asset selection, explicit historical pin/null, local composition and split changes, guarded save/cancel, revisioned reads with ETag and consistent item pagination, auto split with string seed, validation and explicit policy, confirmed publication with stable in-memory operation UUID and retry/reconcile, published read-only history, next draft, totals/split/class statistics. No backend or migration changes. Initial browser lifecycle test includes historical pin, dirty navigation, int64 seed, lost publish response and next draft. Run `scripts/test_stage5_react.cmd` (build plus isolated SQLite/PostgreSQL17/SILO; mandatory JUnit). `--local` build only. Remaining coverage: catalog edit/archive, pagination race, conflicting writes, explicit null and invalid report, detailed stats and full G01–G04, richer gallery preview/metadata and persisted uncertain operation across browser reload; not accepted. Stage 5-J/K remain open; TARGET/CI/CD deferred.
+
+## Stage 5-I — first Windows E2E result and selector fix (2026-12-03)
+
+Owner-provided log, clean SHA `5e13fc8db773b8c8e6baaf6ee70db87ba9ac04d7`: dependency checks and TypeScript/Vite build PASS; three isolated provider startups and API proxies verified. React E2E FAIL 0/3: every run reached the save-composition step and then timed out on `getByLabel('Версия', { exact: true }).inputValue()` (120 s per provider). Publication and later steps NOT RUN. Static diagnosis: implicit wrapping label contains select option texts; add explicit accessible names to all five dataset selectors, verify version combobox by exact accessible role/name, assert UUID before REST requests, limit individual locator actions to 10 s. No assertions removed, backend and migrations untouched. Fix CODE / NOT RUN; repeat `scripts/test_stage5_react.cmd`. Prior 5-H acceptance remains valid. Stage 5-I acceptance and remaining G01–G04 coverage open.
