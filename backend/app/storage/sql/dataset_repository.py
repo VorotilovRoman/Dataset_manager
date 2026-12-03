@@ -430,9 +430,13 @@ class SQLDatasetRepository:
                 query = select(I.c.asset_id, table.c.class_id, func.count().label("n")).select_from(
                     I.join(table, I.c.annotation_revision_id == table.c.revision_id)
                 ).where(I.c.version_id == v.id)
+                grouping = [I.c.asset_id, table.c.class_id]
                 if table is O:
-                    query = query.where(O.c.kind == "bbox")
-                for row in conn.execute(query.group_by(I.c.asset_id, table.c.class_id)):
+                    query = query.add_columns(O.c.kind)
+                    grouping.append(O.c.kind)
+                for row in conn.execute(query.group_by(*grouping)):
+                    if table is O and row.kind != "bbox":
+                        raise _unavailable()
                     result.setdefault(row.asset_id, {})[row.class_id] = row.n
                 return result
             labels, objects = grouped(L), grouped(O)

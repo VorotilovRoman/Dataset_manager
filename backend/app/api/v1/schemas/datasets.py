@@ -117,3 +117,30 @@ class DatasetValidationRead(CatalogSchema):
 
 class PublishVersion(ValidateVersion):
     operation_id: UUID
+
+
+class DatasetStatsCounts(CatalogSchema):
+    images: int = Field(ge=0)
+    image_labels: int = Field(ge=0)
+    bboxes: int = Field(ge=0)
+
+
+class DatasetStatsTotals(DatasetStatsCounts):
+    unstarted: int = Field(ge=0)
+    empty: int = Field(ge=0)
+    annotated: int = Field(ge=0)
+    original_bytes: int = Field(ge=0)
+
+
+class DatasetClassStats(DatasetStatsCounts):
+    class_id: UUID
+    splits: dict[Split, DatasetStatsCounts]
+
+
+class DatasetStatsRead(CatalogSchema):
+    version_id: UUID
+    revision: int
+    state: Literal["draft", "published"]
+    totals: DatasetStatsTotals
+    splits: dict[Split, DatasetStatsTotals]
+    classes: list[DatasetClassStats]

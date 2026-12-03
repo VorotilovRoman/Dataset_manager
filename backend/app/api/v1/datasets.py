@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.v1.schemas.catalog import CatalogErrorResponse, Page
-from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems, AutoSplit, ValidateVersion, DatasetValidationRead, PublishVersion
+from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems, AutoSplit, ValidateVersion, DatasetValidationRead, PublishVersion, DatasetStatsRead
 from app.core.security import require_api_token
 from app.domain.catalog import entity_tag
 from app.domain.datasets import DatasetError
@@ -122,3 +122,12 @@ def publish_version(version_id: UUID, payload: PublishVersion, response: Respons
                     repo: DatasetRepository = Depends(get_datasets)):
     return _etag(response, repo.publish(version_id, payload.expected_revision,
                                         payload.allow_unannotated, payload.operation_id))
+
+
+@router.get("/dataset-versions/{version_id}/stats", response_model=DatasetStatsRead)
+def version_statistics(version_id: UUID, response: Response,
+                       repo: DatasetRepository = Depends(get_datasets)):
+    result = repo.statistics(version_id)
+    response.headers["ETag"] = entity_tag(result["revision"])
+    response.headers["Cache-Control"] = "no-store"
+    return result
