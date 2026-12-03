@@ -10,11 +10,12 @@ from uuid import UUID, uuid4
 from botocore.exceptions import ClientError
 
 from app.domain.catalog import normalize_search
-from app.domain.dataset_validation import validate_dataset
+from app.domain.dataset_validation import validate_dataset, require_valid_publication
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
     dataset_values, require_revision, DraftItem, bounded_items,
     invalid_item_reference, check_draft_revision, assign_split, split_provenance, read_split_provenance,
+    validate_publish_command, publication_retry, publication_metadata, check_publication,
 )
 from app.storage.contracts.repositories import CatalogPage
 
@@ -55,7 +56,7 @@ def _dataset(row):
 def _version(row):
     return DatasetVersionRecord(_uuid(row["id"]), _uuid(row["dataset_id"]), row["version_no"],
                                 row["state"], row["revision"], _date(row["created_at"]),
-                                _date(row["published_at"]) if row["published_at"] else None, row.get("split_provenance"))
+                                _date(row["published_at"]) if row["published_at"] else None, row.get("split_provenance"), row.get("classes_snapshot", []), row.get("publication"))
 
 
 class S3DatasetRepository:
@@ -141,15 +142,23 @@ class S3DatasetRepository:
         drafts = 0
         for number, version in enumerate(row["versions"], 1):
             fields = {"id", "dataset_id", "version_no", "state", "revision", "created_at", "published_at"}
-            if not fields <= set(version) <= fields | {"items", "split_provenance"}:
+            if not fields <= set(version) <= fields | {"items", "split_provenance", "classes_snapshot", "publication"}:
                 raise ValueError("Invalid version fields")
             item = _version(version)
             require_revision(item.revision)
             if (item.dataset_id != did or type(item.version_no) is not int or item.version_no != number
                     or item.created_at < record.created_at or item.created_at > record.updated_at):
                 raise ValueError("Invalid dataset version identity or sequence")
-            # Publication is not implemented in this slice; never invent published history.
-            if item.state != "draft" or item.published_at is not None:
+            if item.state == "draft":
+                if item.published_at is not None or item.publication is not None or item.classes_snapshot or number != len(row["versions"]):
+                    raise ValueError("Invalid draft state")
+                drafts += 1
+            elif item.state == "published":
+                if item.published_at is None or not item.created_at <= item.published_at <= record.updated_at or item.revision < 2:
+                    raise ValueError("Invalid published version state")
+                check_publication(self._decode_items(version), item.split_provenance,
+                                  item.classes_snapshot, item.publication)
+            else:
                 raise ValueError("Unsupported dataset version state")
             if "items" in version:
                 items = self._decode_items(version)
@@ -158,7 +167,6 @@ class S3DatasetRepository:
                 items = self._decode_items(version)
                 if assign_split(items, read_split_provenance(version["split_provenance"])) != items:
                     raise ValueError("Split provenance does not match dataset items")
-            drafts += 1
         if drafts > 1:
             raise ValueError("Multiple active dataset drafts")
 
@@ -204,9 +212,12 @@ class S3DatasetRepository:
                     raise ValueError("Invalid archive intent")
             elif action in {"items", "split"}:
                 mutable.add("versions")
-                if len(before["versions"]) != 1 or len(after["versions"]) != 1:
+                if (not before["versions"] or len(before["versions"]) != len(after["versions"])
+                        or before["versions"][:-1] != after["versions"][:-1]):
                     raise ValueError("Invalid item replacement intent")
-                old, new = before["versions"][0], after["versions"][0]
+                old, new = before["versions"][-1], after["versions"][-1]
+                if old["state"] != "draft" or new["state"] != "draft":
+                    raise ValueError("Published version cannot be edited")
                 if (new["revision"] != old["revision"] + 1 or "items" not in new
                         or any(old[k] != new.get(k) for k in old if k not in {"items", "revision", "split_provenance"})):
                     raise ValueError("Invalid draft item transition")
@@ -218,12 +229,34 @@ class S3DatasetRepository:
                         raise ValueError("Split changed membership or pinned revisions")
                 self._validate_references(_uuid(after["project_id"]), self._decode_items(new), membership=True)
                 entity_type, entity_id = "dataset_version", new["id"]
+            elif action == "publish":
+                mutable.add("versions")
+                if (not before["versions"] or len(before["versions"]) != len(after["versions"])
+                        or before["versions"][:-1] != after["versions"][:-1]):
+                    raise ValueError("Invalid publish intent")
+                old, new = before["versions"][-1], after["versions"][-1]
+                if (old["state"] != "draft" or new["state"] != "published"
+                        or new["revision"] != old["revision"] + 1
+                        or any(old.get(k) != new.get(k) for k in
+                               {"id", "dataset_id", "version_no", "created_at", "items", "split_provenance"})):
+                    raise ValueError("Invalid publication transition")
+                report = self._validation_report(before, old, _uuid(before["project_id"]),
+                                                  new["publication"]["allow_unannotated"])
+                if not report["valid"] or report["classes_snapshot"] != new["classes_snapshot"]:
+                    raise ValueError("Publication snapshot differs from validated pins")
+                entity_type, entity_id = "dataset_version", new["id"]
             elif action == "draft":
                 mutable.add("versions")
-                if (before["versions"] or len(after["versions"]) != 1
-                        or after["versions"][0]["revision"] != 1 or after["versions"][0].get("items", []) or after["versions"][0].get("split_provenance") is not None):
+                if len(after["versions"]) != len(before["versions"]) + 1 or after["versions"][:-1] != before["versions"]:
                     raise ValueError("Invalid draft intent")
-                entity_type, entity_id = "dataset_version", after["versions"][0]["id"]
+                new = after["versions"][-1]
+                previous = before["versions"][-1] if before["versions"] else {}
+                if (new["state"] != "draft" or new["revision"] != 1
+                        or (previous and previous["state"] != "published")
+                        or new.get("items", []) != previous.get("items", [])
+                        or new.get("split_provenance") != previous.get("split_provenance")):
+                    raise ValueError("Invalid draft copy intent")
+                entity_type, entity_id = "dataset_version", new["id"]
             else:
                 raise ValueError("Unknown dataset action")
             if any(before[k] != after[k] for k in before if k not in mutable):
@@ -280,12 +313,16 @@ class S3DatasetRepository:
                 raise
 
     def _commit(self, before, after, action):
-        entity_type = "dataset_version" if action in {"draft", "items", "split"} else "dataset"
-        entity_id = after["versions"][-1]["id"] if action in {"draft", "items", "split"} else after["id"]
+        entity_type = "dataset_version" if action in {"draft", "items", "split", "publish"} else "dataset"
+        entity_id = after["versions"][-1]["id"] if action in {"draft", "items", "split", "publish"} else after["id"]
         audit = {"schema_version": VERSION, "id": str(uuid4()), "entity_type": entity_type,
                  "entity_id": entity_id, "action": "create" if action == "draft" else action, "created_at": _now()}
         intent = {"schema_version": VERSION, "action": action, "before": before, "after": after, "audit": audit}
         key = self._key(f"{JOURNAL}{uuid4()}.json")
+        # Bound the before/after journal before any write; oversize is not an uncertain commit.
+        if len(json.dumps(intent, ensure_ascii=False, sort_keys=True, allow_nan=False,
+                          separators=(",", ":")).encode("utf-8")) > MAX_DOCUMENT:
+            raise DatasetError(422, "DATASET_HISTORY_LIMIT", "Dataset history exceeds S3 journal limit")
         did = self._intent(key, intent)
         self._validate_index({**self._rows, did: after})
         try:
@@ -386,12 +423,16 @@ class S3DatasetRepository:
         with self._lock:
             self.check_ready()
             before = self._active(dataset_id, expected_revision)
-            if before["versions"]:
+            previous = before["versions"][-1] if before["versions"] else {}
+            if previous and previous["state"] == "draft":
                 raise dataset_conflict("An active draft already exists")
             now = _now()
-            version = {"id": str(uuid4()), "dataset_id": str(dataset_id), "version_no": 1,
-                       "state": "draft", "revision": 1, "created_at": now, "published_at": None}
-            after = {**before, "revision": expected_revision + 1, "updated_at": now, "versions": [version]}
+            version = {"id": str(uuid4()), "dataset_id": str(dataset_id),
+                       "version_no": len(before["versions"]) + 1,
+                       "state": "draft", "revision": 1, "created_at": now, "published_at": None,
+                       "items": previous.get("items", []), "split_provenance": previous.get("split_provenance")}
+            after = {**before, "revision": expected_revision + 1, "updated_at": now,
+                     "versions": [*before["versions"], version]}
             self._commit(before, after, "draft")
             return _version(version)
 
@@ -493,3 +534,26 @@ class S3DatasetRepository:
         with self._lock:
             before, version, pid = self._edit_context(version_id, expected_revision)
             return self._validation_report(before, version, pid, allow_unannotated)
+
+
+    def publish(self, version_id, expected_revision, allow_unannotated, operation_id):
+        validate_publish_command(expected_revision, allow_unannotated, operation_id)
+        with self._lock:
+            self.check_ready()
+            version = self._versions.get(version_id)
+            if version is None:
+                raise _missing("Dataset version")
+            if publication_retry(version["state"], version["revision"], version.get("publication"),
+                                 expected_revision, allow_unannotated, operation_id):
+                return _version(version)
+            before, version, pid = self._edit_context(version_id, expected_revision)
+            snapshot = require_valid_publication(self._validation_report(before, version, pid, allow_unannotated))
+            now = _now()
+            changed = {**version, "state": "published", "revision": version["revision"] + 1,
+                       "published_at": now, "classes_snapshot": snapshot,
+                       "publication": publication_metadata(self._decode_items(version),
+                           version.get("split_provenance"), snapshot, allow_unannotated, operation_id)}
+            after = {**before, "revision": before["revision"] + 1, "updated_at": now,
+                     "versions": [*before["versions"][:-1], changed]}
+            self._commit(before, after, "publish")
+            return _version(changed)
