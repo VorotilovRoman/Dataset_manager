@@ -46,7 +46,7 @@ def test_clean_postgresql_migrations_and_constraints():
         with engine.connect() as conn:
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
-            ).scalar_one() == "0006_dataset_split"
+            ).scalar_one() == "0007_dataset_publication"
 
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:
