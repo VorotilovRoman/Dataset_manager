@@ -407,8 +407,14 @@ class SQLDatasetRepository:
                 .where(I.c.version_id == v.id)).all()
             items, facts = [], {}
             for row in rows:
-                item = DraftItem(UUID(row.asset_id), UUID(row.annotation_revision_id)
-                                 if row.annotation_revision_id else None, row.split)
+                try:
+                    aid = UUID(row.asset_id)
+                    rid = UUID(row.annotation_revision_id) if row.annotation_revision_id is not None else None
+                    if str(aid) != row.asset_id or (rid is not None and str(rid) != row.annotation_revision_id):
+                        raise ValueError("Noncanonical persisted UUID")
+                    item = DraftItem(aid, rid, row.split)
+                except (DatasetError, ValueError, TypeError, AttributeError) as exc:
+                    raise _unavailable() from exc
                 if row.byte_size is None or row.deleted_at is not None:
                     raise _unavailable()
                 if item.annotation_revision_id is not None and (
@@ -418,7 +424,10 @@ class SQLDatasetRepository:
                     raise _unavailable()
                 items.append(item)
                 facts[row.asset_id] = row
-            items = bounded_items(items)
+            try:
+                items = bounded_items(items)
+            except DatasetError as exc:
+                raise _unavailable() from exc
             if v.state == "published":
                 try:
                     check_publication(items, v.split_provenance, v.classes_snapshot, v.publication)

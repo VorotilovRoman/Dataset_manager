@@ -1,7 +1,9 @@
 """Exact counts and query budgets on SQLite, PostgreSQL, fake and real S3."""
 from uuid import uuid4
 
-from sqlalchemy import event
+from sqlalchemy import event, update
+
+from app.storage.sql import models
 
 from tests.contract.test_s3_storage import MemoryS3Client
 from tests.integration.test_s3_asset_api import s3_client
@@ -145,3 +147,36 @@ def test_fake_s3_statistics_restart_and_budget(monkeypatch):
         assert_s3_budget(client, url, expected, monkeypatch)
     with s3_client(monkeypatch, fake) as client:
         assert_s3_budget(client, url, expected, monkeypatch)
+
+
+def test_sqlite_statistics_rejects_malformed_persisted_pin(tmp_path):
+    """Simulate external corruption that bypasses foreign key constraints."""
+    with make_client(tmp_path) as client:
+        pid = new_project(client, "stats-corrupt-pin")
+        result = upload(client, pid, make_image())
+        assert result.status_code == 201, result.text
+        aid = result.json()["asset"]["id"]
+        _, items_url = _create(client, pid)
+        assert _put(client, items_url, 1, [{"asset_id": aid, "split": "train"}]).status_code == 200
+        url = items_url.removesuffix("/items")
+        valid = _get(client, url)
+        table = models.dataset_items
+        engine = client.app.state.datasets.engine
+        with engine.connect() as conn:
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            try:
+                conn.execute(update(table).where(table.c.version_id == valid["version_id"])
+                             .values(annotation_revision_id="not-a-uuid"))
+                conn.commit()
+            finally:
+                conn.rollback()
+                conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+                conn.commit()
+        try:
+            assert_error(client.get(url + "/stats", headers=AUTH),
+                         503, "DATASET_STORAGE_UNAVAILABLE")
+        finally:
+            with engine.begin() as conn:
+                conn.execute(update(table).where(table.c.version_id == valid["version_id"])
+                             .values(annotation_revision_id=None))
+        assert _get(client, url) == valid

@@ -2,7 +2,9 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from app.domain.datasets import DraftItem, DatasetVersionRecord
+import pytest
+
+from app.domain.datasets import DatasetError, DraftItem, DatasetVersionRecord
 from app.domain.dataset_statistics import dataset_statistics
 
 
@@ -20,3 +22,18 @@ def test_thousand_item_statistics_exact():
     assert stats["classes"][0]["splits"]["train"]["images"] == 700
     assert stats["splits"]["val"]["original_bytes"] == 25600
     assert stats["splits"]["test"]["bboxes"] == 200
+
+
+@pytest.mark.parametrize("labels,objects", [
+    ({"not-a-uuid": 1}, {}),
+    ({str(UUID(int=5)): True}, {}),
+    ({}, {str(UUID(int=5)): -1}),
+])
+def test_invalid_historical_counts_fail_closed(labels, objects):
+    version = DatasetVersionRecord(UUID(int=1), UUID(int=2), 1, "draft", 3,
+                                   datetime.now(timezone.utc), None)
+    item = DraftItem(UUID(int=3), UUID(int=4), "train")
+    with pytest.raises(DatasetError) as error:
+        dataset_statistics(version, [item], lambda _: (128, labels, objects))
+    assert error.value.status == 503
+    assert error.value.code == "DATASET_STORAGE_UNAVAILABLE"

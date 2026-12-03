@@ -52,10 +52,13 @@ def dataset_statistics(version, items, resolve):
             group["image_labels"] += sum(labels.values())
             group["bboxes"] += sum(objects.values())
         for cid in sorted(ids):
-            if str(UUID(cid)) != cid:
-                raise unavailable()
+            try:
+                if str(UUID(cid)) != cid:
+                    raise ValueError("Noncanonical class UUID")
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise unavailable() from exc
             nlabels, nobjects = labels.get(cid, 0), objects.get(cid, 0)
-            if nlabels not in (0, 1) or type(nobjects) is not int or nobjects < 0 or not (nlabels or nobjects):
+            if type(nlabels) is not int or nlabels not in (0, 1) or type(nobjects) is not int or nobjects < 0 or not (nlabels or nobjects):
                 raise unavailable()
             entry = classes.setdefault(cid, {"class_id": cid, **_class_counts(),
                        "splits": {key: _class_counts() for key in SPLIT_KEYS}})
