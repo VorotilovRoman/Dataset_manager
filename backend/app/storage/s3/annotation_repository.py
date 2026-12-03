@@ -82,6 +82,7 @@ class S3AnnotationRepository:
         self._dirty = True
         self._sets = {}
         self._revisions = {}  # revision UUID -> (summary, canonical digest, class IDs)
+        self._stats_counts = {}  # historical revision UUID -> label/bbox count maps
         self._by_set = {}
         self._names = {}
         self._pairs = {}
@@ -220,6 +221,8 @@ class S3AnnotationRepository:
             raise ValueError("Duplicate annotation revision")
         self._revisions[revision.id] = (self._summary(revision), _digest(row),
                                         frozenset(s.id for s in revision.classes_snapshot))
+        from app.domain.dataset_statistics import revision_counts
+        self._stats_counts[revision.id] = revision_counts(revision)
         self._by_set.setdefault(revision.set_id, []).append(revision.id)
         if revision.operation_id is not None:
             key = (revision.set_id, revision.operation_id)
@@ -293,6 +296,7 @@ class S3AnnotationRepository:
                     self._apply(pending[0], self._read(pending[0]))
                 self._sets.clear()
                 self._revisions.clear()
+                self._stats_counts.clear()
                 self._by_set.clear()
                 self._names.clear()
                 self._pairs.clear()
@@ -487,3 +491,15 @@ class S3AnnotationRepository:
                 return None
             row = self._sets[entry[0].set_id]
             return _uuid(row["project_id"]), _uuid(row["asset_id"])
+
+
+    def historical_counts(self, revision_id):
+        """Validated RAM index, including archived projects and detached assets.
+
+        No S3 GET; immutable revision documents were validated during indexing.
+        Callers must not mutate the returned maps.
+        """
+        with self._lock:
+            self.check_ready()
+            value = self._stats_counts.get(revision_id)
+            return (dict(value[0]), dict(value[1])) if value is not None else None

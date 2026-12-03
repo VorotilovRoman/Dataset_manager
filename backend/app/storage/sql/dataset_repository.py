@@ -8,6 +8,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.domain.catalog import normalize_search
+from app.domain.dataset_statistics import dataset_statistics
 from app.domain.annotations import AnnotationError
 from app.domain.dataset_validation import validate_dataset, require_valid_publication
 from app.storage.sql.annotation_repository import SQLAnnotationRepository
@@ -383,3 +384,68 @@ class SQLDatasetRepository:
             self._change(conn, d.id, d.revision)
             self._audit(conn, "publish", "dataset_version", version_id)
             return _version(self._row(conn, V, v.id))
+
+
+    def statistics(self, version_id):
+        # Lock the version only: all supported mutations take this lock before
+        # changing item rows. Historical annotation content and asset facts
+        # are immutable; no dependence on active membership or current classes.
+        I, A = models.dataset_items, models.assets
+        R, S = models.annotation_revisions, models.annotation_sets
+        L, O = models.image_labels, models.object_annotations
+        with self._write() as conn:
+            v = conn.execute(self._lock(select(V).where(V.c.id == str(version_id)))).first()
+            if v is None:
+                raise _missing("Dataset version")
+            d = self._row(conn, D, v.dataset_id)
+            rows = conn.execute(select(I.c.asset_id, I.c.annotation_revision_id, I.c.split,
+                         A.c.byte_size, A.c.deleted_at, R.c.status, R.c.classes_snapshot,
+                         S.c.project_id, S.c.asset_id.label("revision_asset"))
+                .select_from(I.outerjoin(A, I.c.asset_id == A.c.id)
+                              .outerjoin(R, I.c.annotation_revision_id == R.c.id)
+                              .outerjoin(S, R.c.set_id == S.c.id))
+                .where(I.c.version_id == v.id)).all()
+            items, facts = [], {}
+            for row in rows:
+                item = DraftItem(UUID(row.asset_id), UUID(row.annotation_revision_id)
+                                 if row.annotation_revision_id else None, row.split)
+                if row.byte_size is None or row.deleted_at is not None:
+                    raise _unavailable()
+                if item.annotation_revision_id is not None and (
+                    row.status != "saved" or row.project_id != d.project_id
+                    or row.revision_asset != row.asset_id or not isinstance(row.classes_snapshot, list)
+                ):
+                    raise _unavailable()
+                items.append(item)
+                facts[row.asset_id] = row
+            items = bounded_items(items)
+            if v.state == "published":
+                try:
+                    check_publication(items, v.split_provenance, v.classes_snapshot, v.publication)
+                except (DatasetError, ValueError, TypeError, KeyError) as exc:
+                    raise _unavailable() from exc
+            def grouped(table):
+                result = {}
+                # Join through the version, no IN parameter explosion, no N+1.
+                query = select(I.c.asset_id, table.c.class_id, func.count().label("n")).select_from(
+                    I.join(table, I.c.annotation_revision_id == table.c.revision_id)
+                ).where(I.c.version_id == v.id)
+                if table is O:
+                    query = query.where(O.c.kind == "bbox")
+                for row in conn.execute(query.group_by(I.c.asset_id, table.c.class_id)):
+                    result.setdefault(row.asset_id, {})[row.class_id] = row.n
+                return result
+            labels, objects = grouped(L), grouped(O)
+            def resolve(item):
+                aid = str(item.asset_id)
+                row = facts[aid]
+                l, o = labels.get(aid, {}), objects.get(aid, {})
+                if item.annotation_revision_id is not None:
+                    try:
+                        ids = [c["id"] for c in row.classes_snapshot]
+                        if len(ids) != len(set(ids)) or set(ids) != set(l) | set(o):
+                            raise ValueError("Snapshot mismatch")
+                    except (TypeError, KeyError, ValueError) as exc:
+                        raise _unavailable() from exc
+                return row.byte_size, l, o
+            return dataset_statistics(_version(v), items, resolve)

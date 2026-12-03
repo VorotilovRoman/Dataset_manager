@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from botocore.exceptions import ClientError
 
 from app.domain.catalog import normalize_search
+from app.domain.dataset_statistics import dataset_statistics, unavailable
 from app.domain.dataset_validation import validate_dataset, require_valid_publication
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
@@ -557,3 +558,26 @@ class S3DatasetRepository:
                      "versions": [*before["versions"][:-1], changed]}
             self._commit(before, after, "publish")
             return _version(changed)
+
+
+    def statistics(self, version_id):
+        with self._lock:
+            self.check_ready()
+            version = self._versions.get(version_id)
+            if version is None:
+                raise _missing("Dataset version")
+            dataset = self._row(_uuid(version["dataset_id"]))
+            pid = _uuid(dataset["project_id"])
+            def resolve(item):
+                asset = self.annotations.assets.get_asset(item.asset_id)
+                if asset is None:
+                    raise unavailable()
+                if item.annotation_revision_id is None:
+                    return asset.facts.byte_size, {}, {}
+                if self.annotations.revision_scope(item.annotation_revision_id) != (pid, item.asset_id):
+                    raise unavailable()
+                counts = self.annotations.historical_counts(item.annotation_revision_id)
+                if counts is None:
+                    raise unavailable()
+                return asset.facts.byte_size, *counts
+            return dataset_statistics(_version(version), self._decode_items(version), resolve)
