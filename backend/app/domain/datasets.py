@@ -1,7 +1,7 @@
 """Provider-neutral Stage 5 split and draft-item primitives."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import unicodedata
 from hashlib import sha256
@@ -139,6 +139,8 @@ class DatasetVersionRecord:
     created_at: datetime
     published_at: datetime | None
     split_provenance: dict | None = None
+    classes_snapshot: list[dict] = field(default_factory=list)
+    publication: dict | None = None
 
 
 MAX_DATASET_ITEMS = 10000
@@ -200,3 +202,45 @@ def read_split_provenance(value: dict) -> SplitSpec:
     if split_provenance(spec) != value:
         raise ValueError("Noncanonical split provenance")
     return spec
+
+
+def validate_publish_command(expected_revision, allow_unannotated, operation_id):
+    require_revision(expected_revision)
+    if type(allow_unannotated) is not bool or not isinstance(operation_id, UUID) or operation_id.version != 4:
+        raise DatasetError(422, "VALIDATION_ERROR", "Publication requires boolean policy and UUIDv4 operation_id")
+
+
+def publication_retry(state, revision, publication, expected, allow_unannotated, operation_id):
+    if state != "published":
+        return False
+    if (publication is not None and publication.get("operation_id") == str(operation_id)
+            and publication.get("allow_unannotated") is allow_unannotated and revision == expected + 1):
+        return True
+    raise dataset_conflict("Version already published with a different publication command")
+
+
+def publication_metadata(items, provenance, snapshot, allow_unannotated, operation_id):
+    import json
+    payload = {"items": [{"asset_id": str(i.asset_id),
+                           "annotation_revision_id": str(i.annotation_revision_id) if i.annotation_revision_id else None,
+                           "split": i.split} for i in bounded_items(items)],
+               "split_provenance": provenance, "classes_snapshot": snapshot,
+               "allow_unannotated": allow_unannotated}
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                         allow_nan=False).encode("utf-8")
+    return {"operation_id": str(operation_id), "allow_unannotated": allow_unannotated,
+            "content_sha256": sha256(encoded).hexdigest()}
+
+
+def check_publication(items, provenance, snapshot, publication):
+    if (not isinstance(publication, dict) or set(publication) !=
+            {"operation_id", "allow_unannotated", "content_sha256"}
+            or type(publication["allow_unannotated"]) is not bool
+            or not isinstance(snapshot, list) or not items
+            or any(i.split == "unassigned" or (i.annotation_revision_id is None
+                       and not publication["allow_unannotated"]) for i in items)):
+        raise ValueError("Invalid published dataset metadata")
+    operation = UUID(publication["operation_id"])
+    if operation.version != 4 or publication_metadata(items, provenance, snapshot,
+            publication["allow_unannotated"], operation) != publication:
+        raise ValueError("Published dataset digest mismatch")

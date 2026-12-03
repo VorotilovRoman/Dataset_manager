@@ -3,24 +3,25 @@ from contextlib import contextmanager
 from datetime import timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, literal, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.domain.catalog import normalize_search
 from app.domain.annotations import AnnotationError
-from app.domain.dataset_validation import validate_dataset
+from app.domain.dataset_validation import validate_dataset, require_valid_publication
 from app.storage.sql.annotation_repository import SQLAnnotationRepository
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
     dataset_values, require_revision, DraftItem, bounded_items,
     invalid_item_reference, check_draft_revision, assign_split, split_provenance,
+    validate_publish_command, publication_retry, publication_metadata, check_publication,
 )
 from app.storage.contracts.repositories import CatalogPage
 from app.storage.sql import models
 
 D, V, P = models.datasets, models.dataset_versions, models.projects
-HEAD = "0006_dataset_split"
+HEAD = "0007_dataset_publication"
 
 
 def _missing(entity):
@@ -44,7 +45,7 @@ def _dataset(row):
 def _version(row):
     return DatasetVersionRecord(UUID(row.id), UUID(row.dataset_id), row.version_no,
                                 row.state, row.revision, _utc(row.created_at),
-                                _utc(row.published_at) if row.published_at else None, row.split_provenance)
+                                _utc(row.published_at) if row.published_at else None, row.split_provenance, row.classes_snapshot, row.publication)
 
 
 class SQLDatasetRepository:
@@ -173,7 +174,10 @@ class SQLDatasetRepository:
 
     def get_version(self, version_id):
         with self.engine.connect() as conn:
-            return _version(self._row(conn, V, version_id))
+            row = self._row(conn, V, version_id)
+            if row.state == "published":
+                self._check_published(conn, row)
+            return _version(row)
 
     def create_draft(self, dataset_id, expected_revision):
         with self._write() as conn:
@@ -181,10 +185,19 @@ class SQLDatasetRepository:
             criteria = V.c.dataset_id == str(dataset_id)
             if conn.scalar(select(V.c.id).where(criteria, V.c.state == "draft")):
                 raise dataset_conflict("An active draft already exists")
-            number = (conn.scalar(select(func.max(V.c.version_no)).where(criteria)) or 0) + 1
+            previous = conn.execute(select(V).where(criteria, V.c.state == "published")
+                                    .order_by(V.c.version_no.desc()).limit(1)).first()
+            number = previous.version_no + 1 if previous else 1
             vid = uuid4()
             conn.execute(insert(V).values(id=str(vid), dataset_id=str(dataset_id),
-                                          version_no=number, state="draft", classes_snapshot=[]))
+                                          version_no=number, state="draft", classes_snapshot=[],
+                                          split_provenance=previous.split_provenance if previous else None))
+            if previous:
+                I = models.dataset_items
+                self._check_published(conn, previous)
+                conn.execute(insert(I).from_select(["version_id", "asset_id", "split", "annotation_revision_id"],
+                    select(literal(str(vid)), I.c.asset_id, I.c.split, I.c.annotation_revision_id)
+                    .where(I.c.version_id == previous.id)))
             self._change(conn, dataset_id, expected_revision)
             self._audit(conn, "create", "dataset_version", vid)
             return _version(self._row(conn, V, vid))
@@ -329,3 +342,44 @@ class SQLDatasetRepository:
         with self._write() as conn:
             d, v = self._draft_for_write(conn, version_id, expected_revision)
             return self._validation_report(conn, d, v, allow_unannotated)
+
+
+    @staticmethod
+    def _items_in_transaction(conn, version_id):
+        I = models.dataset_items
+        return bounded_items(DraftItem(UUID(row.asset_id),
+                UUID(row.annotation_revision_id) if row.annotation_revision_id else None, row.split)
+                for row in conn.execute(select(I).where(I.c.version_id == str(version_id))))
+
+    def _check_published(self, conn, version):
+        try:
+            check_publication(self._items_in_transaction(conn, version.id), version.split_provenance,
+                              version.classes_snapshot, version.publication)
+        except (DatasetError, ValueError, TypeError, KeyError) as exc:
+            raise _unavailable() from exc
+
+    def publish(self, version_id, expected_revision, allow_unannotated, operation_id):
+        validate_publish_command(expected_revision, allow_unannotated, operation_id)
+        with self._write() as conn:
+            v = self._row(conn, V, version_id)
+            d = self._row(conn, D, v.dataset_id)
+            conn.execute(self._lock(select(P.c.id).where(P.c.id == d.project_id))).one()
+            d = conn.execute(self._lock(select(D).where(D.c.id == d.id))).one()
+            v = conn.execute(self._lock(select(V).where(V.c.id == str(version_id)))).one()
+            if publication_retry(v.state, v.revision, v.publication, expected_revision,
+                                 allow_unannotated, operation_id):
+                self._check_published(conn, v)
+                return _version(v)
+            self._project(conn, d.project_id, write=True)
+            check_draft_revision(v.state, d.deleted_at is not None, v.revision, expected_revision)
+            snapshot = require_valid_publication(self._validation_report(conn, d, v, allow_unannotated))
+            publication = publication_metadata(self._items_in_transaction(conn, v.id), v.split_provenance,
+                                               snapshot, allow_unannotated, operation_id)
+            changed = conn.execute(update(V).where(V.c.id == v.id, V.c.state == "draft",
+                        V.c.revision == expected_revision).values(state="published", revision=v.revision+1,
+                        published_at=models.utc_now(), classes_snapshot=snapshot, publication=publication))
+            if changed.rowcount != 1:
+                raise dataset_conflict("Dataset version revision has changed")
+            self._change(conn, d.id, d.revision)
+            self._audit(conn, "publish", "dataset_version", version_id)
+            return _version(self._row(conn, V, v.id))

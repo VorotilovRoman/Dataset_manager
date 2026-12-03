@@ -148,6 +148,7 @@ dataset_versions = Table(
     Column("revision", Integer, nullable=False, server_default="1"),
     Column("classes_snapshot", JSON, nullable=False, default=list),
     Column("split_provenance", JSON(none_as_null=True)),
+    Column("publication", JSON(none_as_null=True)),
     created_col(), Column("published_at", DateTime(timezone=True)),
     UniqueConstraint("dataset_id", "version_no", name="uq_dataset_version"),
     CheckConstraint("state IN ('draft','published')", name="ck_dataset_version_state"),

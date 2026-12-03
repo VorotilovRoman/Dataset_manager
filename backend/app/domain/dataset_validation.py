@@ -117,3 +117,11 @@ def validate_dataset(*, version_id: UUID, revision: int, project_id: UUID,
             "issues": issues,
             "classes_snapshot": [{**asdict(snapshots[cid]), "id": str(cid)}
                                  for cid in sorted(snapshots, key=str)] if valid else []}
+
+
+def require_valid_publication(report):
+    if not report["valid"]:
+        error = DatasetError(422, "DATASET_VALIDATION_FAILED", "Dataset is not ready for publication")
+        error.details = {"codes": sorted({i["code"] for i in report["issues"] if i["severity"] == "error"})}
+        raise error
+    return report["classes_snapshot"]
