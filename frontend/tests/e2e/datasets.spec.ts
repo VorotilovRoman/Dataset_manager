@@ -155,6 +155,49 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   const secondUpload = await request.post('/api/v1/projects/' + project.id + '/assets', { headers, multipart: { file: { name: secondName, mimeType: 'image/png', buffer: secondBytes } } })
   expect(secondUpload.status()).toBe(201)
   const second = (await secondUpload.json()).asset
+  // Exercise actual gallery pagination, including an edited but unapplied search.
+  for (let n = 0; n < 19; n++) {
+    const upload = await request.post('/api/v1/projects/' + project.id + '/assets', { headers, multipart: {
+      file: { name: 'page-' + n + '-' + suffix + '.png', mimeType: 'image/png', buffer: distinctPng(suffix + '-' + n) }
+    } })
+    expect(upload.status()).toBe(201)
+  }
+  const search = page.getByLabel('Поиск изображения')
+  const find = page.getByRole('button', { name: 'Найти', exact: true })
+  await search.fill('')
+  await find.click()
+  await expect(page.getByText('1–20 / 21', { exact: true })).toBeVisible()
+  await search.fill('unapplied-' + suffix)
+  await page.getByRole('button', { name: 'Следующие изображения' }).click()
+  await expect(page.getByText('21–21 / 21', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Предыдущие изображения' }).click()
+  await expect(page.getByText('1–20 / 21', { exact: true })).toBeVisible()
+
+  // Hold a real gallery response, cancel the read and release it after the UI is idle.
+  // A late response must not overwrite the last successfully loaded gallery.
+  const galleryPattern = new RegExp('/projects/' + project.id + '/assets\\?')
+  let release!: () => void
+  let started!: () => void
+  let settled!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const began = new Promise<void>(resolve => { started = resolve })
+  const finished = new Promise<void>(resolve => { settled = resolve })
+  const delayed = async (route: import('@playwright/test').Route) => {
+    try {
+      const response = await route.fetch()
+      started()
+      await held
+      await route.fulfill({ response }).catch(() => {})
+    } finally { settled() }
+  }
+  await page.route(galleryPattern, delayed)
+  try {
+    await find.click()
+    await began
+    await page.getByRole('button', { name: 'Отменить чтение' }).click()
+    await expect(page.getByRole('status')).toContainText('Чтение отменено')
+  } finally { release(); await finished; await page.unroute(galleryPattern, delayed) }
+  await expect(page.getByText('1–20 / 21', { exact: true })).toBeVisible()
   await page.getByLabel('Поиск изображения').fill(secondName)
   await page.getByRole('button', { name: 'Найти', exact: true }).click()
   await page.getByRole('button', { name: 'Добавить ' + secondName }).click()
@@ -273,6 +316,14 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   const publishedNext = await current()
   expect(publishedNext.state).toBe('published')
   await expect(page.getByTestId('dataset-class-stats')).toContainText('Historical defect (DEFECT)')
+  const renameClass = await request.patch('/api/v1/classes/' + cls.id, {
+    headers: {...headers, 'If-Match': '"rev-' + cls.revision + '"'}, data: {name: 'Current defect name'}
+  })
+  expect(renameClass.status()).toBe(200)
+  await refresh.click()
+  await expect(page.getByRole('button', { name: 'Создать черновик' })).toBeEnabled()
+  await expect(page.getByTestId('dataset-class-stats')).toContainText('Historical defect (DEFECT)')
+  await expect(page.getByTestId('dataset-class-stats')).not.toContainText('Current defect name')
   await expect(firstSplit).toBeDisabled()
   page.once('dialog', d => d.accept())
   await page.getByRole('button', { name: 'Архивировать', exact: true }).click()
@@ -283,8 +334,16 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   await versionSelector.selectOption(version)
   await expect(page.getByRole('heading', { name: /Версия 1 · published/ })).toBeVisible()
   expect(await (await request.get(url, { headers })).json()).toEqual(published)
-  await page.getByLabel('Проект датасетов').selectOption('')
+  const otherResponse = await request.post('/api/v1/projects', { headers, data: {name: 'Other ' + suffix, slug: 'other-' + suffix} })
+  expect(otherResponse.status()).toBe(201)
+  // The project list is loaded on entry, so re-enter before selecting the new project.
+  const other = await otherResponse.json()
+  await page.getByRole('button', {name: 'Галерея', exact: true}).click()
+  await page.getByRole('button', {name: 'Датасеты и версии', exact: true}).click()
+  await page.getByLabel('Проект датасетов').selectOption(other.id)
   await expect(versionSelector).toHaveCount(0)
+  await expect(datasetSelector.locator('option')).toHaveCount(1)
+  await page.getByRole('checkbox', {name: 'Показать архивные'}).check()
   await page.getByLabel('Проект датасетов').selectOption(project.id)
   await datasetSelector.selectOption(datasetId)
   await expect(page.getByRole('heading', { name: /Версия [12] · published/ })).toBeVisible()

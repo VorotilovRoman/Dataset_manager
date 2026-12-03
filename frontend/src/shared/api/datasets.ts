@@ -24,12 +24,12 @@ async function all<T extends { id: string }>(load: (offset: number) => Promise<C
     if (page.offset !== rows.length || (total !== undefined && total !== page.total)) throw new DatasetReadConflict('Список изменился; обновите данные')
     total = page.total
     for (const item of page.items) {
-      if (ids.has(item.id)) throw new Error('Список изменился; обновите данные')
+      if (ids.has(item.id)) throw new DatasetReadConflict('Список изменился; обновите данные')
       ids.add(item.id); rows.push(item)
     }
     if (rows.length === page.total) return rows
     if (rows.length > page.total) throw new DatasetReadConflict('Некорректное число записей')
-    if (!page.items.length) throw new Error('Неполная страница')
+    if (!page.items.length) throw new DatasetReadConflict('Неполная страница')
   }
 }
 export const listDatasets = (t: string, p: string, archived: boolean, signal?: AbortSignal) =>
@@ -60,7 +60,7 @@ export async function readItems(t: string, v: Version, signal?: AbortSignal): Pr
       ids.add(item.asset_id); rows.push(item)
     }
     if (rows.length === total) return rows
-    if (!page.items.length || rows.length > total) throw new Error('Неполная страница состава')
+    if (!page.items.length || rows.length > total) throw new DatasetReadConflict('Неполная страница состава')
   }
 }
 export const saveItems = (t: string, v: Version, items: Item[]) =>
