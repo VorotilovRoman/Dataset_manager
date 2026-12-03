@@ -506,4 +506,10 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
         assert client.get(url + "/items", headers=AUTH).json() == items
     for phase, after in (("intent", False), ("record", True), ("audit", False), ("delete", True)):
         exercise_s3_publish_fault(client_factory, monkeypatch, phase, after)
-    print("STAGE5 REAL S3 DATASET PUBLICATION PASS", flush=True)
+    from tests.integration.test_dataset_statistics import exercise_statistics, assert_s3_budget
+    with client_factory() as client:
+        url, expected = exercise_statistics(client)
+        assert_s3_budget(client, url, expected, monkeypatch)
+    with client_factory() as client:
+        assert_s3_budget(client, url, expected, monkeypatch)
+    print("STAGE5 REAL S3 DATASET STATISTICS PASS", flush=True)

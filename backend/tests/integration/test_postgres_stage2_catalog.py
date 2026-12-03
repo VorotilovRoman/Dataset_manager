@@ -670,4 +670,7 @@ def test_postgres_stage5_dataset_catalog(pg_schema):
         from tests.integration.test_dataset_publication import exercise_publication, exercise_sql_publish_rollback
         exercise_publication(client)
         exercise_sql_publish_rollback(client)
-    print("STAGE5 REAL POSTGRESQL DATASET PUBLICATION PASS", flush=True)
+        from tests.integration.test_dataset_statistics import exercise_statistics, assert_sql_budget
+        url, expected = exercise_statistics(client)
+        assert_sql_budget(client, url, expected)
+    print("STAGE5 REAL POSTGRESQL DATASET STATISTICS PASS", flush=True)
