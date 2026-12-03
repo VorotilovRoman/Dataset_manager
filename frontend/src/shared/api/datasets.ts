@@ -2,6 +2,8 @@ import { apiRequest } from './client'
 import type { CatalogPage } from '../types/catalog'
 import type { Dataset, Version, Item, ItemsPage, SplitSpec, Validation, Stats, PublishCommand } from '../types/datasets'
 
+export class DatasetReadConflict extends Error {}
+
 const ds = (id: string) => '/datasets/' + encodeURIComponent(id)
 const ver = (id: string) => '/dataset-versions/' + encodeURIComponent(id)
 const json = (method: string, body: object): RequestInit => ({
@@ -10,20 +12,23 @@ const json = (method: string, body: object): RequestInit => ({
 async function revisioned<T extends { revision: number }>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   let tag: string | null = null
   const value = await apiRequest<T>(path, token, init, response => { tag = response.headers.get('ETag') })
-  if (tag !== '"rev-' + value.revision + '"') throw new Error('ETag не соответствует revision; обновите данные')
+  if (tag !== '"rev-' + value.revision + '"') throw new DatasetReadConflict('ETag не соответствует revision; обновите данные')
   return value
 }
 async function all<T extends { id: string }>(load: (offset: number) => Promise<CatalogPage<T>>): Promise<T[]> {
   const rows: T[] = []
   const ids = new Set<string>()
+  let total: number | undefined
   for (;;) {
     const page = await load(rows.length)
-    if (page.offset !== rows.length) throw new Error('Некорректная страница')
+    if (page.offset !== rows.length || (total !== undefined && total !== page.total)) throw new DatasetReadConflict('Список изменился; обновите данные')
+    total = page.total
     for (const item of page.items) {
       if (ids.has(item.id)) throw new Error('Список изменился; обновите данные')
       ids.add(item.id); rows.push(item)
     }
-    if (rows.length >= page.total) return rows
+    if (rows.length === page.total) return rows
+    if (rows.length > page.total) throw new DatasetReadConflict('Некорректное число записей')
     if (!page.items.length) throw new Error('Неполная страница')
   }
 }
@@ -48,10 +53,10 @@ export async function readItems(t: string, v: Version, signal?: AbortSignal): Pr
   for (;;) {
     const page = await revisioned<ItemsPage>(ver(v.id) + '/items?limit=100&offset=' + rows.length, t, { signal })
     if (page.revision !== v.revision || page.offset !== rows.length || (total !== undefined && page.total !== total))
-      throw new Error('Версия изменилась при чтении страниц; обновите данные')
+      throw new DatasetReadConflict('Версия изменилась при чтении страниц; обновите данные')
     total = page.total
     for (const item of page.items) {
-      if (ids.has(item.asset_id)) throw new Error('Повтор изображения в страницах')
+      if (ids.has(item.asset_id)) throw new DatasetReadConflict('Повтор изображения в страницах')
       ids.add(item.asset_id); rows.push(item)
     }
     if (rows.length === total) return rows

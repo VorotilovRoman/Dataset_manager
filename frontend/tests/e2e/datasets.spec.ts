@@ -4,10 +4,26 @@ import { randomUUID } from 'node:crypto'
 const token = process.env.IDM_E2E_TOKEN
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAJCAIAAACJ2loDAAAAGElEQVR4nGOUC8hjIASYCKoYVcTAwMAAACk1AO52Sa8BAAAAAElFTkSuQmCC', 'base64')
 
+// Insert a valid ancillary PNG text chunk before IEND to create a distinct SHA-256
+// without depending on an external image or a decoder's tolerance of trailing bytes.
+function distinctPng(value: string): Buffer {
+  const payload = Buffer.concat([Buffer.from('tEXt'), Buffer.from('Fixture\0' + value)])
+  let crc = 0xffffffff
+  for (const b of payload) {
+    crc ^= b
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
+  }
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(payload.length - 4)
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0)
+  return Buffer.concat([png.subarray(0, -12), length, payload, checksum, png.subarray(-12)])
+}
+
 test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   test.skip(process.env.IDM_E2E_STAGE3_ISOLATED !== '1', 'Disposable provider only')
   if (!token) throw new Error('Missing isolated token')
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   page.setDefaultTimeout(10_000)
   const headers = { Authorization: 'Bearer ' + token }
   const suffix = randomUUID().slice(0,8)
@@ -27,7 +43,7 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
     return response.json()
   }
   const first = await save(null)
-  await save(first.id)
+  const latest = await save(first.id)
   await page.goto('/')
   await page.getByLabel('API Token').fill(token)
   await page.getByRole('button', { name: 'Подключиться' }).last().click()
@@ -90,4 +106,187 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   expect(next).not.toBe(version)
   expect((await (await request.get('/api/v1/dataset-versions/' + next + '/items', { headers })).json()).items[0].annotation_revision_id).toBe(first.id)
   expect(await (await request.get(url, { headers })).json()).toEqual(published)
+
+  // Remaining GUI paths on the same isolated real provider; no separate backend gate.
+  const datasetSelector = page.getByRole('combobox', { name: 'Датасет', exact: true })
+  const datasetId = await datasetSelector.inputValue()
+  const nextUrl = '/api/v1/dataset-versions/' + next
+  const current = async () => {
+    const response = await request.get(nextUrl, { headers })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
+  const readItems = async () => {
+    const response = await request.get(nextUrl + '/items', { headers })
+    expect(response.status()).toBe(200)
+    return (await response.json()).items
+  }
+  const saveUi = async () => {
+    await page.getByRole('button', { name: 'Сохранить состав' }).click()
+    await expect(page.getByRole('button', { name: 'Валидировать' })).toBeEnabled()
+  }
+  const refresh = page.getByRole('button', { name: 'Обновить / отменить изменения' })
+  const firstSplit = page.getByLabel('Split ' + asset.id)
+  const firstRow = page.getByRole('row').filter({ has: firstSplit })
+  const validateUi = page.getByRole('button', { name: 'Валидировать' })
+  const publishUi = page.getByRole('button', { name: 'Опубликовать' })
+  const policy = page.getByRole('checkbox', { name: 'Разрешить неразмеченные (allow_unannotated)' })
+  const setPin = async (revision: string | null) => {
+    await firstRow.getByRole('button', { name: 'Выбрать ревизию' }).click()
+    await expect(page.getByRole('button', { name: 'Закрепить выбранное' })).toBeDisabled()
+    if (revision) await page.getByLabel('Набор аннотаций').selectOption(set.id)
+    await page.getByLabel('Историческая ревизия').selectOption(revision ?? '__null__')
+    await page.getByRole('button', { name: 'Закрепить выбранное' }).click()
+  }
+
+  prompt = 0
+  const renamed = 'Renamed ' + suffix
+  const change = async (dialog: import('@playwright/test').Dialog) => { await dialog.accept(prompt++ === 0 ? renamed : 'Updated description') }
+  page.on('dialog', change)
+  await page.getByRole('button', { name: 'Изменить датасет' }).click()
+  await expect(datasetSelector.locator('option:checked')).toHaveText(renamed)
+  page.off('dialog', change)
+  const renamedRecord = await (await request.get('/api/v1/datasets/' + datasetId, { headers })).json()
+  expect(renamedRecord.name).toBe(renamed)
+  expect(renamedRecord.description).toBe('Updated description')
+
+  const secondName = 'second-' + suffix + '.png'
+  const secondBytes = distinctPng(suffix)
+  const secondUpload = await request.post('/api/v1/projects/' + project.id + '/assets', { headers, multipart: { file: { name: secondName, mimeType: 'image/png', buffer: secondBytes } } })
+  expect(secondUpload.status()).toBe(201)
+  const second = (await secondUpload.json()).asset
+  await page.getByLabel('Поиск изображения').fill(secondName)
+  await page.getByRole('button', { name: 'Найти', exact: true }).click()
+  await page.getByRole('button', { name: 'Добавить ' + secondName }).click()
+  await expect(page.locator('.dataset-thumb img')).toBeVisible()
+  const secondSplit = page.getByLabel('Split ' + second.id)
+  await secondSplit.selectOption('val')
+  await setPin(null)
+  await firstSplit.selectOption('train')
+  await saveUi()
+  expect((await readItems()).find((i: {asset_id: string}) => i.asset_id === asset.id).annotation_revision_id).toBeNull()
+  await expect(policy).not.toBeChecked()
+  await validateUi.click()
+  await expect(page.getByRole('heading', { name: 'Есть блокирующие ошибки' })).toBeVisible()
+  await expect(page.getByText(/error: UNANNOTATED_IMAGE/)).toHaveCount(2)
+  await expect(publishUi).toBeDisabled()
+
+  // Add a real class and a later revision; use its exact pinned counts, not latest/catalog inference.
+  const clsResponse = await request.post('/api/v1/projects/' + project.id + '/classes', { headers, data: { name: 'Historical defect', code: 'DEFECT', color_hex: '#FF0000', kind: 'both' } })
+  expect(clsResponse.status()).toBe(201)
+  const cls = await clsResponse.json()
+  const annotatedResponse = await request.post('/api/v1/annotation-sets/' + set.id + '/revisions', { headers, data: {
+    base_revision_id: latest.id, operation_id: randomUUID(), image_labels: [{class_id: cls.id}],
+    objects: [{id: randomUUID(), class_id: cls.id, kind: 'bbox', geometry: {x: 1, y: 1, width: 2, height: 2}}]
+  } })
+  expect(annotatedResponse.status()).toBe(201)
+  const annotated = await annotatedResponse.json()
+  await setPin(annotated.id)
+  await saveUi()
+  const statsTable = page.getByTestId('dataset-stats')
+  const totals = async () => statsTable.getByRole('row').nth(1).getByRole('cell').allTextContents()
+  expect(await totals()).toEqual(['Всего','2','1','0','1','1','1',String(asset.byte_size + second.byte_size)])
+  await expect(page.getByTestId('dataset-class-stats')).toContainText(cls.id)
+  await policy.check()
+  await validateUi.click()
+  await expect(page.getByRole('heading', { name: 'Проверка пройдена' })).toBeVisible()
+  await expect(page.getByText(/warning: UNANNOTATED_IMAGE/)).toHaveCount(1)
+
+  // Competing provider write: stale UI CAS must fail without overwriting it.
+  await firstSplit.selectOption('test')
+  const competingItems = await readItems()
+  const competing = await request.put(nextUrl + '/items', { headers, data: { expected_revision: (await current()).revision, items: competingItems } })
+  expect(competing.status()).toBe(200)
+  await page.getByRole('button', { name: 'Сохранить состав' }).click()
+  await expect(page.getByRole('alert')).toContainText('конфликт')
+  expect(await readItems()).toEqual(competingItems)
+  page.once('dialog', d => d.accept())
+  await refresh.click()
+  await expect(firstSplit).toHaveValue('train')
+  await expect(validateUi).toBeEnabled()
+
+  // Force one real item per HTTP page and change the real version after page 1.
+  // The frontend must reject the mixed-revision result without exposing partial items.
+  const itemPattern = new RegExp('/dataset-versions/' + next + '/items\\?')
+  let injected = false
+  const race = async (route: import('@playwright/test').Route) => {
+    const target = new URL(route.request().url())
+    if (route.request().method() !== 'GET' || target.searchParams.get('offset') !== '0' || injected) { await route.continue(); return }
+    injected = true
+    target.searchParams.set('limit', '1')
+    const response = await route.fetch({ url: target.toString() })
+    expect(response.status()).toBe(200)
+    const part = await response.json()
+    expect(part.items).toHaveLength(1)
+    expect(part.total).toBe(2)
+    const bump = await request.put(nextUrl + '/items', { headers, data: { expected_revision: part.revision, items: competingItems } })
+    expect(bump.status()).toBe(200)
+    await route.fulfill({ response })
+  }
+  await page.route(itemPattern, race)
+  await refresh.click()
+  await expect(page.getByRole('alert')).toContainText('конфликт')
+  expect(injected).toBe(true)
+  await page.unroute(itemPattern, race)
+  await expect(page.getByRole('heading', { name: /Состав \(2\)/ })).toBeVisible()
+  await refresh.click()
+  await expect(validateUi).toBeEnabled()
+  expect(await totals()).toEqual(['Всего','2','1','0','1','1','1',String(asset.byte_size + second.byte_size)])
+
+  // Cancel a local removal, then actually remove/re-add without deleting the asset.
+  const secondRow = page.getByRole('row').filter({ has: secondSplit })
+  await secondRow.getByRole('button', { name: 'Исключить' }).click()
+  page.once('dialog', d => d.accept())
+  await refresh.click()
+  await expect(secondSplit).toHaveValue('val')
+  await secondRow.getByRole('button', { name: 'Исключить' }).click()
+  await saveUi()
+  expect(await readItems()).toHaveLength(1)
+  expect((await request.get('/api/v1/assets/' + second.id, { headers })).status()).toBe(200)
+  await page.getByRole('button', { name: 'Добавить ' + secondName }).click()
+  await secondSplit.selectOption('val')
+  await saveUi()
+  await policy.check()
+  await validateUi.click()
+  await expect(publishUi).toBeEnabled()
+
+  // Lose the response again, this time retry the exact same UUID and policy.
+  let originalCommand: unknown
+  let retryCommand: unknown
+  const loseSecond = async (route: import('@playwright/test').Route) => {
+    originalCommand = route.request().postDataJSON()
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    await route.abort('connectionreset')
+  }
+  await page.route(pattern, loseSecond)
+  page.once('dialog', d => d.accept())
+  await publishUi.click()
+  await expect(page.getByRole('button', { name: 'Повторить публикацию' })).toBeEnabled()
+  await page.unroute(pattern, loseSecond)
+  const captureRetry = async (route: import('@playwright/test').Route) => { retryCommand = route.request().postDataJSON(); await route.continue() }
+  await page.route(pattern, captureRetry)
+  await page.getByRole('button', { name: 'Повторить публикацию' }).click()
+  await expect(page.getByRole('status')).toContainText('Публикация подтверждена')
+  await page.unroute(pattern, captureRetry)
+  expect(retryCommand).toEqual(originalCommand)
+  const publishedNext = await current()
+  expect(publishedNext.state).toBe('published')
+  await expect(page.getByTestId('dataset-class-stats')).toContainText('Historical defect (DEFECT)')
+  await expect(firstSplit).toBeDisabled()
+  page.once('dialog', d => d.accept())
+  await page.getByRole('button', { name: 'Архивировать', exact: true }).click()
+  await expect(datasetSelector.locator('option:checked')).toHaveText(renamed + ' (архив)')
+  await expect(page.getByRole('button', { name: 'Создать черновик' })).toBeDisabled()
+  await expect(page.getByTestId('dataset-class-stats')).toContainText('Historical defect (DEFECT)')
+  expect(await current()).toEqual(publishedNext)
+  await versionSelector.selectOption(version)
+  await expect(page.getByRole('heading', { name: /Версия 1 · published/ })).toBeVisible()
+  expect(await (await request.get(url, { headers })).json()).toEqual(published)
+  await page.getByLabel('Проект датасетов').selectOption('')
+  await expect(versionSelector).toHaveCount(0)
+  await page.getByLabel('Проект датасетов').selectOption(project.id)
+  await datasetSelector.selectOption(datasetId)
+  await expect(page.getByRole('heading', { name: /Версия [12] · published/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Создать черновик' })).toBeDisabled()
 })
