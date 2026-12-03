@@ -472,6 +472,9 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
     def client_factory():
         return TestClient(create_app(settings))
     with client_factory() as client:
+        from tests.integration.test_dataset_closeout import exercise_body_boundary, exercise_cross_races
+        exercise_body_boundary(client)
+        exercise_cross_races(client)
         url, version = exercise_catalog(client)
         exercise_races(client, sql_rollback=False)
     with client_factory() as client:

@@ -658,6 +658,12 @@ def test_postgres_stage5_dataset_catalog(pg_schema):
     settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
                         database_url=pg_schema.database_url, api_token="test-token-change-me-123")
     with TestClient(create_app(settings)) as client:
+        from tests.integration.test_dataset_closeout import (exercise_populated_upgrade, exercise_sql_phases,
+            exercise_body_boundary, exercise_cross_races)
+        exercise_populated_upgrade(client)
+        exercise_sql_phases(client)
+        exercise_body_boundary(client)
+        exercise_cross_races(client)
         exercise_catalog(client)
         exercise_races(client)
         from tests.integration.test_dataset_items import exercise_items, exercise_sql_rollback
