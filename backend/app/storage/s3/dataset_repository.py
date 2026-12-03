@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from botocore.exceptions import ClientError
 
 from app.domain.catalog import normalize_search
+from app.domain.dataset_validation import validate_dataset
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
     dataset_values, require_revision, DraftItem, bounded_items,
@@ -465,3 +466,30 @@ class S3DatasetRepository:
             before, version, pid = self._edit_context(version_id, expected_revision)
             items = assign_split(self._decode_items(version), spec)
             return self._store_items(before, version, pid, items, split_provenance(spec), "split")
+
+
+    def _validation_report(self, before, version, pid, allow_unannotated):
+        assets = self.annotations.assets
+
+        def resolve(item):
+            image = assets.get_asset(item.asset_id)
+            if image is None or not assets.has_membership(pid, item.asset_id):
+                return None
+            dimensions = (image.facts.width, image.facts.height)
+            if item.annotation_revision_id is None:
+                return (*dimensions, None, None)
+            if self.annotations.revision_scope(item.annotation_revision_id) != (pid, item.asset_id):
+                return None
+            pinned = self.annotations.get_revision(item.annotation_revision_id)
+            task_kind = self.annotations.get_set(pinned.set_id).task_kind
+            return (*dimensions, task_kind, pinned)
+
+        return validate_dataset(version_id=_uuid(version["id"]), revision=version["revision"],
+                                project_id=pid, items=self._decode_items(version),
+                                provenance=version.get("split_provenance"),
+                                allow_unannotated=allow_unannotated, resolve=resolve)
+
+    def validate_version(self, version_id, expected_revision, allow_unannotated=False):
+        with self._lock:
+            before, version, pid = self._edit_context(version_id, expected_revision)
+            return self._validation_report(before, version, pid, allow_unannotated)

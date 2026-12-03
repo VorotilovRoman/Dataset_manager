@@ -8,6 +8,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.domain.catalog import normalize_search
+from app.domain.dataset_validation import validate_dataset
+from app.storage.sql.annotation_repository import SQLAnnotationRepository
 from app.domain.datasets import (
     DatasetError, DatasetRecord, DatasetVersionRecord, dataset_conflict,
     dataset_values, require_revision, DraftItem, bounded_items,
@@ -271,3 +273,55 @@ class SQLDatasetRepository:
                                   UUID(row.annotation_revision_id) if row.annotation_revision_id else None,
                                   row.split) for row in rows)
             return self._store_items(conn, d, v, assign_split(items, spec), split_provenance(spec), "split")
+
+
+    def _validation_report(self, conn, d, v, allow_unannotated):
+        """Use the caller's transaction; publish must call this under the same locks."""
+        I, A, PA = models.dataset_items, models.assets, models.project_assets
+        R, S = models.annotation_revisions, models.annotation_sets
+        rows = conn.execute(select(I).where(I.c.version_id == v.id)).all()
+        items = bounded_items(DraftItem(UUID(row.asset_id),
+                              UUID(row.annotation_revision_id) if row.annotation_revision_id else None,
+                              row.split) for row in rows)
+        linked, scopes = {}, {}
+        for start in range(0, len(items), 400):
+            chunk = items[start:start+400]
+            aids = [str(item.asset_id) for item in chunk]
+            query = select(A.c.id, A.c.width, A.c.height).select_from(
+                PA.join(A, PA.c.asset_id == A.c.id)).where(
+                PA.c.project_id == d.project_id, A.c.id.in_(aids),
+                A.c.deleted_at.is_(None)).order_by(A.c.id)
+            linked.update({row.id: (row.width, row.height)
+                           for row in conn.execute(self._lock(query))})
+            rids = [str(item.annotation_revision_id) for item in chunk if item.annotation_revision_id]
+            if rids:
+                scopes.update({row.id: (row.asset_id, row.task_kind)
+                               for row in conn.execute(select(R.c.id, S.c.asset_id, S.c.task_kind)
+                                   .select_from(R.join(S, R.c.set_id == S.c.id))
+                                   .where(S.c.project_id == d.project_id, R.c.id.in_(rids),
+                                          R.c.status == "saved"))})
+        annotations = SQLAnnotationRepository(self.engine)
+
+        def resolve(item):
+            dimensions = linked.get(str(item.asset_id))
+            if dimensions is None:
+                return None
+            if item.annotation_revision_id is None:
+                return (*dimensions, None, None)
+            scope = scopes.get(str(item.annotation_revision_id))
+            if scope is None or scope[0] != str(item.asset_id):
+                return None
+            pinned = annotations.read_revision_in_transaction(conn, item.annotation_revision_id)
+            return (*dimensions, scope[1], pinned)
+
+        return validate_dataset(version_id=UUID(v.id), revision=v.revision,
+                                project_id=UUID(d.project_id), items=items,
+                                provenance=v.split_provenance,
+                                allow_unannotated=allow_unannotated, resolve=resolve)
+
+    def validate_version(self, version_id, expected_revision, allow_unannotated=False):
+        # Read-only business operation, but take the same locks as publish.
+        # This serializes draft changes, unlink, and project archival.
+        with self._write() as conn:
+            d, v = self._draft_for_write(conn, version_id, expected_revision)
+            return self._validation_report(conn, d, v, allow_unannotated)

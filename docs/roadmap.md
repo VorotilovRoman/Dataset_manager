@@ -21,3 +21,5 @@ Stage 5-B SQL catalog gate PASS at ceda2b3: 38 local, 1 real PostgreSQL17, clean
 5-C S3 gate PASS at 2c77255 (38 local + 1 real SILO); 5-D draft items CODE / NOT RUN. Auto split, validation, publish, stats and both clients remain open.
 
 5-D composition gate PASS at 624c2dd: 39 local + 1 PG17 + 1 SILO; 5-E automatic split and additive 0006 CODE / NOT RUN.
+
+5-E split gate PASS at c9d3622 (62 local + 1 PG17 + 1 SILO); 5-F read-only validation and candidate historical class snapshot CODE / NOT RUN.

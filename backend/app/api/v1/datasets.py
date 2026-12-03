@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.v1.schemas.catalog import CatalogErrorResponse, Page
-from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems, AutoSplit
+from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems, AutoSplit, ValidateVersion, DatasetValidationRead
 from app.core.security import require_api_token
 from app.domain.catalog import entity_tag
 from app.domain.datasets import DatasetError
@@ -107,3 +107,11 @@ def replace_items(version_id: UUID, payload: ReplaceItems, response: Response,
 def auto_split(version_id: UUID, payload: AutoSplit, response: Response,
                repo: DatasetRepository = Depends(get_datasets)):
     return _etag(response, repo.auto_split(version_id, payload.expected_revision, payload.command()))
+
+
+@router.post("/dataset-versions/{version_id}/validate", response_model=DatasetValidationRead)
+def validate_version(version_id: UUID, payload: ValidateVersion, response: Response,
+                     repo: DatasetRepository = Depends(get_datasets)):
+    result = repo.validate_version(version_id, payload.expected_revision, payload.allow_unannotated)
+    response.headers["ETag"] = entity_tag(result["revision"])
+    return result

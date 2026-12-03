@@ -202,6 +202,10 @@ class SQLAnnotationRepository:
         return AnnotationRevision(**asdict(_summary(row)), image_labels=labels, objects=objects,
                                   classes_snapshot=snapshot)
 
+    def read_revision_in_transaction(self, conn, revision_id: UUID):
+        """Read pinned content using the dataset caller's existing SQL transaction."""
+        return self._read_revision(conn, revision_id)
+
     def get_revision(self, revision_id: UUID):
         with self.engine.connect() as conn:
             return self._read_revision(conn, revision_id)

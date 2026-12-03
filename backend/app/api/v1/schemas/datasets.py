@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, StrictInt, StrictStr, model_validator
+from pydantic import Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from app.api.v1.schemas.catalog import CatalogSchema, Page
 from app.domain.datasets import DraftItem, Split, MAX_DATASET_ITEMS, SplitSpec, parse_split_seed
@@ -78,3 +78,36 @@ class AutoSplit(DraftCreate):
 
     def command(self):
         return SplitSpec(self.train, self.val, self.test, parse_split_seed(self.seed))
+
+
+class ValidateVersion(DraftCreate):
+    allow_unannotated: StrictBool = False
+
+
+class ValidationIssue(CatalogSchema):
+    code: str
+    severity: Literal["error", "warning"]
+    asset_id: UUID | None = None
+    class_id: UUID | None = None
+    split: Split | None = None
+
+
+class DatasetClassSnapshot(CatalogSchema):
+    id: UUID
+    code: str
+    name: str
+    color_hex: str
+    kind: Literal["image", "object", "both"]
+    class_revision: int
+
+
+class DatasetValidationRead(CatalogSchema):
+    version_id: UUID
+    revision: int
+    allow_unannotated: bool
+    valid: bool
+    total: int
+    split_counts: dict[Split, int]
+    annotation_counts: dict[str, int]
+    issues: list[ValidationIssue]
+    classes_snapshot: list[DatasetClassSnapshot]
