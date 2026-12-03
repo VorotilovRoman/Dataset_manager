@@ -1,4 +1,7 @@
-"""Native Qt workspace, real HTTP/provider; only the response loss is injected."""
+"""Native Qt workspace on real providers; controlled client-boundary fault injections."""
+from copy import deepcopy
+from threading import Event
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 from unittest.mock import patch
 
@@ -112,6 +115,35 @@ def main():
         wait(lambda: page.gallery.count()==1 and page._gallery["offset"]==20, "Next gallery page")
         button(page.gallery_prev)
         wait(lambda: page.gallery.count()==20 and page._gallery["offset"]==0, "Previous gallery page")
+        # A real HTTP result is delayed at the worker boundary, then cancelled.
+        # Do not fake gallery data or interrupt/terminate the native QThread.
+        before_gallery = deepcopy(page._gallery)
+        before_query = page._query
+        before_icons = [page.gallery.item(i).data(256) for i in range(page.gallery.count())]
+        entered, release = Event(), Event()
+        actual_list = assets.list_assets
+        def delayed_list(c, **kwargs):
+            result = actual_list(c, **kwargs)
+            entered.set()
+            if not release.wait(20):
+                raise RuntimeError("Test failed to release delayed gallery result")
+            return result
+        page.search.setText("dataset-01.png")
+        with patch.object(assets, "list_assets", side_effect=delayed_list):
+            try:
+                button(page.search_btn)
+                await_ui(app, entered.is_set, "Real gallery response reached worker boundary")
+                button(page.cancel_read)
+                check(page._busy and not page.cancel_read.isEnabled(), "Cancel released active worker early")
+                check(not page.search_btn.isEnabled(), "Second request permitted during cancel")
+            finally:
+                release.set()
+            wait(lambda: page.status.text()=="Чтение отменено", "Cancelled late gallery response")
+        check(page._gallery==before_gallery and page._query==before_query, "Cancelled response changed gallery")
+        check([page.gallery.item(i).data(256) for i in range(page.gallery.count())]==before_icons,
+              "Cancelled response replaced visible rows")
+        check(not page._refresh, "Cancelled read caused false write conflict")
+        print("[STAGE5 QT] Cancelled real gallery read; late result ignored", flush=True)
         search("dataset-00.png",first["id"])
         search("dataset-01.png",second["id"])
         with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.No):
@@ -143,6 +175,48 @@ def main():
         with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
             button(page.refresh_btn)
         wait(lambda: not page._dirty and not page._refresh, "Reconcile composition")
+
+        # Force one row per actual HTTP page. Commit a competing mutation
+        # between page 1 and page 2; both ETags come from the real provider.
+        before_version = deepcopy(page._version)
+        before_items = deepcopy(page._items)
+        before_stats = deepcopy(page._stats)
+        actual_request = ApiClient._request
+        page_reads = []
+        replacement = deepcopy(rows)
+        next(r for r in replacement if r["asset_id"]==second["id"])["split"] = "test"
+        item_path = "/dataset-versions/" + vid + "/items"
+        competitor = ApiClient(base, token, timeout=8)
+        def interleaved_request(c, path, method="GET", *args, **kwargs):
+            parts = urlsplit(path)
+            if method != "GET" or parts.path != item_path:
+                return actual_request(c, path, method, *args, **kwargs)
+            query = parse_qs(parts.query)
+            offset = int(query["offset"][0])
+            query["limit"] = ["1"]
+            result = actual_request(c, parts.path+"?"+urlencode(query,doseq=True), method, *args, **kwargs)
+            page_reads.append((offset,result["revision"]))
+            if offset == 0:
+                check(result["total"]==2 and len(result["items"])==1,"Expected real first page")
+                api.save_items(competitor, {"id":vid,"revision":result["revision"]}, replacement)
+            return result
+        with patch.object(ApiClient,"_request",new=interleaved_request):
+            button(page.refresh_btn)
+            wait(lambda: page._refresh, "Mixed-revision page rejection")
+        check(len(page_reads)==2 and page_reads[0][0]==0 and page_reads[1][0]==1
+              and page_reads[1][1]==page_reads[0][1]+1, "Did not exercise real interleaved revisions")
+        check(page._version==before_version and page._items==before_items and page._stats==before_stats,
+              "Mixed-revision data applied to GUI")
+        check(not page.save_btn.isEnabled() and not page.validate_btn.isEnabled()
+              and not page.publish_btn.isEnabled(), "Writes allowed on inconsistent snapshot")
+        check(api.read_items(client,api.get_version(client,vid))==replacement,"Competing write lost")
+        button(page.refresh_btn)
+        wait(lambda: not page._refresh and page._version["revision"]==page_reads[1][1], "Reload coherent snapshot")
+        check(page._items==replacement, "Reload did not expose committed items")
+        # Restore val through the actual UI for the subsequent lifecycle.
+        split(second["id"],"val")
+        save()
+        print("[STAGE5 QT] Mixed-revision real HTTP pages rejected; coherent reload verified", flush=True)
 
         choose_item(second["id"])
         button(page.remove_btn)
@@ -192,6 +266,44 @@ def main():
         wait(lambda: page._version["version_no"]==2,"Next draft")
         check(api.get_version(client,vid)==published,"Published record changed")
         check(next(r for r in page._items if r["asset_id"]==first["id"])["annotation_revision_id"]==first_rev["id"],"Copied pin changed")
+        # Exercise both possible uncertain outcomes: no server commit and
+        # a committed publication whose response was lost. GET reconciliation
+        # must never issue another publication mutation.
+        vid2 = page._version["id"]
+        draft2 = api.get_version(client,vid2)
+        page.allow.setChecked(True)
+        button(page.validate_btn)
+        wait(lambda: page._report and page._report["valid"], "Validate next draft")
+        with patch.object(api,"publish",side_effect=ApiError("Synthetic failure before HTTP")), patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
+            button(page.publish_btn)
+            wait(lambda: page._pending and page._refresh,"Uncommitted pending publication")
+        pending = dict(page._pending)
+        check(api.get_version(client,vid2)==draft2, "Pre-send failure changed server")
+        with patch.object(api,"publish",side_effect=AssertionError("GET reconciliation must not publish")) as forbidden:
+            button(page.reconcile_btn)
+            wait(lambda: "Не подтверждено" in page.status.text(),"GET confirms unchanged draft")
+            forbidden.assert_not_called()
+        check(page._pending==pending and not page.save_btn.isEnabled(),"Uncertain command discarded")
+        with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
+            button(page.abandon_btn)
+            wait(lambda: page._pending is None and not page._refresh,"Abandon uncommitted intention")
+        check(api.get_version(client,vid2)==draft2,"Abandon modified version")
+        page.allow.setChecked(True)
+        button(page.validate_btn)
+        wait(lambda: page._report and page._report["valid"], "Revalidate next draft")
+        with patch.object(api,"publish",side_effect=lose), patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
+            button(page.publish_btn)
+            wait(lambda: page._pending and page._refresh, "Second real lost publish response")
+        published2 = api.get_version(client,vid2)
+        check(published2["publication"]["operation_id"]==page._pending["operation_id"],"Wrong operation identity")
+        window.gallery_nav.click()
+        check(window.stack.currentWidget() is page, "Pending publication navigation guard")
+        with patch.object(api,"publish",side_effect=AssertionError("GET reconciliation must not publish")) as forbidden:
+            button(page.reconcile_btn)
+            wait(lambda: page._pending is None and page.status.text()=="Публикация подтверждена","GET publication reconciliation")
+            forbidden.assert_not_called()
+        check(page._version==published2 and api.get_version(client,vid2)==published2,"GET reconciliation changed publication")
+        print("[STAGE5 QT] Both uncertain outcomes and GET-only reconciliation verified", flush=True)
         with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
             button(page.archive_btn)
         wait(lambda: bool(page._dataset["deleted_at"]),"Archive")
