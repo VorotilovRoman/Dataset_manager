@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.v1.schemas.catalog import CatalogErrorResponse, Page
-from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems, AutoSplit, ValidateVersion, DatasetValidationRead
+from app.api.v1.schemas.datasets import DatasetCreate, DatasetPatch, DatasetRead, DatasetVersionRead, DraftCreate, DatasetItemRead, DatasetItemsPage, ReplaceItems, AutoSplit, ValidateVersion, DatasetValidationRead, PublishVersion
 from app.core.security import require_api_token
 from app.domain.catalog import entity_tag
 from app.domain.datasets import DatasetError
@@ -115,3 +115,10 @@ def validate_version(version_id: UUID, payload: ValidateVersion, response: Respo
     result = repo.validate_version(version_id, payload.expected_revision, payload.allow_unannotated)
     response.headers["ETag"] = entity_tag(result["revision"])
     return result
+
+
+@router.post("/dataset-versions/{version_id}/publish", response_model=DatasetVersionRead)
+def publish_version(version_id: UUID, payload: PublishVersion, response: Response,
+                    repo: DatasetRepository = Depends(get_datasets)):
+    return _etag(response, repo.publish(version_id, payload.expected_revision,
+                                        payload.allow_unannotated, payload.operation_id))

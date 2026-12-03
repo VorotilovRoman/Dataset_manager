@@ -50,6 +50,8 @@ class DatasetVersionRead(CatalogSchema):
     created_at: datetime
     published_at: datetime | None
     split_provenance: dict | None = None
+    classes_snapshot: list[dict] = Field(default_factory=list)
+    publication: dict | None = None
 
 
 class DatasetItemRead(CatalogSchema):
@@ -111,3 +113,7 @@ class DatasetValidationRead(CatalogSchema):
     annotation_counts: dict[str, int]
     issues: list[ValidationIssue]
     classes_snapshot: list[DatasetClassSnapshot]
+
+
+class PublishVersion(ValidateVersion):
+    operation_id: UUID

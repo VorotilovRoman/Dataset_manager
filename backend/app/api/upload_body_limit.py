@@ -19,7 +19,7 @@ UPLOAD_PATH = re.compile(
 )
 ANNOTATION_PATH = re.compile(r"^/api/v1/annotation-sets(?:/[^/]+/revisions)?/?$")
 DATASET_ITEMS_PATH = re.compile(r"^/api/v1/dataset-versions/[^/]+/items/?$")
-DATASET_SPLIT_PATH = re.compile(r"^/api/v1/dataset-versions/[^/]+/(?:split|validate)/?$")
+DATASET_SPLIT_PATH = re.compile(r"^/api/v1/dataset-versions/[^/]+/(?:split|validate|publish)/?$")
 REPLAY_CHUNK_BYTES = 1024 * 1024
 SPOOL_MEMORY_BYTES = 8 * 1024 * 1024
 
