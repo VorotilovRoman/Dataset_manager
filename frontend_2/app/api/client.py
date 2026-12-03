@@ -74,7 +74,7 @@ class ApiClient:
 
     def _request(self, path: str, method: str = "GET",
                  payload: dict[str, Any] | None = None, revision: int | None = None,
-                 *, max_response_bytes: int = 1024 * 1024) -> dict[str, Any]:
+                 *, max_response_bytes: int = 1024 * 1024, require_etag: bool = False) -> dict[str, Any]:
         if not 1 <= max_response_bytes <= 32 * 1024 * 1024:
             raise ValueError("Invalid API response limit")
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
@@ -94,6 +94,7 @@ class ApiClient:
             with urlopen(request, timeout=self.timeout) as response:
                 if response.status == 204:
                     return {}
+                etag = response.headers.get('ETag') if require_etag else None
                 raw = response.read(max_response_bytes + 1)
         except HTTPError as exc:
             with exc:
@@ -112,6 +113,9 @@ class ApiClient:
             raise ApiError("Сервер вернул некорректный JSON") from None
         if not isinstance(value, dict):
             raise ApiError("Неверный формат ответа API")
+        if require_etag and (type(value.get("revision")) is not int or value["revision"] < 1
+                             or etag != f'"rev-{value["revision"]}"'):
+            raise ApiError("ETag не соответствует revision; обновите данные", 409, "CLIENT_READ_CONFLICT")
         return value
 
     def storage_status(self) -> dict[str, Any]:
