@@ -48,3 +48,7 @@ SQL D01/empty draft D02/initial R02/rollback/legacy refusal M01: PASS on ceda2b3
 5-E PASS clean c9d3622: 62 local + 1 PG17 + 1 SILO; final gate and cleanup. 5-F validation/snapshot code NOT RUN; publish and full integrity/load still open.
 
 5-F gate: scripts/test_stage5_validation.cmd includes prior split/migration/local regression and mandatory real PG/SILO nodes, historical rename/archive and conflict, strict policy, null vs saved negative, empty/unassigned, detached/relink, read-only state and restart; SQLite malformed snapshot and fake S3 live tamper negative tests. CODE / NOT RUN. No blob byte-level verification or publication yet; performance and all fault permutations remain open.
+
+## Stage 5-F acceptance — 2026-12-03
+
+Owner-supplied Windows execution log, clean working tree, HEAD c20dd8bc61c1b475756273b9975d60798b09d681, scripts/test_stage5_validation.cmd: dependency checks PASS; 66 local tests passed in 8.76 s; mandatory real PostgreSQL 17 test passed in 2.92 s; mandatory real SILO/S3 test passed in 6.69 s; both disposable-container cleanup markers and STAGE5 VALIDATION THREE PROVIDERS GATE PASS observed. Total 68 passed, no skips reported. Stage 5-F accepted in implemented scope; earlier CODE / NOT RUN entries are historical. No claim of byte-level original verification, full load or physical TCP fault coverage. Stage 5-G publication and next draft cloning not implemented at this SHA. Next: implementation and mandatory publication acceptance. TARGET/CI/CD not run.
