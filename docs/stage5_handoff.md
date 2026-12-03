@@ -20,14 +20,14 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 | 5-H | Stats по pinned revisions, split/state/class и bytes, no blob reads | 0cda04d: 84 + 1 + 1 = 86 PASS |
 | Review fix | Structured 503 for malformed historical UUID; 4 new tests | 0cda04d: PASS (4 additional cases) |
 | 5-I | React — вкладка «Датасеты и версии» | ACCEPTED — extended 3/3 PASS on b3251b3 |
-| 5-J | PySide6 — аналогичная встроенная вкладка | OPEN |
+| 5-J | PySide6 — аналогичная встроенная вкладка | Initial CODE / NOT RUN |
 | 5-K | Полная аттестация и PR | OPEN |
 
 Последний фактический backend Windows gate: `0cda04da983ca8544fa190267751519353680677`, clean tree, 84 in 11.51s, PG17 1 in 4.01s, SILO 1 in 12.69s; cleanup and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86. Review fix `2ff1ee611ff663835cdc06e635f32db19d9ab744` принят. Негативные HTTP 401/409/422/503 ожидаемы. Предыдущий gate 82/82 на dded3d8 сохранён в evidence.
 
 ## Немедленное продолжение
 
-5-I React: extended gate 3/3 PASS on b3251b3. Next: 5-J PySide6. No isolated React/statistics rerun on unchanged code. Stage 5 not fully accepted.
+5-I React: extended gate 3/3 PASS on b3251b3. Next: 5-J initial code published; run `scripts/test_stage5_qt.cmd`. No isolated React/statistics rerun on unchanged code. Stage 5 not fully accepted.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -76,3 +76,7 @@ Owner-supplied Windows log: clean HEAD `421b995adfb4240f4f5904ccd46077ee7e5ce89e
 ## Stage 5-I — extended React gate acceptance (2026-12-04)
 
 Owner Windows clean SHA `b3251b39d742cb71d7419ca1cecc14615834ebd2`, `scripts/test_stage5_react.cmd`: dependencies and TypeScript/Vite build PASS (5.16 s); mandatory SQLite Chromium 1 PASS (20.0 s, total 24.0 s), PostgreSQL17 1 PASS (27.9/31.6 s), real SILO/S3 1 PASS (25.4/29.2 s); SQLite temporary file lock released on cleanup attempt 2, all three final provider markers and STAGE 5 REACT INITIAL 3/3 PROVIDER GROUPS PASS. No failures/skips reported. Extended lifecycle accepted in implemented scope; earlier FAIL superseded. G01–G03 React evidence and three G04 combinations covered by this node, not full six-client/provider matrix or real restart/fault/load coverage. Same-page publish replay/reconciliation only; browser reload requires inspecting durable server state. 5-I accepted in tested scope; next 5-J PySide6, then 5-K. No isolated React or 5-H rerun needed on unchanged code before final regression.
+
+## Stage 5-J — initial native PySide6 implementation (2026-12-04)
+
+CODE / NOT RUN. New embedded `DatasetPage` (MainWindow index 5), provider-neutral `frontend_2/app/api/datasets.py`, additive optional ETag check in existing HTTP client, bounded revision-consistent pagination and coherent parent/version/items/stats reads. Project/catalog/archive, paginated authenticated thumbnail gallery, local composition and explicit historical/null pin, manual/automatic split (int64 seed string), server validate and policy, confirmation, stable in-memory publish command and replay/GET reconciliation, immutable published/archived history, next draft, statistics using historical snapshot, dirty navigation/disconnect/close guards. Existing MainWindow workers deliver GUI-thread callbacks; cancellation is cooperative between requests and suppresses late result after in-flight urllib response/timeout, not physical socket interruption. New mandatory local unittest file (7 test methods including ETag, page revisions, cancel, serialization, tab/dirty guard, callback lifecycle, uncertain write) and isolated native lifecycle on SQLite/PG17/SILO via `scripts/test_stage5_qt.cmd`; runner checks provider-specific marker and cleanup. No backend/schema or Actions changes. Remaining: execute gate on clean Windows SHA, static/coverage follow-up, live mixed-revision and cancellation checks (currently local), explicit GET publish reconciliation, provider restart/full G04, pending UUID persistence across process exit (both clients require server inspection), then 5-K full regression. 5-I extended gate accepted on b3251b3; no isolated React/5-H retest required now.

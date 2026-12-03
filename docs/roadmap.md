@@ -5,7 +5,7 @@
 | Этап | Статус |
 |---|---|
 | 0–4 | ACCEPTED, PR #2/#4/#5 merged |
-| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix PASS (86/86); 5-I React extended 3/3 PASS; accepted scope; 5-J PySide6, 5-K OPEN |
+| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix PASS (86/86); 5-I React extended 3/3 PASS; accepted scope; 5-J PySide6 initial CODE / NOT RUN; 5-K OPEN |
 | 6 | PLANNED — FR-040–046, NFR-08: YOLO ZIP, jobs, integrity, migration, backup/restore |
 | 6.5 | REQUIRED / OPEN — [R1–R6](mvp_pre_release_plan.md), TARGET, CI/CD, release |
 | 7–8 | После MVP — Segment/OBB/COCO и ML |
@@ -65,3 +65,7 @@ Owner-supplied Windows log: clean HEAD `421b995adfb4240f4f5904ccd46077ee7e5ce89e
 ## Stage 5-I — extended React gate acceptance (2026-12-04)
 
 Owner Windows clean SHA `b3251b39d742cb71d7419ca1cecc14615834ebd2`, `scripts/test_stage5_react.cmd`: dependencies and TypeScript/Vite build PASS (5.16 s); mandatory SQLite Chromium 1 PASS (20.0 s, total 24.0 s), PostgreSQL17 1 PASS (27.9/31.6 s), real SILO/S3 1 PASS (25.4/29.2 s); SQLite temporary file lock released on cleanup attempt 2, all three final provider markers and STAGE 5 REACT INITIAL 3/3 PROVIDER GROUPS PASS. No failures/skips reported. Extended lifecycle accepted in implemented scope; earlier FAIL superseded. G01–G03 React evidence and three G04 combinations covered by this node, not full six-client/provider matrix or real restart/fault/load coverage. Same-page publish replay/reconciliation only; browser reload requires inspecting durable server state. 5-I accepted in tested scope; next 5-J PySide6, then 5-K. No isolated React or 5-H rerun needed on unchanged code before final regression.
+
+## Stage 5-J — initial native PySide6 implementation (2026-12-04)
+
+CODE / NOT RUN. New embedded `DatasetPage` (MainWindow index 5), provider-neutral `frontend_2/app/api/datasets.py`, additive optional ETag check in existing HTTP client, bounded revision-consistent pagination and coherent parent/version/items/stats reads. Project/catalog/archive, paginated authenticated thumbnail gallery, local composition and explicit historical/null pin, manual/automatic split (int64 seed string), server validate and policy, confirmation, stable in-memory publish command and replay/GET reconciliation, immutable published/archived history, next draft, statistics using historical snapshot, dirty navigation/disconnect/close guards. Existing MainWindow workers deliver GUI-thread callbacks; cancellation is cooperative between requests and suppresses late result after in-flight urllib response/timeout, not physical socket interruption. New mandatory local unittest file (7 test methods including ETag, page revisions, cancel, serialization, tab/dirty guard, callback lifecycle, uncertain write) and isolated native lifecycle on SQLite/PG17/SILO via `scripts/test_stage5_qt.cmd`; runner checks provider-specific marker and cleanup. No backend/schema or Actions changes. Remaining: execute gate on clean Windows SHA, static/coverage follow-up, live mixed-revision and cancellation checks (currently local), explicit GET publish reconciliation, provider restart/full G04, pending UUID persistence across process exit (both clients require server inspection), then 5-K full regression. 5-I extended gate accepted on b3251b3; no isolated React/5-H retest required now.

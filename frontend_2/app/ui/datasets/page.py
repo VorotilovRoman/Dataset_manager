@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
     QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget)
@@ -113,9 +113,9 @@ class DatasetPage(QWidget):
         il = QVBoxLayout(item_tab)
         self.items = QTableWidget(0, 3)
         self.items.setHorizontalHeaderLabels(["Изображение", "Закреплённая ревизия", "Split"])
-        self.items.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.items.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.items.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.items.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.items.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.items.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.items.currentCellChanged.connect(lambda *_: self._sync())
         il.addWidget(self.items, 1)
         line = QHBoxLayout()
@@ -475,6 +475,8 @@ class DatasetPage(QWidget):
         self._run(lambda c, e: self._gallery_read(c, pid, query, offset, e), done)
 
     def _search(self):
+        if not self.search_btn.isEnabled():
+            return
         self._load_gallery(self.search.text(), 0)
 
     def _gallery_move(self, delta):
@@ -482,7 +484,8 @@ class DatasetPage(QWidget):
 
     def _selected_item(self):
         row = self.items.currentRow()
-        return self._items[self._offset + row] if 0 <= row < self.items.rowCount() else None
+        index = self._offset + row
+        return self._items[index] if 0 <= row < self.items.rowCount() and 0 <= index < len(self._items) else None
 
     def _change(self):
         self._dirty = True
