@@ -6,7 +6,7 @@
 
 Stage 0–4 приняты в проверенном объёме (PR #2/#4/#5 merged). Stage 2: каталог Domain/Project/Class. Stage 3: оригиналы, превью, SHA-256/dedup, проектные связи, SQLite/PostgreSQL17/SILO-S3 и оба GUI. Stage 4: classification и BBox, immutable revisions, editor в обоих GUI, исторические snapshots, транзакции, аудит, реальные provider gates. TARGET/CI/CD не выполнены и перенесены на 6.5.
 
-Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 9 из 11 пакетов прошли свои исходные gates; весь Stage 5 не принят. Не суммировать перекрывающиеся регрессии.
+Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 10 из 11 пакетов прошли свои исходные gates; весь Stage 5 не принят. Не суммировать перекрывающиеся регрессии.
 
 | Пакет | Результат | Evidence |
 |---|---|---|
@@ -20,14 +20,14 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 | 5-H | Stats по pinned revisions, split/state/class и bytes, no blob reads | 0cda04d: 84 + 1 + 1 = 86 PASS |
 | Review fix | Structured 503 for malformed historical UUID; 4 new tests | 0cda04d: PASS (4 additional cases) |
 | 5-I | React — вкладка «Датасеты и версии» | ACCEPTED — extended 3/3 PASS on b3251b3 |
-| 5-J | PySide6 — аналогичная встроенная вкладка | Initial 10/10 PASS on 66082d8; extended CODE / NOT RUN |
-| 5-K | Полная аттестация и PR | OPEN |
+| 5-J | PySide6 — аналогичная встроенная вкладка | ACCEPTED — extended 10/10 PASS on 20c0229 |
+| 5-K | Полная аттестация и PR | Closeout CODE / NOT RUN; final OPEN |
 
 Последний фактический backend Windows gate: `0cda04da983ca8544fa190267751519353680677`, clean tree, 84 in 11.51s, PG17 1 in 4.01s, SILO 1 in 12.69s; cleanup and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86. Review fix `2ff1ee611ff663835cdc06e635f32db19d9ab744` принят. Негативные HTTP 401/409/422/503 ожидаемы. Предыдущий gate 82/82 на dded3d8 сохранён в evidence.
 
 ## Немедленное продолжение
 
-5-I React: extended gate 3/3 PASS on b3251b3. 5-J: initial 10/10 PASS on 66082d8; extended client gate published, run `scripts/test_stage5_qt.cmd` once. No isolated React/statistics rerun on unchanged code. Stage 5 not fully accepted.
+5-I React: extended gate 3/3 PASS on b3251b3. 5-J: extended 10/10 PASS on 20c0229. Next: 5-K closeout, run `scripts/test_stage5_closeout.cmd` once; final capacity and regression remain open. No isolated React/statistics rerun on unchanged code. Stage 5 not fully accepted.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -86,3 +86,11 @@ CODE / NOT RUN. New embedded `DatasetPage` (MainWindow index 5), provider-neutra
 Owner-supplied log, clean HEAD `66082d804b40dcf980fb14c15f517e13a40331c1`, `scripts/test_stage5_qt.cmd`: dependency checks PASS; 7 mandatory local tests PASS in 4.366 s; real offscreen MainWindow E2E PASS on SQLite, PostgreSQL17 and SILO/S3, each provider-specific marker and final STAGE 5 QT INITIAL 3/3 PROVIDER GROUPS PASS. 10/10 (7 local + 3 provider scenarios), no failures/skips reported. Initial scope accepted; all six client/provider combinations now have live initial/extended evidence on their respective SHAs. Do not add overlapping scenario counts to backend test totals.
 
 Extended Qt gate CODE / NOT RUN: same real provider child adds a held actual gallery HTTP response with cooperative cancellation and assertions of unchanged visible rows/search/metadata, real two-page mixed-revision race (force limit=1 at HTTP client boundary and commit competing PUT before second GET), fail-closed UI write guards and coherent reload, pre-send uncertain publication with GET-only unchanged-draft reconciliation and explicit abandonment, real committed publication with lost response and GET-only operation-id reconciliation plus navigation guard. Existing lifecycle assertions retained, no mocked provider data, no production or migration changes. These are client-boundary injections, not physical TCP interruption or provider restart. Execute `scripts/test_stage5_qt.cmd` once; expected final marker STAGE 5 QT EXTENDED 3/3 PROVIDER GROUPS PASS. Stage 5-J extended gate pending; Stage 5-K still open (restart, fault, load, migrations, full regression); no isolated React/5-H repeat required. TARGET/CI/CD deferred to 6.5.
+
+## Stage 5-J — extended native gate acceptance (2026-12-04)
+
+Owner Windows log, clean HEAD `20c0229f44c38013512ec4fdf9c40e459b9a2cc5`, `scripts/test_stage5_qt.cmd`: dependencies PASS, seven local tests PASS in 0.263 s, SQLite/PG17/real SILO native E2E all PASS. Each provider printed real gallery cancel/late-result rejection, mixed-revision HTTP-page rejection and coherent reload, both uncertain outcomes and GET-only reconciliation; final STAGE 5 QT EXTENDED 3/3 PROVIDER GROUPS PASS. 10/10, no failure/skip reported. 5-J accepted in implemented scope. All six GUI/provider combinations exercised (React SHA b3251b3; Qt SHA 20c0229). G03 restart and complete final matrix still require 5-K; client UUID persistence across process restart is not certified. Do not repeat isolated GUI gates on unchanged code before final regression.
+
+## Stage 5-K — closeout packet (CODE / NOT RUN)
+
+Run `scripts/test_stage5_closeout.cmd` on clean stage5 HEAD. Eight groups execute sequentially without stopping after an independent group failure: focused backend suite (mandatory JUnit, zero skips, >=88 nodes including 4 new SQLite nodes), mandatory real PG17 and SILO nodes extended with new checks, 8 physical SILO TCP publication cuts (intent/record/audit/delete before completion and after upstream success before response), real 1000-Asset HTTP load for each of SQLite/PG17/SILO, Git diff/history/clean-SHA audit. All new checks NOT RUN. Existing provider helpers create disposable containers, random ports/tokens and verify empty providers; no developer data touched. SQL rollback injections after actual version UPDATE, parent UPDATE, audit INSERT; populated 0006->0007 using official reversible migration with legacy published refusal and original preservation; exact 4 MiB JSON and +1 byte; edit/publish, archive/publish, unlink/publish, concurrent next draft. Load uses 1000 unique genuine 64x48 PNGs (not Stage3 large-image throughput), null/negative/annotated pins, exact item pages and class/split/state/bytes, 30 timed draft/published stats + validate requests (5 warmups), three actual publications and exact replay; stats p95 <=2000 ms on observed host, validate/publish timing reported separately, actual process CPU/peak working set and Docker snapshots, SQL captured SELECT plans and <=6 budget, restart backend then verify all 1000 original SHA-256 and all three published histories. No claim of TARGET or Docker peak. TCP checks use real socket proxy, backend restart, journal cleanup, immutable history, exact operation retry/audit and original checksum. Remaining mandatory before full 5-K: actual 10k/10k+1 valid-reference capacity on all providers, S3 32 MiB history limit and corruption/recovery expansion, remaining concurrency/deletion/security matrix and final Stage0–5 regression/GUI restart verification. Closeout success marker is explicitly a partial packet, not final attestation; PR not yet authorized by evidence. No production/schema changes; TARGET/CI/CD remain 6.5.

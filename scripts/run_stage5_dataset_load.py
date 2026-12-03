@@ -178,7 +178,43 @@ def exercise(base,token,count,samples):
         for aid in facts:
             data=call(base,token,f"/assets/{aid}/file",raw=True)
             assert hashlib.sha256(data).hexdigest()==facts[aid][0]
-    return metrics,verify_history,totals
+    return metrics,verify_history,totals,history[-1][1]['id']
+
+
+def sql_explain(database_url, version_id):
+    # Use only the runner-created database. Capture actual repository SQL,
+    # then obtain its plans without EXPLAIN ANALYZE or modifying production code.
+    if str(BACKEND) not in sys.path:
+        sys.path.insert(0,str(BACKEND))
+    from sqlalchemy import create_engine, event
+    from app.storage.sql.dataset_repository import SQLDatasetRepository
+    from uuid import UUID
+    engine=create_engine(database_url)
+    statements=[]
+    def capture(conn,cursor,statement,parameters,context,many):
+        if statement.lstrip().lower().startswith("select"):
+            statements.append((statement,parameters))
+        else:
+            assert not statement.lstrip().lower().startswith(("insert","update","delete"))
+    try:
+        event.listen(engine,"before_cursor_execute",capture)
+        try:
+            SQLDatasetRepository(engine).statistics(UUID(version_id))
+        finally:
+            event.remove(engine,"before_cursor_execute",capture)
+        assert 0<len(statements)<=6, "Statistics SELECT budget exceeded"
+        assert all("asset_blobs" not in s.lower() and "asset_previews" not in s.lower() for s,_ in statements)
+        plans=[]
+        with engine.connect() as conn:
+            prefix="EXPLAIN (FORMAT JSON) " if engine.dialect.name=="postgresql" else "EXPLAIN QUERY PLAN "
+            for sql,params in statements:
+                rows=conn.exec_driver_sql(prefix+sql,params).all()
+                assert rows, "Empty query plan"
+                plans.append([list(row) for row in rows])
+        print("[STAGE5 SQL EXPLAIN]",json.dumps({"select_count":len(statements),"plans":plans},default=str),flush=True)
+        return {"select_count":len(statements),"plans_captured":len(plans)}
+    finally:
+        engine.dispose()
 
 
 def main():
@@ -231,11 +267,12 @@ def main():
             phase="workload"
             before=read_process_resources(backend.pid)
             begin=time.perf_counter()
-            metrics,verify_history,totals=exercise(base,token,count,samples)
+            metrics,verify_history,totals,version_id=exercise(base,token,count,samples)
             after=read_process_resources(backend.pid)
             wall=time.perf_counter()-begin
             assert before and after and after["cpu_seconds"]>before["cpu_seconds"] and after["peak_working_set_bytes"]>0, "Missing real process counters"
             storage=container_snapshot(docker,cid,args.provider) if cid else {"sqlite_bytes":sqlite_file_size(db)}
+            explain=sql_explain(env["DATABASE_URL"],version_id) if args.provider!="s3" else None
             phase="restart"
             assert _stop(backend), "Backend failed to stop"
             backend=None
@@ -248,7 +285,7 @@ def main():
                     "backend_peak_working_set_bytes":after["peak_working_set_bytes"],
                     "backend_cpu_seconds":after["cpu_seconds"]-before["cpu_seconds"],
                     "restart_peak_working_set_bytes":restarted["peak_working_set_bytes"],
-                    "workload_wall_seconds":wall,"provider_snapshot":storage,"target_certified":False}
+                    "workload_wall_seconds":wall,"provider_snapshot":storage,"sql_explain":explain,"target_certified":False}
             print("[STAGE5 LOAD REPORT]",json.dumps(report),flush=True)
             # 2s is the read-stats threshold. Validation and actual publication
             # durations are reported separately, not silently certified.
