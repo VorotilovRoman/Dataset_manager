@@ -36,14 +36,29 @@ def race(a, b):
 
 def exercise(factory, audits):
     repo = factory()
-    count = len(audits())
+    initial_events = audits()
+    count = len(initial_events)
     key = uuid4().hex
     a, b = proposed(key), proposed(key)
     q, same = race(lambda: repo.create_job(a), lambda: repo.create_job(b))
     assert q == same and q in (a,b)
     assert repo.find_job(q.kind,q.key_sha256)==q
     assert repo.get_job(q.id)==q
-    assert len(audits())==count+1
+    # Diagnose absent versus duplicate events without exposing request data.
+    def field(row, name):
+        return row[name] if isinstance(row, dict) else getattr(row, name)
+    initial_ids = {field(event, "id") for event in initial_events}
+    after_create = audits()
+    delta = [event for event in after_create if field(event, "id") not in initial_ids]
+    assert len(after_create) == count+1, (
+        f"job create audit count: before={count}, after={len(after_create)}"
+    )
+    assert len(delta) == 1
+    assert field(delta[0], "entity_id") == str(q.id)
+    assert field(delta[0], "action") == "create"
+    assert repo.get_job(b.id if q.id == a.id else a.id) is None
+    assert repo.list_jobs().total == 1
+    print("STAGE6 D2 CREATE AUDIT PASS - one record, one audit, same returned identity", flush=True)
     with pytest.raises(JobError) as err:
         repo.create_job(proposed(key, {"version":"different"}))
     assert err.value.code=="IDEMPOTENCY_CONFLICT"
@@ -85,6 +100,11 @@ def exercise(factory, audits):
     assert repo.list_jobs(limit=1,offset=1).total==3
     assert set(x.id for x in repo.list_jobs(state="cancelled").items)=={q2.id,q3.id}
     assert len(audits())==count+14
+    final_events = [event for event in audits() if field(event, "id") not in initial_ids]
+    for job in (result, cancelled, cancelled3):
+        events = [event for event in final_events if field(event, "entity_id") == str(job.id)]
+        assert len(events) == job.revision
+        assert sum(field(event, "action") == "create" for event in events) == 1
     print("STAGE6 D2 JOB LIFECYCLE PASS - concurrent idempotency and CAS, retry, cancel, reopen, exact audit",flush=True)
 
 
@@ -143,7 +163,7 @@ def exercise_sql(storage, monkeypatch):
         return repo
     def audits():
         with storage.engine.connect() as conn:
-            return conn.execute(select(audit_events).where(audit_events.c.entity_type=="job")).all()
+            return conn.execute(select(audit_events).where(audit_events.c.entity_type=="job").order_by(audit_events.c.id)).all()
     assert factory().get_job(UUID(legacy_id)) is None
     exercise(factory,audits)
     repo=factory()

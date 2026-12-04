@@ -110,8 +110,14 @@ class SQLJobRepository:
         validate_new(job)
         with self._write() as conn:
             dialect_insert = sqlite_insert if self.engine.dialect.name == "sqlite" else pg_insert
-            result = conn.execute(dialect_insert(J).values(**values(job)).on_conflict_do_nothing())
-            if result.rowcount == 1:
+            # RETURNING is the authoritative outcome, not driver-dependent
+            # rowcount (which may be unavailable for PostgreSQL INSERT).
+            inserted_id = conn.execute(
+                dialect_insert(J).values(**values(job)).on_conflict_do_nothing().returning(J.c.id)
+            ).scalar_one_or_none()
+            if inserted_id is not None:
+                if inserted_id != str(job.id):
+                    raise ValueError("Unexpected inserted job identity")
                 self._audit(conn, job, "create")
                 return job
             existing = from_row(conn.execute(select(J).where(MANAGED, J.c.kind == job.kind,
@@ -132,8 +138,11 @@ class SQLJobRepository:
             new = apply(old, revision, action, now, **params)
             data = values(new)
             del data["id"]
-            result = conn.execute(update(J).where(J.c.id == str(job_id), J.c.job_revision == revision).values(**data))
-            if result.rowcount != 1:
+            updated_id = conn.execute(
+                update(J).where(J.c.id == str(job_id), J.c.job_revision == revision)
+                .values(**data).returning(J.c.id)
+            ).scalar_one_or_none()
+            if updated_id != str(job_id):
                 raise conflict()
             self._audit(conn, new, action)
             return new
