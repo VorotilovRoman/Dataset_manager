@@ -47,6 +47,14 @@ def exercise_copy(backend, factory, tmp_path, monkeypatch):
     client = backend.client
     put = client.put_object
     intent_key, ready_key = key(backend, UPGRADE), key(backend, UPGRADE_READY)
+    def reject_intent(**kwargs):
+        assert kwargs["Key"] == intent_key
+        raise OSError("intent not written")
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "put_object", reject_intent)
+        with pytest.raises(OSError, match="intent not written"):
+            stage_legacy_upgrade(backend, root)
+    assert snapshot(backend) == before
     # Intent persisted but acknowledgement lost: normal startup must refuse,
     # including before there are any staged v2 documents.
     def lose_intent(**kwargs):
@@ -73,6 +81,16 @@ def exercise_copy(backend, factory, tmp_path, monkeypatch):
     assert snapshot(backend) == altered
     put(Bucket=backend.bucket, Key=dataset_key, Body=before[dataset_key])
 
+    # Refuse a failed document write before the provider commits it.
+    def reject_document(**kwargs):
+        assert "/datasets-v2/" in kwargs["Key"]
+        raise OSError("document not written")
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "put_object", reject_document)
+        with pytest.raises(OSError, match="document not written"):
+            stage_legacy_upgrade(backend, root)
+    assert snapshot(backend) == staged
+
     # Partial document copy, after an actual durable write.
     hit = []
     def lose_document(**kwargs):
@@ -95,6 +113,17 @@ def exercise_copy(backend, factory, tmp_path, monkeypatch):
         stage_legacy_upgrade(backend, root)
     assert snapshot(backend) == damaged
     put(Bucket=backend.bucket, Key=first, Body=partial[first])
+
+    def reject_ready(**kwargs):
+        assert kwargs["Key"] != first, "resume rewrote verified staged bytes"
+        if kwargs["Key"] == ready_key:
+            raise OSError("ready not written")
+        return put(**kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "put_object", reject_ready)
+        with pytest.raises(OSError, match="ready not written"):
+            stage_legacy_upgrade(backend, root)
+    assert ready_key not in snapshot(backend)
 
     # Completion marker durable, but caller did not receive acknowledgement.
     def lose_ready(**kwargs):
@@ -128,4 +157,4 @@ def exercise_copy(backend, factory, tmp_path, monkeypatch):
         with factory():
             pytest.fail("staged generation activated implicitly")
     assert snapshot(backend) == complete
-    print("STAGE6 C2 COPY PASS - exact backup, intent/document/ready lost responses, conflict refusal, exact resume, no activation", flush=True)
+    print("STAGE6 C2 COPY PASS - exact backup, six before/after intent/document/ready SDK failures, conflict refusal, exact resume, no activation", flush=True)
