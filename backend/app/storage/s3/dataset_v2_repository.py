@@ -22,7 +22,7 @@ from app.storage.s3.dataset_repository import (
 )
 from app.storage.s3.dataset_v2_documents import (
     DatasetV2Documents, LAYOUT, MAX_INTENT, MAX_METADATA, MAX_PAYLOAD,
-    head_check, locator_check, make_locator,
+    canonical, head_check, locator_check, make_locator,
 )
 
 CACHE_BYTES = 8 * 1024 * 1024
@@ -239,7 +239,12 @@ class S3DatasetV2Repository(S3DatasetRepository):
                 raise ValueError("Invalid v2 publication snapshot")
 
     def _commit(self, before, after, action, payload=None):
-        loc = make_locator(payload) if payload is not None else None
+        try:
+            loc = make_locator(payload) if payload is not None else None
+        except ValueError as exc:
+            if "exceeds configured limit" in str(exc):
+                raise DatasetError(422, "DATASET_DOCUMENT_LIMIT", "Dataset version document exceeds S3 limit") from exc
+            raise
         vid = _uuid(loc["id"]) if loc else None
         old = self._locators.get(vid) if loc else None
         audit = {"schema_version": VERSION, "id": str(uuid4()),
@@ -249,6 +254,12 @@ class S3DatasetV2Repository(S3DatasetRepository):
         intent = {"schema_version": LAYOUT, "generation": self.documents.generation,
                   "id": str(uuid4()), "action": action, "head_before": before, "head_after": after,
                   "locator_before": old, "locator_after": loc, "audit": audit}
+        try:
+            canonical(intent, MAX_INTENT)
+        except ValueError as exc:
+            if "exceeds configured limit" in str(exc):
+                raise DatasetError(422, "DATASET_DOCUMENT_LIMIT", "Dataset intent exceeds S3 limit") from exc
+            raise
         try:
             self.documents.commit(intent, payload)
         except Exception as exc:
