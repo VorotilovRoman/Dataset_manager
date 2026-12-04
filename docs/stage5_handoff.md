@@ -6,7 +6,7 @@
 
 Stage 0–4 приняты в проверенном объёме (PR #2/#4/#5 merged). Stage 2: каталог Domain/Project/Class. Stage 3: оригиналы, превью, SHA-256/dedup, проектные связи, SQLite/PostgreSQL17/SILO-S3 и оба GUI. Stage 4: classification и BBox, immutable revisions, editor в обоих GUI, исторические snapshots, транзакции, аудит, реальные provider gates. TARGET/CI/CD не выполнены и перенесены на 6.5.
 
-Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 5-A–5-J приняты; технические испытания 5-K и целевая перепроверка seed завершены. Stage 5 не принят окончательно: требуется решение владельца по ограничению истории S3 и подготовка PR. Не суммировать перекрывающиеся регрессии.
+Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 5-A–5-J приняты; технические испытания 5-K и целевая перепроверка seed завершены. Stage 5 не принят окончательно: перенос модернизации S3 на Stage 6 согласован, требуется свежий полный gate на одном SHA и подготовка PR. Не суммировать перекрывающиеся регрессии.
 
 | Пакет | Результат | Evidence |
 |---|---|---|
@@ -21,13 +21,13 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 | Review fix | Structured 503 for malformed historical UUID; 4 new tests | 0cda04d: PASS (4 additional cases) |
 | 5-I | React — вкладка «Датасеты и версии» | ACCEPTED — extended 3/3 PASS on b3251b3 |
 | 5-J | PySide6 — аналогичная встроенная вкладка | ACCEPTED — extended 10/10 PASS on 20c0229 |
-| 5-K | Полная аттестация и PR | Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64; final cumulative 7/7 regression groups PASS; owner S3 limitation decision pending |
+| 5-K | Полная аттестация и PR | Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64; historical cumulative 7/7 PASS; full 14-group re-attestation NOT RUN; S3 deferral agreed |
 
 Исторический Stage 5-H backend Windows gate: `0cda04da983ca8544fa190267751519353680677`, clean tree, 84 in 11.51s, PG17 1 in 4.01s, SILO 1 in 12.69s; cleanup and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86. Review fix `2ff1ee611ff663835cdc06e635f32db19d9ab744` принят. Негативные HTTP 401/409/422/503 ожидаемы. Предыдущий gate 82/82 на dded3d8 сохранён в evidence.
 
 ## Немедленное продолжение
 
-5-I React: extended gate 3/3 PASS on b3251b3. 5-J: extended 10/10 PASS on 20c0229. 5-K Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64. Final 6/7 PASS on 62a5a1f; targeted seed recovery PASS on d720468; cumulative 7/7 regression groups closed. No blanket rerun required on unchanged code. Next: owner decision on S3 history limit, final acceptance and PR stage5→master. Stage 5 not fully accepted.
+5-I React: extended gate 3/3 PASS on b3251b3. 5-J: extended 10/10 PASS on 20c0229. 5-K Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64. Final 6/7 PASS on 62a5a1f; targeted seed recovery PASS on d720468; cumulative 7/7 regression groups closed. Owner now requires one complete fresh run. S3 deferral to Stage6 agreed. Next: scripts/test_stage5_full.cmd, review actual log, final acceptance and PR stage5→master. Stage 5 not fully accepted.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -42,7 +42,7 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 
 ## После Stage 5
 
-Stage 6 FR-040–046 / NFR-08: YOLO Detect ZIP + manifest, jobs, integrity/orphans, canonical migration SQL↔S3 и SQLite↔PG, backup/restore с проверкой. Stage 6.5: TARGET (4 logical CPU, 8 GiB, SSD), reproducible dependencies, CI/CD (Issue #3; только после разрешения), release regression, audit, public delivery. Stage 7–8 после MVP: Segment/OBB/COCO, ML. Возможная учебная точка 3.5 отдельно.
+Stage 6: сначала обязательная модернизация S3 истории датасетов (отдельные документы версий, ограниченный журнал, безопасная миграция агрегатов и проверка восстановления), затем FR-040–046 / NFR-08: YOLO Detect ZIP + manifest, jobs, integrity/orphans, canonical migration SQL↔S3 и SQLite↔PG, backup/restore с проверкой. Stage 6.5: TARGET (4 logical CPU, 8 GiB, SSD), reproducible dependencies, CI/CD (Issue #3; только после разрешения), release regression, audit, public delivery. Stage 7–8 после MVP: Segment/OBB/COCO, ML. Возможная учебная точка 3.5 отдельно.
 
 ## Инварианты и документация
 
@@ -141,3 +141,20 @@ Fix CODE / NOT RUN: extend CLI seed SQL explicit compatible revision allowlist f
 Owner Windows log, clean SHA `d720468d9e8f7415adc94b9ecc9f475115ff2cf3`, `scripts/test_stage5_seed_recovery.cmd`: 16/16 targeted seed tests in 3.85 s; full backend 571 passed, 26 skipped in 48.09 s; 64 Qt tests in 17.731 s and Qt stability 4/4; real isolated Compose SQLite, PostgreSQL17 and SILO/S3 each PASS (catalog REST, storage diagnostics, React 3 selected tests PASS, 3 deliberately skipped per provider because Stage3–5 use dedicated E2E gates, native PySide6 catalog, seed dry-run / 3 Domain + 10 Project + 30 Class apply / repeat / audit / foreign conflict / restart). All three temporary Compose projects/volumes removed. STAGE 2.4 FULL SEED MATRIX PASSED; STAGE 2.6 PARTIAL DESKTOP CATALOG MATRIX PASSED (literal runner marker, not a failure); audit 2091 tracked text blobs PASS; final STAGE5 SEED RECOVERY PASS - PRIOR FINAL EVIDENCE REVIEW REQUIRED. No failed tests reported. The four added tests passed, including preservation of an existing published SQLite dataset. Do not sum overlapping test counts or interpret skips as passes.
 
 Delta review: d720468 is the direct child of 62a5a1f; sole changed production file is backend/app/cli.py, only the known additive SQL revision allowlist for seed. No REST, storage repository, migration, GUI, publication or workload path changed. The previous 6/7 final groups on 62a5a1f remain applicable in their tested scope; the sole failed nested Compose/seed group is now PASS on d720468. Cumulative final regression coverage 7/7 groups (NOT a single 7/7 execution on d720468). Earlier 8/8 Closeout and 4/4 capacity retain their original SHA evidence. The earlier final log started mid Stage4 closeout, so its groups 01–03 are supported by the final summary rather than complete individual start logs. No further blanket rerun is required on unchanged code. Technical test recovery closed; Stage5 overall acceptance and PR still pending explicit owner disposition of S3 aggregate/history limit (actual observed 17 published 10k-item versions; v18 creation refused with no loss; see capacity evidence). Recommend a separately tested Stage6 version-separated document layout and bounded journal before MVP, not a silently approved scope change. Client pending publication UUID across process restart remains an uncertified limitation; TARGET and CI/CD remain NOT RUN at Stage6.5. Master unchanged; no PR or merge yet.
+
+## Решение владельца и обязательная полная переаттестация Stage 5 (04.12.2026)
+
+Владелец согласовал перенос модернизации истории датасетов SILO/S3 на Stage 6. Текущий безопасный отказ DATASET_HISTORY_LIMIT (32 MiB journal, before/after, 17 версий по 10k null-pin items в измеренном сценарии, отказ на v18) сохраняется; это не универсальный предел версий и не разрешение увеличивать лимит. Stage 6 до канонической миграции SQL↔S3 и до MVP: разделить документы версий, обеспечить ограниченный по размеру журнал транзакций, миграцию существующих агрегатов с сохранением UUID/revision/operation_id, pins, split provenance, snapshots, digest, audit и оригинальных SHA; протестировать атомарность, восстановление, rollback/идемпотентность миграции, исторические ссылки и масштабирование за прежний предел. SQL и S3 остаются независимыми, REST v1 и оба GUI сохраняют контракт. Реализация Stage6 пока PLANNED / NOT RUN.
+
+Владелец требует нового комплексного запуска ВСЕХ текущих Stage5 испытаний на одном чистом SHA после исправления seed. Ранее полученные результаты остаются историческими, не заменяют этот обязательный gate. Новый единственный вход: `scripts/test_stage5_full.cmd`, без аргументов, без smoke/resume/reuse. 14 обязательных групп:
+1. Focused local gate >=105 unskipped tests, включая >=16 seed cases и mandatory published-dataset preservation, domain/SQL/fake S3/items/split/validate/publish/stats/migrations/rollback/security/body boundary.
+2. Mandatory real PG17 Stage5 provider node.
+3. Mandatory real SILO Stage5 provider node, corruption/recovery.
+4. Real SILO publication TCP pre/post commit 8/8.
+5–7. 1000 actual Assets on each provider, pinned annotations, statistics p95 <=2 s on observed host, validation/publication timings, resource counters, SQL EXPLAIN, restart, SHA all originals/history.
+8–10. 10001 real Assets each, 10000 accepted, +1 rejected, full pagination, stats/publish/history/restart, real SILO 32 MiB journal refusal.
+11. Existing Stage0–4 full development-host regression including full backend, Qt stability, all three real Compose seed profiles, previous GUI/large files/concurrency/fault/load suites.
+12–13. Current React and PySide6 three-provider Stage5 E2E (all six combinations, reload/reopen history).
+14. Git diff/history audit and clean unchanged SHA/branch.
+
+Independent groups continue after group failure; preflight failure stops the run. Zero mandatory group failures and exactly 14 successes required. Each underlying runner retains its own exact checks, isolation and cleanup. Full backend's documented provider-gated skips and scoped Compose browser skips are not counted as individual passes; required real provider/client suites run separately. Original per-package scripts overlap and need not be repeated separately within this full run. Expected final markers: STAGE5 FULL GROUPS PASS=14 FAIL=0 EXPECTED=14 and STAGE5 FULL ATTESTATION TESTS PASS - OWNER LOG REVIEW REQUIRED. Record complete fresh log, SHA, actual metrics, skips and cleanup. Full runner CODE / NOT RUN; Stage5 overall acceptance and PR blocked until review of this run. No changes to product code or migrations; master unchanged, no Actions; TARGET and CI/CD remain Stage6.5 NOT RUN. GUI pending operation UUID persistence across client restart is not certified, unchanged from previous scope.

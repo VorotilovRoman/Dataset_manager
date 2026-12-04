@@ -21,7 +21,8 @@ TESTS = [
     "backend/tests/integration/test_dataset_s3.py",
     "backend/tests/integration/test_annotation_body_limit.py",
     "backend/tests/integration/test_dataset_closeout.py",
-    "backend/tests/integration/test_dataset_final_security.py"
+    "backend/tests/integration/test_dataset_final_security.py",
+    "backend/tests/integration/test_catalog_seed.py"
 ]
 
 
@@ -32,9 +33,14 @@ def main():
         if code or not report.is_file():
             return 1
         cases=list(ET.parse(report).iter("testcase"))
-        if len(cases)<89 or any(any(case.find(tag) is not None for tag in ("failure","error","skipped")) for case in cases):
+        if len(cases)<105 or any(any(case.find(tag) is not None for tag in ("failure","error","skipped")) for case in cases):
             print("STAGE5 LOCAL FAIL - missing/skipped/failed cases",flush=True)
             return 1
+        seed_cases=[case for case in cases if case.get("classname","").split(".")[-1]=="test_catalog_seed"]
+        if len(seed_cases)<16 or sum(case.get("name")=="test_cli_seed_preserves_published_dataset_on_current_schema" for case in seed_cases)!=1:
+            print("STAGE5 LOCAL FAIL - missing seed recovery coverage",flush=True)
+            return 1
+        print(f"STAGE5 SEED LOCAL {len(seed_cases)}/{len(seed_cases)} PASS",flush=True)
         for name in ("test_sqlite_stage5_populated_upgrade","test_sqlite_stage5_publish_all_dml_phases",
                      "test_sqlite_stage5_cross_races","test_sqlite_stage5_exact_body_limit","test_sqlite_stage5_security"):
             if sum(case.get("name")==name for case in cases)!=1:
