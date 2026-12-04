@@ -88,6 +88,7 @@ def main(argv=None) -> int:
     modes.add_argument("--stage6-baseline", action="store_true")
     modes.add_argument("--stage6-v2-documents", action="store_true")
     modes.add_argument("--stage6-v2-repository", action="store_true")
+    modes.add_argument("--stage6-v2-layout", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
     docker = shutil.which("docker")
     if not docker:
@@ -137,8 +138,9 @@ def main(argv=None) -> int:
             "IDM_STAGE3_MINIO_SECRET": secret,
         })
         print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
-        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository:
-            required = ("test_real_minio_stage6_v2_repository" if args.stage6_v2_repository
+        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout:
+            required = ("test_real_minio_stage6_v2_layout" if args.stage6_v2_layout
+                        else "test_real_minio_stage6_v2_repository" if args.stage6_v2_repository
                         else "test_real_minio_stage6_v2_documents" if args.stage6_v2_documents
                         else "test_real_minio_stage6_golden" if args.stage6_baseline
                         else "test_real_minio_stage5_datasets" if args.stage5_datasets
@@ -182,7 +184,8 @@ def main(argv=None) -> int:
                     flush=True,
                 )
     if status == 0 and cleaned:
-        print("STAGE6 REAL SILO V2 REPOSITORY PASS" if args.stage6_v2_repository
+        print("STAGE6 REAL SILO V2 LAYOUT PASS" if args.stage6_v2_layout
+              else "STAGE6 REAL SILO V2 REPOSITORY PASS" if args.stage6_v2_repository
               else "STAGE6 REAL SILO V2 DOCUMENTS PASS" if args.stage6_v2_documents
               else "STAGE6 REAL SILO GOLDEN PASS" if args.stage6_baseline
               else "STAGE 5 REAL S3 DATASET ACCEPTANCE PASSED" if args.stage5_datasets

@@ -568,3 +568,17 @@ def test_real_minio_stage6_v2_repository(settings, monkeypatch):
     exercise_parity(factory)
     exercise_history_io(factory, monkeypatch)
     exercise_recovery(factory, monkeypatch)
+
+
+def test_real_minio_stage6_v2_layout(settings, monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_layout import exercise_layout
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 v2 layout accessed SQL")))
+    backend = S3Backend(settings)
+    try:
+        exercise_layout(backend, lambda: TestClient(create_app(settings)))
+    finally:
+        backend.close()
