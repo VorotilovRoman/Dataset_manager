@@ -187,6 +187,38 @@ def exercise(factory, monkeypatch):
     worker.retry(stop.id, interrupted.revision)
     assert worker.run_once() and repo.get_job(stop.id).state == "completed"
     assert worker.close()
+
+    # Simulate an uncertain completion acknowledgement after a real commit.
+    # A worker must stop rather than issue an erroneous second transition.
+    repo, blobs = factory()
+    worker = JobExecutor(repo, blobs, {KIND: Echo()}, max_queue=2)
+    worker.recover()
+    uncertain = worker.submit(KIND, "lost-completion-response", {}, capture)
+    queued = worker.submit(KIND, "queued-across-restart", {}, capture)
+    transition = repo.transition
+    def lost(job_id, revision, action, now, **params):
+        result = transition(job_id, revision, action, now, **params)
+        if action == "complete":
+            raise JobError(503, "JOB_STORAGE_UNAVAILABLE", "fixture")
+        return result
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "transition", lost)
+        # Both timestamps are ordered by actual creation time; queue FIFO.
+        with pytest.raises(JobError) as error:
+            worker.run_once()
+        assert error.value.status == 503
+        with pytest.raises(JobError):
+            worker.run_once()
+    assert worker.close()
+    repo, blobs = factory()
+    worker = JobExecutor(repo, blobs, {KIND: Echo()}, max_queue=2)
+    worker.recover()
+    assert repo.get_job(uncertain.id).state == "completed"
+    assert repo.get_job(queued.id) == queued
+    with worker.artifact(uncertain.id) as (_, stream):
+        assert stream.read() == source[0]+b"!"
+    assert worker.run_once() and repo.get_job(queued.id).state == "completed"
+    assert worker.close()
     print("STAGE6 D3.2 EXECUTOR PASS - frozen input, queue bound, cancel, restart, retry, verified result, shutdown", flush=True)
 
 

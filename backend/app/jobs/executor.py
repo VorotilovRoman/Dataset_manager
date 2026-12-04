@@ -176,6 +176,13 @@ class JobExecutor:
             return job
 
     def _finish_error(self, job_id, attempt, code):
+        try:
+            self._persist_error(job_id, attempt, code)
+        except Exception:
+            self._broken = True
+            raise
+
+    def _persist_error(self, job_id, attempt, code):
         with self._lock:
             job = self._get(job_id)
             if job.attempt != attempt or job.state not in ("queued", "running"):
