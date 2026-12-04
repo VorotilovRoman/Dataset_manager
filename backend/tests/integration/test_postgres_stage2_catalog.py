@@ -707,3 +707,10 @@ def test_postgres_stage6_job_blobs(pg_schema, monkeypatch):
 def test_postgres_stage6_executor(pg_schema, monkeypatch):
     from tests.support.stage6_executor import exercise_sql
     exercise_sql(pg_schema, monkeypatch)
+
+
+def test_postgres_stage6_jobs_api(pg_schema, monkeypatch):
+    from tests.support.stage6_jobs_api import exercise_api
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-only-stage2-catalog-token")
+    exercise_api(settings, monkeypatch)
