@@ -1,6 +1,6 @@
 # Документация Image Dataset Manager
 
-Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат.
+**Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](stage5_acceptance.md). Stage6 — [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
 
 | Раздел | Документы |
 |---|---|
@@ -9,9 +9,11 @@ Stage 0–3 приняты в реализованном функциональ�
 | Эксплуатация | [Первый запуск](first_run_windows.md), [БД](database_setup.md), [переключение](storage_switching.md), [preflight](startup_preflight.md), [сервисы](local_services.md), [переносимость](portability.md), [seed](seed.md) |
 | Тестирование | [Руководство](testing_guide.md), [приёмка](acceptance.md), [верификация](verification_report.md), [Closeout](stage3_closeout.md), [аудит](stage3_final_audit.md), [3-I](stage3_i_acceptance_current.md) |
 | Завершённые этапы | [Stage 1](stage1_status.md), [Stage 2](stage2_implementation_plan.md), [Stage 3](stage3_implementation_plan.md), [packages](stage3_i_batch_plan.md), [parallel](stage3_i_parallel_128.md), [S3/PG race](stage3_i_s3_tcp_pg_race.md), [отмена](stage3_transfer_cancellation.md) |
-| Планы | [Roadmap](roadmap.md), [Stage 4 технический план](stage4_implementation_plan.md), [матрица](stage4_test_matrix.md), [предварительная история](stage4_preliminary_plan.md), [Stage 6 migration](migration.md), [Stage 6.5](mvp_pre_release_plan.md), [TARGET](stage3_i_host_resources.md), [CI/CD](github_actions.md) |
+| Планы | [Stage6 план](stage6_implementation_plan.md), [Stage6 матрица](stage6_test_matrix.md), [Stage6 handoff](stage6_handoff.md), [Roadmap](roadmap.md), [Stage 4 технический план](stage4_implementation_plan.md), [матрица](stage4_test_matrix.md), [предварительная история](stage4_preliminary_plan.md), [Stage 6 migration](migration.md), [Stage 6.5](mvp_pre_release_plan.md), [TARGET](stage3_i_host_resources.md), [CI/CD](github_actions.md) |
 | Архив | [Все прежние документы](history.md), [README](../README.md), [ТЗ 1.0](../TZ_Image_Dataset_Manager_v1.0.md) |
 
 Требования — ТЗ; статус — roadmap/acceptance; точный API — OpenAPI; история — immutable Git snapshot. Не копировать протоколы в README и планы. Обновлять документы по затронутым функциям и проверенному SHA.
 
-Stage4 working-branch evidence: [приёмка Stage 4](stage4_acceptance.md), [технический план](stage4_implementation_plan.md), [матрица](stage4_test_matrix.md). Initial backend gate PASS; both embedded GUI code NOT RUN.
+Stage4 и Stage5 приняты: [Stage4](stage4_acceptance.md), [Stage5](stage5_acceptance.md). [Stage6 план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md).
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

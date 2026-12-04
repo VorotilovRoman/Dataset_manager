@@ -1,6 +1,6 @@
 # REST API v1 — реализованные маршруты
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — реализация и комплексная регрессия на рабочем ПК PASS (3/3, SHA 9f19788), заключительный аудит покрытия и аттестация ещё открыты. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/api.md).
+> **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](stage5_acceptance.md). Stage6 — [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
 
 Base path /api/v1. Swagger /docs и OpenAPI /openapi.json работающего backend — точные DTO/параметры. Health публичный; storage/catalog/asset routes Bearer.
 
@@ -40,7 +40,7 @@ Base path /api/v1. Swagger /docs и OpenAPI /openapi.json работающего
 Дата фильтров — UTC; created_from/created_to включительно. Принадлежности изменяются существующими POST/DELETE /projects/{id}/assets/{asset_id}; повтор attach идемпотентен. PATCH описания не меняет SHA, original_filename или исходные факты; без произвольных ключей. Readiness/status возвращают 503 при dirty S3. Для полной диагностики сирот и job-based scan см. Stage 6. См. [Closeout](stage3_closeout.md).
 
 ## Запланировано
-Stage 4 annotation sets/revisions, class/annotation filters; Stage 5 datasets/versions; Stage 6 exports/jobs/migrate/restore. Не считать нормативные будущие маршруты доступными. [ТЗ §6](TZ_Image_Dataset_Manager_v1.0.md).
+Stage4 annotations и Stage5 datasets/versions реализованы. Stage6 exports/jobs/deep integrity/migrate/restore PLANNED; [проект контрактов](stage6_implementation_plan.md). Не считать будущие маршруты доступными. [ТЗ §6](TZ_Image_Dataset_Manager_v1.0.md).
 
 ## Stage 4 annotation API — initial backend parity PASS
 
@@ -131,3 +131,5 @@ Final packet CODE / NOT RUN: `scripts/test_stage5_final.cmd` seven independent g
 14. Git diff/history audit and clean unchanged SHA/branch.
 
 Independent groups continue after group failure; preflight failure stops the run. Zero mandatory group failures and exactly 14 successes required. Each underlying runner retains its own exact checks, isolation and cleanup. Full backend's documented provider-gated skips and scoped Compose browser skips are not counted as individual passes; required real provider/client suites run separately. Original per-package scripts overlap and need not be repeated separately within this full run. Expected final markers: STAGE5 FULL GROUPS PASS=14 FAIL=0 EXPECTED=14 and STAGE5 FULL ATTESTATION TESTS PASS - OWNER LOG REVIEW REQUIRED. Record complete fresh log, SHA, actual metrics, skips and cleanup. Full runner CODE / NOT RUN; Stage5 overall acceptance and PR blocked until review of this run. No changes to product code or migrations; master unchanged, no Actions; TARGET and CI/CD remain Stage6.5 NOT RUN. GUI pending operation UUID persistence across client restart is not certified, unchanged from previous scope.
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.
