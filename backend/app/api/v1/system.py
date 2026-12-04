@@ -28,6 +28,9 @@ def readiness(request: Request) -> dict[str, str]:
         jobs = getattr(request.app.state, "jobs", None)
         if jobs is not None:
             jobs.check_ready()
+        worker = getattr(request.app.state, "job_executor", None)
+        if worker is not None:
+            worker.check_ready()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Storage is not ready") from exc
     return {"status": "ready"}
@@ -46,6 +49,9 @@ def storage_status(request: Request) -> dict[str, object]:
         jobs = getattr(request.app.state, "jobs", None)
         if jobs is not None:
             jobs.check_ready()
+        worker = getattr(request.app.state, "job_executor", None)
+        if worker is not None:
+            worker.check_ready()
         return asdict(request.app.state.storage.status())
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Storage status unavailable") from exc
