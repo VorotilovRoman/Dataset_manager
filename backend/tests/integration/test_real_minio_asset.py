@@ -655,3 +655,16 @@ def test_real_minio_stage6_job_blobs(settings, monkeypatch):
         exercise_s3(storage, monkeypatch, large=True)
     finally:
         storage.close()
+
+
+def test_real_minio_stage6_executor(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_executor import exercise_s3
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 executor accessed SQL")))
+    storage = S3Backend(settings)
+    try:
+        exercise_s3(storage, monkeypatch)
+    finally:
+        storage.close()
