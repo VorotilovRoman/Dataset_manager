@@ -56,7 +56,7 @@ class SQLDatasetRepository:
     def check_ready(self):
         try:
             with self.engine.connect() as conn:
-                if conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() != HEAD:
+                if conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() not in (HEAD, "0008_durable_jobs"):
                     raise _unavailable()
         except OperationalError as exc:
             raise _unavailable() from exc

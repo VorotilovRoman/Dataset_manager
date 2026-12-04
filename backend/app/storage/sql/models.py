@@ -6,7 +6,7 @@ UUIDv4 values are stored as canonical 36-character strings on both engines.
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
+    BigInteger, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
     Index, Integer, JSON, LargeBinary, MetaData, String, Table, Text,
     UniqueConstraint,
 )
@@ -167,6 +167,9 @@ jobs = Table(
     Column("state", String(30), nullable=False), Column("progress", Float, nullable=False, default=0),
     Column("result_ref", String(1000)), Column("error_code", String(100)),
     created_col(), Column("finished_at", DateTime(timezone=True)),
+    Column("job_revision", BigInteger),
+    Column("job_key_sha256", String(64)),
+    Column("job_document", JSON(none_as_null=True)),
 )
 audit_events = Table(
     "audit_events", metadata,
@@ -203,6 +206,7 @@ Index("ix_dataset_versions_dataset_no", dataset_versions.c.dataset_id, dataset_v
 Index("ix_dataset_items_version_split", dataset_items.c.version_id, dataset_items.c.split)
 Index("ix_dataset_items_asset", dataset_items.c.asset_id)
 Index("ix_jobs_state_created", jobs.c.state, jobs.c.created_at)
+Index("ux_jobs_kind_key", jobs.c.kind, jobs.c.job_key_sha256, unique=True)
 
 # Stage 2 catalog indexes (added by 0002_stage2_catalog, never by 0001).
 Index("ix_projects_domain_active_created", projects.c.domain_id, projects.c.deleted_at,

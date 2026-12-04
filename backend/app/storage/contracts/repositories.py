@@ -6,6 +6,8 @@ boto3 or FastAPI is imported here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
+from app.domain.jobs import Job
 from typing import Any, BinaryIO, Generic, Protocol, TypeVar
 from uuid import UUID
 
@@ -134,7 +136,13 @@ class DatasetRepository(Protocol):
 
 
 class JobRepository(Protocol):
-    def get_job(self, job_id: UUID) -> dict[str, Any] | None: ...
+    """Managed Stage6 records only; old unbound rows are not executable."""
+    def get_job(self, job_id: UUID) -> Job | None: ...
+    def find_job(self, kind: str, key_sha256: str) -> Job | None: ...
+    def create_job(self, job: Job) -> Job: ...
+    def transition(self, job_id: UUID, revision: int, action: str, now: datetime, **params: Any) -> Job: ...
+    def list_jobs(self, limit: int = 20, offset: int = 0, state: str | None = None) -> CatalogPage[Job]: ...
+    def check_ready(self) -> None: ...
 
 
 class AuditRepository(Protocol):
