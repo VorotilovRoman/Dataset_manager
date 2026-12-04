@@ -92,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="Require the exact Stage 4 annotation parity/concurrency test")
     modes.add_argument("--stage5-datasets", action="store_true",
                        help="Require the exact Stage 5 dataset catalog test")
+    modes.add_argument("--stage6-baseline", action="store_true")
     args = parser.parse_args(argv)
     docker = shutil.which("docker")
     if not docker:
@@ -134,7 +135,16 @@ def main(argv: list[str] | None = None) -> int:
             ),
             "PGCONNECT_TIMEOUT": "5",
         })
-        if args.stage5_datasets:
+        if args.stage6_baseline:
+            required = "test_postgres_stage6_golden"
+            with tempfile.TemporaryDirectory(prefix="idm-stage6-pg-") as directory:
+                report = Path(directory) / "golden.xml"
+                exit_code = subprocess.run([sys.executable, "-m", "pytest", f"{TEST_FILE}::{required}",
+                                            "-v", "-s", "--junitxml", str(report)], cwd=ROOT, env=env,
+                                           check=False).returncode
+                if exit_code == 0 and not _mandatory_passed(report, required):
+                    exit_code = 1
+        elif args.stage5_datasets:
             with tempfile.TemporaryDirectory(prefix="idm-stage5-pg-") as directory:
                 report = Path(directory) / "datasets.xml"
                 cmd = [sys.executable, "-m", "pytest", f"{TEST_FILE}::{STAGE5_TEST}",
@@ -185,7 +195,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
 
     if exit_code == 0 and cleanup_ok:
-        if args.stage5_datasets:
+        if args.stage6_baseline:
+            print("STAGE6 REAL POSTGRESQL GOLDEN PASS")
+        elif args.stage5_datasets:
             print("STAGE 5 POSTGRESQL DATASET CATALOG ACCEPTANCE PASSED")
         elif args.stage4_annotations:
             print("STAGE 4 POSTGRESQL ANNOTATION ACCEPTANCE PASSED")

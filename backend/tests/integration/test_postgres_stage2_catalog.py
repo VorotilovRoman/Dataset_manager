@@ -682,3 +682,13 @@ def test_postgres_stage5_dataset_catalog(pg_schema):
         url, expected = exercise_statistics(client)
         assert_sql_budget(client, url, expected)
     print("STAGE5 REAL POSTGRESQL DATASET STATISTICS PASS", flush=True)
+
+
+def test_postgres_stage6_golden(pg_schema):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.support.stage6_corpus import exercise
+
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-token-change-me-123")
+    exercise(lambda: TestClient(create_app(settings)))

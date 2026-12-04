@@ -531,3 +531,12 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
     finally:
         direct.close()
     print("STAGE5 REAL S3 DATASET STATISTICS PASS", flush=True)
+
+
+def test_real_minio_stage6_golden(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_corpus import exercise
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 golden graph accessed SQL")))
+    exercise(lambda: TestClient(create_app(settings)))
