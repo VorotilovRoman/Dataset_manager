@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.jobs.records import unavailable
+from app.jobs.blobs import CHUNK
 from tests.support.stage6_executor import KIND, Echo, Paused, wait_state
 
 API = "/api/v1"
@@ -108,4 +109,63 @@ def exercise_api(settings, monkeypatch):
         assert retry.status_code == 200 and retry.json()["attempt"] == 2
         wait_state(worker.repo, interrupted.id, "completed")
         assert client.get(url + "/download", headers=auth).content == b"frozen input!"
+    # A partially registered worker must not consume unsupported queued
+    # jobs or overtake them. Cancellation allows the next FIFO job to run.
+    app = create_app(settings)
+    with TestClient(app) as client:
+        worker = app.state.job_executor
+        with capture() as stream:
+            snapshot = worker.blobs.save("snapshot", stream)
+        now = datetime.now(timezone.utc)
+        unsupported = new_job(uuid4(), "integrity_check", "http-unsupported", {}, snapshot, now)
+        worker.repo.create_job(unsupported)
+        assert client.get(f"{API}/jobs/{unsupported.id}", headers=auth).json()["state"] == "queued"
+    app = create_app(settings, job_handlers={KIND: Echo()})
+    with TestClient(app) as client:
+        worker = app.state.job_executor
+        following = worker.submit(KIND, "http-following", {}, capture)
+        assert client.get(f"{API}/jobs/{unsupported.id}", headers=auth).json()["state"] == "queued"
+        assert worker.repo.get_job(following.id).state == "queued"
+        assert client.post(f"{API}/jobs/{unsupported.id}/cancel", headers=auth,
+                           json={"expected_revision": 1}).status_code == 200
+        wait_state(worker.repo, following.id, "completed")
+    # Exercise the large artifact through real persistence AND HTTP.
+    # TestClient buffers its response; this is not a process RSS benchmark.
+    class Large(Echo):
+        def prepare(self, stream):
+            return 1, None
+
+        def run(self, plan, output, checkpoint):
+            block = b"Z" * CHUNK
+            for _ in range(32):
+                output.write(block)
+                checkpoint()
+            output.write(b"!")
+            checkpoint(1)
+
+    app = create_app(settings, job_handlers={KIND: Large()})
+    with TestClient(app) as client:
+        worker = app.state.job_executor
+        job = worker.submit(KIND, "http-large", {}, capture)
+        from time import monotonic, sleep
+        deadline = monotonic() + 180
+        while monotonic() < deadline:
+            saved = worker.repo.get_job(job.id)
+            if saved.state == "completed":
+                break
+            assert saved.state in ("queued", "running"), saved.error_code
+            sleep(0.1)
+        assert saved.state == "completed"
+        expected = sha256()
+        block = b"Z" * CHUNK
+        for _ in range(32):
+            expected.update(block)
+        expected.update(b"!")
+        response = client.get(f"{API}/jobs/{job.id}/download", headers=auth)
+        assert response.status_code == 200
+        assert len(response.content) == 128 * 1024 * 1024 + 1
+        assert int(response.headers["Content-Length"]) == len(response.content)
+        assert sha256(response.content).hexdigest() == expected.hexdigest()
+        assert response.headers["X-Content-SHA256"] == expected.hexdigest()
+        print("STAGE6 D4 LARGE HTTP PASS - 134217729 bytes SHA256=" + expected.hexdigest(), flush=True)
     print("STAGE6 D4 HTTP PASS - auth, CAS, pagination, verified download, recovery, retry, readiness", flush=True)
