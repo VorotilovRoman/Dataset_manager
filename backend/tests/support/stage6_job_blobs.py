@@ -69,10 +69,14 @@ def exercise(factory, monkeypatch, *, large):
     # The small patched cap exercises rejection before any provider write.
     with monkeypatch.context() as patch:
         patch.setitem(LIMITS, "snapshot", 8)
-        for bad in (b"", b"123456789"):
-            with pytest.raises(JobError) as error:
-                store.save("snapshot", BytesIO(bad))
-            assert error.value.code == "JOB_RESOURCE_LIMIT"
+        with monkeypatch.context() as guard:
+            def no_persist(*args):
+                pytest.fail("Invalid size reached provider persistence")
+            guard.setattr(store, "_persist", no_persist)
+            for bad in (b"", b"123456789"):
+                with pytest.raises(JobError) as error:
+                    store.save("snapshot", BytesIO(bad))
+                assert error.value.code == "JOB_RESOURCE_LIMIT"
         exact = store.save("snapshot", BytesIO(b"12345678"))
         assert checked(store, "snapshot", exact, b"12345678") == 8
     print(f"STAGE6 D3 BLOBS PASS size={size} sha256={artifact.sha256}", flush=True)
@@ -158,6 +162,9 @@ def exercise_s3(storage, monkeypatch, *, large):
             body.close()
 
     original = raw(key)
+    sdk.delete_object(Bucket=storage.bucket, Key=key)
+    refuses(store, "snapshot", snap)
+    sdk.put_object(Bucket=storage.bucket, Key=key, Body=original)
     sdk.put_object(Bucket=storage.bucket, Key=key, Body=b"X"+original[1:])
     refuses(store, "snapshot", snap)
     sdk.put_object(Bucket=storage.bucket, Key=key, Body=original)
