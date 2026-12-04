@@ -5,12 +5,11 @@ D.2 validates metadata only. Durable artifact bytes and worker are D.3.
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from app.domain.jobs import Artifact, JobError, Snapshot, new_job
-from app.jobs.records import encode, decode
 
 NOW = datetime(2026, 12, 4, tzinfo=timezone.utc)
 LATER = NOW + timedelta(seconds=1)
@@ -92,7 +91,14 @@ def exercise(factory, audits):
 def exercise_sql(storage, monkeypatch):
     from alembic import command
     from alembic.config import Config
-    from sqlalchemy import select, insert, event, inspect
+    from sqlalchemy import select, insert, event
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from app.core.config import Settings
+    from tests.support.stage6_corpus import exercise as golden, read
+    from tests.integration.test_asset_api import API, AUTH
+    from tests.integration.test_dataset_publication import _publish
+    from hashlib import sha256
     from app.storage.sql.models import jobs, audit_events
     from app.storage.sql.backend import BACKEND_ROOT
     from app.storage.sql.job_repository import SQLJobRepository
@@ -105,6 +111,10 @@ def exercise_sql(storage, monkeypatch):
     # Populate an actual 0007 schema before upgrading; never fabricate new
     # managed metadata for a legacy record without an immutable snapshot.
     migrate("upgrade","0007_dataset_publication")
+    settings=Settings(_env_file=None,storage_mode="sql",auto_migrate=False,
+                      database_url=storage.database_url,api_token="test-token-change-me-123")
+    api_factory=lambda: TestClient(create_app(settings))
+    snapshot, originals, published_url, publication_command=golden(api_factory)
     legacy_id=str(uuid4())
     old_fields=["id","kind","state","progress","result_ref","error_code","created_at","finished_at"]
     with storage.engine.begin() as conn:
@@ -118,6 +128,15 @@ def exercise_sql(storage, monkeypatch):
         row=conn.execute(select(jobs)).one()
         assert row.job_document is None and row.job_key_sha256 is None and row.job_revision is None
 
+    with api_factory() as api:
+        for path, doc in snapshot.items():
+            assert read(api,path)==doc
+        for aid, raw in originals.items():
+            response=api.get(f"{API}/assets/{aid}/file",headers=AUTH)
+            assert response.status_code==200 and response.content==raw
+            assert response.headers["X-Content-SHA256"]==sha256(raw).hexdigest()
+        assert _publish(api,published_url,publication_command).json()==snapshot[published_url]
+
     def factory():
         repo=SQLJobRepository(storage.engine)
         repo.initialize()
@@ -125,6 +144,7 @@ def exercise_sql(storage, monkeypatch):
     def audits():
         with storage.engine.connect() as conn:
             return conn.execute(select(audit_events).where(audit_events.c.entity_type=="job")).all()
+    assert factory().get_job(UUID(legacy_id)) is None
     exercise(factory,audits)
     repo=factory()
     # Force failure after actual SQL DML (including audit INSERT).
@@ -160,7 +180,7 @@ def exercise_sql(storage, monkeypatch):
         assert conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()=="0008_durable_jobs"
         assert conn.execute(select(*(jobs.c[k] for k in old_fields)).where(jobs.c.id==legacy_id)).one()==before_legacy
         assert conn.execute(select(jobs.c.result_ref).where(jobs.c.id==legacy_id)).scalar_one()=="legacy-result"
-    print("STAGE6 D2 SQL MIGRATION/ATOMICITY PASS - populated 0007, legacy retained, four DML failures",flush=True)
+    print("STAGE6 D2 SQL MIGRATION/ATOMICITY PASS - populated 0007 golden graph, legacy retained, four DML failures",flush=True)
 
 
 def exercise_s3(storage, monkeypatch):

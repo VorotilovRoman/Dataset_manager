@@ -5,10 +5,9 @@ from app.core.config import Settings
 from app.storage.sql.backend import SQLBackend
 from app.storage.s3.backend import S3Backend
 from app.storage.s3.catalog_repository import S3CatalogRepository
-from app.storage.s3.job_repository import S3JobRepository, pack, MAX_RECORD
+from app.storage.s3.job_repository import S3JobRepository
 from tests.contract.test_s3_storage import MemoryS3Client, s3_settings
 from tests.support.stage6_jobs import exercise_sql, exercise_s3, proposed
-from app.jobs.records import encode
 
 
 def test_stage6_sqlite_jobs(tmp_path, monkeypatch):

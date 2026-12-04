@@ -77,7 +77,7 @@ class SQLJobRepository:
                 except BaseException:
                     conn.rollback()
                     raise
-        except SQLAlchemyError as exc:
+        except (SQLAlchemyError, ValueError) as exc:
             raise unavailable() from exc
 
     @staticmethod
@@ -87,14 +87,21 @@ class SQLJobRepository:
                      action=action, entity_type="job", entity_id=str(job.id),
                      details={"revision": job.revision}, created_at=job.updated_at))
 
-    def get_job(self, job_id):
+    @contextmanager
+    def _read(self):
         self.check_ready()
-        with self.engine.connect() as conn:
+        try:
+            with self.engine.connect() as conn:
+                yield conn
+        except (SQLAlchemyError, ValueError) as exc:
+            raise unavailable() from exc
+
+    def get_job(self, job_id):
+        with self._read() as conn:
             return from_row(conn.execute(select(J).where(MANAGED, J.c.id == str(job_id))).first())
 
     def find_job(self, kind, key_sha256):
-        self.check_ready()
-        with self.engine.connect() as conn:
+        with self._read() as conn:
             return from_row(conn.execute(select(J).where(MANAGED, J.c.kind == kind,
                                                          J.c.job_key_sha256 == key_sha256)).first())
 
@@ -132,10 +139,9 @@ class SQLJobRepository:
             return new
 
     def list_jobs(self, limit=20, offset=0, state=None):
-        self.check_ready()
         check_page(limit, offset, state)
         criteria = MANAGED if state is None else MANAGED & (J.c.state == state)
-        with self.engine.connect() as conn:
+        with self._read() as conn:
             total = conn.scalar(select(func.count()).select_from(J).where(criteria))
             rows = conn.execute(select(J).where(criteria).order_by(J.c.created_at.desc(), J.c.id).limit(limit).offset(offset))
             return CatalogPage([from_row(row) for row in rows], total, limit, offset)

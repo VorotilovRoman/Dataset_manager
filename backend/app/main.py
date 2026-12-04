@@ -46,6 +46,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.annotations = SQLAnnotationRepository(backend.engine)
                 from app.storage.sql.dataset_repository import SQLDatasetRepository
                 app.state.datasets = SQLDatasetRepository(backend.engine)
+                from app.storage.sql.job_repository import SQLJobRepository
+                # Explicit old-schema maintenance clients remain compatible;
+                # no managed jobs are served until the 0008 migration exists.
+                with backend.engine.connect() as conn:
+                    schema_head = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()
+                if schema_head == "0008_durable_jobs":
+                    jobs = SQLJobRepository(backend.engine)
+                    jobs.initialize()
+                    app.state.jobs = jobs
             else:
                 from app.storage.s3.catalog_repository import S3CatalogRepository
                 from app.storage.s3.dataset_layout import select_layout, make_dataset_repository
@@ -68,6 +77,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 datasets.initialize()
                 app.state.datasets = datasets
                 app.state.assets = AssetService(assets, current)
+                from app.storage.s3.job_repository import S3JobRepository
+                jobs = S3JobRepository(backend, catalog)
+                jobs.initialize()
+                app.state.jobs = jobs
             logger.info("Storage initialized: mode=%s", current.storage_mode)
             yield
         finally:
