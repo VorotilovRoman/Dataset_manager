@@ -11,6 +11,8 @@ from botocore.exceptions import ClientError
 from app.storage.s3.dataset_v2_documents import canonical, decode, uuid_text, MAX_METADATA
 
 MARKER = "system/datasets/layout.json"
+UPGRADE = "system/datasets/upgrade.json"
+UPGRADE_READY = "system/datasets/upgrade-ready.json"
 V1 = ("records/datasets/", "system/datasets/transactions/")
 V2 = ("datasets-v2/", "system/datasets/transactions-v2/")
 
@@ -43,6 +45,8 @@ def marker(backend):
 
 
 def select_layout(backend):
+    if exists(backend, UPGRADE) or exists(backend, UPGRADE_READY):
+        raise ValueError("Dataset upgrade in progress; explicit maintenance required")
     doc = marker(backend)
     if doc is None:
         if any(exists(backend, suffix) for suffix in V2):

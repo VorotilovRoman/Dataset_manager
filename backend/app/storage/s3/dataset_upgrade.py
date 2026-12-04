@@ -12,7 +12,7 @@ from app.domain.catalog import normalize_search
 from app.storage.s3.asset_repository import S3AssetRepository
 from app.storage.s3.annotation_repository import S3AnnotationRepository
 from app.storage.s3.catalog_repository import S3CatalogRepository
-from app.storage.s3.dataset_layout import exists, select_layout
+from app.storage.s3.dataset_layout import exists, select_layout, marker, UPGRADE, UPGRADE_READY
 from app.storage.s3.dataset_repository import S3DatasetRepository, MAX_DOCUMENT, RECORDS, _uuid
 from app.storage.s3.dataset_v2_documents import (
     LAYOUT, MAX_METADATA, MAX_PAYLOAD, canonical, head_check, make_locator,
@@ -46,11 +46,28 @@ class ReadOnlyClient:
         raise RuntimeError("Upgrade preflight attempted a non-read S3 operation")
 
 
-def _clean_source(backend):
+def _clean_source(backend, generation=None):
     if any(exists(backend, prefix) for prefix in PENDING):
         raise ValueError("Pending S3 intent; recover legacy storage separately before preflight")
-    if select_layout(backend) is not None:
-        raise ValueError("Dataset v2 already activated; legacy upgrade preflight refused")
+    if generation is None:
+        if select_layout(backend) is not None:
+            raise ValueError("Dataset v2 already activated; legacy upgrade preflight refused")
+    else:
+        if marker(backend) is not None:
+            raise ValueError("Dataset v2 already activated")
+        allowed = backend.prefix + "/datasets-v2/" + generation + "/"
+        if any(not key.startswith(allowed) for key in _entries(backend, "datasets-v2/")):
+            raise ValueError("Foreign staged generation")
+
+
+def _source_keys(backend, generation=None):
+    keys = _entries(backend)
+    if generation is None:
+        return keys
+    base = backend.prefix + "/"
+    excluded = {base + UPGRADE, base + UPGRADE_READY}
+    staged = base + "datasets-v2/" + generation + "/"
+    return [key for key in keys if key not in excluded and not key.startswith(staged)]
 
 
 def _entries(backend, suffix=""):
@@ -142,12 +159,16 @@ def _hash_object(backend, key):
 
 
 def plan_legacy_upgrade(backend):
+    return _plan_legacy_upgrade(backend)
+
+
+def _plan_legacy_upgrade(backend, generation=None):
     """Read-only source plan. Caller attests offline/exclusive maintenance."""
     backend.check_ready()
     source = SimpleNamespace(client=ReadOnlyClient(backend.client),
                              bucket=backend.bucket, prefix=backend.prefix)
-    _clean_source(source)
-    initial_keys = _entries(source)
+    _clean_source(source, generation)
+    initial_keys = _source_keys(source, generation)
     catalog = S3CatalogRepository(source)
     catalog.initialize()
     assets = S3AssetRepository(source, catalog)
@@ -209,9 +230,9 @@ def plan_legacy_upgrade(backend):
         _feed(digest, key[len(source.prefix) + 1:], size, checksum)
     if checked != set(expected):
         raise ValueError("Missing source referenced object")
-    if _entries(source) != initial_keys:
+    if _source_keys(source, generation) != initial_keys:
         raise ValueError("Source inventory changed during preflight")
-    _clean_source(source)
+    _clean_source(source, generation)
     staged = sha256(b"idm-v2-candidate-inventory-v1")
     for name, (size, checksum) in sorted(candidate.items()):
         _feed(staged, name, size, checksum)
