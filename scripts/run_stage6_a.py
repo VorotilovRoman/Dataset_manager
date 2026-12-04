@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -68,7 +69,7 @@ def main():
         passed = sum(group["passed"] for group in summary["groups"].values())
         summary["passed"] = passed == len(groups)
         log.write(f"STAGE6 A GROUPS PASS={passed} FAIL_OR_BLOCKED={len(groups)-passed} EXPECTED={len(groups)}")
-    except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
         log.write("STAGE6 A FAIL - " + type(exc).__name__)
         # Guard errors contain fixed safe messages; no raw process command/DSN.
         if isinstance(exc, RuntimeError):

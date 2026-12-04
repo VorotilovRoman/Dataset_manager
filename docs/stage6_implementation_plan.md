@@ -89,3 +89,7 @@ One test_stage6_full.cmd on clean SHA after fixes, automatic full log. All Stage
 ## 12. Открытые решения для ADR
 
 Exact v2 keys/conditional-write support, max job/artifact/backup/temp/retention, TIFF conversion and null policy, cancel/retry state, maintenance exclusivity and checkpoints, Stage5 pending publish UUID persistence. Proposed 32 versions and 64KiB journal require confirmation via evidence, not silent weakening. Real AWS S3 beyond tested SILO not certified. No breaking changes to REST or 0001–0007. No time estimates; progress by accepted packets.
+
+## Stage6-A — implementation packet (04.12.2026)
+
+[Audit/ADR and baseline gate](stage6_a_architecture_decisions.md). Added shared synthetic six-image golden graph, explicit mandatory real provider modes, durable stdout/stderr log + atomic JSON summary, exact JUnit nodes, dependency/branch/SHA/cleanup checks. Run `scripts/test_stage6_a.cmd` on clean stage6. Expected 6/6 groups (9 local nodes incl. 7 runner tests, real PG and SILO). CODE / NOT RUN; 6-A acceptance pending owner log, 6-B–K PLANNED. No production/migration changes. TARGET/CI/CD Stage6.5.

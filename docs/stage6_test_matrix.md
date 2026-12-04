@@ -49,3 +49,7 @@
 | K02 | K/NFR06/07 | Git/docs/security/contract | clean SHA, exact evidence |
 
 Layers: domain/unit, local SQL/fake S3, REST parity, real PG/SILO, physical faults, native Qt/Chromium, workload. Preserve legacy v1 fixture for upgrade; adapt final Stage5 capacity and faults to v2. Resource process peaks ≠ provider snapshots ≠ TARGET. Explicit named skips; mandatory real cases cannot skip. Proposed test_stage6_a.cmd … test_stage6_j.cmd and test_stage6_full.cmd (not present). Automatic logs outside repository. All new gates NOT RUN.
+
+## Stage6-A — implementation packet (04.12.2026)
+
+[Audit/ADR and baseline gate](stage6_a_architecture_decisions.md). Added shared synthetic six-image golden graph, explicit mandatory real provider modes, durable stdout/stderr log + atomic JSON summary, exact JUnit nodes, dependency/branch/SHA/cleanup checks. Run `scripts/test_stage6_a.cmd` on clean stage6. Expected 6/6 groups (9 local nodes incl. 7 runner tests, real PG and SILO). CODE / NOT RUN; 6-A acceptance pending owner log, 6-B–K PLANNED. No production/migration changes. TARGET/CI/CD Stage6.5.

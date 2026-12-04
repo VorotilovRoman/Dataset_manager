@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import os
 import platform
 import queue
@@ -120,6 +121,7 @@ def run_command(command, log, *, env, cwd, timeout, marker=None):
     started = time.monotonic()
     result = {"exit_code": None, "timed_out": False, "marker_seen": marker is None}
     lines = queue.Queue(maxsize=256)
+    read_failed = threading.Event()
     process = None
     try:
         process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
@@ -130,6 +132,8 @@ def run_command(command, log, *, env, cwd, timeout, marker=None):
             try:
                 for line in process.stdout:
                     lines.put(line)
+            except (OSError, ValueError):
+                read_failed.set()
             finally:
                 lines.put(None)
         thread = threading.Thread(target=pump, daemon=True)
@@ -168,7 +172,9 @@ def run_command(command, log, *, env, cwd, timeout, marker=None):
                 log.write(line)
         log.sync()
     result["seconds"] = round(time.monotonic() - started, 3)
-    result["passed"] = result["exit_code"] == 0 and not result["timed_out"] and result["marker_seen"]
+    result["stream_error"] = read_failed.is_set()
+    result["passed"] = (result["exit_code"] == 0 and not result["timed_out"]
+                        and result["marker_seen"] and not result["stream_error"])
     return result
 
 
@@ -203,5 +209,16 @@ def write_summary(path, data):
 
 
 def environment_facts():
-    return {"python": platform.python_version(), "platform": platform.system(),
-            "release": platform.release(), "logical_cpu": os.cpu_count()}
+    result = {"python": platform.python_version(), "platform": platform.system(),
+              "release": platform.release(), "logical_cpu": os.cpu_count(),
+              "temp_free_bytes": shutil.disk_usage(tempfile.gettempdir()).free}
+    if os.name == "nt":
+        # Same native counters used by the accepted Stage3 workload runner.
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from scripts.stage3_i_host_resources import sample
+        try:
+            result["ram_total_bytes"] = sample()["ram_total"]
+        except OSError:
+            result["ram_total_bytes"] = None
+    return result

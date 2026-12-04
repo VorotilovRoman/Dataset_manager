@@ -97,3 +97,7 @@ Residual runner: scripts/test_stage4_residual.cmd (three groups: backend, all si
 Stage5 full 14/14 на d762679; runner требует stage5, не запускать напрямую на stage6. В 6-K адаптировать branch guard и S3 v2 capacity/fault tests, сохранить legacy migration fixture. [Матрица](stage6_test_matrix.md). Автоматический durable log — 6-A; Stage5 log сохранён через Tee-Object.
 
 > Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.
+
+## Stage6-A — implementation packet (04.12.2026)
+
+[Audit/ADR and baseline gate](stage6_a_architecture_decisions.md). Added shared synthetic six-image golden graph, explicit mandatory real provider modes, durable stdout/stderr log + atomic JSON summary, exact JUnit nodes, dependency/branch/SHA/cleanup checks. Run `scripts/test_stage6_a.cmd` on clean stage6. Expected 6/6 groups (9 local nodes incl. 7 runner tests, real PG and SILO). CODE / NOT RUN; 6-A acceptance pending owner log, 6-B–K PLANNED. No production/migration changes. TARGET/CI/CD Stage6.5.
