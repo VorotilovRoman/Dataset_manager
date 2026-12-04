@@ -50,8 +50,8 @@ def _clean_source(backend, generation=None, active=None):
     if any(exists(backend, prefix) for prefix in PENDING):
         raise ValueError("Pending S3 intent; recover legacy storage separately before preflight")
     if generation is None:
-        if select_layout(backend) is not None:
-            raise ValueError("Dataset v2 already activated; legacy upgrade preflight refused")
+        if select_layout(backend) is not None or marker(backend) is not None:
+            raise ValueError("Dataset v2 already activated or migration rolled back; legacy upgrade preflight refused")
     else:
         if marker(backend) != active:
             raise ValueError("Dataset layout changed during maintenance")

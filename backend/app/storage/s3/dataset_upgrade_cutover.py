@@ -6,14 +6,12 @@ source and unchanged complete staged generation, including audit and binaries.
 After rollback the v1 store may evolve, but this stale migration is terminal.
 A new upgrade after rollback needs a separately designed re-staging workflow.
 """
-from uuid import uuid4
-
 from app.storage.s3.dataset_layout import (
     MARKER, key, marker, receipt, receipt_hash, legacy_hash, staged_hash, select_layout,
 )
 from app.storage.s3.dataset_upgrade import _plan_legacy_upgrade
 from app.storage.s3.dataset_upgrade_copy import verify_legacy_backup, _candidate_inventory
-from app.storage.s3.dataset_v2_documents import canonical, MAX_METADATA, DatasetV2Documents
+from app.storage.s3.dataset_v2_documents import canonical, MAX_METADATA
 
 
 def _verify(backend, directory, active):

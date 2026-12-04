@@ -91,7 +91,7 @@ def main() -> int:
     plan_upgrade.add_argument("--confirm-prefix", required=True)
     for name in ("backup-dataset-v1", "stage-dataset-v2-upgrade",
                  "activate-dataset-v2-upgrade", "rollback-dataset-v2-upgrade"):
-        upgrade = commands.add_parser(name, help="Offline exact legacy backup or verified staging; no activation")
+        upgrade = commands.add_parser(name, help="Offline legacy migration maintenance; exact backup required for staging/cutover")
         upgrade.add_argument("--offline", action="store_true", required=True)
         upgrade.add_argument("--confirm-bucket", required=True)
         upgrade.add_argument("--confirm-prefix", required=True)

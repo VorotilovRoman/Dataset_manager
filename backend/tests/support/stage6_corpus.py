@@ -126,3 +126,4 @@ def exercise(factory):
             assert response.headers["X-Content-SHA256"] == sha256(raw).hexdigest()
         assert _publish(client, url, command).json() == published.json()
     print("STAGE6 GOLDEN GRAPH PASS - 6 originals, historical/empty/null pins, archived and draft versions, restart", flush=True)
+    return snapshot, raws, url, command

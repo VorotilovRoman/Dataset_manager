@@ -610,3 +610,22 @@ def test_real_minio_stage6_legacy_copy(settings, monkeypatch, tmp_path):
         exercise_copy(backend, lambda: TestClient(create_app(settings)), tmp_path, monkeypatch)
     finally:
         backend.close()
+
+
+def test_real_minio_stage6_legacy_cutover(settings, monkeypatch, tmp_path):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_upgrade_cutover import exercise_cutover
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 legacy cutover accessed SQL")))
+    for rollback in (True, False):
+        isolated = settings.model_copy(update={"s3_prefix": settings.s3_prefix + "/" + uuid4().hex})
+        directory = tmp_path / ("rollback" if rollback else "postwrite")
+        directory.mkdir()
+        backend = S3Backend(isolated)
+        try:
+            exercise_cutover(backend, lambda: TestClient(create_app(isolated)), directory,
+                             monkeypatch, rollback=rollback)
+        finally:
+            backend.close()

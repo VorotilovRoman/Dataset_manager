@@ -146,8 +146,8 @@ def activate_empty(backend):
     """
     backend.check_ready()
     current = select_layout(backend)
-    if current is not None:
-        raise ValueError("Dataset v2 already activated")
+    if current is not None or marker(backend) is not None:
+        raise ValueError("Dataset v2 already activated or migration rolled back")
     if any(exists(backend, suffix) for suffix in V1 + V2):
         raise ValueError("Only an empty dataset namespace can be activated; use explicit upgrade")
     doc = {"schema_version": 2, "generation": str(uuid4())}
