@@ -5,7 +5,7 @@ startup until real handlers and their validated snapshot capture are wired.
 Exactly one service instance / worker per active store is required.
 """
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from tempfile import SpooledTemporaryFile
 from threading import Event, RLock, Thread, current_thread
 from uuid import uuid4
@@ -88,6 +88,20 @@ class JobExecutor:
     def _change(self, job, action, **params):
         return self.repo.transition(job.id, job.revision, action, self._now(job), **params)
 
+    def _admission_time(self):
+        """Persist a strict admission order even on coarse/backward clocks.
+
+        The service lock serializes admissions, and both repositories return
+        newest creation first. Read the durable maximum on every admission so
+        a restart or uncertain create acknowledgement cannot reset ordering.
+        Existing ties from older metadata retain the UUID tie-break.
+        """
+        now = self.clock()
+        latest = self.repo.list_jobs(limit=1).items
+        if latest and now <= latest[0].created_at:
+            now = latest[0].created_at + timedelta(microseconds=1)
+        return now
+
     def _capacity(self):
         if self.repo.list_jobs(limit=1, state="queued").total >= self.max_queue:
             raise JobError(429, "JOB_QUEUE_FULL", "Job queue is full")
@@ -123,7 +137,7 @@ class JobExecutor:
             self._capacity()
             with capture() as stream:
                 snapshot = self.blobs.save("snapshot", stream)
-            job = new_job(uuid4(), kind, key, normalized_request, snapshot, self.clock())
+            job = new_job(uuid4(), kind, key, normalized_request, snapshot, self._admission_time())
             result = self.repo.create_job(job)
             self._wake.set()
             return result

@@ -1,5 +1,7 @@
 """Shared executor acceptance, trusted synthetic handlers, real persistent stores."""
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
 from hashlib import sha256
 from io import BytesIO
 from threading import Event
@@ -9,6 +11,7 @@ import pytest
 
 from app.domain.jobs import JobError
 from app.jobs.blobs import LIMITS
+from app.jobs import executor as executor_module
 from app.jobs.executor import JobExecutor
 
 KIND = "yolo_detect_export"
@@ -191,34 +194,58 @@ def exercise(factory, monkeypatch):
     # Simulate an uncertain completion acknowledgement after a real commit.
     # A worker must stop rather than issue an erroneous second transition.
     repo, blobs = factory()
-    worker = JobExecutor(repo, blobs, {KIND: Echo()}, max_queue=2)
+    fixed = max(datetime.now(timezone.utc), repo.list_jobs(limit=1).items[0].created_at)
+    worker = JobExecutor(repo, blobs, {KIND: Echo()}, max_queue=2, clock=lambda: fixed)
     worker.recover()
-    uncertain = worker.submit(KIND, "lost-completion-response", {}, capture)
-    queued = worker.submit(KIND, "queued-across-restart", {}, capture)
+    # Explicitly reproduce coarse-clock ties and reverse lexical UUID order.
+    # No sleeps or assumptions about host clock resolution.
+    ids = iter((UUID("ffffffff-ffff-4fff-bfff-ffffffffffff"),
+                UUID("00000000-0000-4000-8000-000000000001")))
+    with monkeypatch.context() as patch:
+        patch.setattr(executor_module, "uuid4", lambda: next(ids))
+        uncertain = worker.submit(KIND, "lost-completion-response", {}, capture)
+        queued = worker.submit(KIND, "queued-across-restart", {}, capture)
+    assert str(uncertain.id) > str(queued.id)
+    assert queued.created_at == uncertain.created_at + timedelta(microseconds=1)
+    # Reopen before execution with a backward clock; durable order must win.
+    assert worker.close()
+    repo, blobs = factory()
+    worker = JobExecutor(repo, blobs, {KIND: Echo()}, max_queue=2,
+                         clock=lambda: fixed-timedelta(seconds=1))
+    worker.recover()
+    completed_ids = []
     transition = repo.transition
     def lost(job_id, revision, action, now, **params):
         result = transition(job_id, revision, action, now, **params)
         if action == "complete":
+            completed_ids.append(job_id)
             raise JobError(503, "JOB_STORAGE_UNAVAILABLE", "fixture")
         return result
     with monkeypatch.context() as patch:
         patch.setattr(repo, "transition", lost)
-        # Both timestamps are ordered by actual creation time; queue FIFO.
         with pytest.raises(JobError) as error:
             worker.run_once()
         assert error.value.status == 503
+        assert completed_ids == [uncertain.id]
         with pytest.raises(JobError):
             worker.run_once()
     assert worker.close()
     repo, blobs = factory()
-    worker = JobExecutor(repo, blobs, {KIND: Echo()}, max_queue=2)
+    worker = JobExecutor(repo, blobs, {KIND: Echo()}, max_queue=2,
+                         clock=lambda: fixed-timedelta(seconds=2))
     worker.recover()
     assert repo.get_job(uncertain.id).state == "completed"
     assert repo.get_job(queued.id) == queued
     with worker.artifact(uncertain.id) as (_, stream):
         assert stream.read() == source[0]+b"!"
+    # The durable maximum must survive restart, including terminal jobs.
+    next_job = worker.submit(KIND, "backward-clock-admission", {}, capture)
+    assert next_job.created_at == queued.created_at + timedelta(microseconds=1)
     assert worker.run_once() and repo.get_job(queued.id).state == "completed"
+    assert repo.get_job(next_job.id) == next_job
+    assert worker.run_once() and repo.get_job(next_job.id).state == "completed"
     assert worker.close()
+    print("STAGE6 D3.2 FIFO PASS - fixed clock, reverse UUID, backward clock, restart", flush=True)
     print("STAGE6 D3.2 EXECUTOR PASS - frozen input, queue bound, cancel, restart, retry, verified result, shutdown", flush=True)
 
 
