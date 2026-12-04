@@ -692,3 +692,8 @@ def test_postgres_stage6_golden(pg_schema):
     settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
                         database_url=pg_schema.database_url, api_token="test-token-change-me-123")
     exercise(lambda: TestClient(create_app(settings)))
+
+
+def test_postgres_stage6_jobs(pg_schema, monkeypatch):
+    from tests.support.stage6_jobs import exercise_sql
+    exercise_sql(pg_schema, monkeypatch)

@@ -629,3 +629,16 @@ def test_real_minio_stage6_legacy_cutover(settings, monkeypatch, tmp_path):
                              monkeypatch, rollback=rollback)
         finally:
             backend.close()
+
+
+def test_real_minio_stage6_jobs(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_jobs import exercise_s3
+    monkeypatch.setattr(sql_module,"SQLBackend",lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 jobs accessed SQL")))
+    storage=S3Backend(settings)
+    try:
+        exercise_s3(storage,monkeypatch)
+    finally:
+        storage.close()
