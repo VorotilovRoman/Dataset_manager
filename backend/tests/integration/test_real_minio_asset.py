@@ -596,3 +596,17 @@ def test_real_minio_stage6_legacy_preflight(settings, monkeypatch):
         exercise_preflight(backend, lambda: TestClient(create_app(settings)))
     finally:
         backend.close()
+
+
+def test_real_minio_stage6_legacy_copy(settings, monkeypatch, tmp_path):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_upgrade_copy import exercise_copy
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 legacy copy accessed SQL")))
+    backend = S3Backend(settings)
+    try:
+        exercise_copy(backend, lambda: TestClient(create_app(settings)), tmp_path, monkeypatch)
+    finally:
+        backend.close()
