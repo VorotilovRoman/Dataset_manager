@@ -220,7 +220,9 @@ def sql_explain(database_url, version_id):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider",choices=("sqlite","postgres","s3"),required=True)
-    parser.add_argument("--full",action="store_true")
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--full",action="store_true")
+    modes.add_argument("--capacity",action="store_true",help="10,001 genuine assets; real journal capacity on S3")
     args=parser.parse_args()
     count,samples=(1000,30) if args.full else (6,5)
     docker=shutil.which("docker") if args.provider!="sqlite" else None
@@ -230,7 +232,7 @@ def main():
     password,access,secret=secrets.token_hex(20),"idm5_"+secrets.token_hex(8),secrets.token_hex(24)
     name=("idm-stage3-h-pg-" if args.provider=="postgres" else "idm-stage3-h-silo-")+uuid4().hex[:12]
     prefix="idm/stage3h/"+uuid4().hex
-    cid=backend=None
+    cid=backend=direct=None
     passed=False
     phase="setup"
     with tempfile.TemporaryDirectory(prefix=PREFIX,ignore_cleanup_errors=True) as folder:
@@ -258,7 +260,24 @@ def main():
                 exe,child_env=python_process_invocation(env)
                 backend=_spawn([exe,"-m","uvicorn","app.main:app","--host","127.0.0.1","--port",str(port),"--log-level","warning"],
                                cwd=BACKEND,env=child_env,log=log)
-                _ready(base+"/api/v1/health/ready",process=backend,name="Stage5 load backend")
+                if args.capacity:
+                    # Large real S3 startup rebuild can exceed the normal 60s E2E budget.
+                    from urllib.error import URLError
+                    deadline=time.monotonic()+1800
+                    while time.monotonic()<deadline:
+                        if backend.poll() is not None:
+                            raise RuntimeError("Capacity backend exited during startup")
+                        try:
+                            with urlopen(base+"/api/v1/health/ready",timeout=5) as response:
+                                if response.status==200 and response.read(65536):
+                                    break
+                        except (HTTPError,URLError,OSError,TimeoutError):
+                            pass
+                        time.sleep(1)
+                    else:
+                        raise RuntimeError("Capacity backend readiness timeout")
+                else:
+                    _ready(base+"/api/v1/health/ready",process=backend,name="Stage5 load backend")
             start()
             if args.provider=="sqlite":
                 verify_fresh_storage(base,token,backend=backend)
@@ -267,31 +286,53 @@ def main():
             phase="workload"
             before=read_process_resources(backend.pid)
             begin=time.perf_counter()
-            metrics,verify_history,totals,version_id=exercise(base,token,count,samples)
-            after=read_process_resources(backend.pid)
-            wall=time.perf_counter()-begin
-            assert before and after and after["cpu_seconds"]>before["cpu_seconds"] and after["peak_working_set_bytes"]>0, "Missing real process counters"
-            storage=container_snapshot(docker,cid,args.provider) if cid else {"sqlite_bytes":sqlite_file_size(db)}
-            explain=sql_explain(env["DATABASE_URL"],version_id) if args.provider!="s3" else None
-            phase="restart"
-            assert _stop(backend), "Backend failed to stop"
-            backend=None
-            start()
-            verify_history()
-            restarted=read_process_resources(backend.pid)
-            assert restarted and restarted["peak_working_set_bytes"]>0
-            report={"git_sha":git_sha(),"provider":args.provider,"assets":count,"original_dimensions":[64,48],
-                    "totals":totals,"metrics":metrics,"versions":3,"originals_sha_verified_after_restart":count,
-                    "backend_peak_working_set_bytes":after["peak_working_set_bytes"],
-                    "backend_cpu_seconds":after["cpu_seconds"]-before["cpu_seconds"],
-                    "restart_peak_working_set_bytes":restarted["peak_working_set_bytes"],
-                    "workload_wall_seconds":wall,"provider_snapshot":storage,"sql_explain":explain,"target_certified":False}
-            print("[STAGE5 LOAD REPORT]",json.dumps(report),flush=True)
-            # 2s is the read-stats threshold. Validation and actual publication
-            # durations are reported separately, not silently certified.
-            passed=not args.full or all(metrics[k]["p95_ms"]<=2000 for k in ("draft_stats","published_stats"))
-            if not passed:
-                print("[STAGE5 LOAD FAIL] statistics p95 exceeds 2000ms",flush=True)
+            if args.capacity:
+                from stage5_capacity_cases import exercise as capacity
+                if args.provider=="s3":
+                    import boto3
+                    from botocore.config import Config
+                    direct=boto3.client("s3",endpoint_url=f"http://127.0.0.1:{storage_port}",
+                        aws_access_key_id=access,aws_secret_access_key=secret,
+                        config=Config(signature_version="s3v4",s3={"addressing_style":"path"}))
+                report,verify_history=capacity(base,token,args.provider,direct=direct,bucket=name,prefix=prefix)
+                after=read_process_resources(backend.pid)
+                assert before and after and after["cpu_seconds"]>before["cpu_seconds"]
+                report.update(git_sha=git_sha(),backend_peak_working_set_bytes=after["peak_working_set_bytes"],
+                              backend_cpu_seconds=after["cpu_seconds"]-before["cpu_seconds"],
+                              workload_wall_seconds=time.perf_counter()-begin)
+                phase="capacity restart"
+                assert _stop(backend)
+                backend=None
+                start()
+                verify_history()
+                print("[STAGE5 CAPACITY REPORT]",json.dumps(report),flush=True)
+                passed=True
+            else:
+                metrics,verify_history,totals,version_id=exercise(base,token,count,samples)
+                after=read_process_resources(backend.pid)
+                wall=time.perf_counter()-begin
+                assert before and after and after["cpu_seconds"]>before["cpu_seconds"] and after["peak_working_set_bytes"]>0, "Missing real process counters"
+                storage=container_snapshot(docker,cid,args.provider) if cid else {"sqlite_bytes":sqlite_file_size(db)}
+                explain=sql_explain(env["DATABASE_URL"],version_id) if args.provider!="s3" else None
+                phase="restart"
+                assert _stop(backend), "Backend failed to stop"
+                backend=None
+                start()
+                verify_history()
+                restarted=read_process_resources(backend.pid)
+                assert restarted and restarted["peak_working_set_bytes"]>0
+                report={"git_sha":git_sha(),"provider":args.provider,"assets":count,"original_dimensions":[64,48],
+                        "totals":totals,"metrics":metrics,"versions":3,"originals_sha_verified_after_restart":count,
+                        "backend_peak_working_set_bytes":after["peak_working_set_bytes"],
+                        "backend_cpu_seconds":after["cpu_seconds"]-before["cpu_seconds"],
+                        "restart_peak_working_set_bytes":restarted["peak_working_set_bytes"],
+                        "workload_wall_seconds":wall,"provider_snapshot":storage,"sql_explain":explain,"target_certified":False}
+                print("[STAGE5 LOAD REPORT]",json.dumps(report),flush=True)
+                # 2s is the read-stats threshold. Validation and actual publication
+                # durations are reported separately, not silently certified.
+                passed=not args.full or all(metrics[k]["p95_ms"]<=2000 for k in ("draft_stats","published_stats"))
+                if not passed:
+                    print("[STAGE5 LOAD FAIL] statistics p95 exceeds 2000ms",flush=True)
         except Exception as exc:
             msg=str(exc)
             for private in (token,password,access,secret,str(root)):
@@ -301,13 +342,18 @@ def main():
             stopped=_stop(backend)
             if not passed:
                 print_sanitized_backend_tail(log,token,root,extra_secrets=(password,access,secret))
+            if direct is not None:
+                direct.close()
             try:
                 container=cid is None or pg._docker(docker,"stop","--time","10",cid,timeout=35).returncode==0
             except Exception:
                 container=False
             cleaned=stopped and clean_test_directory(root)
     if passed and stopped and container and cleaned:
-        print(f"STAGE5 DATASET LOAD {args.provider.upper()} {'1000 ASSETS PASS' if args.full else 'SMOKE PASS - NOT ATTESTATION'}",flush=True)
+        if args.capacity:
+            print(f"STAGE5 CAPACITY {args.provider.upper()} 10000/10001 PASS",flush=True)
+        else:
+            print(f"STAGE5 DATASET LOAD {args.provider.upper()} {'1000 ASSETS PASS' if args.full else 'SMOKE PASS - NOT ATTESTATION'}",flush=True)
         return 0
     return 1
 

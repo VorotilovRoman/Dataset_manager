@@ -5,7 +5,7 @@
 | Этап | Статус |
 |---|---|
 | 0–4 | ACCEPTED, PR #2/#4/#5 merged |
-| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix PASS (86/86); 5-I React extended 3/3 PASS; accepted scope; 5-J PySide6 extended 10/10 PASS; 5-K closeout CODE / NOT RUN, final OPEN |
+| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix PASS (86/86); 5-I React extended 3/3 PASS; accepted scope; 5-J PySide6 extended 10/10 PASS; 5-K closeout 8/8 PASS; capacity CODE / NOT RUN, final OPEN |
 | 6 | PLANNED — FR-040–046, NFR-08: YOLO ZIP, jobs, integrity, migration, backup/restore |
 | 6.5 | REQUIRED / OPEN — [R1–R6](mvp_pre_release_plan.md), TARGET, CI/CD, release |
 | 7–8 | После MVP — Segment/OBB/COCO и ML |
@@ -83,3 +83,21 @@ Owner Windows log, clean HEAD `20c0229f44c38013512ec4fdf9c40e459b9a2cc5`, `scrip
 ## Stage 5-K — closeout packet (CODE / NOT RUN)
 
 Run `scripts/test_stage5_closeout.cmd` on clean stage5 HEAD. Eight groups execute sequentially without stopping after an independent group failure: focused backend suite (mandatory JUnit, zero skips, >=88 nodes including 4 new SQLite nodes), mandatory real PG17 and SILO nodes extended with new checks, 8 physical SILO TCP publication cuts (intent/record/audit/delete before completion and after upstream success before response), real 1000-Asset HTTP load for each of SQLite/PG17/SILO, Git diff/history/clean-SHA audit. All new checks NOT RUN. Existing provider helpers create disposable containers, random ports/tokens and verify empty providers; no developer data touched. SQL rollback injections after actual version UPDATE, parent UPDATE, audit INSERT; populated 0006->0007 using official reversible migration with legacy published refusal and original preservation; exact 4 MiB JSON and +1 byte; edit/publish, archive/publish, unlink/publish, concurrent next draft. Load uses 1000 unique genuine 64x48 PNGs (not Stage3 large-image throughput), null/negative/annotated pins, exact item pages and class/split/state/bytes, 30 timed draft/published stats + validate requests (5 warmups), three actual publications and exact replay; stats p95 <=2000 ms on observed host, validate/publish timing reported separately, actual process CPU/peak working set and Docker snapshots, SQL captured SELECT plans and <=6 budget, restart backend then verify all 1000 original SHA-256 and all three published histories. No claim of TARGET or Docker peak. TCP checks use real socket proxy, backend restart, journal cleanup, immutable history, exact operation retry/audit and original checksum. Remaining mandatory before full 5-K: actual 10k/10k+1 valid-reference capacity on all providers, S3 32 MiB history limit and corruption/recovery expansion, remaining concurrency/deletion/security matrix and final Stage0–5 regression/GUI restart verification. Closeout success marker is explicitly a partial packet, not final attestation; PR not yet authorized by evidence. No production/schema changes; TARGET/CI/CD remain 6.5.
+
+## Stage 5-K — Closeout acceptance, capacity packet (2026-12-04)
+
+Owner-supplied Windows log, clean SHA `d8f54245c9b5edd2aa6f3208ab1dede6ec63c5fd`: scripts/test_stage5_closeout.cmd 8/8 groups PASS; 88 local tests in 55.38s, mandatory PostgreSQL17 1 in 21.31s, real SILO 1 in 54.57s; physical TCP 8/8 (4 cuts per case, pending_after=0, retry HTTP 200, cleanup true); all three 1000-asset load groups PASS, 3000 originals verified by SHA-256 after restart, 9 published versions, 2059 audited text blobs, clean SHA. SQL actual post-DML rollback, populated 0006→0007, exact JSON size/+1, cross races accepted in tested scope. R05 stats p95 threshold <=2000ms met on observed host; SQL SELECT budget 5/6 both engines, 5 EXPLAIN plans each; S3 no SQL. Results do not certify TARGET.
+
+| Metric | SQLite | PostgreSQL17 | SILO/S3 |
+|---|---:|---:|---:|
+| Draft stats p95 ms | 97.490 | 191.851 | 85.607 |
+| Published stats p95 ms | 161.177 | 189.529 | 82.670 |
+| Validate p95 ms | 1661.259 | 8885.835 | 5390.397 |
+| Publish ms (3 actual operations) | 1621.223 / 1567.138 / 1500.567 | 6443.020 / 6601.816 / 6156.843 | 15808.553 / 16165.442 / 17039.878 |
+| Peak backend working set bytes | 105623552 | 111681536 | 104423424 |
+| Backend CPU seconds | 111.09375 | 179.984375 | 251.546875 |
+| Workload wall seconds | 150.499 | 459.466 | 518.061 |
+
+Validation/publish are slower than stats (SQL per-pin queries, S3 publication includes full journal/aggregate verification); timings only, no separate SLA or TARGET claim. Do not rerun accepted 1000-item gates absent relevant production changes.
+
+Capacity packet CODE / NOT RUN: `scripts/test_stage5_capacity.cmd`, 4 groups (3 real providers + Git). Reuses isolated load harness, 10,001 actual unique small PNG uploads per provider, exact 10,000 composition, valid-reference 10,001 schema rejection and unchanged parent/version/items, exact pages/stats, validation, publication and clone. Null pins explicitly allowed; this tests cardinality, not 10k fully annotated performance. On SILO grow real aggregate until actual 32 MiB before/after history limit returns DATASET_HISTORY_LIMIT; verify persisted aggregate bytes and audit count unchanged, no pending journal, readiness, histories and sample original SHA after process restart. May leave last draft at capacity; report refusal phase, no claim of unlimited history. 1800s startup wait for large real S3 rebuild; no reduced journal cap or fake provider. 64 iterations maximum, failure if real limit never reached. SQL two published versions. Remaining: real corruption/recovery, negative/security and GUI restart matrix, final Stage0–5 regression and audit/PR. No production or migration modifications; no CI/CD or TARGET.
