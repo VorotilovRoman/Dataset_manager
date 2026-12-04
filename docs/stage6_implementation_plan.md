@@ -11,7 +11,7 @@
 | 6-A | Аудит, ADR, corpus, runner/logging | Stage5 | ACCEPTED |
 | 6-B | S3 version-separated layout + bounded journal | A | ACCEPTED |
 | 6-C | Upgrade legacy S3, fault/restart/scale | B | ACCEPTED |
-| 6-D | Durable JobRepository/runner/artifact | C | D.1–D.3.2 ACCEPTED; D.4 CODE / NOT RUN |
+| 6-D | Durable JobRepository/runner/artifact | C | D.1–D.3.2 ACCEPTED; D.4 HTTP ACCEPTED / TCP OPEN |
 | 6-E | Snapshot + YOLO Detect export | D | PLANNED |
 | 6-F | Deep integrity/inventory/report | C,D | PLANNED |
 | 6-G | Canonical format + offline backup | C,F | PLANNED |
@@ -257,3 +257,9 @@ D.3.2 ACCEPTED: owner console at clean SHA `9c97ee9846bc3eeeee4d1cbe7cb553b77c2e
 D.4 CODE / NOT RUN: authenticated GET /jobs, GET /jobs/{id}, POST cancel/retry with strict expected_revision and ETag, GET download with pre-header full verification, SHA/size headers and owned streaming spool. Public DTO excludes snapshot and key/request digests. Lifespan recovers after repository initialization, uses SQL blobs only on 0009 or S3 blobs on S3, starts worker only with trusted explicit handlers; unsupported oldest queued job stays queued and blocks FIFO until registration/cancellation. Readiness/status include executor; cooperative shutdown retains provider until worker stops. No generic public submit; E/F supply validated admission and real handlers. Existing 0008 and earlier maintenance mode has no job HTTP service (503). No SQL migrations or GUI changes. Gate scripts/test_stage6_d4.cmd: six groups, dependencies/Docker/local SQLite+fake S3/real PG17/real SILO/Git audit. Four shared HTTP scenarios cover auth, page/filter, CAS, queued cancel, interrupted running recovery/retry, persisted corruption refusal, readiness, FIFO unsupported handler and 134217729-byte verified HTTP artifact. TestClient buffers response, not RSS certification. Physical TCP job artifact/metadata failures, concurrent HTTP creation (E/F), full regression, TARGET/CI/CD remain open; D.4 is not yet ACCEPTED.
 
 [Detailed D.4 scope](stage6_d4_jobs_api.md).
+
+## Stage6-D.4 — HTTP gate ACCEPTED, physical TCP gate OPEN (05.12.2026)
+
+Owner supplied 187-line console, clean SHA `f77b0d1bf884b730f8ca6166cae441c992c4452d`. All six groups PASS: dependencies, Docker, SQLite/fake S3 2/2 (3.70s), actual PostgreSQL 17 1/1 (7.54s), real disposable SILO 1/1 (7.90s), Git audit 2469 blobs. All four HTTP and LARGE HTTP markers present; each verified 134217729 bytes, SHA256 `1ff378cb50374465b64bc9335a05ac35d07a98e55458e27a91aa002d740fbbe9`. Both disposable provider shutdown gates passed. Expected negative HTTP 401/404/409/422/503 and restored artifact HTTP 200; liveness 200 during executor readiness 503. Final `STAGE6 D4 GROUPS PASS=6 FAIL_OR_BLOCKED=0 EXPECTED=6` and `STAGE6 D4 GATE PASS - OWNER LOG REVIEW REQUIRED`. Supplied console reviewed; no unexpected failures. Separate saved log and summary.json not independently inspected.
+
+D.4 HTTP/lifespan scope ACCEPTED; no repeat of this gate solely for documentation. Do not mark all D.4 or FR-046 accepted: physical TCP before/after durable job artifact/metadata commit faults remain OPEN (D.4 residual). Prior SDK/SQL fault tests and ASGI TestClient are not physical network acceptance. Next prepare one consolidated isolated residual fault gate with exact recovery, audit, artifact bytes, readiness and cleanup; do not repeat prior capacity tests. E/F public admission/real handlers and full regression remain open; no TARGET/CI/CD or master changes. No RSS certification or real export from this synthetic HTTP gate.
