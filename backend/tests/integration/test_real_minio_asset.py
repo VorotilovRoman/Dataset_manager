@@ -553,3 +553,18 @@ def test_real_minio_stage6_v2_documents(settings, monkeypatch):
         exercise_faults(backend, monkeypatch)
     finally:
         backend.close()
+
+
+def test_real_minio_stage6_v2_repository(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_v2_repository import (
+        select_candidate, exercise_parity, exercise_history_io, exercise_recovery,
+    )
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 v2 accessed SQL")))
+    select_candidate(monkeypatch)
+    factory = lambda: TestClient(create_app(settings))
+    exercise_parity(factory)
+    exercise_history_io(factory, monkeypatch)
+    exercise_recovery(factory, monkeypatch)

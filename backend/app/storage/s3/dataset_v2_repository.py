@@ -6,7 +6,7 @@ Reuse Stage5 domain validation and read/edit contracts; only storage and
 head/locator mutation are specialized.
 """
 from collections import OrderedDict
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from app.domain.catalog import normalize_search
 from app.domain.datasets import (
@@ -22,7 +22,7 @@ from app.storage.s3.dataset_repository import (
 )
 from app.storage.s3.dataset_v2_documents import (
     DatasetV2Documents, LAYOUT, MAX_INTENT, MAX_METADATA, MAX_PAYLOAD,
-    canonical, head_check, locator_check, make_locator,
+    head_check, locator_check, make_locator,
 )
 
 CACHE_BYTES = 8 * 1024 * 1024
@@ -117,7 +117,10 @@ class S3DatasetV2Repository(S3DatasetRepository):
             locator_check(row)
             if key != docs.locator_key(row["dataset_id"], row["version_no"]):
                 raise ValueError("Invalid v2 locator key")
-            locators[(row["dataset_id"], row["version_no"])] = row
+            identity = (row["dataset_id"], row["version_no"])
+            if identity in locators:
+                raise ValueError("Duplicate dataset v2 locator")
+            locators[identity] = row
         if pending is not None:
             changes = docs._plan(pending)
             docs._inspect(changes, recovery=True)
@@ -199,6 +202,7 @@ class S3DatasetV2Repository(S3DatasetRepository):
         if self._rows.get(did) != before:
             raise ValueError("Dataset v2 transition does not match indexed head")
         self._check_head(after)
+        _date(intent["audit"]["created_at"])
         if before is not None and _date(after["updated_at"]) < _date(before["updated_at"]):
             raise ValueError("Dataset timestamp regressed")
         self._unique(_uuid(after["project_id"]), after["name"], did)
