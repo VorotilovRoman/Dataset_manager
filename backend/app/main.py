@@ -4,6 +4,8 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 
+from anyio import to_thread, CancelScope
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +16,9 @@ from app.api.v1.catalog import router as catalog_router
 from app.api.v1.assets import router as assets_router
 from app.api.v1.annotations import router as annotations_router
 from app.api.v1.datasets import router as datasets_router
+from app.api.v1.jobs import router as jobs_router
+from app.domain.jobs import JobError
+from app.jobs.executor import JobExecutor
 from app.api.upload_body_limit import UploadBodyLimitMiddleware
 from app.domain.catalog import CatalogError
 from app.domain.assets import AssetError
@@ -26,13 +31,18 @@ from app.storage.factory import make_storage_backend
 logger = logging.getLogger("idm.http")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, job_handlers=None) -> FastAPI:
     current = settings if settings is not None else get_settings()
+
+    handlers = dict(job_handlers or {})
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_logging(current.app_log_level)
         backend = make_storage_backend(current)
+        worker = None
+        app.state.jobs = None
+        app.state.job_executor = None
         try:
             backend.initialize()
             app.state.storage = backend
@@ -55,6 +65,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     jobs = SQLJobRepository(backend.engine)
                     jobs.initialize()
                     app.state.jobs = jobs
+                if schema_head == "0009_job_blobs":
+                    from app.storage.sql.job_blobs import SQLJobBlobStore
+                    worker = JobExecutor(jobs, SQLJobBlobStore(backend.engine), handlers)
             else:
                 from app.storage.s3.catalog_repository import S3CatalogRepository
                 from app.storage.s3.dataset_layout import select_layout, make_dataset_repository
@@ -81,10 +94,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 jobs = S3JobRepository(backend, catalog)
                 jobs.initialize()
                 app.state.jobs = jobs
+                from app.storage.s3.job_blobs import S3JobBlobStore
+                worker = JobExecutor(jobs, S3JobBlobStore(backend), handlers)
+            if worker is not None:
+                worker.recover()
+                app.state.job_executor = worker
+                # No synthetic/default handler or consumption of queued jobs
+                # until a trusted implementation is explicitly registered.
+                if handlers:
+                    worker.start()
             logger.info("Storage initialized: mode=%s", current.storage_mode)
             yield
         finally:
-            backend.close()
+            # Keep provider open until cooperative shutdown completes. A
+            # timeout is diagnostic, never permission to dispose active I/O.
+            with CancelScope(shield=True):
+                if worker is not None:
+                    while not await to_thread.run_sync(worker.close):
+                        logger.error("Job worker still stopping; storage remains open")
+                app.state.job_executor = None
+                app.state.jobs = None
+                backend.close()
 
     api = FastAPI(title=current.app_name, version="0.1.0", lifespan=lifespan)
     api.state.settings = current
@@ -101,7 +131,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=current.cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-Match"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-Match", "Idempotency-Key"],
         expose_headers=["ETag", "Location", "X-Request-ID", "X-Content-SHA256", "Content-Disposition"],
     )
 
@@ -134,6 +164,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "code": exc.code, "message": exc.message, "details": exc.details,
             }, "request_id": getattr(request.state, "request_id", "")},
         )
+
+    @api.exception_handler(JobError)
+    async def job_error(request: Request, exc: JobError):
+        return JSONResponse(status_code=exc.status, content={"error": {
+            "code": exc.code, "message": exc.message, "details": exc.details,
+        }, "request_id": getattr(request.state, "request_id", "")})
 
     @api.exception_handler(DatasetError)
     async def dataset_error(request: Request, exc: DatasetError):
@@ -191,6 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(assets_router, prefix="/api/v1")
     api.include_router(annotations_router, prefix="/api/v1")
     api.include_router(datasets_router, prefix="/api/v1")
+    api.include_router(jobs_router, prefix="/api/v1")
     return api
 
 
