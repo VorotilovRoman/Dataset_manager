@@ -48,3 +48,30 @@ def test_stage6_s3_job_corruption_and_cross_domain_guard():
     with pytest.raises(RuntimeError,match="Multiple pending"):
         S3CatalogRepository(storage).initialize()
     assert fake.objects==before
+
+
+def test_stage6_s3_jobs_lifespan_recovery(monkeypatch):
+    from tests.integration.test_s3_asset_api import s3_client
+    from tests.integration.test_asset_api import API
+    from tests.support.stage6_jobs import NOW
+    from app.domain.jobs import JobError
+
+    fake=MemoryS3Client()
+    with s3_client(monkeypatch,fake) as api:
+        repo=api.app.state.jobs
+        q=repo.create_job(proposed())
+        put=fake.put_object
+        def fail(**kwargs):
+            if "/records/jobs/" in kwargs["Key"]:
+                raise OSError("interrupted job record")
+            return put(**kwargs)
+        with monkeypatch.context() as patch:
+            patch.setattr(fake,"put_object",fail)
+            with pytest.raises(JobError) as error:
+                repo.transition(q.id,1,"start",NOW,total=1)
+            assert error.value.status==503
+        assert api.get(API+"/health/ready").status_code==503
+    with s3_client(monkeypatch,fake) as api:
+        assert api.get(API+"/health/ready").status_code==200
+        assert api.app.state.jobs.get_job(q.id).state=="running"
+        assert not api.app.state.jobs._keys("system/jobs/transactions/")
