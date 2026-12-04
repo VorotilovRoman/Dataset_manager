@@ -1,6 +1,6 @@
 # Stage 6-A — архитектурный аудит и ADR (04.12.2026)
 
-**CODE / NOT RUN**. Исходный master ff7da5f2f502f1cabcdd3855cec827dd3a0400ab, Stage5 full 14/14. Реализация продукта не менялась; решения ниже являются ограничениями для 6-B–6-K, а не заявлениями о готовности.
+**ACCEPTED — 6/6 PASS на 8fc1511**. Исходный master ff7da5f2f502f1cabcdd3855cec827dd3a0400ab, Stage5 full 14/14. Реализация продукта не менялась; решения ниже являются ограничениями для 6-B–6-K, а не заявлениями о готовности.
 
 ## 1. Фактический аудит
 
@@ -49,3 +49,7 @@ Expected 6 groups: dependency preflight, Docker preflight, 9 local mandatory tes
 ## 6. Remaining decisions
 
 Exact v2 key/conditional support and journal serialization; max artifact/temp/backup/retention; TIFF conversion and YOLO mapping; job cancel/retry DTO; proof of exclusive maintenance; canonical schema/golden fingerprints; Stage5 pending publication UUID persistence across process restart. Decisions reviewed before affected implementation, no silent expansion of MVP. TARGET/CI/CD remain 6.5. No production edits, no Actions, no developer data touched. Stage6-A acceptance requires actual Windows gate. Next 6-B only after it passes.
+
+## Stage6-A — приёмка 04.12.2026
+
+Владелец предоставил полный консольный вывод (241 строка) `test_stage6_a.cmd`, SHA `8fc1511c4a34941a548c6df20a035ca95586c4e3`, clean stage6. Все 6/6 групп PASS: dependencies, Docker Linux READY, 9/9 mandatory local (7 runner + SQLite/fake S3) 4.01s, real PG17 golden 1/1 2.19s, real SILO golden 1/1 2.28s, Git audit 2153 tracked blobs. Both disposable provider stop gates PASS. Six originals per provider and historical graph restored after restart. Intentional timeout/fail/blocked in runner unit tests and HTTP 422 invalid image are expected. Final STAGE6 A GROUPS PASS=6 FAIL_OR_BLOCKED=0 EXPECTED=6 and STAGE6 A GATE PASS - OWNER LOG REVIEW REQUIRED. Log path printed under TEMP; actual saved log/summary.json not supplied independently, so no independent byte verification of those files. A01/A02 accepted in implemented scope on observed host; ≥20 real release examples and full canonical graph remain later. No additional A rerun required before B. Next 6-B. TARGET/CI/CD 6.5 NOT RUN.
