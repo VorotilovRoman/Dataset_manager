@@ -668,3 +668,11 @@ def test_real_minio_stage6_executor(settings, monkeypatch):
         exercise_s3(storage, monkeypatch)
     finally:
         storage.close()
+
+
+def test_real_minio_stage6_jobs_api(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_jobs_api import exercise_api
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 job API accessed SQL")))
+    exercise_api(settings, monkeypatch)
