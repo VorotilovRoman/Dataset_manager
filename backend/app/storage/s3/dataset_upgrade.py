@@ -25,6 +25,7 @@ PENDING = (
     "system/annotations/transactions/",
     "system/datasets/transactions/",
     "system/datasets/transactions-v2/",
+    "system/jobs/transactions/",
 )
 
 
