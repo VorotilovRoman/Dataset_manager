@@ -41,7 +41,9 @@ from stage3_h_resources import python_process_invocation
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=("postgres", "s3"), required=True)
-    parser.add_argument("--annotations", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--annotations", action="store_true")
+    group.add_argument("--datasets", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -185,12 +187,12 @@ def main(argv: list[str] | None = None) -> int:
             }
             command = [node, str(playwright), "test", ASSET_SPEC, "--workers=1"]
             report = temp / "annotation-e2e.xml"
-            if args.annotations:
-                command[3] = ANNOTATION_SPEC
+            if args.annotations or args.datasets:
+                command[3] = 'tests/e2e/datasets.spec.ts' if args.datasets else ANNOTATION_SPEC
                 command.append("--reporter=list,junit")
                 test_env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
             completed = subprocess.run(command, cwd=FRONTEND, env=test_env, check=False, timeout=240)
-            passed = completed.returncode == 0 and (not args.annotations or mandatory_browser_pass(report))
+            passed = completed.returncode == 0 and (not (args.annotations or args.datasets) or mandatory_browser_pass(report, 'Stage 5 embedded dataset workspace' if args.datasets else 'Stage 4 embedded annotation workspace'))
             if not passed:
                 print("[STAGE3-I REACT FAIL] Chromium gallery E2E failed",
                       file=sys.stderr)
@@ -237,10 +239,10 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr, flush=True)
     if passed and container_clean and process_clean and temp_clean:
         print(
-            ("STAGE 4 REACT " if args.annotations else "STAGE 3-I REACT ")
+            ("STAGE 5 REACT " if args.datasets else "STAGE 4 REACT " if args.annotations else "STAGE 3-I REACT ")
             + ("POSTGRESQL17" if args.provider == "postgres"
                else "REAL SILO/S3")
-            + (" ANNOTATION E2E PASSED" if args.annotations else " ISOLATED BROWSER GALLERY E2E PASSED"),
+            + (" DATASET E2E PASSED" if args.datasets else " ANNOTATION E2E PASSED" if args.annotations else " ISOLATED BROWSER GALLERY E2E PASSED"),
             flush=True,
         )
         return 0

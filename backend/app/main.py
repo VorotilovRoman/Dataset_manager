@@ -13,10 +13,12 @@ from app.api.v1.system import router as system_router
 from app.api.v1.catalog import router as catalog_router
 from app.api.v1.assets import router as assets_router
 from app.api.v1.annotations import router as annotations_router
+from app.api.v1.datasets import router as datasets_router
 from app.api.upload_body_limit import UploadBodyLimitMiddleware
 from app.domain.catalog import CatalogError
 from app.domain.assets import AssetError
 from app.domain.annotations import AnnotationError
+from app.domain.datasets import DatasetError
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.storage.factory import make_storage_backend
@@ -41,6 +43,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.assets = AssetService(SQLAssetRepository(backend.engine), current)
             from app.storage.sql.annotation_repository import SQLAnnotationRepository
             app.state.annotations = SQLAnnotationRepository(backend.engine)
+            from app.storage.sql.dataset_repository import SQLDatasetRepository
+            app.state.datasets = SQLDatasetRepository(backend.engine)
         else:
             from app.storage.s3.catalog_repository import S3CatalogRepository
             catalog = S3CatalogRepository(backend)
@@ -57,6 +61,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             annotations.initialize()
             assets.bind_annotation_index(annotations)
             app.state.annotations = annotations
+            from app.storage.s3.dataset_repository import S3DatasetRepository
+            datasets = S3DatasetRepository(backend, catalog, annotations)
+            datasets.initialize()
+            app.state.datasets = datasets
             app.state.assets = AssetService(assets, current)
         logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:
@@ -78,7 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=current.cors_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-Match"],
         expose_headers=["ETag", "Location", "X-Request-ID", "X-Content-SHA256", "Content-Disposition"],
     )
@@ -112,6 +120,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "code": exc.code, "message": exc.message, "details": exc.details,
             }, "request_id": getattr(request.state, "request_id", "")},
         )
+
+    @api.exception_handler(DatasetError)
+    async def dataset_error(request: Request, exc: DatasetError):
+        return JSONResponse(status_code=exc.status, content={"error": {
+            "code": exc.code, "message": exc.message, "details": exc.details,
+        }, "request_id": getattr(request.state, "request_id", "")})
 
     @api.exception_handler(AnnotationError)
     async def annotation_error(request: Request, exc: AnnotationError):
@@ -162,6 +176,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(catalog_router, prefix="/api/v1")
     api.include_router(assets_router, prefix="/api/v1")
     api.include_router(annotations_router, prefix="/api/v1")
+    api.include_router(datasets_router, prefix="/api/v1")
     return api
 
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
-import { AlertCircle, ChevronLeft, ChevronRight, Download, Image as ImageIcon, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AlertCircle, ChevronLeft, ChevronRight, Download, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { allProjects, allClasses } from '../../shared/api/catalog'
 import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal, listMemberships, attachAsset, detachAsset, checkAssetIntegrity, getAssetMetadata, saveAssetMetadata } from '../../shared/api/assets'
+import AssetPreview from '../../shared/components/AssetPreview'
 import type { Asset, AssetListItem, AssetPage, AssetQuery, BatchUploadResponse, AssetMembership } from '../../shared/types/assets'
 import type { Project, CatalogClass } from '../../shared/types/catalog'
 
@@ -29,33 +30,6 @@ function fileSize(bytes: number): string {
 }
 
 /** Browser <img> cannot send Authorization headers: fetch a private blob. */
-function Preview({ token, asset }: { token: string; asset: Asset }) {
-  const [url, setUrl] = useState<string | null>(null)
-  const [failure, setFailure] = useState(false)
-  useEffect(() => {
-    const abort = new AbortController()
-    let blobUrl: string | null = null
-    setUrl(null)
-    setFailure(false)
-    assetBinary(token, asset.id, 'thumbnail', abort.signal)
-      .then(blob => {
-        if (abort.signal.aborted) return
-        blobUrl = URL.createObjectURL(blob)
-        setUrl(blobUrl)
-      })
-      .catch(() => { if (!abort.signal.aborted) setFailure(true) })
-    return () => {
-      abort.abort()
-      if (blobUrl) URL.revokeObjectURL(blobUrl)
-    }
-  }, [token, asset.id])
-
-  return url ? <img src={url} alt="" loading="lazy" draggable={false} />
-    : <span className="gallery-placeholder" aria-label={failure ? 'Превью недоступно' : 'Загрузка превью'}>
-      {failure ? <AlertCircle size={24}/> : <ImageIcon size={28}/>}
-    </span>
-}
-
 /** Full-pixel first-frame PNG display, independently of original download. */
 function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
   token: string; asset: Asset; onClose: () => void; projects: Project[]; onChanged: () => void; onAnnotate?: () => void
@@ -516,7 +490,7 @@ export default function AssetsPanel({ token, onAnnotate }: Props) {
           {page.items.map((item: AssetListItem) => <button
             key={item.asset.id} className="gallery-tile" onClick={() => setSelected(item.asset)}
             aria-label={`Просмотреть ${item.display_name || item.asset.original_filename}`}>
-            <div className="gallery-thumb"><Preview token={token} asset={item.asset}/></div>
+            <div className="gallery-thumb"><AssetPreview token={token} asset={item.asset}/></div>
             <div className="gallery-tile-info">
               <strong title={item.display_name || item.asset.original_filename}>{item.display_name || item.asset.original_filename}</strong>
               <small>{item.asset.width} × {item.asset.height} · {item.asset.bit_depth} бит</small>

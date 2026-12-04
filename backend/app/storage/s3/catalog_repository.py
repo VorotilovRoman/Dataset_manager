@@ -219,7 +219,7 @@ class S3CatalogRepository:
                 # A single writer must never leave simultaneous intents in
                 # different domains. Check before any recovery mutation.
                 all_pending = pending + self._keys("system/assets/transactions/") + self._keys(
-                    "system/annotations/transactions/")
+                    "system/annotations/transactions/") + self._keys("system/datasets/transactions/")
                 if len(all_pending) > 1:
                     raise RuntimeError("Multiple pending S3 writes; manual recovery required")
                 if pending:

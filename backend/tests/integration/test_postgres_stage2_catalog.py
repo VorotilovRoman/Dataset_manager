@@ -251,7 +251,7 @@ def test_postgres_upgrade_existing_0001_keeps_all_rows(pg_schema):
     with storage.engine.connect() as conn:
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0004_annotation_revisions"
+        ).scalar_one() == "0007_dataset_publication"
         for table, row_id, original, search in (
             (domains, ids[0], "  СВАРКА  ", "сварка"),
             (projects, ids[1], "  ПРОЕКТ  ", "проект"),
@@ -522,7 +522,7 @@ def test_postgres_stage3_asset_metadata_listing_and_unicode_attach(pg_schema):
         assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0004_annotation_revisions"
+        ).scalar_one() == "0007_dataset_publication"
 
 
 def test_postgres_stage3_asset_rest_parity(pg_schema):
@@ -647,3 +647,38 @@ def test_postgres_stage4_annotation_parity_and_concurrent_save(pg_schema):
         exercise_sql_annotation_budget(client)
         from tests.support.annotation_parity import exercise_sql_annotation_phase_rollback
         exercise_sql_annotation_phase_rollback(client)
+
+
+def test_postgres_stage5_dataset_catalog(pg_schema):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.integration.test_dataset_api import exercise_catalog, exercise_races, exercise_upgrade
+
+    exercise_upgrade(pg_schema)
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-token-change-me-123")
+    with TestClient(create_app(settings)) as client:
+        from tests.integration.test_dataset_closeout import (exercise_populated_upgrade, exercise_sql_phases,
+            exercise_body_boundary, exercise_cross_races)
+        exercise_populated_upgrade(client)
+        exercise_sql_phases(client)
+        exercise_body_boundary(client)
+        exercise_cross_races(client)
+        from tests.integration.test_dataset_final_security import exercise_security
+        exercise_security(client)
+        exercise_catalog(client)
+        exercise_races(client)
+        from tests.integration.test_dataset_items import exercise_items, exercise_sql_rollback
+        exercise_items(client)
+        exercise_sql_rollback(client)
+        from tests.integration.test_dataset_split import exercise_split
+        exercise_split(client)
+        from tests.integration.test_dataset_validation import exercise_validation
+        exercise_validation(client)
+        from tests.integration.test_dataset_publication import exercise_publication, exercise_sql_publish_rollback
+        exercise_publication(client)
+        exercise_sql_publish_rollback(client)
+        from tests.integration.test_dataset_statistics import exercise_statistics, assert_sql_budget
+        url, expected = exercise_statistics(client)
+        assert_sql_budget(client, url, expected)
+    print("STAGE5 REAL POSTGRESQL DATASET STATISTICS PASS", flush=True)

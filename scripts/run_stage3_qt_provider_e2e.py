@@ -51,7 +51,9 @@ def qt_child_command(python: str) -> list[str]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=PROVIDERS, required=True)
-    parser.add_argument("--annotations", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--annotations", action="store_true")
+    group.add_argument("--datasets", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -157,10 +159,11 @@ def main(argv: list[str] | None = None) -> int:
             phase = "offscreen Qt MainWindow and real HTTP gallery"
             print(f"[STAGE3-I QT] Ready: fresh {args.provider} "
                   "backend, starting real PySide6 MainWindow E2E", flush=True)
-            command = [exe, "-m", "scripts.run_stage4_qt_annotation_case"] if args.annotations else qt_child_command(exe)
-            result = subprocess.run(command, cwd=ROOT, env=env, timeout=180, check=False)
-            marker = temp / "stage4-qt-annotation.pass"
-            passed = result.returncode == 0 and (not args.annotations or
+            command = ([exe, "-m", "scripts.run_stage5_qt_dataset_case"] if args.datasets else
+                       [exe, "-m", "scripts.run_stage4_qt_annotation_case"] if args.annotations else qt_child_command(exe))
+            result = subprocess.run(command, cwd=ROOT, env=env, timeout=240 if args.datasets else 180, check=False)
+            marker = temp / ("stage5-qt-dataset.pass" if args.datasets else "stage4-qt-annotation.pass")
+            passed = result.returncode == 0 and (not (args.annotations or args.datasets) or
                 marker.is_file() and marker.read_text(encoding="utf-8") == args.provider)
             if not passed:
                 print("[STAGE3-I QT FAIL] Offscreen gallery child failed",
@@ -199,10 +202,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("[STAGE3-I QT FAIL] Own temporary directory cleanup "
                       "unconfirmed", file=sys.stderr, flush=True)
     if passed and backend_clean and docker_clean and files_clean:
-        print(("STAGE 4 PYSIDE6 " if args.annotations else "STAGE 3-I PYSIDE6 ")
+        print(("STAGE 5 PYSIDE6 " if args.datasets else "STAGE 4 PYSIDE6 " if args.annotations else "STAGE 3-I PYSIDE6 ")
               + {"sqlite": "SQLITE", "postgres": "POSTGRESQL17",
                  "s3": "REAL SILO/S3"}[args.provider]
-              + (" ANNOTATION E2E PASSED" if args.annotations else " ISOLATED LIVE GALLERY E2E PASSED"), flush=True)
+              + (" DATASET E2E PASSED" if args.datasets else " ANNOTATION E2E PASSED" if args.annotations else " ISOLATED LIVE GALLERY E2E PASSED"), flush=True)
         return 0
     return 1
 

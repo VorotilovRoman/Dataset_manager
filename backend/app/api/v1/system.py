@@ -22,6 +22,9 @@ def readiness(request: Request) -> dict[str, str]:
         annotations = getattr(request.app.state, "annotations", None)
         if annotations is not None:
             annotations.check_ready()
+        datasets = getattr(request.app.state, "datasets", None)
+        if datasets is not None:
+            datasets.check_ready()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Storage is not ready") from exc
     return {"status": "ready"}
@@ -34,6 +37,9 @@ def storage_status(request: Request) -> dict[str, object]:
         annotations = getattr(request.app.state, "annotations", None)
         if annotations is not None:
             annotations.check_ready()
+        datasets = getattr(request.app.state, "datasets", None)
+        if datasets is not None:
+            datasets.check_ready()
         return asdict(request.app.state.storage.status())
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Storage status unavailable") from exc

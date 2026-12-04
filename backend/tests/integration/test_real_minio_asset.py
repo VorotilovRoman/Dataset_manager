@@ -460,3 +460,74 @@ def exercise_reverse_annotation_gate(settings, monkeypatch, sid, rid, revision):
             assert client.get(f"{API}/annotation-revisions/{rid}", headers=AUTH).json() == revision
             assert client.get(f"{API}/annotation-sets/{sid}", headers=AUTH).json()["latest_revision_id"] == rid
         print(f"STAGE4 REAL S3 REVERSE GATE {component} PASS", flush=True)
+
+
+def test_real_minio_stage5_datasets(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.integration.test_dataset_api import exercise_catalog, exercise_races
+    from tests.integration.test_dataset_s3 import exercise_write_failure
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 datasets accessed SQL")))
+    def client_factory():
+        return TestClient(create_app(settings))
+    with client_factory() as client:
+        from tests.integration.test_dataset_closeout import exercise_body_boundary, exercise_cross_races
+        exercise_body_boundary(client)
+        exercise_cross_races(client)
+        url, version = exercise_catalog(client)
+        exercise_races(client, sql_rollback=False)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json()["deleted_at"] is not None
+        assert client.get(url + "/versions", headers=AUTH).json()["items"] == [version]
+    for phase, after in (("intent", False), ("record", False), ("audit", True), ("delete", True)):
+        exercise_write_failure(client_factory, monkeypatch, phase, after)
+    from tests.integration.test_dataset_items import exercise_items, exercise_s3_item_failure
+    with client_factory() as client:
+        url, expected = exercise_items(client)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json() == expected
+    exercise_s3_item_failure(client_factory, monkeypatch)
+    from tests.integration.test_dataset_split import exercise_split
+    with client_factory() as client:
+        url, version = exercise_split(client)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json() == version
+    from tests.integration.test_dataset_validation import exercise_validation
+    with client_factory() as client:
+        url, expected = exercise_validation(client)
+    with client_factory() as client:
+        response = client.post(url + "/validate", headers=AUTH,
+                               json={"expected_revision": expected["revision"]})
+        assert response.status_code == 200, response.text
+        assert response.json() == expected
+    from tests.integration.test_dataset_publication import exercise_publication, exercise_s3_publish_fault
+    with client_factory() as client:
+        url, published, items = exercise_publication(client)
+    with client_factory() as client:
+        assert client.get(url, headers=AUTH).json() == published
+        assert client.get(url + "/items", headers=AUTH).json() == items
+    for phase, after in (("intent", False), ("record", True), ("audit", False), ("delete", True)):
+        exercise_s3_publish_fault(client_factory, monkeypatch, phase, after)
+    from tests.integration.test_dataset_statistics import exercise_statistics, assert_s3_budget
+    with client_factory() as client:
+        url, expected = exercise_statistics(client)
+        assert_s3_budget(client, url, expected, monkeypatch)
+    with client_factory() as client:
+        assert_s3_budget(client, url, expected, monkeypatch)
+    from tests.integration.test_dataset_final_security import exercise_security, exercise_real_s3_corruption
+    with client_factory() as client:
+        exercise_security(client)
+    import boto3
+    from botocore.config import Config
+    direct=boto3.client("s3",endpoint_url=os.environ["IDM_STAGE3_MINIO_ENDPOINT"],
+                       aws_access_key_id=os.environ["IDM_STAGE3_MINIO_ACCESS"],
+                       aws_secret_access_key=os.environ["IDM_STAGE3_MINIO_SECRET"],
+                       config=Config(signature_version="s3v4",s3={"addressing_style":"path"}))
+    try:
+        isolated=settings.model_copy(update={"s3_prefix":"idm/stage3/"+uuid4().hex})
+        exercise_real_s3_corruption(lambda:TestClient(create_app(isolated)),direct,
+                                   isolated.s3_bucket,isolated.s3_prefix,monkeypatch)
+    finally:
+        direct.close()
+    print("STAGE5 REAL S3 DATASET STATISTICS PASS", flush=True)

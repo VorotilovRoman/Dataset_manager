@@ -134,6 +134,9 @@ datasets = Table(
     "datasets", metadata,
     id_col(), Column("project_id", String(36), ForeignKey("projects.id"), nullable=False),
     Column("name", String(200), nullable=False), Column("description", Text),
+    Column("name_search", Text, nullable=False),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("deleted_at", DateTime(timezone=True)),
     created_col(), updated_col(),
     UniqueConstraint("project_id", "name", name="uq_dataset_project_name"),
 )
@@ -142,7 +145,10 @@ dataset_versions = Table(
     id_col(), Column("dataset_id", String(36), ForeignKey("datasets.id"), nullable=False),
     Column("version_no", Integer, nullable=False),
     Column("state", String(30), nullable=False, default="draft"),
+    Column("revision", Integer, nullable=False, server_default="1"),
     Column("classes_snapshot", JSON, nullable=False, default=list),
+    Column("split_provenance", JSON(none_as_null=True)),
+    Column("publication", JSON(none_as_null=True)),
     created_col(), Column("published_at", DateTime(timezone=True)),
     UniqueConstraint("dataset_id", "version_no", name="uq_dataset_version"),
     CheckConstraint("state IN ('draft','published')", name="ck_dataset_version_state"),
@@ -204,3 +210,7 @@ Index("ix_projects_domain_active_created", projects.c.domain_id, projects.c.dele
 Index("ix_classes_project_active_code", classes.c.project_id, classes.c.is_active,
       classes.c.code)
 Index("ix_domains_parent_name", domains.c.parent_id, domains.c.name_search, domains.c.id)
+
+Index("ux_dataset_project_name_search", datasets.c.project_id, datasets.c.name_search, unique=True)
+Index("ux_dataset_one_draft", dataset_versions.c.dataset_id, unique=True,
+      sqlite_where=dataset_versions.c.state == "draft", postgresql_where=dataset_versions.c.state == "draft")

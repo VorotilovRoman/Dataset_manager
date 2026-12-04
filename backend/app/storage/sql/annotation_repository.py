@@ -92,7 +92,7 @@ class SQLAnnotationRepository:
     def check_ready(self) -> None:
         with self.engine.connect() as conn:
             version = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()
-            if version != HEAD:
+            if version not in (HEAD, "0005_dataset_catalog", "0006_dataset_split", "0007_dataset_publication"):
                 raise AnnotationError(503, "ANNOTATION_STORAGE_UNAVAILABLE", "Annotation schema upgrade required")
 
     @contextmanager
@@ -201,6 +201,10 @@ class SQLAnnotationRepository:
                          for item in row.classes_snapshot)
         return AnnotationRevision(**asdict(_summary(row)), image_labels=labels, objects=objects,
                                   classes_snapshot=snapshot)
+
+    def read_revision_in_transaction(self, conn, revision_id: UUID):
+        """Read pinned content using the dataset caller's existing SQL transaction."""
+        return self._read_revision(conn, revision_id)
 
     def get_revision(self, revision_id: UUID):
         with self.engine.connect() as conn:

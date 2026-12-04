@@ -112,7 +112,10 @@ def test_sql_dry_run_does_not_create_database(monkeypatch, tmp_path):
     assert not path.exists()
 
 
-@pytest.mark.parametrize("revision", ["0002_stage2_catalog", "0003_asset_search", "0004_annotation_revisions"])
+@pytest.mark.parametrize("revision", [
+    "0002_stage2_catalog", "0003_asset_search", "0004_annotation_revisions",
+    "0005_dataset_catalog", "0006_dataset_split", "0007_dataset_publication",
+])
 def test_cli_seed_compatible_catalog_revisions(monkeypatch, tmp_path, capsys, revision):
     import json
     from argparse import Namespace
@@ -152,3 +155,52 @@ def test_cli_seed_compatible_catalog_revisions(monkeypatch, tmp_path, capsys, re
             cli._seed(args)
     finally:
         backend.close()
+
+
+def test_cli_seed_preserves_published_dataset_on_current_schema(monkeypatch, tmp_path, capsys):
+    """Seed must not migrate, change pinned history, or overwrite original bytes."""
+    import json
+    from argparse import Namespace
+    from sqlalchemy import text
+    from app import cli
+    from tests.integration.test_asset_api import API, AUTH, TOKEN, make_client, make_image
+    from tests.integration.test_dataset_publication import _unannotated, _command, _publish
+
+    with make_client(tmp_path) as client:
+        pid, aid, did, url = _unannotated(client)
+        result = _publish(client, url, _command(2, True))
+        assert result.status_code == 200, result.text
+        paths = (url, url + "/items", url + "/stats", f"{API}/datasets/{did}",
+                 f"{API}/projects/{pid}")
+        snapshot = {path: client.get(path, headers=AUTH).json() for path in paths}
+        with client.app.state.storage.engine.connect() as conn:
+            revision = conn.execute(text("SELECT version_num FROM schema_migrations")).scalar_one()
+        assert revision == "0007_dataset_publication"
+
+    settings = Settings(_env_file=None, storage_mode="sql",
+                        database_url=f"sqlite:///{tmp_path / 'assets_http.sqlite3'}",
+                        api_token=TOKEN)
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    args = Namespace(namespace="demo", projects=2, apply=False, confirm_provider=None)
+    assert cli._seed(args) == 0
+    assert json.loads(capsys.readouterr().out)["create"]["projects"] == 2
+    args.apply = True
+    args.confirm_provider = "sqlite"
+    assert cli._seed(args) == 0
+    assert json.loads(capsys.readouterr().out)["created"]["projects"] == 2
+    assert cli._seed(args) == 0
+    assert json.loads(capsys.readouterr().out)["created"] == {"domains": 0, "projects": 0, "classes": 0}
+
+    # Check the on-disk revision before opening another auto-migrating app.
+    backend = SQLBackend(settings)
+    try:
+        with backend.engine.connect() as conn:
+            assert conn.execute(text("SELECT version_num FROM schema_migrations")).scalar_one() == revision
+    finally:
+        backend.close()
+    with make_client(tmp_path, auto_migrate=False) as client:
+        for path, expected in snapshot.items():
+            response = client.get(path, headers=AUTH)
+            assert response.status_code == 200 and response.json() == expected
+        original = client.get(f"{API}/assets/{aid}/file", headers=AUTH)
+        assert original.status_code == 200 and original.content == make_image()
