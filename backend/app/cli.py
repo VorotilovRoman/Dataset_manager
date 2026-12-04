@@ -80,6 +80,11 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")
     commands.add_parser("self-test")
+    activate = commands.add_parser("activate-empty-dataset-v2", help="Offline, empty S3 dataset namespace only")
+    activate.add_argument("--offline", action="store_true", required=True,
+                          help="Confirm all other writers are stopped")
+    activate.add_argument("--confirm-bucket", required=True)
+    activate.add_argument("--confirm-prefix", required=True)
     seed = commands.add_parser("seed", help="Preview or explicitly apply demo catalog data")
     seed.add_argument("--namespace", required=True)
     seed.add_argument("--projects", type=int, default=10)
@@ -93,6 +98,17 @@ def main() -> int:
     try:
         if args.command == "seed":
             return _seed(args)
+        if args.command == "activate-empty-dataset-v2":
+            from app.storage.s3.dataset_layout import activate_empty
+            settings = get_settings()
+            if settings.storage_mode != "s3" or settings.s3_bucket != args.confirm_bucket or settings.s3_prefix.strip("/") != args.confirm_prefix:
+                raise ValueError("Confirm exact active S3 bucket and prefix")
+            storage = make_storage_backend(settings)
+            try:
+                print(json.dumps(activate_empty(storage), ensure_ascii=False))
+                return 0
+            finally:
+                storage.close()
         storage = make_storage_backend(get_settings())
         try:
             storage.initialize()

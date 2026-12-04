@@ -33,41 +33,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         configure_logging(current.app_log_level)
         backend = make_storage_backend(current)
-        backend.initialize()
-        app.state.storage = backend
-        if current.storage_mode == "sql":
-            from app.storage.sql.catalog_repository import SQLCatalogRepository
-            app.state.catalog = SQLCatalogRepository(backend.engine)
-            from app.services.assets_service import AssetService
-            from app.storage.sql.asset_repository import SQLAssetRepository
-            app.state.assets = AssetService(SQLAssetRepository(backend.engine), current)
-            from app.storage.sql.annotation_repository import SQLAnnotationRepository
-            app.state.annotations = SQLAnnotationRepository(backend.engine)
-            from app.storage.sql.dataset_repository import SQLDatasetRepository
-            app.state.datasets = SQLDatasetRepository(backend.engine)
-        else:
-            from app.storage.s3.catalog_repository import S3CatalogRepository
-            catalog = S3CatalogRepository(backend)
-            catalog.initialize()
-            app.state.catalog = catalog
-            # Asset and Catalog share the same single-process S3 writer lock.
-            # Both initialize and recover before serving HTTP requests.
-            from app.services.assets_service import AssetService
-            from app.storage.s3.asset_repository import S3AssetRepository
-            assets = S3AssetRepository(backend, catalog)
-            assets.initialize()
-            from app.storage.s3.annotation_repository import S3AnnotationRepository
-            annotations = S3AnnotationRepository(backend, catalog, assets)
-            annotations.initialize()
-            assets.bind_annotation_index(annotations)
-            app.state.annotations = annotations
-            from app.storage.s3.dataset_repository import S3DatasetRepository
-            datasets = S3DatasetRepository(backend, catalog, annotations)
-            datasets.initialize()
-            app.state.datasets = datasets
-            app.state.assets = AssetService(assets, current)
-        logger.info("Storage initialized: mode=%s", current.storage_mode)
         try:
+            backend.initialize()
+            app.state.storage = backend
+            if current.storage_mode == "sql":
+                from app.storage.sql.catalog_repository import SQLCatalogRepository
+                app.state.catalog = SQLCatalogRepository(backend.engine)
+                from app.services.assets_service import AssetService
+                from app.storage.sql.asset_repository import SQLAssetRepository
+                app.state.assets = AssetService(SQLAssetRepository(backend.engine), current)
+                from app.storage.sql.annotation_repository import SQLAnnotationRepository
+                app.state.annotations = SQLAnnotationRepository(backend.engine)
+                from app.storage.sql.dataset_repository import SQLDatasetRepository
+                app.state.datasets = SQLDatasetRepository(backend.engine)
+            else:
+                from app.storage.s3.catalog_repository import S3CatalogRepository
+                from app.storage.s3.dataset_layout import select_layout, make_dataset_repository
+                generation = select_layout(backend)
+                catalog = S3CatalogRepository(backend)
+                catalog.initialize()
+                app.state.catalog = catalog
+                # Asset and Catalog share the same single-process S3 writer lock.
+                # Both initialize and recover before serving HTTP requests.
+                from app.services.assets_service import AssetService
+                from app.storage.s3.asset_repository import S3AssetRepository
+                assets = S3AssetRepository(backend, catalog)
+                assets.initialize()
+                from app.storage.s3.annotation_repository import S3AnnotationRepository
+                annotations = S3AnnotationRepository(backend, catalog, assets)
+                annotations.initialize()
+                assets.bind_annotation_index(annotations)
+                app.state.annotations = annotations
+                datasets = make_dataset_repository(backend, catalog, annotations, generation)
+                datasets.initialize()
+                app.state.datasets = datasets
+                app.state.assets = AssetService(assets, current)
+            logger.info("Storage initialized: mode=%s", current.storage_mode)
             yield
         finally:
             backend.close()

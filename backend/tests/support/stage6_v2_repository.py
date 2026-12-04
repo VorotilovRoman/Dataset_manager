@@ -20,11 +20,12 @@ from app.storage.s3.dataset_v2_repository import S3DatasetV2Repository, CACHE_BY
 
 
 def select_candidate(monkeypatch):
-    from app.storage.s3 import dataset_repository
+    from app.storage.s3 import dataset_layout
     generation = str(uuid4())
-    def construct(backend, catalog, annotations):
-        return S3DatasetV2Repository(backend, catalog, annotations, generation=generation)
-    monkeypatch.setattr(dataset_repository, "S3DatasetRepository", construct)
+    def select(backend):
+        # Preserve candidate legacy-refusal test while bypassing production marker.
+        return generation
+    monkeypatch.setattr(dataset_layout, "select_layout", select)
     return generation
 
 

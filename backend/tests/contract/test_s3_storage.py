@@ -26,6 +26,8 @@ class MemoryS3Client:
         self.bucket_exists = True
 
     def put_object(self, *, Bucket, Key, Body, **kwargs):
+        if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
+            raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
         self.objects[Key] = Body if isinstance(Body, bytes) else Body.read()
 
     def get_object(self, *, Bucket, Key):
