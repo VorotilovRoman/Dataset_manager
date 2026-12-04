@@ -1,7 +1,7 @@
 """Stage6-B.2 candidate S3 DatasetRepository.
 
-Explicit generation supplied by isolated integration tests only. No active
-layout selector or automatic upgrade. Legacy repository remains the default.
+Explicit generation selected by the authoritative layout marker or isolated tests.
+Legacy aggregates are permitted only for verified migrated layout.
 Reuse Stage5 domain validation and read/edit contracts; only storage and
 head/locator mutation are specialized.
 """
@@ -44,8 +44,9 @@ class PayloadIndex:
 
 
 class S3DatasetV2Repository(S3DatasetRepository):
-    def __init__(self, backend, catalog, annotations, *, generation):
+    def __init__(self, backend, catalog, annotations, *, generation, preserved_legacy=False):
         super().__init__(backend, catalog, annotations)
+        self._preserved_legacy = preserved_legacy
         self.documents = DatasetV2Documents(backend, generation, validate=self._transition)
         self._locators = {}
         self._by_dataset = {}
@@ -181,7 +182,7 @@ class S3DatasetV2Repository(S3DatasetRepository):
             self._dirty = True
             try:
                 # Candidate may never open a legacy store or pending legacy write.
-                if self._keys(RECORDS) or self._keys(JOURNAL):
+                if (self._keys(RECORDS) and not self._preserved_legacy) or self._keys(JOURNAL):
                     raise ValueError("Legacy dataset store requires explicit upgrade")
                 pending = self.documents.pending()
                 intent = self.documents._read(pending[0], MAX_INTENT) if pending else None

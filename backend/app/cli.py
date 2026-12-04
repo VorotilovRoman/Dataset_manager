@@ -89,7 +89,8 @@ def main() -> int:
     plan_upgrade.add_argument("--offline", action="store_true", required=True)
     plan_upgrade.add_argument("--confirm-bucket", required=True)
     plan_upgrade.add_argument("--confirm-prefix", required=True)
-    for name in ("backup-dataset-v1", "stage-dataset-v2-upgrade"):
+    for name in ("backup-dataset-v1", "stage-dataset-v2-upgrade",
+                 "activate-dataset-v2-upgrade", "rollback-dataset-v2-upgrade"):
         upgrade = commands.add_parser(name, help="Offline exact legacy backup or verified staging; no activation")
         upgrade.add_argument("--offline", action="store_true", required=True)
         upgrade.add_argument("--confirm-bucket", required=True)
@@ -109,7 +110,8 @@ def main() -> int:
         if args.command == "seed":
             return _seed(args)
         if args.command in ("activate-empty-dataset-v2", "plan-dataset-v2-upgrade",
-                            "backup-dataset-v1", "stage-dataset-v2-upgrade"):
+                            "backup-dataset-v1", "stage-dataset-v2-upgrade",
+                            "activate-dataset-v2-upgrade", "rollback-dataset-v2-upgrade"):
             from app.storage.s3.dataset_layout import activate_empty
             from app.storage.s3.dataset_upgrade import plan_legacy_upgrade
             settings = get_settings()
@@ -122,6 +124,10 @@ def main() -> int:
                     result = {"backup_created": True, "backup_sha256": create_legacy_backup(storage, args.backup_dir)}
                 elif args.command == "stage-dataset-v2-upgrade":
                     result = stage_legacy_upgrade(storage, args.backup_dir)
+                elif args.command in ("activate-dataset-v2-upgrade", "rollback-dataset-v2-upgrade"):
+                    from app.storage.s3.dataset_upgrade_cutover import activate_legacy_upgrade, rollback_legacy_upgrade
+                    operation = activate_legacy_upgrade if args.command == "activate-dataset-v2-upgrade" else rollback_legacy_upgrade
+                    result = operation(storage, args.backup_dir)
                 else:
                     operation = activate_empty if args.command == "activate-empty-dataset-v2" else plan_legacy_upgrade
                     result = operation(storage)
