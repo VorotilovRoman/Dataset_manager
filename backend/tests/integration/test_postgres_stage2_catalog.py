@@ -697,3 +697,8 @@ def test_postgres_stage6_golden(pg_schema):
 def test_postgres_stage6_jobs(pg_schema, monkeypatch):
     from tests.support.stage6_jobs import exercise_sql
     exercise_sql(pg_schema, monkeypatch)
+
+
+def test_postgres_stage6_job_blobs(pg_schema, monkeypatch):
+    from tests.support.stage6_job_blobs import exercise_sql
+    exercise_sql(pg_schema, monkeypatch)

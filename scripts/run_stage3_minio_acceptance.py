@@ -93,6 +93,7 @@ def main(argv=None) -> int:
     modes.add_argument("--stage6-legacy-copy", action="store_true")
     modes.add_argument("--stage6-legacy-cutover", action="store_true")
     modes.add_argument("--stage6-jobs", action="store_true")
+    modes.add_argument("--stage6-job-blobs", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
     docker = shutil.which("docker")
     if not docker:
@@ -142,8 +143,9 @@ def main(argv=None) -> int:
             "IDM_STAGE3_MINIO_SECRET": secret,
         })
         print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
-        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout or args.stage6_legacy_preflight or args.stage6_legacy_copy or args.stage6_legacy_cutover or args.stage6_jobs:
-            required = ("test_real_minio_stage6_jobs" if args.stage6_jobs
+        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout or args.stage6_legacy_preflight or args.stage6_legacy_copy or args.stage6_legacy_cutover or args.stage6_jobs or args.stage6_job_blobs:
+            required = ("test_real_minio_stage6_job_blobs" if args.stage6_job_blobs
+                        else "test_real_minio_stage6_jobs" if args.stage6_jobs
                         else "test_real_minio_stage6_legacy_cutover" if args.stage6_legacy_cutover
                         else "test_real_minio_stage6_legacy_copy" if args.stage6_legacy_copy
                         else "test_real_minio_stage6_legacy_preflight" if args.stage6_legacy_preflight
@@ -192,7 +194,8 @@ def main(argv=None) -> int:
                     flush=True,
                 )
     if status == 0 and cleaned:
-        print("STAGE6 REAL SILO JOBS PASS" if args.stage6_jobs
+        print("STAGE6 REAL SILO JOB BLOBS PASS" if args.stage6_job_blobs
+              else "STAGE6 REAL SILO JOBS PASS" if args.stage6_jobs
               else "STAGE6 REAL SILO LEGACY CUTOVER PASS" if args.stage6_legacy_cutover
               else "STAGE6 REAL SILO LEGACY COPY PASS" if args.stage6_legacy_copy
               else "STAGE6 REAL SILO LEGACY PREFLIGHT PASS" if args.stage6_legacy_preflight
