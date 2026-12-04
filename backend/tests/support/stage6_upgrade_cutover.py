@@ -139,6 +139,8 @@ def exercise_cutover(backend, factory, tmp_path, monkeypatch, *, rollback):
     delete(Bucket=bucket, Key=receipt_key)
     fail_closed(start, "Invalid or incomplete upgrade receipt")
     put(Bucket=bucket, Key=receipt_key, Body=staged[receipt_key])
+    delete(Bucket=bucket, Key=marker_key)
+    fail_closed(start, "upgrade in progress")
     put(Bucket=bucket, Key=marker_key, Body=b'{"schema_version":9}')
     fail_closed(start, "Unsupported dataset layout marker")
     put(Bucket=bucket, Key=marker_key, Body=active[marker_key])

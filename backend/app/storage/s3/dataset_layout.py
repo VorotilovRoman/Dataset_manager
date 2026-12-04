@@ -65,6 +65,7 @@ def receipt(backend):
     if (intent is None or ready is None or set(intent) != fields
             or type(intent["schema_version"]) is not int or intent["schema_version"] != 1
             or set(ready) != fields | {"candidate_objects"}
+            or type(ready["schema_version"]) is not int
             or any(ready[k] != intent[k] for k in fields)
             or type(ready["candidate_objects"]) is not int or ready["candidate_objects"] < 0):
         raise ValueError("Invalid or incomplete upgrade receipt")
