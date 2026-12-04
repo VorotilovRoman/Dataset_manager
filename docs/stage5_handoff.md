@@ -6,7 +6,7 @@
 
 Stage 0–4 приняты в проверенном объёме (PR #2/#4/#5 merged). Stage 2: каталог Domain/Project/Class. Stage 3: оригиналы, превью, SHA-256/dedup, проектные связи, SQLite/PostgreSQL17/SILO-S3 и оба GUI. Stage 4: classification и BBox, immutable revisions, editor в обоих GUI, исторические snapshots, транзакции, аудит, реальные provider gates. TARGET/CI/CD не выполнены и перенесены на 6.5.
 
-Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 5-A–5-J приняты; технические испытания 5-K и целевая перепроверка seed завершены. Stage 5 не принят окончательно: перенос модернизации S3 на Stage 6 согласован, требуется свежий полный gate на одном SHA и подготовка PR. Не суммировать перекрывающиеся регрессии.
+Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 5-A–5-J приняты; технические испытания 5-K и целевая перепроверка seed завершены. Stage 5 ACCEPTED в проверенном функциональном объёме: свежая полная аттестация 14/14 на d762679; перенос модернизации S3 на Stage 6 согласован. [Итоговая приёмка](stage5_acceptance.md). PR подготовить, merge владельцем. Не суммировать перекрывающиеся регрессии.
 
 | Пакет | Результат | Evidence |
 |---|---|---|
@@ -21,13 +21,13 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 | Review fix | Structured 503 for malformed historical UUID; 4 new tests | 0cda04d: PASS (4 additional cases) |
 | 5-I | React — вкладка «Датасеты и версии» | ACCEPTED — extended 3/3 PASS on b3251b3 |
 | 5-J | PySide6 — аналогичная встроенная вкладка | ACCEPTED — extended 10/10 PASS on 20c0229 |
-| 5-K | Полная аттестация и PR | Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64; historical cumulative 7/7 PASS; full 14-group re-attestation NOT RUN; S3 deferral agreed |
+| 5-K | Полная аттестация и PR | Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64; FULL 14/14 PASS on d762679; acceptance log reviewed; S3 deferral agreed |
 
 Исторический Stage 5-H backend Windows gate: `0cda04da983ca8544fa190267751519353680677`, clean tree, 84 in 11.51s, PG17 1 in 4.01s, SILO 1 in 12.69s; cleanup and STAGE5 STATISTICS THREE PROVIDERS GATE PASS. 86/86. Review fix `2ff1ee611ff663835cdc06e635f32db19d9ab744` принят. Негативные HTTP 401/409/422/503 ожидаемы. Предыдущий gate 82/82 на dded3d8 сохранён в evidence.
 
 ## Немедленное продолжение
 
-5-I React: extended gate 3/3 PASS on b3251b3. 5-J: extended 10/10 PASS on 20c0229. 5-K Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64. Final 6/7 PASS on 62a5a1f; targeted seed recovery PASS on d720468; cumulative 7/7 regression groups closed. Owner now requires one complete fresh run. S3 deferral to Stage6 agreed. Next: scripts/test_stage5_full.cmd, review actual log, final acceptance and PR stage5→master. Stage 5 not fully accepted.
+5-I React: extended gate 3/3 PASS on b3251b3. 5-J: extended 10/10 PASS on 20c0229. 5-K Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64. Final 6/7 PASS on 62a5a1f; targeted seed recovery PASS on d720468; cumulative 7/7 regression groups closed. Fresh full gate 14/14 PASS on d762679, full log reviewed. Stage 5 ACCEPTED in observed-host scope. Next: PR stage5→master, owner merge, then stage6 from merged master. S3 modernization agreed for Stage6 before canonical migration.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -158,3 +158,7 @@ Delta review: d720468 is the direct child of 62a5a1f; sole changed production fi
 14. Git diff/history audit and clean unchanged SHA/branch.
 
 Independent groups continue after group failure; preflight failure stops the run. Zero mandatory group failures and exactly 14 successes required. Each underlying runner retains its own exact checks, isolation and cleanup. Full backend's documented provider-gated skips and scoped Compose browser skips are not counted as individual passes; required real provider/client suites run separately. Original per-package scripts overlap and need not be repeated separately within this full run. Expected final markers: STAGE5 FULL GROUPS PASS=14 FAIL=0 EXPECTED=14 and STAGE5 FULL ATTESTATION TESTS PASS - OWNER LOG REVIEW REQUIRED. Record complete fresh log, SHA, actual metrics, skips and cleanup. Full runner CODE / NOT RUN; Stage5 overall acceptance and PR blocked until review of this run. No changes to product code or migrations; master unchanged, no Actions; TARGET and CI/CD remain Stage6.5 NOT RUN. GUI pending operation UUID persistence across client restart is not certified, unchanged from previous scope.
+
+## Итоговая приёмка Stage 5 — 04.12.2026
+
+Полный журнал владельца проверен: 14/14 PASS на одном чистом SHA `d762679495908a8fab2b7e30a4d7fbfe5583df1e` (105 local incl. 16 seed; 2 real provider nodes, 8/8 TCP, all 6 load/capacity groups, Stage0–4 regression, 6 Stage5 GUI/provider combinations, Git audit). [Полный протокол результатов, метрики, SHA-256 журнала и ограничения](stage5_acceptance.md). Stage 5 ACCEPTED в объёме испытанного рабочего ПК, PR/merge pending. Исторические CODE/NOT RUN и ожидания предыдущих запусков выше не являются текущим статусом. Stage6: сначала S3 history redesign + safe migration, затем canonical migration/export. TARGET/CI/CD Stage6.5 NOT RUN. No product/test changes after tested SHA, documentation only.

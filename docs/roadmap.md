@@ -5,7 +5,7 @@
 | Этап | Статус |
 |---|---|
 | 0–4 | ACCEPTED, PR #2/#4/#5 merged |
-| 5 | IN PROGRESS — 5-A–5-H gates PASS на проверенных SHA; review fix PASS (86/86); 5-I React extended 3/3 PASS; accepted scope; 5-J PySide6 extended 10/10 PASS; 5-K closeout 8/8 PASS; capacity 4/4 PASS; historical cumulative 7/7 PASS; S3 deferral agreed; fresh full 14-group gate CODE / NOT RUN |
+| 5 | ACCEPTED — full fresh 14/14 PASS on d762679; [приёмка](stage5_acceptance.md); PR/merge pending |
 | 6 | PLANNED — обязательная модернизация S3 истории до канонической миграции; FR-040–046, NFR-08: YOLO ZIP, jobs, integrity, migration, backup/restore |
 | 6.5 | REQUIRED / OPEN — [R1–R6](mvp_pre_release_plan.md), TARGET, CI/CD, release |
 | 7–8 | После MVP — Segment/OBB/COCO и ML |
@@ -147,3 +147,7 @@ Delta review: d720468 is the direct child of 62a5a1f; sole changed production fi
 14. Git diff/history audit and clean unchanged SHA/branch.
 
 Independent groups continue after group failure; preflight failure stops the run. Zero mandatory group failures and exactly 14 successes required. Each underlying runner retains its own exact checks, isolation and cleanup. Full backend's documented provider-gated skips and scoped Compose browser skips are not counted as individual passes; required real provider/client suites run separately. Original per-package scripts overlap and need not be repeated separately within this full run. Expected final markers: STAGE5 FULL GROUPS PASS=14 FAIL=0 EXPECTED=14 and STAGE5 FULL ATTESTATION TESTS PASS - OWNER LOG REVIEW REQUIRED. Record complete fresh log, SHA, actual metrics, skips and cleanup. Full runner CODE / NOT RUN; Stage5 overall acceptance and PR blocked until review of this run. No changes to product code or migrations; master unchanged, no Actions; TARGET and CI/CD remain Stage6.5 NOT RUN. GUI pending operation UUID persistence across client restart is not certified, unchanged from previous scope.
+
+## Итоговая приёмка Stage 5 — 04.12.2026
+
+Полный журнал владельца проверен: 14/14 PASS на одном чистом SHA `d762679495908a8fab2b7e30a4d7fbfe5583df1e` (105 local incl. 16 seed; 2 real provider nodes, 8/8 TCP, all 6 load/capacity groups, Stage0–4 regression, 6 Stage5 GUI/provider combinations, Git audit). [Полный протокол результатов, метрики, SHA-256 журнала и ограничения](stage5_acceptance.md). Stage 5 ACCEPTED в объёме испытанного рабочего ПК, PR/merge pending. Исторические CODE/NOT RUN и ожидания предыдущих запусков выше не являются текущим статусом. Stage6: сначала S3 history redesign + safe migration, затем canonical migration/export. TARGET/CI/CD Stage6.5 NOT RUN. No product/test changes after tested SHA, documentation only.
