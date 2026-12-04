@@ -1,11 +1,11 @@
-> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/database_setup.md).
+> **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; fresh 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Приёмка](stage5_acceptance.md). Stage6 [план](stage6_implementation_plan.md) — PLANNED / NOT RUN. TARGET/CI/CD Stage6.5 NOT RUN.
 
 # Постоянные хранилища Image Dataset Manager: создание, проверка и резервное копирование
 
 > **Для итоговой работы курса:** демонстрационное постоянное хранилище — PostgreSQL; SQLite допустим для локальной разработки/тестов, S3/SILO — дополнительный специализированный режим. Создание базы не является проверкой пользовательского CRUD/seed; эти функции и Asset приняты. Дорожная карта: [roadmap.md](roadmap.md), матрица: [course_requirements.md](course_requirements.md).
 
 
-**Windows / PyCharm, Python 3.12, Docker Desktop; приняты Stage 0–3.** Это руководство описывает **рабочие локальные хранилища** приложения, которые сохраняют данные между запусками. Это не инструкция по развёртыванию защищённого публичного production-сервера. Работают каталог, Asset и оба GUI; SQL head 0003_asset_search.
+**Windows / PyCharm, Python 3.12, Docker Desktop; приняты Stage 0–5.** Это руководство описывает **рабочие локальные хранилища** приложения, которые сохраняют данные между запусками. Это не инструкция по развёртыванию защищённого публичного production-сервера. Работают каталог, Asset, annotations, dataset versions и оба GUI; SQL head 0007_dataset_publication.
 
 **Внимание:** `scripts/test_stage3_closeout.cmd --full` создаёт **отдельные временные контейнеры и volumes** и очищает их после теста. Для создания и использования постоянных хранилищ применяйте `scripts/switch_*.cmd`. Переключение между SQLite, PostgreSQL и S3 **не переносит данные**.
 
@@ -257,3 +257,5 @@ if ($LASTEXITCODE -ne 0) { throw 'SILO volume restore failed' }
 ## Очистка локальных тестовых хранилищ
 
 Сценарий `scripts\reset_local_storage.cmd --mode sqlite|postgres|s3` без параметров удаления показывает цели, но ничего не изменяет. Необратимое удаление требует явного `--apply --confirm DELETE-LOCAL-<mode>`, свободного порта backend 8000 и строгой проверки SQLite пути либо локального Docker контейнера и volume. Автоматического бэкапа PostgreSQL/S3 нет. Подробности: [local_services.md](local_services.md). Не используйте `docker volume prune` для очистки после тестов: изолированная CI/Compose-матрица уже очищает собственные volumes.
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

@@ -6,7 +6,7 @@
 
 Stage 0–4 приняты в проверенном объёме (PR #2/#4/#5 merged). Stage 2: каталог Domain/Project/Class. Stage 3: оригиналы, превью, SHA-256/dedup, проектные связи, SQLite/PostgreSQL17/SILO-S3 и оба GUI. Stage 4: classification и BBox, immutable revisions, editor в обоих GUI, исторические snapshots, транзакции, аудит, реальные provider gates. TARGET/CI/CD не выполнены и перенесены на 6.5.
 
-Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 5-A–5-J приняты; технические испытания 5-K и целевая перепроверка seed завершены. Stage 5 ACCEPTED в проверенном функциональном объёме: свежая полная аттестация 14/14 на d762679; перенос модернизации S3 на Stage 6 согласован. [Итоговая приёмка](stage5_acceptance.md). PR подготовить, merge владельцем. Не суммировать перекрывающиеся регрессии.
+Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочные gates PASS на указанных SHA, точечный review fix также принят по результатам повторного gate. 5-A–5-J приняты; технические испытания 5-K и целевая перепроверка seed завершены. Stage 5 ACCEPTED в проверенном функциональном объёме: свежая полная аттестация 14/14 на d762679; перенос модернизации S3 на Stage 6 согласован. [Итоговая приёмка](stage5_acceptance.md). PR #6 merged, master ff7da5f2f502f1cabcdd3855cec827dd3a0400ab. Не суммировать перекрывающиеся регрессии.
 
 | Пакет | Результат | Evidence |
 |---|---|---|
@@ -27,7 +27,7 @@ Stage 5 FR-030–036: backend 5-A–5-H реализован; приёмочны
 
 ## Немедленное продолжение
 
-5-I React: extended gate 3/3 PASS on b3251b3. 5-J: extended 10/10 PASS on 20c0229. 5-K Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64. Final 6/7 PASS on 62a5a1f; targeted seed recovery PASS on d720468; cumulative 7/7 regression groups closed. Fresh full gate 14/14 PASS on d762679, full log reviewed. Stage 5 ACCEPTED in observed-host scope. Next: PR stage5→master, owner merge, then stage6 from merged master. S3 modernization agreed for Stage6 before canonical migration.
+5-I React: extended gate 3/3 PASS on b3251b3. 5-J: extended 10/10 PASS on 20c0229. 5-K Closeout 8/8 PASS on d8f5424; capacity 4/4 PASS on 9255d64. Final 6/7 PASS on 62a5a1f; targeted seed recovery PASS on d720468; cumulative 7/7 regression groups closed. Fresh full gate 14/14 PASS on d762679, full log reviewed. Stage 5 ACCEPTED in observed-host scope. PR #6 merged; Stage6 from merged master; [план](stage6_implementation_plan.md). S3 modernization agreed for Stage6 before canonical migration.
 
 ## 5-I / 5-J — функциональные требования GUI
 
@@ -162,3 +162,5 @@ Independent groups continue after group failure; preflight failure stops the run
 ## Итоговая приёмка Stage 5 — 04.12.2026
 
 Полный журнал владельца проверен: 14/14 PASS на одном чистом SHA `d762679495908a8fab2b7e30a4d7fbfe5583df1e` (105 local incl. 16 seed; 2 real provider nodes, 8/8 TCP, all 6 load/capacity groups, Stage0–4 regression, 6 Stage5 GUI/provider combinations, Git audit). [Полный протокол результатов, метрики, SHA-256 журнала и ограничения](stage5_acceptance.md). Stage 5 ACCEPTED в объёме испытанного рабочего ПК, PR/merge pending. Исторические CODE/NOT RUN и ожидания предыдущих запусков выше не являются текущим статусом. Stage6: сначала S3 history redesign + safe migration, затем canonical migration/export. TARGET/CI/CD Stage6.5 NOT RUN. No product/test changes after tested SHA, documentation only.
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

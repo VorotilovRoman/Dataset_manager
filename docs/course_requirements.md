@@ -1,6 +1,6 @@
 # Матрица соответствия итоговому заданию курса — Image Dataset Manager
 
-**Актуализация:** 02.12.2026 · **Репозиторий:** `master`. **Источник требований:** предоставленный файл «Задание на итоговый проект.md», разделы «Технические требования», «Сдача работы», «Критерии оценки». Это нормативный чек-лист; учебные лекции — методические примеры, не обязательная буквальная структура файлов.
+**Актуализация:** 04.12.2026 · **Репозиторий:** `master`. **Источник требований:** предоставленный файл «Задание на итоговый проект.md», разделы «Технические требования», «Сдача работы», «Критерии оценки». Это нормативный чек-лист; учебные лекции — методические примеры, не обязательная буквальная структура файлов.
 
 **Доказательства:** исходная Windows-приёмка Stage 1 + Stage 2 выполнена на `c0884047` (включая 8 прямых тестов PostgreSQL). **Дополнительно 29.11.2026 после исправлений зависимостей в `master`** предоставлен новый журнал: `pip check` PASS, изолированные AnyIO 4.16.0/httpx2 2.16.2, отдельный backend 140/8, Stage 1/2 Compose 3/3, PySide6 20/20 и Playwright 9/9 в каждой матрице. Подзадача **2.8-A закрыта**. Новый журнал не повторяет 8 специализированных PostgreSQL-тестов; их подтверждение остаётся из предыдущего прогона. [Протокол](acceptance.md). GitHub Actions финальной версии не подтверждён; [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) остаётся открытой.
 
@@ -59,3 +59,8 @@ Stage 0–3 приняты в реализованном функциональ�
 Current branch evidence, not a master release: full 3/3 at 9f19788; additional 5/5 at 20754e2. Python/FastAPI, PostgreSQL17, SQLite dev and optional SILO, API DTO/repository boundaries preserved. Migration chain now includes additive 0004_annotation_revisions, populated PostgreSQL upgrade and unsupported legacy refusal verified; schema and old records remain unchanged after rejection. Class/set indexes and 3/4 SELECT budget demonstrate pagination/no N+1 for current annotations filters. SQL append+CAS+audit transaction and S3 durable intent/replay tested in stated scope; S3 single-process writer only, no distributed ACID claim. Existing CLI seed 0004 compatibility and three-provider full seed matrix PASS. Additional 486 backend pass /24 conditional skips and 6/6 native/browser provider groups. See [Stage 4 audit](stage4_final_audit.md) and [acceptance](stage4_acceptance.md). This strengthens rows 2b–2ж/3/6; remaining precise Stage4 evidence tracked separately. CI on push/PR, CD, exact reproducibility, target machine, public repo/LMS and final backup/restore remain open; no course grade claim.
 
 Residual gate 3/3 at c8c5c03 confirms SQL atomic rollback on SQLite/PG and real S3 corruption/recovery, six GUI cases with historical snapshots and device scale. Ready for owner acceptance on stage4; not a master release or course-grade claim. [Final audit](stage4_final_audit.md).
+
+
+Stage5 14/14 и PR #6 merged; [приёмка](stage5_acceptance.md). Учебные обязательства CI/CD, публичной поставки и воспроизводимости не считаются выполненными. Stage6 functional MVP planned; Stage6.5 mandatory.
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

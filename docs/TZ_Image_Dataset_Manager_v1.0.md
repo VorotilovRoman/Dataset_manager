@@ -11,7 +11,7 @@
 
 **Источник внешних критериев:** условия итоговой проектной работы курса, предоставленные заказчиком 18.11.2026; терминология REST и модульности — лекция МТУСИ «Модули и структура проекта. HTTP, REST, requests» (занятие 8). **Дорожная карта:** [roadmap.md](roadmap.md); проверка учебных требований: [course_requirements.md](course_requirements.md).
 
-> Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — предварительный план, код не начат. [Приёмка](acceptance.md).
+> **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; fresh 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Приёмка](stage5_acceptance.md). Stage6 [план](stage6_implementation_plan.md) — PLANNED / NOT RUN. TARGET/CI/CD Stage6.5 NOT RUN.
 
 ---
 
@@ -299,7 +299,7 @@ JSON-документы должны описывать те же предмет
 
 ## 6. REST API v1
 
-Ниже нормативный контракт полного MVP, включая будущие ресурсы. Фактически реализованные маршруты: [api.md](api.md). Разметка, датасеты, экспорт и job-based integrity пока не реализованы.
+Ниже нормативный контракт полного MVP, включая будущие ресурсы. Фактически реализованные маршруты: [api.md](api.md). Разметка и датасеты реализованы; экспорт и job-based integrity запланированы.
 
 **Базовый URL:** `/api/v1`; JSON UTF-8, UUID в строковом формате. Для списков: `limit` (1–100), `offset`, `sort`, фильтры. Списки возвращают `items`, `total`, `limit`, `offset`; успешная одиночная операция — объект ресурса. Ошибка:
 
@@ -485,9 +485,9 @@ image-dataset-manager/
 | Stage 2.0–2.7 | ACCEPTED, MERGED PR #2 — Domain/Project/Class, seed, оба GUI |
 | Stage 2.8-A/B, E (тема) | CLOSED — среда, N+1, согласование темы |
 | Stage 3 + Closeout | ACCEPTED на рабочем ПК, MERGED PR #4 |
-| Stage 4 | PRELIMINARY — разметка и ревизии |
-| Stage 5 | PLANNED — датасеты, split, версии и публикация |
-| Stage 6 | PLANNED — YOLO, jobs, целостность, миграция, backup/restore |
+| Stage 4 | ACCEPTED / MERGED PR #5 — разметка и ревизии |
+| Stage 5 | ACCEPTED / MERGED PR #6 — датасеты, split, версии и публикация |
+| Stage 6 | PLANNED — [план реализации](stage6_implementation_plan.md), S3 history modernization, YOLO, jobs, целостность, миграция, backup/restore |
 | Stage 6.5 | REQUIRED / OPEN — TARGET, CI/CD, воспроизводимость, публичная поставка |
 | Stage 7–8 | После MVP — дополнительные форматы, ML |
 
@@ -576,3 +576,5 @@ image-dataset-manager/
 
 
 [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/TZ_Image_Dataset_Manager_v1.0.md).
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.
