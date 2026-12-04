@@ -141,7 +141,7 @@ def exercise_sql(storage, monkeypatch):
         conn.execute(insert(jobs).values(id=legacy_id,kind="old-export",state="completed",
                      progress=1.0,result_ref="legacy-result",created_at=NOW,finished_at=NOW))
         before_legacy=conn.execute(select(*(jobs.c[k] for k in old_fields))).one()
-    migrate("upgrade","head")
+    migrate("upgrade","0008_durable_jobs")
     with storage.engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()=="0008_durable_jobs"
         assert conn.execute(select(*(jobs.c[k] for k in old_fields))).one()==before_legacy

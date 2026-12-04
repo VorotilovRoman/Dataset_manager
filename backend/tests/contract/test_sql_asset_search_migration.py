@@ -63,7 +63,7 @@ def test_migration_0002_to_0003_retains_assets_links_and_binary(tmp_path):
         with backend.engine.connect() as connection:
             assert connection.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
-            ).scalar_one() == "0008_durable_jobs"
+            ).scalar_one() == "0009_job_blobs"
             row = connection.execute(select(models.assets).where(
                 models.assets.c.id == asset_id,
             )).one()

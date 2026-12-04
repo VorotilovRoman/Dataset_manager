@@ -49,7 +49,7 @@ def _seed(args: argparse.Namespace) -> int:
             # Keep an explicit allowlist: unknown/new revisions still fail closed.
             if version not in (
                 "0002_stage2_catalog", "0003_asset_search", "0004_annotation_revisions",
-                "0005_dataset_catalog", "0006_dataset_split", "0007_dataset_publication", "0008_durable_jobs",
+                "0005_dataset_catalog", "0006_dataset_split", "0007_dataset_publication", "0008_durable_jobs", "0009_job_blobs",
             ):
                 raise ValueError(f"Unsupported catalog migration revision: {version}")
             repo = SQLCatalogRepository(backend.engine)

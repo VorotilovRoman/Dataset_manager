@@ -51,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # no managed jobs are served until the 0008 migration exists.
                 with backend.engine.connect() as conn:
                     schema_head = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()
-                if schema_head == "0008_durable_jobs":
+                if schema_head in ("0008_durable_jobs", "0009_job_blobs"):
                     jobs = SQLJobRepository(backend.engine)
                     jobs.initialize()
                     app.state.jobs = jobs

@@ -171,6 +171,16 @@ jobs = Table(
     Column("job_key_sha256", String(64)),
     Column("job_document", JSON(none_as_null=True)),
 )
+job_blobs = Table(
+    "job_blobs", metadata,
+    id_col(), Column("document", JSON, nullable=False),
+)
+job_blob_chunks = Table(
+    "job_blob_chunks", metadata,
+    Column("blob_id", String(36), ForeignKey("job_blobs.id"), primary_key=True),
+    Column("part", Integer, primary_key=True),
+    Column("data", LargeBinary, nullable=False),
+)
 audit_events = Table(
     "audit_events", metadata,
     id_col(), Column("actor", String(200), nullable=False),
