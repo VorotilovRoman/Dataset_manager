@@ -20,7 +20,8 @@ TESTS = [
     "backend/tests/integration/test_dataset_api.py",
     "backend/tests/integration/test_dataset_s3.py",
     "backend/tests/integration/test_annotation_body_limit.py",
-    "backend/tests/integration/test_dataset_closeout.py"
+    "backend/tests/integration/test_dataset_closeout.py",
+    "backend/tests/integration/test_dataset_final_security.py"
 ]
 
 
@@ -31,11 +32,11 @@ def main():
         if code or not report.is_file():
             return 1
         cases=list(ET.parse(report).iter("testcase"))
-        if len(cases)<88 or any(any(case.find(tag) is not None for tag in ("failure","error","skipped")) for case in cases):
+        if len(cases)<89 or any(any(case.find(tag) is not None for tag in ("failure","error","skipped")) for case in cases):
             print("STAGE5 LOCAL FAIL - missing/skipped/failed cases",flush=True)
             return 1
         for name in ("test_sqlite_stage5_populated_upgrade","test_sqlite_stage5_publish_all_dml_phases",
-                     "test_sqlite_stage5_cross_races","test_sqlite_stage5_exact_body_limit"):
+                     "test_sqlite_stage5_cross_races","test_sqlite_stage5_exact_body_limit","test_sqlite_stage5_security"):
             if sum(case.get("name")==name for case in cases)!=1:
                 print("STAGE5 LOCAL FAIL - missing mandatory "+name,flush=True)
                 return 1

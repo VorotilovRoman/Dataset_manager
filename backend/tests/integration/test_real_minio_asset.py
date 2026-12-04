@@ -515,4 +515,19 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
         assert_s3_budget(client, url, expected, monkeypatch)
     with client_factory() as client:
         assert_s3_budget(client, url, expected, monkeypatch)
+    from tests.integration.test_dataset_final_security import exercise_security, exercise_real_s3_corruption
+    with client_factory() as client:
+        exercise_security(client)
+    import boto3
+    from botocore.config import Config
+    direct=boto3.client("s3",endpoint_url=os.environ["IDM_STAGE3_MINIO_ENDPOINT"],
+                       aws_access_key_id=os.environ["IDM_STAGE3_MINIO_ACCESS"],
+                       aws_secret_access_key=os.environ["IDM_STAGE3_MINIO_SECRET"],
+                       config=Config(signature_version="s3v4",s3={"addressing_style":"path"}))
+    try:
+        isolated=settings.model_copy(update={"s3_prefix":"idm/stage3/"+uuid4().hex})
+        exercise_real_s3_corruption(lambda:TestClient(create_app(isolated)),direct,
+                                   isolated.s3_bucket,isolated.s3_prefix,monkeypatch)
+    finally:
+        direct.close()
     print("STAGE5 REAL S3 DATASET STATISTICS PASS", flush=True)

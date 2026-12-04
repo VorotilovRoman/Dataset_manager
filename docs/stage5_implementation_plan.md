@@ -1,6 +1,6 @@
 # Stage 5 — технический план
 
-Статус на 04.12.2026: 5-A–5-H gates PASS в проверенном объёме; 5-H review fix PASS (86/86); 5-I extended 3/3 PASS; accepted scope; 5-J extended 10/10 PASS; 5-K closeout 8/8 PASS; capacity CODE / NOT RUN, final OPEN. Последняя сводка: [stage5_handoff.md](stage5_handoff.md). История ниже. База master d4aec67013f6f8c773d64953c26c8c4ff4e33ee0. Норматив: FR-030–036, §6.4–6.5, UC-06–08 ТЗ. Экспорт и перенос — Stage 6; TARGET/CI/CD — 6.5.
+Статус на 04.12.2026: 5-A–5-H gates PASS в проверенном объёме; 5-H review fix PASS (86/86); 5-I extended 3/3 PASS; accepted scope; 5-J extended 10/10 PASS; 5-K closeout 8/8 PASS; capacity 4/4 PASS; final CODE / NOT RUN. Последняя сводка: [stage5_handoff.md](stage5_handoff.md). История ниже. База master d4aec67013f6f8c773d64953c26c8c4ff4e33ee0. Норматив: FR-030–036, §6.4–6.5, UC-06–08 ТЗ. Экспорт и перенос — Stage 6; TARGET/CI/CD — 6.5.
 
 ## Архитектурные решения
 - Существующие datasets/dataset_versions/dataset_items (0001) расширить миграцией 0005, не менять 0001–0004. Проверить наличие legacy rows до DDL; несовместимые данные не удалять автоматически. Добавить optimistic revision для dataset и draft, split seed/ratios/algorithm version, признаки архивирования и publication metadata по необходимости.
@@ -140,3 +140,20 @@ Owner-supplied Windows log, clean SHA `d8f54245c9b5edd2aa6f3208ab1dede6ec63c5fd`
 Validation/publish are slower than stats (SQL per-pin queries, S3 publication includes full journal/aggregate verification); timings only, no separate SLA or TARGET claim. Do not rerun accepted 1000-item gates absent relevant production changes.
 
 Capacity packet CODE / NOT RUN: `scripts/test_stage5_capacity.cmd`, 4 groups (3 real providers + Git). Reuses isolated load harness, 10,001 actual unique small PNG uploads per provider, exact 10,000 composition, valid-reference 10,001 schema rejection and unchanged parent/version/items, exact pages/stats, validation, publication and clone. Null pins explicitly allowed; this tests cardinality, not 10k fully annotated performance. On SILO grow real aggregate until actual 32 MiB before/after history limit returns DATASET_HISTORY_LIMIT; verify persisted aggregate bytes and audit count unchanged, no pending journal, readiness, histories and sample original SHA after process restart. May leave last draft at capacity; report refusal phase, no claim of unlimited history. 1800s startup wait for large real S3 rebuild; no reduced journal cap or fake provider. 64 iterations maximum, failure if real limit never reached. SQL two published versions. Remaining: real corruption/recovery, negative/security and GUI restart matrix, final Stage0–5 regression and audit/PR. No production or migration modifications; no CI/CD or TARGET.
+
+## Stage 5-K — Capacity acceptance and final regression packet (2026-12-04)
+
+Owner Windows log, clean SHA `9255d6435e18e26ba4565abbf6a68e9d9207111e`: `scripts/test_stage5_capacity.cmd` 4/4 groups PASS, SQLite/PG17/real SILO each 10,001 genuine PNG assets, 10,000 accepted and 10,001 rejected atomically, restart and 3 SHA samples/provider PASS; 2067 tracked text blobs audit PASS. No TARGET claim. 30,003 uploads; 21 published versions total. This is null-pin capacity with explicit allow_unannotated, not fully annotated 10k benchmark.
+
+| Metric | SQLite | PG17 | SILO/S3 |
+|---|---:|---:|---:|
+| Replace 10k ms | 142.701 | 579.874 | 608.138 |
+| Published versions | 2 | 2 | 17 |
+| First publish ms | 154.3 | 250.5 | 932.4 |
+| Last publish ms | 167.5 | 403.8 | 16404.9 |
+| Backend peak working set bytes | 120332288 | 124137472 | 245325824 |
+| Workload seconds before restart | 203.349 | 272.839 | 1046.883 |
+
+S3: actual DATASET_HISTORY_LIMIT on next draft (v18) with aggregate 16,498,462 bytes, 17 intact published versions; no draft created, journal empty, audit unchanged, readiness and restart PASS. 32 MiB before/after journal cap is enforced safely, not unlimited history. Observed v17 publish 17.6x first. More/larger pinned data can reach limit earlier. Architectural limitation must be explicitly accepted by owner before Stage5 PR or addressed via version-separated documents and bounded intent in a separately tested change; no limit increase or unapproved redesign here. Document API 422 and remedy; do not represent 17 as a fixed universal maximum.
+
+Final packet CODE / NOT RUN: `scripts/test_stage5_final.cmd` seven independent groups: focused local (>=89 mandatory unskipped), real PG17 and SILO nodes extended with auth missing/invalid across all dataset routes, strict/malformed payloads, pagination/unknown IDs, unchanged rejected state, no physical delete route and unlink retention; real SILO persistent digest and dataset identity corruption plus corrupted genuine pending publish intent, startup refusal, unchanged object snapshot, restoration, replay, exact audit and original; full existing Stage0–4 development-host final regression, both Stage5 GUI provider matrices with fresh browser document/MainWindow reopening archived published history, final Git audit/clean SHA. This GUI check is not process-persistent pending UUID storage or backend restart inside GUI; backend restart already verified by Closeout/Capacity. Actual future GC, canonical migration and TARGET/CI/CD remain later stages. Earlier physical TCP, 1000 load and 10k capacity evidence remain applicable because production code unchanged. No full acceptance until final logs and owner decision on S3 limitation; no PR yet.

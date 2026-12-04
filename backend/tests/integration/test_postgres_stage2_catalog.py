@@ -664,6 +664,8 @@ def test_postgres_stage5_dataset_catalog(pg_schema):
         exercise_sql_phases(client)
         exercise_body_boundary(client)
         exercise_cross_races(client)
+        from tests.integration.test_dataset_final_security import exercise_security
+        exercise_security(client)
         exercise_catalog(client)
         exercise_races(client)
         from tests.integration.test_dataset_items import exercise_items, exercise_sql_rollback

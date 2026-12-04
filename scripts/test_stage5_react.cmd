@@ -23,5 +23,5 @@ if not "!failed!"=="0" (
   echo STAGE 5 REACT E2E FAIL - failed provider groups=!failed!
   exit /b 1
 )
-echo STAGE 5 REACT INITIAL 3/3 PROVIDER GROUPS PASS - residual coverage pending
+echo STAGE 5 REACT EXTENDED 3/3 PROVIDER GROUPS PASS - browser reload checked
 exit /b 0

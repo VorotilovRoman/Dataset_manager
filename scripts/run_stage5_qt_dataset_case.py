@@ -323,6 +323,33 @@ def main():
         select(page.version,vid)
         wait(lambda: page._version["id"]==vid,"Historical version selected")
         check(api.get_version(client,vid)==published,"History changed")
+        # Dispose the original window and use a fresh workspace/client; no
+        # local page state is reused. Server-backed history must reopen.
+        page.reset()
+        window.close()
+        app.processEvents()
+        check(not window._threads,"Old window worker cleanup")
+        window=MainWindow(show_connect_dialog=False)
+        page=window.datasets
+        window.show()
+        window._client=ApiClient(base,token,timeout=8)
+        window._session+=1
+        window.refresh_status(initial=True)
+        await_ui(app,lambda:page._connected and not window._request_in_progress,"Reconnect fresh window")
+        window.datasets_nav.click()
+        wait(lambda:page.project.findData(pid)>=0,"Fresh window projects")
+        select(page.project,pid)
+        wait(lambda:page._pid==pid and page.dataset.count()==1,"Archive hidden after restart")
+        page.archived.setChecked(True)
+        wait(lambda:page.archived.isChecked() and page.dataset.findData(did)>=0,"Archive visible after restart")
+        select(page.dataset,did)
+        wait(lambda:page._dataset and page._dataset["id"]==did,"Fresh window dataset")
+        select(page.version,vid)
+        wait(lambda:page._version and page._version["id"]==vid,"Fresh window history")
+        check(page._version==published and page.classes.item(0,0).text()=="Historical defect (DEFECT)",
+              "Historical snapshot changed after fresh window")
+        check(not page.save_btn.isEnabled() and not page.draft_btn.isEnabled(),"Fresh window history writable")
+        print("[STAGE5 QT] Fresh MainWindow restored persisted archived history",flush=True)
     finally:
         page.reset()
         window.close()

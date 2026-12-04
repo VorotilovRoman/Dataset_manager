@@ -22,5 +22,5 @@ if not "!failed!"=="0" (
   echo STAGE 5 QT E2E FAIL - failed provider groups=!failed!
   exit /b 1
 )
-echo STAGE 5 QT EXTENDED 3/3 PROVIDER GROUPS PASS - Stage 5-K still pending
+echo STAGE 5 QT EXTENDED 3/3 PROVIDER GROUPS PASS - fresh MainWindow checked
 exit /b 0

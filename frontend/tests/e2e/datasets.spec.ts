@@ -374,4 +374,24 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   await datasetSelector.selectOption(datasetId)
   await expect(page.getByRole('heading', { name: /Версия [12] · published/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Создать черновик' })).toBeDisabled()
+  // Fresh browser document, no workspace state carried over. Re-read server
+  // history; this does not claim persistence of an unconfirmed client UUID.
+  await page.reload()
+  const connect = page.getByRole('button', { name: 'Подключиться' }).last()
+  if (await connect.isVisible()) {
+    await page.getByLabel('API Token').fill(token)
+    await connect.click()
+  }
+  await page.getByRole('button', { name: 'Датасеты и версии', exact: true }).click()
+  await projectSelector.selectOption(project.id)
+  await expect(datasetSelector).toBeEnabled()
+  if (!(await archivedFilter.isChecked())) await archivedFilter.click()
+  await expect(datasetSelector.locator('option').filter({hasText: renamed + ' (архив)'})).toHaveCount(1)
+  await datasetSelector.selectOption(datasetId)
+  await versionSelector.selectOption(next)
+  await expect(page.getByRole('heading', { name: /Версия 2 · published/ })).toBeVisible()
+  await expect(page.getByTestId('dataset-class-stats')).toContainText('Historical defect (DEFECT)')
+  await expect(page.getByRole('button', { name: 'Создать черновик' })).toBeDisabled()
+  expect(await current()).toEqual(publishedNext)
+  expect(await (await request.get(url, { headers })).json()).toEqual(published)
 })
