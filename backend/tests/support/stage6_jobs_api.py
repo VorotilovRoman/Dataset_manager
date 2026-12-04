@@ -11,6 +11,37 @@ from app.jobs.records import unavailable
 from app.jobs.blobs import CHUNK
 from tests.support.stage6_executor import KIND, Echo, Paused, wait_state
 
+
+@contextmanager
+def corrupt_artifact(worker, ref, storage_mode):
+    """Only disposable test stores: damage a persisted chunk and restore it."""
+    if storage_mode == "sql":
+        from sqlalchemy import select, update
+        from app.storage.sql.models import job_blob_chunks
+        criteria = (job_blob_chunks.c.blob_id == str(ref.id)) & (job_blob_chunks.c.part == 0)
+        with worker.blobs.engine.begin() as conn:
+            original = conn.scalar(select(job_blob_chunks.c.data).where(criteria))
+            conn.execute(update(job_blob_chunks).where(criteria).values(data=bytes([original[0] ^ 1]) + original[1:]))
+        try:
+            yield
+        finally:
+            with worker.blobs.engine.begin() as conn:
+                conn.execute(update(job_blob_chunks).where(criteria).values(data=original))
+    else:
+        store = worker.blobs
+        key = store.stem("artifact", ref.id) + "00000000.bin"
+        body = store.client.get_object(Bucket=store.bucket, Key=key)["Body"]
+        try:
+            original = body.read()
+        finally:
+            body.close()
+        store.client.put_object(Bucket=store.bucket, Key=key, Body=bytes([original[0] ^ 1]) + original[1:])
+        try:
+            yield
+        finally:
+            store.client.put_object(Bucket=store.bucket, Key=key, Body=original)
+
+
 API = "/api/v1"
 
 
@@ -58,14 +89,8 @@ def exercise_api(settings, monkeypatch):
             assert response.headers["X-Content-SHA256"] == sha256(response.content).hexdigest()
             assert int(response.headers["Content-Length"]) == len(response.content)
             assert "id" not in client.get(f"{API}/jobs/{first.id}", headers=auth).json()["artifact"]
-            # Alter readback, not descriptor, and refuse before HTTP 200.
-            original = worker.blobs._read_parts
-            @contextmanager
-            def damaged(kind, ref):
-                with original(kind, ref) as (doc, parts):
-                    yield doc, (bytes([block[0] ^ 1]) + block[1:] for block in parts)
-            with monkeypatch.context() as patch:
-                patch.setattr(worker.blobs, "_read_parts", damaged)
+            # Actual persisted corruption must be refused before HTTP 200.
+            with corrupt_artifact(worker, completed.artifact, settings.storage_mode):
                 refused = client.get(download, headers=auth)
                 assert refused.status_code == 503
                 assert refused.json()["error"]["code"] == "JOB_ARTIFACT_INVALID"
