@@ -1,7 +1,7 @@
 """Single-process durable queue and cooperative executor.
 
-Trusted handlers are registered explicitly. No public route or automatic
-startup until real handlers and their validated snapshot capture are wired.
+Trusted handlers are registered explicitly by the application. No generic
+public job admission; each real handler requires validated snapshot capture.
 Exactly one service instance / worker per active store is required.
 """
 from contextlib import contextmanager
@@ -225,6 +225,10 @@ class JobExecutor:
                 self._broken = True
                 raise unavailable()
             job = min(page.items, key=lambda j: (j.created_at, str(j.id)))
+            # During staged handler rollout, preserve unsupported queued work.
+            # Do not skip the oldest job: retain strict global FIFO.
+            if job.kind not in self.handlers:
+                return False
             self._executing = True
         try:
             handler = self.handlers.get(job.kind)
