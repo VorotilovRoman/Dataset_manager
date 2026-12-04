@@ -85,6 +85,10 @@ def main() -> int:
                           help="Confirm all other writers are stopped")
     activate.add_argument("--confirm-bucket", required=True)
     activate.add_argument("--confirm-prefix", required=True)
+    plan_upgrade = commands.add_parser("plan-dataset-v2-upgrade", help="Read-only offline legacy S3 preflight")
+    plan_upgrade.add_argument("--offline", action="store_true", required=True)
+    plan_upgrade.add_argument("--confirm-bucket", required=True)
+    plan_upgrade.add_argument("--confirm-prefix", required=True)
     seed = commands.add_parser("seed", help="Preview or explicitly apply demo catalog data")
     seed.add_argument("--namespace", required=True)
     seed.add_argument("--projects", type=int, default=10)
@@ -98,14 +102,16 @@ def main() -> int:
     try:
         if args.command == "seed":
             return _seed(args)
-        if args.command == "activate-empty-dataset-v2":
+        if args.command in ("activate-empty-dataset-v2", "plan-dataset-v2-upgrade"):
             from app.storage.s3.dataset_layout import activate_empty
+            from app.storage.s3.dataset_upgrade import plan_legacy_upgrade
             settings = get_settings()
             if settings.storage_mode != "s3" or settings.s3_bucket != args.confirm_bucket or settings.s3_prefix.strip("/") != args.confirm_prefix:
                 raise ValueError("Confirm exact active S3 bucket and prefix")
             storage = make_storage_backend(settings)
             try:
-                print(json.dumps(activate_empty(storage), ensure_ascii=False))
+                operation = activate_empty if args.command == "activate-empty-dataset-v2" else plan_legacy_upgrade
+                print(json.dumps(operation(storage), ensure_ascii=False, indent=2))
                 return 0
             finally:
                 storage.close()

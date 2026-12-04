@@ -582,3 +582,17 @@ def test_real_minio_stage6_v2_layout(settings, monkeypatch):
         exercise_layout(backend, lambda: TestClient(create_app(settings)))
     finally:
         backend.close()
+
+
+def test_real_minio_stage6_legacy_preflight(settings, monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_upgrade import exercise_preflight
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 legacy preflight accessed SQL")))
+    backend = S3Backend(settings)
+    try:
+        exercise_preflight(backend, lambda: TestClient(create_app(settings)))
+    finally:
+        backend.close()
