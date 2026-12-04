@@ -1,0 +1,122 @@
+"""Authenticated provider-neutral job management; admission belongs to E/F."""
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.v1.schemas.catalog import CatalogErrorResponse, Page
+from app.core.security import require_api_token
+from app.domain.catalog import entity_tag
+from app.domain.jobs import JobKind, JobState, MAX_COUNTER
+from app.jobs.blobs import CHUNK
+from app.jobs.records import missing, unavailable
+
+router = APIRouter(tags=["Jobs"], dependencies=[Depends(require_api_token)],
+                   responses={code: {"model": CatalogErrorResponse}
+                              for code in (401, 404, 409, 422, 429, 503)})
+
+
+class ArtifactRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    byte_size: int
+    sha256: str
+
+
+class JobRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    kind: JobKind
+    state: JobState
+    revision: int
+    attempt: int
+    done: int
+    total: int | None
+    progress: float
+    cancel_requested: bool
+    retryable: bool
+    error_code: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    artifact: ArtifactRead | None
+
+
+class JobMutation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(strict=True, ge=1, le=MAX_COUNTER)
+
+
+def get_executor(request: Request):
+    worker = getattr(request.app.state, "job_executor", None)
+    if worker is None:
+        raise unavailable()
+    worker.check_ready()
+    return worker
+
+
+def tagged(response, job):
+    response.headers["ETag"] = entity_tag(job.revision)
+    return JobRead.model_validate(job)
+
+
+@router.get("/jobs", response_model=Page[JobRead])
+def list_jobs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+              state: JobState | None = None, worker=Depends(get_executor)):
+    page = worker.repo.list_jobs(limit=limit, offset=offset, state=state)
+    return Page[JobRead](items=[JobRead.model_validate(job) for job in page.items],
+                         total=page.total, limit=page.limit, offset=page.offset)
+
+
+@router.get("/jobs/{job_id}", response_model=JobRead)
+def get_job(job_id: UUID, response: Response, worker=Depends(get_executor)):
+    job = worker.repo.get_job(job_id)
+    if job is None:
+        raise missing()
+    return tagged(response, job)
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=JobRead)
+def cancel_job(job_id: UUID, payload: JobMutation, response: Response,
+               worker=Depends(get_executor)):
+    return tagged(response, worker.cancel(job_id, payload.expected_revision))
+
+
+@router.post("/jobs/{job_id}/retry", response_model=JobRead)
+def retry_job(job_id: UUID, payload: JobMutation, response: Response,
+              worker=Depends(get_executor)):
+    return tagged(response, worker.retry(job_id, payload.expected_revision))
+
+
+class VerifiedDownload(StreamingResponse):
+    """Own the verified temporary spool until ASGI finishes or disconnects."""
+    def __init__(self, context, stream, **kwargs):
+        self.context = context
+        def chunks():
+            while block := stream.read(CHUNK):
+                yield block
+        super().__init__(chunks(), **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.context.__exit__(None, None, None)
+
+
+@router.get("/jobs/{job_id}/download", response_class=StreamingResponse)
+def download_job(job_id: UUID, worker=Depends(get_executor)):
+    # Enter before response headers: corrupt/missing bytes yield structured 503.
+    context = worker.artifact(job_id)
+    ref, stream = context.__enter__()
+    try:
+        return VerifiedDownload(context, stream, media_type="application/octet-stream",
+                                headers={"Content-Length": str(ref.byte_size),
+                                         "X-Content-SHA256": ref.sha256,
+                                         "Content-Disposition": f'attachment; filename="{job_id}.bin"',
+                                         "Cache-Control": "no-store"})
+    except BaseException:
+        context.__exit__(None, None, None)
+        raise
