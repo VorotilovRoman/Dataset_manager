@@ -19,7 +19,7 @@ LIMIT = 10000
 MAX_DOCUMENT = 32*1024*1024
 
 
-def exercise(base,token,provider,*,direct=None,bucket=None,prefix=None):
+def exercise(base,token,provider,*,direct=None,bucket=None,prefix=None,context=None):
     def call(path,method="GET",payload=None,expected=200,allow_history_limit=False,raw=False):
         headers={"Authorization":"Bearer "+token}
         if payload is not None:
@@ -100,6 +100,7 @@ def exercise(base,token,provider,*,direct=None,bucket=None,prefix=None):
     report=call(vp+"/validate","POST",{"expected_revision":v["revision"],"allow_unannotated":True})
     assert report["valid"] and report["total"]==LIMIT and report["annotation_counts"]["unstarted"]==LIMIT
     history=[]
+    publish_ms=[]
     # For SILO, use real persisted aggregates and grow history until the
     # actual production 32 MiB before/after journal limit refuses a mutation.
     def persisted():
@@ -129,6 +130,7 @@ def exercise(base,token,provider,*,direct=None,bucket=None,prefix=None):
         assert published["publication"]["operation_id"]==command["operation_id"]
         assert call(vp+"/publish","POST",command)==published
         history.append((vp,published,stats(vp,published)))
+        publish_ms.append(round(elapsed,3))
         print(f"[STAGE5 CAPACITY] {provider} version {published['version_no']} publish_ms={elapsed:.1f}",flush=True)
         if not direct and len(history)==2:
             break
@@ -177,4 +179,7 @@ def exercise(base,token,provider,*,direct=None,bucket=None,prefix=None):
             "rejected_items":LIMIT+1,"replace_ms":round(replace_ms,3),
             "published_versions":len(history),"history_limit":refusal,
             "sha_samples_after_restart":3,"target_certified":False}
+    if context is not None:
+        context.update(project_id=pid, dataset_path=dp, items=items, digests=digests,
+                       history=history, draft=draft, parent=final_parent, publish_ms=publish_ms)
     return result,verify
