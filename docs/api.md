@@ -40,7 +40,7 @@ Base path /api/v1. Swagger /docs и OpenAPI /openapi.json работающего
 Дата фильтров — UTC; created_from/created_to включительно. Принадлежности изменяются существующими POST/DELETE /projects/{id}/assets/{asset_id}; повтор attach идемпотентен. PATCH описания не меняет SHA, original_filename или исходные факты; без произвольных ключей. Readiness/status возвращают 503 при dirty S3. Для полной диагностики сирот и job-based scan см. Stage 6. См. [Closeout](stage3_closeout.md).
 
 ## Запланировано
-Stage4 annotations и Stage5 datasets/versions реализованы. Stage6 exports/jobs/deep integrity/migrate/restore PLANNED; [проект контрактов](stage6_implementation_plan.md). Не считать будущие маршруты доступными. [ТЗ §6](TZ_Image_Dataset_Manager_v1.0.md).
+Stage4 annotations и Stage5 datasets/versions реализованы. Stage6 job management routes CODE / NOT RUN; exports/deep integrity/migrate/restore PLANNED; [проект контрактов](stage6_implementation_plan.md). Не считать будущие маршруты доступными. [ТЗ §6](TZ_Image_Dataset_Manager_v1.0.md).
 
 ## Stage 4 annotation API — initial backend parity PASS
 
@@ -133,3 +133,11 @@ Final packet CODE / NOT RUN: `scripts/test_stage5_final.cmd` seven independent g
 Independent groups continue after group failure; preflight failure stops the run. Zero mandatory group failures and exactly 14 successes required. Each underlying runner retains its own exact checks, isolation and cleanup. Full backend's documented provider-gated skips and scoped Compose browser skips are not counted as individual passes; required real provider/client suites run separately. Original per-package scripts overlap and need not be repeated separately within this full run. Expected final markers: STAGE5 FULL GROUPS PASS=14 FAIL=0 EXPECTED=14 and STAGE5 FULL ATTESTATION TESTS PASS - OWNER LOG REVIEW REQUIRED. Record complete fresh log, SHA, actual metrics, skips and cleanup. Full runner CODE / NOT RUN; Stage5 overall acceptance and PR blocked until review of this run. No changes to product code or migrations; master unchanged, no Actions; TARGET and CI/CD remain Stage6.5 NOT RUN. GUI pending operation UUID persistence across client restart is not certified, unchanged from previous scope.
 
 > Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.
+
+## Stage6 status — 05.12.2026
+
+D.3.2 ACCEPTED: owner console at clean SHA `9c97ee9846bc3eeeee4d1cbe7cb553b77c2e8e52`, all 6 groups PASS; SQLite/fake S3 2/2 (1.34s), PG17 1/1 (2.02s), SILO 1/1 (3.52s), four FIFO markers, audit 2447 blobs. Separate saved log/summary not independently inspected.
+
+D.4 CODE / NOT RUN: authenticated GET /jobs, GET /jobs/{id}, POST cancel/retry with strict expected_revision and ETag, GET download with pre-header full verification, SHA/size headers and owned streaming spool. Public DTO excludes snapshot and key/request digests. Lifespan recovers after repository initialization, uses SQL blobs only on 0009 or S3 blobs on S3, starts worker only with trusted explicit handlers; unsupported oldest queued job stays queued and blocks FIFO until registration/cancellation. Readiness/status include executor; cooperative shutdown retains provider until worker stops. No generic public submit; E/F supply validated admission and real handlers. Existing 0008 and earlier maintenance mode has no job HTTP service (503). No SQL migrations or GUI changes. Gate scripts/test_stage6_d4.cmd: six groups, dependencies/Docker/local SQLite+fake S3/real PG17/real SILO/Git audit. Four shared HTTP scenarios cover auth, page/filter, CAS, queued cancel, interrupted running recovery/retry, persisted corruption refusal, readiness, FIFO unsupported handler and 134217729-byte verified HTTP artifact. TestClient buffers response, not RSS certification. Physical TCP job artifact/metadata failures, concurrent HTTP creation (E/F), full regression, TARGET/CI/CD remain open; D.4 is not yet ACCEPTED.
+
+[Detailed D.4 scope](stage6_d4_jobs_api.md).
