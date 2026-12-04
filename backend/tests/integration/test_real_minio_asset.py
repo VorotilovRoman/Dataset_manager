@@ -540,3 +540,16 @@ def test_real_minio_stage6_golden(settings, monkeypatch):
     monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
         _ for _ in ()).throw(AssertionError("S3 golden graph accessed SQL")))
     exercise(lambda: TestClient(create_app(settings)))
+
+
+def test_real_minio_stage6_v2_documents(settings, monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_v2_documents import exercise_bounded, exercise_faults
+
+    backend = S3Backend(settings)
+    try:
+        backend.initialize()
+        exercise_bounded(backend)
+        exercise_faults(backend, monkeypatch)
+    finally:
+        backend.close()

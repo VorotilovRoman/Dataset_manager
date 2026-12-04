@@ -275,6 +275,15 @@ class DatasetV2Documents:
             if current != old and (not recovery or current != new):
                 raise ValueError("Dataset v2 target differs from permitted state")
             actual.append(current)
+        if recovery:
+            # Writes occur locator -> head -> audit. A later new state
+            # with an earlier old state cannot result from that sequence.
+            seen_old = False
+            for (_, old, new, _), current in zip(changes, actual):
+                if current == old:
+                    seen_old = True
+                elif seen_old:
+                    raise ValueError("Impossible dataset v2 partial write order")
         return actual
 
     def _apply(self, intent):
@@ -329,5 +338,7 @@ class DatasetV2Documents:
                 raise ValueError("Immutable dataset payload collision")
             self.read_payload(new)
         self._put(self.intent_key(intent["id"]), canonical(intent, MAX_INTENT))
+        if self._read(self.intent_key(intent["id"]), MAX_INTENT) != intent:
+            raise ValueError("Dataset v2 intent verification failed")
         self._apply(intent)
         self.dirty = False
