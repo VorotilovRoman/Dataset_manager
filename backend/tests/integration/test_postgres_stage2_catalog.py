@@ -733,7 +733,7 @@ def test_postgres_stage6_fg(pg_schema,tmp_path,monkeypatch):
     exercise_fg(settings,lambda:SQLBackend(settings),tmp_path,monkeypatch,large=True)
 
 def test_postgres_stage6_h(pg_schema,tmp_path,monkeypatch):
-    from tests.support.stage6_h import transfer_dir,fresh_pg,fresh_sqlite,restore,export,compare,sql_rollback
+    from tests.support.stage6_h import transfer_dir,fresh_pg,fresh_sqlite,restore,export,compare,sql_rollback,source_corruption
     root=transfer_dir()
     source=root/"sqlite-backup"
     with fresh_pg(pg_schema) as (settings,pg):
@@ -741,6 +741,7 @@ def test_postgres_stage6_h(pg_schema,tmp_path,monkeypatch):
         restore(settings,pg,source,"SQLite->PostgreSQL17")
         package=root/"postgres-backup"
         export(pg,package)
+        source_corruption(pg,package)
         with fresh_sqlite(tmp_path/"pg-to-sqlite.sqlite3") as (ts,target):
             restore(ts,target,package,"PostgreSQL17->SQLite")
         with fresh_pg(pg_schema) as (ts,target):
