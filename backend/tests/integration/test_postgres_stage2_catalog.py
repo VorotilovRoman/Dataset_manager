@@ -764,3 +764,21 @@ def test_postgres_stage6_h2(pg_schema,tmp_path,monkeypatch):
         exercise_cutover(tmp_path,source,settings,target,monkeypatch)
     with fresh_pg(pg_schema) as (settings,target):
         kill_restore(tmp_path,settings,target,tmp_path/"package")
+
+def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
+    from tests.support.stage6_h import fresh_pg,fresh_sqlite,compare
+    from tests.support.stage6_h22 import old_schema,historical_source,verify_visibility,historical_roundtrip,repeated_cutover
+    from app.storage.canonical_restore import restore_backup
+    with fresh_pg(pg_schema) as (settings,source):
+        old_schema(source)
+        package=historical_source(settings,tmp_path)
+        verify_visibility(settings,package)
+        compare(source,package)
+        with fresh_sqlite(tmp_path/"target.sqlite3") as (ts,target):
+            historical_roundtrip(ts,target,package,tmp_path,"PostgreSQL17->SQLite->SQLite")
+            repeated_cutover(tmp_path,settings,ts,package,monkeypatch)
+        with fresh_pg(pg_schema) as (ts,target):
+            restore_backup(target,package,offline_confirmed=True)
+            verify_visibility(ts,package)
+            compare(target,package)
+        compare(source,package)
