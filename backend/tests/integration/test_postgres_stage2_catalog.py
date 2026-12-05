@@ -784,6 +784,10 @@ def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
         compare(source,package)
 
 def test_postgres_stage6_k(pg_schema,tmp_path,monkeypatch):
+    import os
+    import pytest
+    if os.environ.get("IDM_STAGE6_K_WORKLOAD")!="1":
+        pytest.skip("K large workload requires explicit full gate; dedicated group verifies execution")
     from tests.support.stage6_h import fresh_pg
     from tests.support.stage6_k import exercise_large_export, ambiguous_commit
     from app.storage.sql.backend import SQLBackend
