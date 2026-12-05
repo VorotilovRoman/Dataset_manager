@@ -153,7 +153,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
       <label><input type="checkbox" checked={draft} disabled={busy || !!pending || version?.state !== 'draft'} onChange={e=>setDraft(e.target.checked)}/> Разрешить экспорт черновика (точная ревизия, без публикации)</label>
       <label><input type="checkbox" checked={nulls} disabled={busy || !!pending} onChange={e=>setNulls(e.target.checked)}/> Разрешить изображения без закреплённой разметки (пропускаются)</label>
       <p>Поддерживаются 8-bit PNG/JPEG; неподдерживаемые форматы пропускаются с предупреждениями.</p>
-      <div className="jobs-actions">{button('Обновить каталог экспорта',()=>void work(catalog),!!pending)}<button className="button primary" disabled={busy || !!pending || !version || (version.state==='draft'&&!draft)} onClick={()=>version && submit({key:crypto.randomUUID(),versionId:version.id,command:{expected_revision:version.revision,allow_draft:draft,allow_unannotated:nulls}})}>Создать экспорт</button></div>
+      <div className="jobs-actions">{button('Обновить каталог экспорта',()=>void work(catalog),!!pending)}{button('Обновить версию экспорта',()=>versionChange(vid),!!pending||!vid)}<button className="button primary" disabled={busy || !!pending || !version || (version.state==='draft'&&!draft)} onClick={()=>version && submit({key:crypto.randomUUID(),versionId:version.id,command:{expected_revision:version.revision,allow_draft:draft,allow_unannotated:nulls}})}>Создать экспорт</button></div>
     </section>
     <section className="panel"><h3>Глубокая диагностика</h3><p>Создаёт отчёт проверки целостности. Завершённое задание не означает PASS отчёта.</p>
       {button('Запустить глубокую диагностику',()=>submit({key:crypto.randomUUID()}),!!pending)}
@@ -167,7 +167,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
       </tbody></table></div>
       <div className="jobs-actions">{button('Предыдущие задания',()=>void work(s=>refresh(s,Math.max(0,(page?.offset||0)-20))),!page?.offset)}<span>{page?.offset||0} / {page?.total||0}</span>{button('Следующие задания',()=>void work(s=>refresh(s,(page?.offset||0)+20)),!page || page.offset+page.items.length>=page.total)}</div>
     </section>
-    {selected && <section className="panel"><h3>Выбранное задание</h3><code>{selected.id}</code><p>{kind(selected)} · {labels[selected.state]} · rev {selected.revision} · попытка {selected.attempt}</p><progress max={1} value={selected.progress}/><p>{selected.done}/{selected.total??'—'} · {selected.error_code||'—'}{selected.cancel_requested?' · отмена запрошена':''}</p>
+    {selected && <section className="panel" data-testid="selected-job" data-job-id={selected.id} data-state={selected.state}><h3>Выбранное задание</h3><code>{selected.id}</code><p>{kind(selected)} · {labels[selected.state]} · rev {selected.revision} · попытка {selected.attempt}</p><progress max={1} value={selected.progress}/><p>{selected.done}/{selected.total??'—'} · {selected.error_code||'—'}{selected.cancel_requested?' · отмена запрошена':''}</p>
       <div className="jobs-actions">
         {button('Отменить задание',()=>action(selected,'cancel'),!['queued','running'].includes(selected.state)||selected.cancel_requested)}
         {button('Повторить задание',()=>action(selected,'retry'),selected.state!=='failed'||!selected.retryable)}
