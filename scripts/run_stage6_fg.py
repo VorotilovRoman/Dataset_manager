@@ -75,7 +75,7 @@ def main():
         else:
             log.write("STAGE6 F-G GATE FAIL")
         log.write("LOG DIRECTORY=" + str(directory))
-        log.write("REQUIRED FILES: " + str(directory / "fg.log") + " ; " + str(directory / "summary.json"))
+        log.write("REQUIRED FILES: " + str(directory / "stage6_fg.log") + " ; " + str(directory / "summary.json"))
         log.close()
     return 0 if summary["passed"] else 1
 
