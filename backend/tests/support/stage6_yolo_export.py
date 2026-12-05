@@ -61,7 +61,7 @@ def exercise_export(settings):
                  for cid, x in ((a, 2), (b, 6))]
         sid, pinned = pin(positive, "mixed", [image_class], boxes)
         _, empty = pin(negative, "detection")
-        _, tiff_pin = pin(tiff, "detection", objects=boxes[:1])
+        _, tiff_pin = pin(tiff, "detection", objects=[{**boxes[0], "id": str(uuid4())}])
         _, classification_pin = pin(classification, "classification", [image_class])
         items = [{"asset_id": aid, "annotation_revision_id": rev, "split": split}
                  for aid, rev, split in ((positive, pinned, "train"), (negative, empty, "val"),
