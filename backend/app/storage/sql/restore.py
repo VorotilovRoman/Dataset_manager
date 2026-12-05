@@ -11,7 +11,7 @@ from app.storage.sql import models as m
 from app.storage.sql.inventory import scan_sql
 from app.storage.inventory import Inventory
 from app.storage.canonical_backup import require, CHUNK, blob_path, preview_path
-from app.storage.canonical_restore import ABSENT_ACTOR, assert_graph
+from app.storage.canonical_restore import assert_graph
 from app.storage.sql.job_repository import values
 from app.jobs.records import decode
 from app.jobs.blobs import CHUNK as JOB_CHUNK
@@ -30,7 +30,10 @@ def write_rows(conn,pkg):
         pkg.checkpoint()
         conn.execute(insert(table).values(**typed(table,row)))
     # Topological order, without recursive depth limits.
-    pending=dict(r["domains"])
+    for row in r["domains"].values():
+        if row["tombstone"]:
+            add(m.catalog_history,{"kind":"domains","identity":row["id"],"document":row})
+    pending={k:v for k,v in r["domains"].items() if not v["tombstone"]}
     done=set()
     while pending:
         ready=[k for k,v in pending.items() if v["parent_id"] is None or v["parent_id"] in done]
@@ -71,6 +74,9 @@ def write_rows(conn,pkg):
         add(m.asset_previews,{**row["preview"],"id":str(uuid4()),"asset_id":aid,
                              "data":pkg.bytes(preview_path(aid),16*1024*1024)})
     for row in r["project_assets"].values():
+        if not row["active"]:
+            add(m.catalog_history,{"kind":"project_assets","identity":row["project_id"]+"_"+row["asset_id"],"document":row})
+            continue
         add(m.project_assets,{**row,"display_name_search":normalize_search(row["display_name"])
                               if row["display_name"] else None})
     for row in r["annotation_sets"].values():
@@ -104,7 +110,7 @@ def write_rows(conn,pkg):
     for row in r["legacy_jobs"].values():
         add(m.jobs,row)
     for row in r["audit"].values():
-        add(m.audit_events,{**row,"actor":ABSENT_ACTOR if row["actor"] is None else row["actor"]})
+        add(m.audit_events,row)
 
 
 def restore_sql(backend,pkg,*,resume,dry_run):
@@ -117,7 +123,7 @@ def restore_sql(backend,pkg,*,resume,dry_run):
             require(set(inspect(conn).get_table_names())==set(m.metadata.tables)|{"schema_migrations"},
                     "TARGET_SCHEMA_INVALID")
             require(conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalars().all()
-                    ==["0009_job_blobs"],"TARGET_SCHEMA_INVALID")
+                    ==["0010_history_compat"],"TARGET_SCHEMA_INVALID")
             if conn.dialect.name=="postgresql" and not dry_run:
                 # Names are fixed schema constants, never user input.
                 conn.exec_driver_sql("LOCK TABLE "+", ".join(
