@@ -62,6 +62,11 @@ class Settings(BaseSettings):
         return [item.strip() for item in self.app_cors_origins.split(",") if item.strip()]
 
 
+def load_settings(root=PROJECT_ROOT, base=None) -> Settings:
+    from app.storage.cutover import select_settings
+    return select_settings(root, base if base is not None else Settings(_env_file=Path(root)/".env"))
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return load_settings()
