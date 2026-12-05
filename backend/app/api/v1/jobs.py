@@ -142,6 +142,44 @@ def integrity_issues(job_id: UUID, limit: int = Query(20, ge=1, le=100),
             "total":len(issues),"limit":limit,"offset":offset}
 
 
+@router.get("/jobs/{job_id}/export-summary")
+def export_summary(job_id: UUID, limit: int = Query(20, ge=1, le=100),
+                   offset: int = Query(0, ge=0), worker=Depends(get_executor)):
+    """Read only the bounded manifest of a verified, persisted YOLO artifact."""
+    from collections import Counter
+    from zipfile import ZipFile, BadZipFile
+    import json
+    from app.domain.jobs import JobError
+    from app.jobs.records import conflict
+    job = worker.repo.get_job(job_id)
+    if job is None:
+        raise missing()
+    if job.kind != KIND:
+        raise conflict()
+    with worker.artifact(job_id) as (_, stream):
+        try:
+            with ZipFile(stream) as archive:
+                def read(name):
+                    entries = [i for i in archive.infolist() if i.filename == name]
+                    if len(entries) != 1 or entries[0].file_size > 64 * 1024 * 1024:
+                        raise ValueError("Invalid manifest entry")
+                    return json.loads(archive.read(entries[0]))
+                manifest, warnings = read("manifest.json"), read("warnings.json")
+            mapping = manifest["class_mapping"]
+            if manifest["kind"] != KIND or not isinstance(mapping, list) or not isinstance(warnings, list):
+                raise ValueError("Invalid export summary")
+            return {"version_id": manifest["version_id"], "revision": manifest["revision"],
+                    "snapshot_sha256": manifest["snapshot_sha256"],
+                    "exported_counts": manifest["exported_counts"],
+                    "skipped_counts": dict(Counter(row["skipped_reason"] for row in manifest["items"]
+                                                   if row["skipped_reason"])),
+                    "warning_counts": dict(Counter(row["code"] for row in warnings)),
+                    "items": mapping[offset:offset+limit], "total": len(mapping),
+                    "limit": limit, "offset": offset}
+        except (BadZipFile, ValueError, KeyError, TypeError, OSError) as exc:
+            raise JobError(503, "JOB_ARTIFACT_INVALID", "Invalid export summary") from exc
+
+
 class VerifiedDownload(StreamingResponse):
     """Own the verified temporary spool until ASGI finishes or disconnects."""
     def __init__(self, context, stream, **kwargs):
