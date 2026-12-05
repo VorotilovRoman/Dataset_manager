@@ -146,6 +146,18 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
         assert verify_backup(root)==manifest
         assert manifest["graph_sha256"]==before["source_sha256"]
         assert before==offline(storage)
+        expected_files={entry["path"]:entry for entry in manifest["files"]}
+
+        def assert_source_unchanged(phase):
+            from app.storage.maintenance import scan
+            current=scan(storage)
+            report=current.report()
+            changed=sorted(path for path in set(expected_files)|set(current.files)
+                           if expected_files.get(path)!=current.files.get(path))
+            # Paths contain only canonical entity IDs or digests, not source secrets.
+            assert report["status"]=="pass", (phase,report)
+            assert not changed, (phase,changed[:20],len(changed))
+            assert report["source_sha256"]==before["source_sha256"], (phase,report["source_sha256"],before["source_sha256"])
         archived=json.loads((root/record_path("assets",archived_asset)).read_bytes())
         assert archived["user_metadata"]=={"description":"Retained metadata","revision":2}
         assert json.loads((root/record_path("projects",pid)).read_bytes())["deleted_at"] is not None
@@ -199,6 +211,7 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
             finally:
                 sdk.delete_object(Bucket=bucket,Key=orphan)
                 sdk.delete_object(Bucket=bucket,Key=pending)
+        assert_source_unchanged("after original/journal fault restoration")
         # Force a real source mutation between two independent scan views.
         from app.storage import maintenance
         original_scan=maintenance.scan
@@ -214,7 +227,12 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
             def restore():
                 with storage.engine.begin() as conn:
                     conn.execute(update(m.projects).where(m.projects.c.id==pid)
-                                 .values(description=saved["description"],revision=saved["revision"]))
+                                 .values(description=saved["description"],revision=saved["revision"],
+                                         updated_at=saved["updated_at"]))
+                    # Explicit updated_at suppresses Column.onupdate; a raw
+                    # fixture must restore every changed field, not only revision.
+                    restored=conn.execute(select(m.projects).where(m.projects.c.id==pid)).mappings().one()
+                    assert dict(restored)==dict(saved), "SQL drift fixture did not restore exact project row"
         else:
             drift_key=storage.prefix+"/blobs/assets/"+"1"*64
             def mutate():
@@ -235,6 +253,7 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
                 assert report["status"]=="inconclusive" and "SOURCE_CHANGED" in codes(report),report
         finally:
             restore()
+        assert_source_unchanged("after drift restoration")
         assert not (tmp_path/"bad-backup").exists()
         with monkeypatch.context() as p:
             from types import SimpleNamespace
@@ -242,6 +261,7 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
             with pytest.raises(BackupError,match="SOURCE_INTEGRITY_FAILED"):
                 export_backup(storage,tmp_path/"disk-full",offline_confirmed=True)
         assert not (tmp_path/"disk-full").exists()
+        assert_source_unchanged("after disk-full refusal")
         assert offline(storage)["source_sha256"]==before["source_sha256"]
         # Interrupt before publication; no partial final path and no staging leak.
         def stop():
@@ -250,6 +270,8 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
             export_backup(storage,tmp_path/"interrupted",offline_confirmed=True,checkpoint=stop)
         assert not (tmp_path/"interrupted").exists()
         assert not list(tmp_path.glob(".idm-incomplete-*"))
+        assert_source_unchanged("after interrupted export")
+        print("STAGE6 F-G SOURCE RESTORATION PASS - exact canonical files and graph SHA",flush=True)
     finally:
         storage.close()
     if large:
