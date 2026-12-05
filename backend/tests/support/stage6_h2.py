@@ -46,11 +46,14 @@ def exercise_cutover(tmp, source_settings, target_settings, target, monkeypatch)
     try:
         package = tmp/"package"
         export(source,package)
-        restore_backup(target,package,offline_confirmed=True)
         sp=write_profile(tmp/"source.env",source_settings)
         tp=write_profile(tmp/"target.env",target_settings)
         root=tmp/"local"
         root.mkdir()
+        with pytest.raises(BackupError,match="CUTOVER_GRAPH_MISMATCH"):
+            cutover(root,package,sp,tp,offline_confirmed=True,base=source_settings)
+        assert receipt(root) is None
+        restore_backup(target,package,offline_confirmed=True)
         # Real managed lifespan blocks maintenance, including same-process
         # second handle. Explicit settings alone do not opt into local lock.
         with TestClient(create_app(source_settings,managed_root=root)) as client:
@@ -71,6 +74,20 @@ def exercise_cutover(tmp, source_settings, target_settings, target, monkeypatch)
             with pytest.raises(RuntimeError,match="fixture startup refusal"):
                 cutover(root,package,sp,tp,offline_confirmed=True,base=source_settings)
         assert receipt(root) is None
+        compare(source,package)
+        compare(target,package)
+        real_publish=module.publish
+        def refuse_replace(*_):
+            raise OSError("fixture atomic replace failure")
+        def held_publish(root,doc):
+            with monkeypatch.context() as patch:
+                patch.setattr(module.os,"replace",refuse_replace)
+                real_publish(root,doc)
+        with monkeypatch.context() as patch:
+            patch.setattr(module,"publish",held_publish)
+            with pytest.raises(OSError,match="fixture atomic replace failure"):
+                cutover(root,package,sp,tp,offline_confirmed=True,base=source_settings)
+        assert receipt(root) is None and not list(receipt_path(root).parent.glob(".cutover-*"))
         compare(source,package)
         compare(target,package)
         result=cutover(root,package,sp,tp,offline_confirmed=True,base=source_settings)
@@ -115,7 +132,7 @@ def exercise_cutover(tmp, source_settings, target_settings, target, monkeypatch)
         assert receipt(other)["state"]=="activated"
         compare(source,package)
         print("STAGE6 H2 CUTOVER PASS - "+target_settings.storage_mode+
-              " startup refusal, lock, stale app, profile tamper, rollback, post-write refusal",flush=True)
+              " empty target refusal, startup/atomic publication failure, lock, stale app, profile tamper, rollback, post-write refusal",flush=True)
     finally:
         source.close()
 
