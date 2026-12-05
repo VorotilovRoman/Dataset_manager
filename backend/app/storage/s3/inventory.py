@@ -14,7 +14,7 @@ from app.jobs.records import decode, encode
 from app.domain.jobs import TERMINAL
 
 
-def scan_s3(backend,inv):
+def scan_s3(backend,inv,*,restore_intent=None):
     prefix=backend.prefix+"/"
     client,bucket=backend.client,backend.bucket
     used=set()
@@ -76,6 +76,15 @@ def scan_s3(backend,inv):
         require(type(row.get("schema_version")) is int and row["schema_version"]==1,"UNSUPPORTED_RECORD_SCHEMA")
         return row
 
+    restore_key="system/restore/intent.json"
+    if restore_key in initial:
+        if restore_intent is None:
+            inv.issue("RESTORE_PENDING")
+            return
+        with body(restore_key) as stream:
+            require(stream.read(MAX_JSON+1)==restore_intent,"RESTORE_PACKAGE_MISMATCH")
+    else:
+        require(restore_intent is None,"RESTORE_PENDING")
     schema=doc1("system/schema.json")
     require(schema.get("storage_mode")=="s3","UNSUPPORTED_SCHEMA")
     for key in initial:
