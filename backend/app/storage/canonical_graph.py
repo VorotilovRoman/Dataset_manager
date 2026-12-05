@@ -100,10 +100,12 @@ def validate_graph(records, files):
                     while parent is not None:
                         require(parent not in chain, "DOMAIN_CYCLE")
                         chain.add(parent)
-                        parent = ref("domains", parent)["parent_id"]
+                        p=ref("domains",parent)
+                        require(row["tombstone"] or not p["tombstone"],"INACTIVE_DOMAIN_PARENT")
+                        parent=p["parent_id"]
                 elif kind == "projects":
                     if row["domain_id"] is not None:
-                        ref("domains", row["domain_id"])
+                        require(not ref("domains",row["domain_id"])["tombstone"],"INACTIVE_PROJECT_DOMAIN")
                 elif kind == "classes":
                     ref("projects", row["project_id"])
                     require(row["kind"] in ("image","object","both") and type(row["is_active"]) is bool
@@ -179,6 +181,12 @@ def validate_graph(records, files):
                     # An opaque legacy provider result pointer cannot be
                     # translated safely; fail closed until explicit migration.
                     require(row["result_ref"] is None, "LEGACY_RESULT_UNSUPPORTED")
+                    require(identity not in records["jobs"],"DUPLICATE_JOB_ID")
+                    require(isinstance(row["kind"],str) and 0<len(row["kind"])<=50 and
+                            isinstance(row["state"],str) and 0<len(row["state"])<=30 and
+                            type(row["progress"]) in (int,float) and 0<=row["progress"]<=100 and
+                            (row["error_code"] is None or isinstance(row["error_code"],str) and len(row["error_code"])<=100),
+                            "INVALID_LEGACY_JOB")
                 elif kind == "audit":
                     uuid_text(row["entity_id"])
                     # Historical audit may refer to deleted domains/links;
