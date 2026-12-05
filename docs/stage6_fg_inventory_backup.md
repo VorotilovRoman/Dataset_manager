@@ -1,6 +1,6 @@
 # Stage6 F + G — integrity inventory and canonical backup
 
-Status: CODE / NOT RUN (05.12.2026). Stage6 A–E accepted; D4-E supplemental log/summary verified at 873531c. F/G require owner gate before acceptance.
+Status: FAIL / FIXED IN CODE / RETEST REQUIRED (05.12.2026). Stage6 A–E accepted; D4-E supplemental log/summary verified at 873531c. F/G require owner gate before acceptance.
 
 ## F — common inventory and report
 
@@ -25,4 +25,10 @@ Run scripts/test_stage6_fg.cmd only, with clean stage6. Six groups: dependencies
 
 Expected markers: STAGE6 F-G INVENTORY BACKUP PASS (5 provider/layout cases), STAGE6 G LARGE BACKUP PASS (3 real provider cases), STAGE6 REAL POSTGRESQL F-G PASS, STAGE6 REAL SILO F-G PASS, STAGE6 F-G GROUPS PASS=6 FAIL_OR_BLOCKED=0 EXPECTED=6, STAGE6 F-G GATE PASS - OWNER LOG REVIEW REQUIRED.
 
-Required owner evidence, both even on fail: fg.log and summary.json from LOG DIRECTORY=...; script prints REQUIRED FILES with full paths. No pasted console required if both files supplied. Do not send backup contents, credentials, .env or Docker raw dumps. Full pytest not run in assistant environment; GitHub git DNS resolution failed. No master/SQL migration/React/PySide6/Actions/TARGET changes.
+Required owner evidence, both even on fail: stage6_fg.log and summary.json from LOG DIRECTORY=...; script prints REQUIRED FILES with full paths. No pasted console required if both files supplied. Do not send backup contents, credentials, .env or Docker raw dumps. Full pytest not run in assistant environment; GitHub git DNS resolution failed. No master/SQL migration/React/PySide6/Actions/TARGET changes.
+
+## F/G — first owner run and fixture correction (05.12.2026)
+
+Owner evidence: stage6_fg.log and summary.json, verified SHA 561eb4b485d0283454f85dc0ab459517cd331536; clean checkout. 4/6 groups passed, overall FAIL (no timeouts/stream errors). Dependencies and Docker passed; local pytest 1 passed (fake S3 v2) / 1 failed (SQLite, 13.45s total); real PG17 1 failed (12.62s); real SILO v1+v2 1 passed (38.64s), including actual 134217728-byte TIFF backup, SHA256 0b5b47e94672b85947083a5b5655c4fff5ec27074943d32b2d3ab6ec267b4609; Git history audit PASS 2552 tracked text blobs. E export regression passed in all five provider/layout exercises. SQLite/PG reached final small-source hash assertion after fault/drift/disk-space scenarios; large SQL backup and interruption scenario were not reached. Real SILO and fake S3 reached final markers.
+
+Root cause in shared test fixture: SQL projects.updated_at uses Column(onupdate=utc_now); drift fixture restore updated description/revision only, leaving changed updated_at. Canonical graph correctly includes updated_at. Fix 694676c restores explicit saved updated_at and asserts exact SQL row equality; new per-phase assertions compare every canonical file descriptor and graph digest (original/journal restoration, drift restoration, disk-full refusal, interrupted export), retaining final two-view SHA equality. Independent in-memory SQLAlchemy 2.0.50 SQLite reproducer confirmed old behavior changes hash and explicit timestamp restoration returns exact row/hash. This is not a full repo/provider run. No production code, schema, migration or digest rule changed. Runner fix 21d89a9 prints correct required file name stage6_fg.log, not fg.log. F/G status FAIL / FIXED IN CODE / RETEST REQUIRED; previous A–E acceptance unchanged. Rerun scripts/test_stage6_fg.cmd (all six groups, no skip) and supply stage6_fg.log plus summary.json. Expected new marker STAGE6 F-G SOURCE RESTORATION PASS (five provider/layout cases). No H advance until reviewed and remaining coverage addressed.
