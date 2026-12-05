@@ -1,5 +1,5 @@
 """Offline SQL inventory. No initialize(), migrations, or recovery writes."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from sqlalchemy import select, func, inspect
 
 from app.storage.sql import models as m
@@ -50,12 +50,12 @@ def binary_reader(conn,table,column,where):
     return size,PartsReader(parts())
 
 
-def scan_sql(backend,inv):
+def scan_sql(backend,inv,*,connection=None):
     from app.storage.sql.job_repository import from_row
     from app.domain.jobs import TERMINAL
     from app.domain.assets import ImageFacts
     from dataclasses import asdict
-    with consistent_connection(backend.engine) as conn:
+    with (consistent_connection(backend.engine) if connection is None else nullcontext(connection)) as conn:
         head = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalars().all()
         require(head==["0009_job_blobs"],"UNSUPPORTED_SCHEMA")
         actual = set(inspect(conn).get_table_names())
@@ -124,7 +124,8 @@ def scan_sql(backend,inv):
                            "objects":sorted(objects,key=lambda x:x["id"])})
         for row in rows(conn,m.audit_events):
             with inv.guard("audit",row["id"]):
-                inv.record("audit",row)
+                from app.storage.canonical_restore import ABSENT_ACTOR
+                inv.record("audit",{**row,"actor":None if row["actor"]==ABSENT_ACTOR else row["actor"]})
         used=set()
         for row in conn.execute(select(m.jobs).execution_options(yield_per=100)):
             jid=row.id
