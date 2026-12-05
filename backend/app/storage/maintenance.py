@@ -38,9 +38,7 @@ def compare_ram(inv,state):
     """
     from hashlib import sha256
     from app.jobs.records import encode
-    from app.storage.s3.annotation_repository import _digest
     from app.storage.canonical_graph import project
-    from app.storage.s3.dataset_v2_documents import make_locator
     catalog=state.catalog
     assets=state.assets._repository
     annotations=state.annotations
@@ -70,11 +68,9 @@ def compare_ram(inv,state):
         # Revision digests use the repository's exact canonical serializer.
         check("annotation_revision_ids",{str(key) for key in annotations._revisions},
               set(inv.records["annotation_revisions"]))
-        for rid,row in inv.records["annotation_revisions"].items():
+        for rid in inv.records["annotation_revisions"]:
             from uuid import UUID
             cached=annotations._revisions.get(UUID(rid))
-            raw={**row,"schema_version":1,"image_label_count":len(row["image_labels"]),
-                 "object_count":len(row["objects"])}
             # Canonical backup normalizes UTC precision. Durable hash already
             # recorded before normalization, using the same JSON encoder.
             check("annotation_revision",cached[1] if cached else None,
