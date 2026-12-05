@@ -247,6 +247,9 @@ class SQLCatalogRepository:
                 ))
                 if children or projects:
                     raise conflict("Domain has child domains or projects")
+                from app.storage.canonical_graph import project
+                historical=project("domains",{**row._mapping,"tombstone":True,"revision":expected_revision+1})
+                conn.execute(insert(models.catalog_history).values(kind="domains",identity=str(domain_id),document=historical))
                 deleted = conn.execute(delete(models.domains).where(
                     models.domains.c.id == str(domain_id),
                     models.domains.c.revision == expected_revision,
