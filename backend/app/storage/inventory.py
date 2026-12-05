@@ -13,7 +13,7 @@ from app.storage.canonical_graph import validate_graph, project
 
 
 class Inventory:
-    def __init__(self, writer=None, checkpoint=lambda: None):
+    def __init__(self, writer=None, checkpoint=lambda: None, *, require_terminal=True):
         self.writer, self.checkpoint = writer, checkpoint
         self.records = {kind: {} for kind in RECORD_TYPES}
         self.files = {}
@@ -21,6 +21,9 @@ class Inventory:
         self.budget = 0
         self.inconclusive = False
         self.physical_count = 0
+        self.physical_sha256 = None
+        self.require_terminal = require_terminal
+        self.raw_digests = {}
 
     def issue(self, code, kind="storage", identity=None, severity="error"):
         if len(self.issues) >= 10000:
@@ -96,7 +99,7 @@ class Inventory:
         return {"schema_version":1,"status":status,"source_sha256":graph_hash(list(self.files.values())),
                 "record_counts":{k:len(v) for k,v in sorted(self.records.items())},
                 "files":len(self.files),"bytes":sum(x["byte_size"] for x in self.files.values()),
-                "physical_count":self.physical_count,"issue_counts":dict(counts),
+                "physical_count":self.physical_count,"physical_sha256":self.physical_sha256,"issue_counts":dict(counts),
                 "issues":sorted(issues,key=lambda x:(x["severity"],x["code"],x["entity_type"],x["entity_id"] or ""))}
 
 
