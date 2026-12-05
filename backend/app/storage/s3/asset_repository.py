@@ -221,7 +221,7 @@ class S3AssetRepository:
                 or facts.bit_depth <= 0 or facts.frame_count <= 0):
             raise ValueError("Invalid S3 Asset image facts")
         if row.get("deleted_at") is not None:
-            raise ValueError("Deleted S3 Assets are not supported in this slice")
+            _date(row["deleted_at"])
         preview = row["preview"]
         if (preview["variant"] != "thumb" or preview["mime_type"] != "image/webp"
                 or preview["width"] <= 0 or preview["height"] <= 0
@@ -412,6 +412,13 @@ class S3AssetRepository:
         with self._lock:
             self._check_available()
             row = self._assets.get(str(asset_id))
+            return self._stored(row) if row and row.get("deleted_at") is None else None
+
+    def get_historical_asset(self, asset_id: UUID) -> StoredAsset | None:
+        """Internal validation only; never grants download or link access."""
+        with self._lock:
+            self._check_available()
+            row=self._assets.get(str(asset_id))
             return self._stored(row) if row else None
 
     def create_linked_asset(
@@ -435,6 +442,8 @@ class S3AssetRepository:
             existing = self._sha_ids.get(facts.sha256)
             if existing is not None:
                 row = self._assets[existing]
+                if row.get("deleted_at") is not None:
+                    raise AssetError(409,"ASSET_ARCHIVED","Original belongs to a deleted Asset")
                 self._verify_payload(row)
                 prior = self._links.get((pid, existing))
                 if prior is not None and prior["active"]:
@@ -491,7 +500,7 @@ class S3AssetRepository:
             self._check_available()
             self._project(project_id)
             row = self._assets.get(str(asset_id))
-            if row is None:
+            if row is None or row.get("deleted_at") is not None:
                 raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
             self._verify_payload(row)
             prior = self._links.get((str(project_id), str(asset_id)))
@@ -531,12 +540,16 @@ class S3AssetRepository:
         with self._lock:
             self._check_available()
             link = self._links.get((str(project_id), str(asset_id)))
-            return bool(link and link["active"])
+            asset=self._assets.get(str(asset_id))
+            return bool(asset and asset.get("deleted_at") is None and link and link["active"])
 
     def list_memberships(self, asset_id: UUID) -> list[AssetMembership]:
         with self._lock:
             self._check_available()
             result = []
+            asset=self._assets.get(str(asset_id))
+            if not asset or asset.get("deleted_at") is not None:
+                return result
             for (pid, aid), link in sorted(self._links.items()):
                 if aid != str(asset_id) or not link["active"]:
                     continue
@@ -550,7 +563,7 @@ class S3AssetRepository:
         with self._lock:
             self._check_available()
             row = self._assets.get(str(asset_id))
-            if row is None:
+            if row is None or row.get("deleted_at") is not None:
                 raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
             meta = row.get("user_metadata", {})
             return AssetUserMetadata(asset_id, meta.get("description"), meta.get("revision", 1))
@@ -589,7 +602,7 @@ class S3AssetRepository:
         with self._lock:
             self._check_available()
             row = self._assets.get(str(asset_id))
-            if row is None:
+            if row is None or row.get("deleted_at") is not None:
                 raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
             facts = row["facts"]
             try:
@@ -639,7 +652,7 @@ class S3AssetRepository:
         with self._lock:
             self._check_available()
             row = self._assets.get(str(asset_id))
-            if row is None:
+            if row is None or row.get("deleted_at") is not None:
                 raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
             result = self._verify_original(row, capture=True)
             assert result is not None
@@ -649,7 +662,7 @@ class S3AssetRepository:
         with self._lock:
             self._check_available()
             row = self._assets.get(str(asset_id))
-            if row is None:
+            if row is None or row.get("deleted_at") is not None:
                 raise AssetError(404, "ASSET_NOT_FOUND", "Asset not found")
             if variant != "thumb":
                 raise AssetError(503, "PREVIEW_UNAVAILABLE", "Thumbnail variant is unavailable")
@@ -700,6 +713,8 @@ class S3AssetRepository:
             search = normalize_search(query.q or "")
             records: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
             for aid, row in self._assets.items():
+                if row.get("deleted_at") is not None:
+                    continue
                 facts = row["facts"]
                 link = self._links.get((str(query.project_id), aid)) if query.project_id else None
                 if query.project_id is not None and (link is None or not link["active"]):
