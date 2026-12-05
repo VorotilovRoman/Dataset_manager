@@ -111,6 +111,8 @@ def historical_source(settings,tmp):
         assert r["annotation_revisions"][rev]["set_id"]==sid
         assert len(r["legacy_jobs"])==1
         assert any(a["actor"] is None for a in r["audit"].values())
+        with pytest.raises(RuntimeError,match="Historical catalog records"):
+            migrate_revision(storage,"0009_job_blobs",downgrade=True)
         root=tmp/"historical-backup"
         export(storage,root)
     finally:
@@ -222,3 +224,94 @@ def repeated_cutover(tmp, source_settings, target_settings, package, monkeypatch
     # A rolled-back receipt is also eligible for a new verified cutover.
     assert cutover(root,package,dst,src,offline_confirmed=True,base=source_settings)["state"]=="activated"
     print("STAGE6 H22 REPEATED CUTOVER PASS - active/rolled back receipts, stale source and unavailable rollback refusal",flush=True)
+
+
+def pg_tcp_rollback(settings, target, package, monkeypatch):
+    """Loopback relay; sever real PG socket after writes and before COMMIT."""
+    import socket
+    import socketserver
+    import select as socket_select
+    import threading
+    from contextlib import suppress
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import SQLAlchemyError, OperationalError
+    from app.storage.sql import restore as module
+    from app.storage.canonical_restore import restore_backup
+
+    url=make_url(settings.database_url)
+    assert url.host in ("127.0.0.1","localhost") and url.port
+    assert url.database=="idm_stage1_ci" and url.username=="idm_ci"
+    active=set()
+    lock=threading.Lock()
+    stopped=threading.Event()
+    cuts=[]
+    class Relay(socketserver.BaseRequestHandler):
+        def handle(self):
+            peer=None
+            try:
+                peer=socket.create_connection(("127.0.0.1",url.port),timeout=5)
+                with lock:
+                    active.add(self.request); active.add(peer)
+                while not stopped.is_set():
+                    ready,_,_=socket_select.select([self.request,peer],[],[],.2)
+                    for sock in ready:
+                        data=sock.recv(65536)
+                        if not data:
+                            return
+                        (peer if sock is self.request else self.request).sendall(data)
+            except OSError:
+                pass
+            finally:
+                with lock:
+                    active.discard(self.request)
+                    if peer is not None:
+                        active.discard(peer)
+                if peer is not None:
+                    peer.close()
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads=True
+    def cut():
+        with lock:
+            sockets=list(active)
+            assert len(sockets)>=2,"No real PostgreSQL connection to cut"
+            stopped.set()
+            for sock in sockets:
+                with suppress(OSError):
+                    sock.shutdown(socket.SHUT_RDWR)
+            cuts.append(len(sockets))
+    server=Server(("127.0.0.1",0),Relay)
+    thread=threading.Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    proxied=settings.model_copy(update={"database_url":url.set(host="127.0.0.1",port=server.server_address[1]).render_as_string(hide_password=False)})
+    storage=SQLBackend(proxied)
+    real=module.write_rows
+    def injected(conn,pkg):
+        real(conn,pkg)
+        # ACCESS EXCLUSIVE locks acquired by restore must fence a competing
+        # direct client even if it does not cooperate with the local OS lock.
+        with pytest.raises(OperationalError) as exc:
+            with target.engine.begin() as outsider:
+                outsider.exec_driver_sql("SET LOCAL lock_timeout='200ms'")
+                outsider.execute(insert(m.domains).values(id=str(uuid4()),name="Competing writer",slug="competing"))
+        assert getattr(exc.value.orig,"sqlstate",None)=="55P03"
+        print("STAGE6 H22 PG WRITER FENCE PASS",flush=True)
+        cut()
+    try:
+        with monkeypatch.context() as p:
+            p.setattr(module,"write_rows",injected)
+            with pytest.raises(SQLAlchemyError):
+                restore_backup(storage,package,offline_confirmed=True)
+        assert cuts and stopped.is_set()
+    finally:
+        storage.close()
+        stopped.set()
+        server.shutdown();server.server_close()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    # The server may finish rollback asynchronously after TCP disconnect.
+    # A new direct restore obtains the real table lock before inserting.
+    assert scan(target).report()["status"]=="pass"
+    assert scan(target).physical_count==0
+    assert restore_backup(target,package,offline_confirmed=True,resume=True)["mode"]=="restored"
+    compare(target,package)
+    print("STAGE6 H22 PG TCP ROLLBACK PASS - real sockets cut before COMMIT, empty rollback and exact restore",flush=True)
