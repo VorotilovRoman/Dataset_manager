@@ -753,3 +753,26 @@ def test_real_minio_stage6_h(settings,tmp_path,monkeypatch):
         compare(source,native)
     finally:
         source.close()
+
+
+def test_real_minio_stage6_h2(settings,tmp_path,monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_h import sqlite_settings,seed,s3_target
+    from tests.support.stage6_h2 import exercise_cutover,kill_restore,tcp_restore
+    # SQLite fixture is deliberately local; the S3 target itself must use
+    # no SQL fallback. Native SQLite is needed for cross-provider cutover.
+    source=sqlite_settings(tmp_path/"source.sqlite3")
+    seed(source,tmp_path)
+    ts=s3_target(settings)
+    target=S3Backend(ts)
+    try:
+        exercise_cutover(tmp_path,source,ts,target,monkeypatch)
+    finally:
+        target.close()
+    ts=s3_target(settings)
+    target=S3Backend(ts)
+    try:
+        kill_restore(tmp_path,ts,target,tmp_path/"package")
+    finally:
+        target.close()
+    tcp_restore(settings,tmp_path/"package",monkeypatch)
