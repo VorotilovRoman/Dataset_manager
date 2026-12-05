@@ -16,6 +16,8 @@ LOCAL_NAMES = [
     "test_frozen_migration_matches_original_sqlite_schema",
     "test_existing_v1_sqlite_database_is_not_recreated",
     "test_stage6_h2_sqlite",
+    "test_populated_stage3_upgrade_preserves_original",
+    "test_legacy_annotation_rows_refused_before_ddl",
 ]
 
 
@@ -53,6 +55,7 @@ def main():
                               "backend/tests/unit/test_sql_schema_portability.py",
                               "backend/tests/unit/test_frozen_initial_migration.py",
                               "backend/tests/integration/test_stage6_h2.py",
+                              "backend/tests/integration/test_annotation_migration.py",
                               "--junitxml", str(report)], timeout=1800, junit=report, required=LOCAL_NAMES),
                 dict(name="real PostgreSQL17 H22", requires=["dependencies", "docker preflight"],
                      command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-h22"],
