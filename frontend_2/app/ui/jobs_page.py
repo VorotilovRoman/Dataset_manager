@@ -226,9 +226,6 @@ class JobsPage(QScrollArea):
         self.requested.emit(operation,success,failure)
 
     def load_catalog(self):
-        def read(client):
-            return {"projects":client.all_projects(),"provider":client.storage_status(),
-                    "page":api.list_jobs(client,self._offset,self.filter.currentData() or "")}
         # Capture all Qt state on GUI thread, not worker.
         offset,state=self._offset,self.filter.currentData() or ""
         def operation(client):
