@@ -20,7 +20,7 @@ FIELDS = {
     "datasets": "id project_id name description revision created_at updated_at deleted_at",
     "dataset_versions": "id dataset_id version_no state revision created_at published_at classes_snapshot split_provenance publication",
     "dataset_items": "version_id asset_id annotation_revision_id split",
-    "jobs": "schema_version id kind state revision attempt done total progress cancel_requested retryable error_code created_at updated_at started_at finished_at key_sha256 request_sha256 snapshot artifact",
+    "jobs": "schema_version id kind state revision attempt done total cancel_requested retryable error_code created_at updated_at started_at finished_at key_sha256 request_sha256 snapshot artifact",
     "legacy_jobs": "id kind state progress result_ref error_code created_at finished_at",
     "audit": "id actor action entity_type entity_id details created_at",
 }
@@ -83,6 +83,7 @@ def validate_graph(records, files):
                 if kind == "jobs":
                     # Job documents use their established serializer and UTC
                     # precision; no projection that could alter strict decode.
+                    require(set(row) == FIELDS[kind], "INVALID_RECORD_FIELDS")
                     decode(row)
                 else:
                     require(set(row) == FIELDS[kind] and project(kind, row) == row, "INVALID_RECORD_FIELDS")
@@ -214,6 +215,9 @@ def validate_graph(records, files):
                         r = ref("annotation_revisions",str(item.annotation_revision_id))
                         scope = ref("annotation_sets",r["set_id"])
                         pin = SimpleNamespace(id=UUID(r["id"]), status=r["status"],
+                              parent_revision_id=UUID(r["parent_revision_id"]) if r["parent_revision_id"] else None,
+                              operation_id=UUID(r["operation_id"]) if r["operation_id"] else None,
+                              image_label_count=len(r["image_labels"]), object_count=len(r["objects"]),
                               image_labels=tuple(ImageLabel(UUID(x["class_id"])) for x in r["image_labels"]),
                               objects=tuple(ObjectAnnotation(UUID(x["id"]),UUID(x["class_id"]),Geometry(**x["geometry"]),x["kind"]) for x in r["objects"]),
                               classes_snapshot=tuple(ClassSnapshot(**{**x,"id":UUID(x["id"])}) for x in r["classes_snapshot"]))
