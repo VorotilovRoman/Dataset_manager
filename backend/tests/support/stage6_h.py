@@ -4,7 +4,8 @@ from hashlib import sha256
 from io import BytesIO
 import os
 from pathlib import Path
-from uuid import uuid4
+from uuid import uuid4, UUID
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -152,6 +153,7 @@ def smoke(settings,root):
             res=client.get(f"{API}/annotation-revisions/{row['id']}",headers=headers)
             assert res.status_code==200,res.text
             assert res.json()["id"]==row["id"]
+        regenerated=0
         for row in r["jobs"].values():
             res=client.get(f"{API}/jobs/{row['id']}",headers=headers)
             assert res.status_code==200 and res.json()["state"]==row["state"]
@@ -160,6 +162,22 @@ def smoke(settings,root):
                 assert data.status_code==200
                 assert len(data.content)==row["artifact"]["byte_size"]
                 assert sha256(data.content).hexdigest()==row["artifact"]["sha256"]
+                if row["kind"]=="yolo_detect_export":
+                    from app.storage.canonical_backup import snapshot_path
+                    snapshot=json.loads((root/snapshot_path(row["id"],row["snapshot"]["sha256"])).read_bytes())
+                    if snapshot["state"]=="published":
+                        from app.jobs.yolo_export import capture_export,YoloExport
+                        st=client.app.state
+                        with capture_export(st.datasets,st.annotations,st.assets,UUID(snapshot["version_id"]),snapshot["policy"]) as stream:
+                            assert sha256(stream.read()).hexdigest()==row["snapshot"]["sha256"]
+                            stream.seek(0)
+                            handler=YoloExport(st.assets)
+                            _,plan=handler.prepare(stream)
+                        output=BytesIO()
+                        handler.run(plan,output,lambda *_:None)
+                        assert output.getvalue()==data.content
+                        regenerated+=1
+        assert regenerated>=1,"No published YOLO regeneration exercised"
 
 
 def restore(settings,storage,root,label):
@@ -222,12 +240,23 @@ def s3_resume(settings,storage,root,monkeypatch):
         assert keys(storage)==before
     finally:
         storage.client.delete_object(Bucket=storage.bucket,Key=key)
+    real_delete=storage.client.delete_object
+    def lost_delete(**kwargs):
+        response=real_delete(**kwargs)
+        if kwargs["Key"]==storage._key(INTENT):
+            raise OSError("simulated lost final delete response")
+        return response
+    with monkeypatch.context() as p:
+        p.setattr(storage.client,"delete_object",lost_delete)
+        with pytest.raises(OSError):
+            restore_backup(storage,root,offline_confirmed=True,resume=True)
+    assert INTENT not in keys(storage)
     result=restore_backup(storage,root,offline_confirmed=True,resume=True)
-    assert result["mode"]=="restored" and INTENT not in keys(storage)
+    assert result["mode"]=="already_restored"
     compare(storage,root)
     smoke(settings,root)
     compare(storage,root)
-    print("STAGE6 H S3 RESUME PASS - lost PUT response, startup blocked, collision refused, exact resume",flush=True)
+    print("STAGE6 H S3 RESUME PASS - lost PUT and final delete responses, startup blocked, collision refused, exact resume",flush=True)
 
 
 def graph_negatives(root,target):
@@ -269,3 +298,65 @@ def graph_negatives(root,target):
             (root/"complete.json").write_bytes(original_marker)
     assert scan(target).physical_count==0
     print("STAGE6 F-G-H CORRUPT PACKAGE PASS - unknown format, resealed dangling FK and publication metadata",flush=True)
+
+
+def source_corruption(storage,root):
+    from app.storage.maintenance import integrity
+    def check(code):
+        report=integrity(storage)
+        assert report["status"]=="fail" and code in {x["code"] for x in report["issues"]},report
+    if hasattr(storage,"engine"):
+        from sqlalchemy import select,update
+        from app.storage.sql import models as m
+        with storage.engine.begin() as conn:
+            old=conn.execute(select(m.projects).limit(1)).mappings().one()
+            conn.execute(update(m.projects).where(m.projects.c.id==old["id"]).values(
+                         name_search="damaged-search",updated_at=old["updated_at"]))
+        try:
+            check("SEARCH_INDEX_MISMATCH")
+        finally:
+            with storage.engine.begin() as conn:
+                conn.execute(update(m.projects).where(m.projects.c.id==old["id"]).values(
+                             name_search=old["name_search"],updated_at=old["updated_at"]))
+        with storage.engine.begin() as conn:
+            conn.exec_driver_sql("UPDATE schema_migrations SET version_num='unknown_test'")
+        try:
+            check("UNSUPPORTED_SCHEMA")
+        finally:
+            with storage.engine.begin() as conn:
+                conn.exec_driver_sql("UPDATE schema_migrations SET version_num='0009_job_blobs'")
+    else:
+        from app.storage.s3.restore import keys
+        key=storage._key(next(k for k in keys(storage) if k.startswith("records/projects/")))
+        response=storage.client.get_object(Bucket=storage.bucket,Key=key)
+        body=response["Body"]
+        try:
+            saved=body.read()
+        finally:
+            body.close()
+        def put(raw):
+            storage.client.put_object(Bucket=storage.bucket,Key=key,Body=raw)
+        try:
+            row=json.loads(saved)
+            put(canonical({**row,"name_search":"damaged-search"}))
+            check("SEARCH_INDEX_MISMATCH")
+            put(canonical({**row,"schema_version":999}))
+            check("UNSUPPORTED_RECORD_SCHEMA")
+            put(b"{broken JSON")
+            check("INVALID_JSON")
+        finally:
+            put(saved)
+    compare(storage,root)
+    print("STAGE6 F RESIDUAL SOURCE PASS - schema/search/JSON corruption as applicable, exact restoration",flush=True)
+
+
+def bounded_issues():
+    from app.storage.inventory import Inventory
+    inv=Inventory()
+    for _ in range(10001):
+        inv.issue("SYNTHETIC_LIMIT")
+    report=inv.report()
+    assert report["status"]=="inconclusive" and len(report["issues"])==10000
+    assert report["issue_counts"]["error"]==10000
+    assert any(x["code"]=="ISSUE_LIMIT" for x in report["issues"])
+    print("STAGE6 F ISSUE LIMIT PASS",flush=True)
