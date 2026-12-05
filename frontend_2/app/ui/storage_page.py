@@ -36,6 +36,7 @@ class Metric(QFrame):
 class StoragePage(QScrollArea):
     refresh_requested = Signal()
     test_requested = Signal()
+    deep_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -106,6 +107,9 @@ class StoragePage(QScrollArea):
         self.result_label.setWordWrap(True)
         diag_layout.addWidget(self.result_label)
         layout.addWidget(diag)
+        deep = QPushButton("Глубокая диагностика и отчёты")
+        deep.clicked.connect(self.deep_requested.emit)
+        layout.addWidget(deep)
 
         panel = QFrame()
         panel.setObjectName("panel")
