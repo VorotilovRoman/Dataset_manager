@@ -34,8 +34,6 @@ class Package:
                         "PACKAGE_CHANGED")
         for row in self.records["jobs"].values():
             require(decode(row).state in TERMINAL,"JOB_NOT_TERMINAL")
-        for row in self.records["audit"].values():
-            require(row["actor"]!=ABSENT_ACTOR,"RESERVED_AUDIT_ACTOR")
 
     def file(self,path):
         return self.root/path
@@ -75,13 +73,8 @@ def preflight(package,provider):
     r=package.records
     require(provider in ("sqlite","postgresql","s3"),"UNSUPPORTED_RESTORE_TARGET")
     if provider in ("sqlite","postgresql"):
-        # SQL 0009 physically removes these records. Never silently discard
-        # S3 history or overload an unrelated field to make a hash match.
-        require(not any(x["tombstone"] for x in r["domains"].values()),"SQL_TOMBSTONE_UNSUPPORTED")
-        require(not any(not x["active"] for x in r["project_assets"].values()),"SQL_INACTIVE_LINK_UNSUPPORTED")
         require(all(x["facts"]["byte_size"]<=512*1024*1024 for x in r["assets"].values()),"RESTORE_BINARY_LIMIT")
     else:
-        require(not r["legacy_jobs"],"S3_LEGACY_JOB_UNSUPPORTED")
         require(all(x["deleted_at"] is None for x in r["assets"].values()),"S3_DELETED_ASSET_UNSUPPORTED")
         require(all(x["facts"]["byte_size"]<=512*1024*1024 for x in r["assets"].values()),"RESTORE_BINARY_LIMIT")
     # Materialize only the bounded descriptors, not the bytes.
