@@ -132,8 +132,8 @@ def cutover(root, package_path, source_profile, target_profile, *, offline_confi
         src_ref, src_settings = profile(source_profile)
         dst_ref, dst_settings = profile(target_profile)
         old = receipt(root)
-        require(old is None, "CUTOVER_RECEIPT_EXISTS")
-        current = base if base is not None else Settings(_env_file=Path(root)/".env")
+        raw_base = base if base is not None else Settings(_env_file=Path(root)/".env")
+        current = select_settings(root,raw_base)
         require(identity(current,root)==identity(src_settings,root), "ACTIVE_SOURCE_MISMATCH")
         with ExitStack() as stack:
             source = make_storage_backend(src_settings); stack.callback(source.close)
@@ -147,8 +147,9 @@ def cutover(root, package_path, source_profile, target_profile, *, offline_confi
             package.recheck()
             require(profile(source_profile)[0]==src_ref and profile(target_profile)[0]==dst_ref,
                     "PROFILE_CHANGED")
+            require(receipt(root)==old,"CUTOVER_RECEIPT_CHANGED")
             if base is None:
-                require(identity(Settings(_env_file=Path(root)/".env"),root)==identity(src_settings,root),
+                require(identity(select_settings(root,Settings(_env_file=Path(root)/".env")),root)==identity(src_settings,root),
                         "ACTIVE_SOURCE_MISMATCH")
             doc = {"schema_version":1,"state":"activated","source":src_ref,"target":dst_ref,
                    "package_sha256":package.digest,"graph_sha256":package.manifest["graph_sha256"],
