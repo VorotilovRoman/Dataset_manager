@@ -17,6 +17,7 @@ from frontend_2.app.ui.annotations.page import AnnotationPage
 from frontend_2.app.ui.datasets.page import DatasetPage
 from frontend_2.app.ui.overview_page import OverviewPage
 from frontend_2.app.ui.storage_page import StoragePage
+from frontend_2.app.ui.jobs_page import JobsPage
 
 
 class ApiThread(QThread):
@@ -77,21 +78,15 @@ class MainWindow(QMainWindow):
         self.gallery_nav = QPushButton("Галерея")
         self.annotations_nav = QPushButton("Аннотации")
         self.datasets_nav = QPushButton("Датасеты и версии")
+        self.jobs_nav = QPushButton("Экспорт и задания")
         for btn, index in ((self.overview_nav, 0), (self.storage_nav, 1),
-                           (self.catalog_nav, 2), (self.gallery_nav, 3), (self.annotations_nav, 4), (self.datasets_nav, 5)):
+                           (self.catalog_nav, 2), (self.gallery_nav, 3), (self.annotations_nav, 4), (self.datasets_nav, 5), (self.jobs_nav, 6)):
             btn.setObjectName("nav")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _, i=index: self._show_page(i))
             side_layout.addWidget(btn)
-        side_layout.addSpacing(10)
-        side_layout.addWidget(QLabel("СЛЕДУЮЩИЕ ЭТАПЫ"))
-        for name in ("Экспорт",):
-            disabled = QPushButton(f"{name}   ·   позже")
-            disabled.setObjectName("nav")
-            disabled.setEnabled(False)
-            side_layout.addWidget(disabled)
         side_layout.addStretch(1)
-        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 5 · API v1")
+        footer = QLabel("Настольный интерфейс · PySide6\nЭтап 6 · API v1")
         footer.setObjectName("muted")
         side_layout.addWidget(footer)
         row.addWidget(sidebar)
@@ -123,12 +118,16 @@ class MainWindow(QMainWindow):
         self.gallery = GalleryPage()
         self.annotations = AnnotationPage()
         self.datasets = DatasetPage()
+        self.jobs = JobsPage()
         self.stack.addWidget(self.overview)
         self.stack.addWidget(self.storage)
         self.stack.addWidget(self.catalog)
         self.stack.addWidget(self.gallery)
         self.stack.addWidget(self.annotations)
         self.stack.addWidget(self.datasets)
+        self.stack.addWidget(self.jobs)
+        self.jobs.requested.connect(self._catalog_request)
+        self.storage.deep_requested.connect(lambda: self._show_page(6))
         self.datasets.requested.connect(self._catalog_request)
         self.annotations.requested.connect(self._catalog_request)
         self.gallery.annotation_requested.connect(self._open_annotations)
@@ -147,9 +146,11 @@ class MainWindow(QMainWindow):
         if ((previous == 4 and index != 4 and not self.annotations.leave())
                 or (previous == 5 and index != 5 and not self.datasets.leave())):
             for i, button in enumerate((self.overview_nav, self.storage_nav, self.catalog_nav,
-                                        self.gallery_nav, self.annotations_nav, self.datasets_nav)):
+                                        self.gallery_nav, self.annotations_nav, self.datasets_nav, self.jobs_nav)):
                 button.setChecked(i == previous)
             return
+        if previous == 6 and index != 6:
+            self.jobs.deactivate()
         self.stack.setCurrentIndex(index)
         self.overview_nav.setChecked(index == 0)
         self.storage_nav.setChecked(index == 1)
@@ -157,15 +158,18 @@ class MainWindow(QMainWindow):
         self.gallery_nav.setChecked(index == 3)
         self.annotations_nav.setChecked(index == 4)
         self.datasets_nav.setChecked(index == 5)
+        self.jobs_nav.setChecked(index == 6)
         if index == 4:
             self.annotations.activate()
         elif index == 5:
             self.datasets.activate()
+        elif index == 6:
+            self.jobs.activate()
         elif index == 3 and previous in (4, 5):
             self.gallery.refresh_projects()
         self.breadcrumb.setText(
             "Рабочая область / " +
-            ("Обзор", "Хранилище", "Каталог", "Галерея", "Аннотации", "Датасеты и версии")[index]
+            ("Обзор", "Хранилище", "Каталог", "Галерея", "Аннотации", "Датасеты и версии", "Экспорт и задания")[index]
         )
 
     def _open_annotations(self, project_id, asset) -> None:
@@ -213,6 +217,7 @@ class MainWindow(QMainWindow):
         self.gallery.reset()
         self.annotations.reset()
         self.datasets.reset()
+        self.jobs.reset()
 
     def _start_request(self, operation: Callable[[], dict[str, Any]],
                        on_success: Callable[[dict[str, Any]], None],
@@ -275,6 +280,7 @@ class MainWindow(QMainWindow):
             self.gallery.set_connected(True)
             self.annotations.set_connected(True)
             self.datasets.set_connected(True)
+            self.jobs.set_connected(True)
             if self.stack.currentIndex() == 4:
                 self.annotations.activate()
             if self.stack.currentIndex() == 5:
@@ -328,6 +334,7 @@ class MainWindow(QMainWindow):
         # Requests have a 10s timeout; wait only when the user closes the window.
         self._session += 1
         self.gallery.cancel_active_transfer(announce=False)
+        self.jobs.deactivate()
         for thread in tuple(self._threads):
             if not thread.wait(11000):
                 # Never allow Qt to destroy a still-running child QThread.
