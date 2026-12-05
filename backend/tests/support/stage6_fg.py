@@ -199,6 +199,42 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
             finally:
                 sdk.delete_object(Bucket=bucket,Key=orphan)
                 sdk.delete_object(Bucket=bucket,Key=pending)
+        # Force a real source mutation between two independent scan views.
+        from app.storage import maintenance
+        original_scan=maintenance.scan
+        if settings.storage_mode=="sql":
+            from sqlalchemy import select,update
+            from app.storage.sql import models as m
+            with storage.engine.connect() as conn:
+                saved=conn.execute(select(m.projects).where(m.projects.c.id==pid)).mappings().one()
+            def mutate():
+                with storage.engine.begin() as conn:
+                    conn.execute(update(m.projects).where(m.projects.c.id==pid)
+                                 .values(description="drift fixture",revision=saved["revision"]+1))
+            def restore():
+                with storage.engine.begin() as conn:
+                    conn.execute(update(m.projects).where(m.projects.c.id==pid)
+                                 .values(description=saved["description"],revision=saved["revision"]))
+        else:
+            drift_key=storage.prefix+"/blobs/assets/"+"1"*64
+            def mutate():
+                storage.client.put_object(Bucket=storage.bucket,Key=drift_key,Body=b"drift")
+            def restore():
+                storage.client.delete_object(Bucket=storage.bucket,Key=drift_key)
+        calls=[]
+        def changing(*args,**kwargs):
+            result=original_scan(*args,**kwargs)
+            if not calls:
+                mutate()
+            calls.append(1)
+            return result
+        try:
+            with monkeypatch.context() as p:
+                p.setattr(maintenance,"scan",changing)
+                report=integrity(storage)
+                assert report["status"]=="inconclusive" and "SOURCE_CHANGED" in codes(report),report
+        finally:
+            restore()
         assert not (tmp_path/"bad-backup").exists()
         with monkeypatch.context() as p:
             from types import SimpleNamespace
