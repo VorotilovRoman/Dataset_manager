@@ -26,6 +26,12 @@ class Inventory:
         self.raw_digests = {}
 
     def issue(self, code, kind="storage", identity=None, severity="error"):
+        from app.storage.canonical_backup import uuid_text
+        if identity is not None:
+            try:
+                uuid_text(identity)
+            except BackupError:
+                identity = sha256(str(identity).encode("utf-8",errors="replace")).hexdigest()
         if len(self.issues) >= 10000:
             if not self.inconclusive:
                 self.issues.append(dict(code="ISSUE_LIMIT",entity_type="storage",entity_id=None,severity="error"))
@@ -40,6 +46,8 @@ class Inventory:
             yield
         except BackupError as exc:
             self.issue(exc.code,kind,identity)
+            if exc.code in ("SOURCE_CHANGED","RECORD_MEMORY_LIMIT","DUPLICATE_OR_FILE_LIMIT"):
+                self.inconclusive=True
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             self.issue("INVALID_SOURCE_RECORD",kind,identity)
 
