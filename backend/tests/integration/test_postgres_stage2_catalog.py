@@ -731,3 +731,24 @@ def test_postgres_stage6_fg(pg_schema,tmp_path,monkeypatch):
     settings=Settings(_env_file=None,storage_mode="sql",auto_migrate=True,
                       database_url=pg_schema.database_url,api_token="test-only-stage2-catalog-token")
     exercise_fg(settings,lambda:SQLBackend(settings),tmp_path,monkeypatch,large=True)
+
+def test_postgres_stage6_h(pg_schema,tmp_path,monkeypatch):
+    from tests.support.stage6_h import transfer_dir,fresh_pg,fresh_sqlite,restore,export,compare,sql_rollback
+    root=transfer_dir()
+    source=root/"sqlite-backup"
+    with fresh_pg(pg_schema) as (settings,pg):
+        sql_rollback(pg,source,monkeypatch)
+        restore(settings,pg,source,"SQLite->PostgreSQL17")
+        package=root/"postgres-backup"
+        export(pg,package)
+        with fresh_sqlite(tmp_path/"pg-to-sqlite.sqlite3") as (ts,target):
+            restore(ts,target,package,"PostgreSQL17->SQLite")
+        with fresh_pg(pg_schema) as (ts,target):
+            restore(ts,target,package,"PostgreSQL17->PostgreSQL17")
+        compare(pg,package)
+
+
+def test_postgres_stage6_h_return(pg_schema):
+    from tests.support.stage6_h import transfer_dir,fresh_pg,restore
+    with fresh_pg(pg_schema) as (settings,pg):
+        restore(settings,pg,transfer_dir()/"silo-backup","SILO->PostgreSQL17")
