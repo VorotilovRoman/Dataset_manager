@@ -38,6 +38,7 @@ def scan_s3(backend,inv):
             token=new
     initial=listing()
     inv.physical_count=len(initial)
+    inv.physical_sha256=sha256(canonical(initial)).hexdigest()
 
     @contextmanager
     def body(key):
@@ -56,6 +57,7 @@ def scan_s3(backend,inv):
         with body(key) as stream:
             row=strict_json(stream.read(MAX_JSON+1))
         require(isinstance(row,dict),"INVALID_SOURCE_RECORD")
+        inv.raw_digests[key]=sha256(canonical(row)).hexdigest()
         return row
 
     def keys(stem):
@@ -186,7 +188,7 @@ def scan_s3(backend,inv):
             jid=identity(key)
             require(str(job.id)==jid,"RECORD_ID_MISMATCH")
             inv.record("jobs",encode(job),jid)
-            if job.state not in TERMINAL:
+            if inv.require_terminal and job.state not in TERMINAL:
                 inv.issue("JOB_NOT_TERMINAL","jobs",jid)
             for kind,ref in (("snapshot",job.snapshot),("artifact",job.artifact)):
                 if ref is None:
@@ -195,10 +197,11 @@ def scan_s3(backend,inv):
                     stem=f"blobs/jobs/{kind}/{ref.id}/"
                     used.update(keys(stem))
                     path=snapshot_path(jid,ref.sha256) if kind=="snapshot" else artifact_path(jid,ref.sha256)
+                    from app.domain.jobs import JobError
                     try:
                         with store.open_verified(kind,ref) as stream:
                             inv.binary(path,stream,getattr(ref,"byte_size",None),ref.sha256)
-                    except Exception as exc:
+                    except JobError as exc:
                         raise BackupError("JOB_BLOB_INVALID") from exc
     for key in sorted(set(initial)-used):
         if key.startswith(("blobs/","datasets-v2/")):
