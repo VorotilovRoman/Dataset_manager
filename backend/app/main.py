@@ -74,11 +74,11 @@ def create_app(settings: Settings | None = None, *, job_handlers=None, managed_r
                 # no managed jobs are served until the 0008 migration exists.
                 with backend.engine.connect() as conn:
                     schema_head = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()
-                if schema_head in ("0008_durable_jobs", "0009_job_blobs"):
+                if schema_head in ("0008_durable_jobs", "0009_job_blobs", "0010_history_compat"):
                     jobs = SQLJobRepository(backend.engine)
                     jobs.initialize()
                     app.state.jobs = jobs
-                if schema_head == "0009_job_blobs":
+                if schema_head in ("0009_job_blobs", "0010_history_compat"):
                     from app.storage.sql.job_blobs import SQLJobBlobStore
                     worker = JobExecutor(jobs, SQLJobBlobStore(backend.engine), handlers)
             else:
