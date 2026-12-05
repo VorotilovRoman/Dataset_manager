@@ -71,11 +71,14 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
   }
   useEffect(() => {
     if (!active || !token) return
-    void work(async s => { await catalog(s); await refresh(s) })
     // Start only while visible; never submit or retry from the poller.
     const interval = window.setInterval(() => { if (!current.current) void work(s => refresh(s), true) }, 2500)
     return () => window.clearInterval(interval)
   }, [active, token, filter, selected?.id, selected?.revision, page?.offset])
+  useEffect(() => {
+    if (active && token) void work(async s => { await catalog(s); await refresh(s) })
+    if (!active) current.current?.abort()
+  }, [active, token])
   function projectChange(id: string, include = archived) {
     setPid(id); setDid(''); setVid(''); setDatasets([]); setVersions([]); setVersion(null); setDraft(false); setNulls(false)
     if (id) void work(async s => { const rows = await listDatasets(token,id,include,s); check(s); setDatasets(rows) })
@@ -94,6 +97,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
     if (id) void work(async s => { const v = await getVersion(token,id,s); check(s); setVersion(v) })
   }
   function submit(command: api.Admission) {
+    if (current.current) return
     setPending(command)
     void work(async s => {
       const j = await api.admit(token,command,s); check(s)
@@ -119,6 +123,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
     })
   }
   function save(j: api.Job) {
+    if (current.current) return
     setDownloading(true)
     void work(async s => {
       const blob = await api.download(token,j,s); check(s)
