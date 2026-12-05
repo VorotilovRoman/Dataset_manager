@@ -767,7 +767,7 @@ def test_postgres_stage6_h2(pg_schema,tmp_path,monkeypatch):
 
 def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
     from tests.support.stage6_h import fresh_pg,fresh_sqlite,compare
-    from tests.support.stage6_h22 import old_schema,historical_source,verify_visibility,historical_roundtrip,repeated_cutover
+    from tests.support.stage6_h22 import old_schema,historical_source,verify_visibility,historical_roundtrip,repeated_cutover,pg_tcp_rollback
     from app.storage.canonical_restore import restore_backup
     with fresh_pg(pg_schema) as (settings,source):
         old_schema(source)
@@ -778,7 +778,7 @@ def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
             historical_roundtrip(ts,target,package,tmp_path,"PostgreSQL17->SQLite->SQLite")
             repeated_cutover(tmp_path,settings,ts,package,monkeypatch)
         with fresh_pg(pg_schema) as (ts,target):
-            restore_backup(target,package,offline_confirmed=True)
+            pg_tcp_rollback(ts,target,package,monkeypatch)
             verify_visibility(ts,package)
             compare(target,package)
         compare(source,package)
