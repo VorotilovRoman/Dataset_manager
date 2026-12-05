@@ -54,6 +54,7 @@ def scan_sql(backend,inv,*,connection=None):
     from app.storage.sql.job_repository import from_row
     from app.domain.jobs import TERMINAL
     from app.domain.assets import ImageFacts
+    from app.domain.catalog import normalize_search
     from dataclasses import asdict
     with (consistent_connection(backend.engine) if connection is None else nullcontext(connection)) as conn:
         head = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalars().all()
@@ -77,16 +78,23 @@ def scan_sql(backend,inv,*,connection=None):
             for row in rows(conn,table):
                 with inv.guard(kind,row.get("id")):
                     data=dict(row)
+                    if "name_search" in data and data["name_search"]!=normalize_search(data["name"]):
+                        inv.issue("SEARCH_INDEX_MISMATCH",kind,row.get("id"))
                     if kind=="domains":
                         data["tombstone"]=False
                     inv.record(kind,data)
         for row in rows(conn,m.project_assets):
             with inv.guard("project_assets"):
+                expected=normalize_search(row["display_name"]) if row["display_name"] else None
+                if row["display_name_search"]!=expected:
+                    inv.issue("SEARCH_INDEX_MISMATCH","project_assets")
                 inv.record("project_assets",{**row,"active":True})
         for row in rows(conn,m.assets):
             aid=row["id"]
             with inv.guard("assets",aid):
                 uuid_text(aid)
+                if row["filename_search"]!=normalize_search(row["original_filename"]):
+                    inv.issue("SEARCH_INDEX_MISMATCH","assets",aid)
                 meta=row["image_metadata"]
                 require(isinstance(meta,dict) and not set(meta)-{"frame_count","source_mode","user_description","user_revision"},
                         "UNKNOWN_ASSET_METADATA")
