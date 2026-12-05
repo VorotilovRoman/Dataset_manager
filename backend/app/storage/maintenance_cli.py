@@ -53,12 +53,24 @@ def main(argv=None):
     p.add_argument("--offline-confirmed",action="store_true",required=True)
     p.add_argument("--dry-run",action="store_true")
     p.add_argument("--resume",action="store_true")
+    p=sub.add_parser("migrate")
+    p.add_argument("--source-profile",type=Path,required=True)
+    p.add_argument("--target-profile",type=Path,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--offline-confirmed",action="store_true",required=True)
     args=parser.parse_args(argv)
     backend=None
+    source=None
     try:
         if args.command=="verify":
             doc=verify_backup(args.input)
             result={"status":"pass","graph_sha256":doc["graph_sha256"],"counts":doc["counts"]}
+        elif args.command=="migrate":
+            from app.storage.factory import make_storage_backend
+            from app.storage.canonical_restore import migrate
+            source=make_storage_backend(target_settings(args.source_profile))
+            backend=make_storage_backend(target_settings(args.target_profile))
+            result=migrate(source,backend,args.output,offline_confirmed=args.offline_confirmed)
         elif args.command=="restore":
             from app.storage.factory import make_storage_backend
             from app.storage.canonical_restore import restore_backup
@@ -94,6 +106,8 @@ def main(argv=None):
     finally:
         if backend is not None:
             backend.close()
+        if source is not None:
+            source.close()
 
 
 if __name__=="__main__":
