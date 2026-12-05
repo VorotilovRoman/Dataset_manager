@@ -101,6 +101,8 @@ def create_app(settings: Settings | None = None, *, job_handlers=None) -> FastAP
                 if explicit_handlers is None:
                     from app.jobs.yolo_export import KIND, YoloExport
                     handlers[KIND] = YoloExport(app.state.assets)
+                    from app.jobs.integrity_check import KIND as INTEGRITY_KIND, IntegrityCheck
+                    handlers[INTEGRITY_KIND] = IntegrityCheck(app.state)
                     worker.handlers.update(handlers)
                 worker.recover()
                 app.state.job_executor = worker
