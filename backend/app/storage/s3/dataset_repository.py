@@ -462,7 +462,8 @@ class S3DatasetRepository:
     def _validate_references(self, project_id, items, *, membership):
         assets = self.annotations.assets
         for item in items:
-            if assets.get_asset(item.asset_id) is None or (
+            asset=assets.get_asset(item.asset_id) if membership else assets.get_historical_asset(item.asset_id)
+            if asset is None or (
                 membership and not assets.has_membership(project_id, item.asset_id)
             ):
                 raise invalid_item_reference()
