@@ -816,3 +816,18 @@ def test_real_minio_stage6_h22(settings,tmp_path,monkeypatch):
     finally:
         target.close()
         source.close()
+
+def test_real_minio_stage6_k(settings,tmp_path,monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.s3.dataset_layout import activate_empty
+    from tests.support.stage6_k import exercise_large_export
+    from app.storage.sql import backend as sql_module
+    monkeypatch.setattr(sql_module,"SQLBackend",lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 K workload accessed SQL")))
+    storage=S3Backend(settings)
+    try:
+        storage.initialize()
+        assert activate_empty(storage)["schema_version"]==2
+    finally:
+        storage.close()
+    exercise_large_export(settings,lambda:S3Backend(settings),tmp_path,monkeypatch)
