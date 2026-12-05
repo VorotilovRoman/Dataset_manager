@@ -11,11 +11,6 @@ from app.jobs.records import decode
 from app.domain.jobs import TERMINAL
 from app.jobs.blobs import CHUNK as JOB_CHUNK, check_manifest
 
-# SQL actor is NOT NULL in schema 0009. This reserved internal value encodes
-# an absent S3 actor without fabricating a real historical actor.
-ABSENT_ACTOR = "idm:canonical:absent-actor:v1"
-
-
 class Package:
     def __init__(self, root, checkpoint=lambda: None):
         self.root=Path(root)
