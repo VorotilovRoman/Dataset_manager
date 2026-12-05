@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+from contextlib import ExitStack
 
 from app.storage.canonical_backup import BackupError, verify_backup, require
 from app.storage.maintenance import integrity, export_backup
@@ -58,11 +59,31 @@ def main(argv=None):
     p.add_argument("--target-profile",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--offline-confirmed",action="store_true",required=True)
+    p=sub.add_parser("cutover")
+    p.add_argument("--input",type=Path,required=True)
+    p.add_argument("--source-profile",type=Path,required=True)
+    p.add_argument("--target-profile",type=Path,required=True)
+    p.add_argument("--offline-confirmed",action="store_true",required=True)
+    p=sub.add_parser("rollback-cutover")
+    p.add_argument("--input",type=Path,required=True)
+    p.add_argument("--offline-confirmed",action="store_true",required=True)
     args=parser.parse_args(argv)
     backend=None
     source=None
+    guard=ExitStack()
     try:
-        if args.command=="verify":
+        from app.core.config import PROJECT_ROOT
+        from app.storage.maintenance_lock import exclusive
+        if args.command not in ("verify","cutover","rollback-cutover"):
+            guard.enter_context(exclusive(PROJECT_ROOT))
+        if args.command=="cutover":
+            from app.storage.cutover import cutover
+            result=cutover(PROJECT_ROOT,args.input,args.source_profile,args.target_profile,
+                           offline_confirmed=args.offline_confirmed)
+        elif args.command=="rollback-cutover":
+            from app.storage.cutover import rollback
+            result=rollback(PROJECT_ROOT,args.input,offline_confirmed=args.offline_confirmed)
+        elif args.command=="verify":
             doc=verify_backup(args.input)
             result={"status":"pass","graph_sha256":doc["graph_sha256"],"counts":doc["counts"]}
         elif args.command=="migrate":
@@ -104,10 +125,15 @@ def main(argv=None):
         print(json.dumps({"status":"fail","code":"MAINTENANCE_UNAVAILABLE"}))
         return 1
     finally:
-        if backend is not None:
-            backend.close()
-        if source is not None:
-            source.close()
+        try:
+            try:
+                if backend is not None:
+                    backend.close()
+            finally:
+                if source is not None:
+                    source.close()
+        finally:
+            guard.close()
 
 
 if __name__=="__main__":
