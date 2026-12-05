@@ -183,10 +183,19 @@ job_blob_chunks = Table(
 )
 audit_events = Table(
     "audit_events", metadata,
-    id_col(), Column("actor", String(200), nullable=False),
+    id_col(), Column("actor", String(200), nullable=True),
     Column("action", String(100), nullable=False), Column("entity_type", String(100), nullable=False),
     Column("entity_id", String(36), nullable=False), Column("details", JSON, nullable=False, default=dict),
     created_col(),
+)
+
+# Historical records retain original identity and values outside the active
+# FK/slug indexes. They are never used to authorize business operations.
+catalog_history = Table(
+    "catalog_history", metadata,
+    Column("kind", String(32), primary_key=True),
+    Column("identity", String(80), primary_key=True),
+    Column("document", JSON, nullable=False),
 )
 
 # Technical stage-1 read/write probe; not used for production asset storage.
