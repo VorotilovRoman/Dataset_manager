@@ -102,6 +102,10 @@ def restore_backup(backend,root,*,offline_confirmed=False,resume=False,dry_run=F
     require(offline_confirmed is True,"OFFLINE_CONFIRMATION_REQUIRED")
     pkg=Package(root,checkpoint)
     provider=backend.engine.dialect.name if hasattr(backend,"engine") else "s3"
+    if provider=="sqlite":
+        from sqlalchemy.engine import make_url
+        db=make_url(backend.database_url).database
+        require(db not in (None,":memory:") and Path(db).is_file(),"SQLITE_TARGET_NOT_INITIALIZED")
     result=preflight(pkg,provider)
     if provider=="s3":
         from app.storage.s3.restore import restore_s3
