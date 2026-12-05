@@ -109,7 +109,7 @@ def exercise_api(settings, monkeypatch):
             paused.release.set()
     assert app.state.job_executor is None
     # No handler means no worker thread: preserve queued data across restart.
-    app = create_app(settings)
+    app = create_app(settings, job_handlers={})
     with TestClient(app) as client:
         worker = app.state.job_executor
         assert client.get(download, headers=auth).content == b"frozen input!"
@@ -136,7 +136,7 @@ def exercise_api(settings, monkeypatch):
         assert client.get(url + "/download", headers=auth).content == b"frozen input!"
     # A partially registered worker must not consume unsupported queued
     # jobs or overtake them. Cancellation allows the next FIFO job to run.
-    app = create_app(settings)
+    app = create_app(settings, job_handlers={})
     with TestClient(app) as client:
         worker = app.state.job_executor
         with capture() as stream:
