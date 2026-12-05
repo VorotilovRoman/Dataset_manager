@@ -81,7 +81,8 @@ def create_export(version_id: UUID, payload: ExportRequest, request: Request, re
     return tagged(response, job)
 
 
-@router.post("/storage/integrity-checks", status_code=202, response_model=JobRead)
+@router.post("/admin/integrity-check", status_code=202, response_model=JobRead)
+@router.post("/storage/integrity-checks", status_code=202, response_model=JobRead, include_in_schema=False)
 def create_integrity_check(response: Response,
                            key: str = Header(..., alias="Idempotency-Key"),
                            worker=Depends(get_executor)):
@@ -116,6 +117,29 @@ def cancel_job(job_id: UUID, payload: JobMutation, response: Response,
 def retry_job(job_id: UUID, payload: JobMutation, response: Response,
               worker=Depends(get_executor)):
     return tagged(response, worker.retry(job_id, payload.expected_revision))
+
+
+@router.get("/jobs/{job_id}/issues")
+def integrity_issues(job_id: UUID, limit: int = Query(20, ge=1, le=100),
+                     offset: int = Query(0, ge=0), worker=Depends(get_executor)):
+    from app.jobs.records import conflict
+    from app.storage.canonical_backup import strict_json, BackupError, require
+    from app.domain.jobs import JobError
+    job = worker.repo.get_job(job_id)
+    if job is None:
+        raise missing()
+    if job.kind != INTEGRITY_KIND:
+        raise conflict()
+    with worker.artifact(job_id) as (_, stream):
+        try:
+            report = strict_json(stream.read(16*1024*1024+1),16*1024*1024)
+            require(report["schema_version"]==1 and report["status"] in ("pass","fail","inconclusive")
+                    and isinstance(report["issues"],list),"INVALID_REPORT")
+        except (BackupError,KeyError,TypeError) as exc:
+            raise JobError(503,"JOB_ARTIFACT_INVALID","Invalid integrity report") from exc
+    issues=report["issues"]
+    return {"status":report["status"],"items":issues[offset:offset+limit],
+            "total":len(issues),"limit":limit,"offset":offset}
 
 
 class VerifiedDownload(StreamingResponse):
