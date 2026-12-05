@@ -759,6 +759,20 @@ def test_real_minio_stage6_h2(settings,tmp_path,monkeypatch):
     from app.storage.s3.backend import S3Backend
     from tests.support.stage6_h import sqlite_settings,seed,s3_target
     from tests.support.stage6_h2 import exercise_cutover,kill_restore,tcp_restore
+    # H.1 seeded the real provider via normal startup; H.2 starts from
+    # SQLite, so explicitly provision only the disposable test bucket.
+    # Do not initialize the target prefix (restore requires it empty).
+    from urllib.parse import urlsplit
+    endpoint=urlsplit(settings.s3_endpoint_url)
+    assert endpoint.scheme=="http" and endpoint.hostname=="127.0.0.1" and endpoint.port
+    assert settings.s3_bucket.startswith("idm-stage3-minio-")
+    provision=S3Backend(settings)
+    try:
+        provision.client.create_bucket(Bucket=provision.bucket)
+        provision.client.head_bucket(Bucket=provision.bucket)
+    finally:
+        provision.close()
+    print("STAGE6 H2 DISPOSABLE BUCKET READY",flush=True)
     # SQLite fixture is deliberately local; the S3 target itself must use
     # no SQL fallback. Native SQLite is needed for cross-provider cutover.
     source=sqlite_settings(tmp_path/"source.sqlite3")
