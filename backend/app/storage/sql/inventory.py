@@ -131,6 +131,7 @@ def scan_sql(backend,inv):
             with inv.guard("jobs",jid):
                 if row.job_document is None:
                     require(row.job_revision is None and row.job_key_sha256 is None,"INVALID_LEGACY_JOB")
+                    require(row.result_ref is None,"LEGACY_RESULT_UNSUPPORTED")
                     inv.record("legacy_jobs",row._mapping)
                     continue
                 try:
