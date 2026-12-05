@@ -720,3 +720,35 @@ def test_real_minio_stage6_fg(settings,tmp_path,monkeypatch):
     dest=tmp_path/"v2"
     dest.mkdir()
     exercise_fg(v2,lambda:S3Backend(v2),dest,monkeypatch,large=True)
+
+def test_real_minio_stage6_h(settings,tmp_path,monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_h import transfer_dir,seed,export,restore,compare,s3_target,fresh_sqlite,s3_resume
+    root=transfer_dir()
+    seed(settings,tmp_path)
+    source=S3Backend(settings)
+    try:
+        native=tmp_path/"native-silo-v1"
+        export(source,native)
+        with fresh_sqlite(tmp_path/"silo-to-sqlite.sqlite3") as (ts,target):
+            restore(ts,target,native,"SILO->SQLite")
+        for package,label in ((root/"sqlite-backup","SQLite->SILO"),
+                              (root/"postgres-backup","PostgreSQL17->SILO"),
+                              (native,"SILO->SILO")):
+            ts=s3_target(settings)
+            target=S3Backend(ts)
+            try:
+                restore(ts,target,package,label)
+                if label=="SILO->SILO":
+                    export(target,root/"silo-backup")
+            finally:
+                target.close()
+        ts=s3_target(settings)
+        target=S3Backend(ts)
+        try:
+            s3_resume(ts,target,native,monkeypatch)
+        finally:
+            target.close()
+        compare(source,native)
+    finally:
+        source.close()
