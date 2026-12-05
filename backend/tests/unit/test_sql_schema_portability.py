@@ -6,8 +6,8 @@ from app.storage.sql.models import metadata
 
 
 def test_schema_compiles_for_sqlite_and_postgresql():
-    assert len(metadata.tables) == 20
+    assert len(metadata.tables) == 21
     for dialect in (sqlite.dialect(), postgresql.dialect()):
         ddl = [str(CreateTable(table).compile(dialect=dialect)) for table in metadata.sorted_tables]
-        assert len(ddl) == 20
+        assert len(ddl) == 21
         assert all("CREATE TABLE" in statement for statement in ddl)
