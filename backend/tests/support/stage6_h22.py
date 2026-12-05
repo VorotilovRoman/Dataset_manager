@@ -132,7 +132,7 @@ def verify_visibility(settings,package):
             assert get("/domains/"+row["id"]).status_code==(404 if row["tombstone"] else 200)
         assert get("/assets/"+deleted).status_code==404
         assert get("/assets/"+deleted+"/metadata").status_code==404
-        assert get("/assets/"+deleted+"/original").status_code==404
+        assert get("/assets/"+deleted+"/file").status_code==404
         for row in r["annotation_sets"].values():
             if row["asset_id"]==deleted:
                 assert get("/annotation-sets/"+row["id"]).status_code==404
@@ -140,8 +140,14 @@ def verify_visibility(settings,package):
                     if revision["set_id"]==row["id"]:
                         assert get("/annotation-revisions/"+revision["id"]).status_code==404
         page=get(f"/projects/{pid}/assets")
-        assert page.status_code==200 and aid not in {x["id"] for x in page.json()["items"]},page.text
+        assert page.status_code==200 and aid not in {x["asset"]["id"] for x in page.json()["items"]},page.text
         assert get("/assets/"+aid).status_code==200
+        assert client.post(f"{API}/projects/{pid}/assets/{deleted}",headers=headers,json={}).status_code==404
+        from app.storage.canonical_backup import blob_path
+        data=(package/blob_path(r["assets"][deleted]["facts"]["sha256"])).read_bytes()
+        response=client.post(f"{API}/projects/{pid}/assets",headers=headers,
+                             files={"file":("history.png",data,"image/png")})
+        assert response.status_code==409,response.text
         for row in r["legacy_jobs"].values():
             assert get("/jobs/"+row["id"]).status_code==404
         for row in r["jobs"].values():
@@ -179,3 +185,40 @@ def sqlite_source(tmp):
     finally:
         storage.close()
     return settings,historical_source(settings,tmp)
+
+
+def repeated_cutover(tmp, source_settings, target_settings, package, monkeypatch):
+    from app.storage.cutover import cutover,rollback,receipt
+    from app.core.config import load_settings
+    from tests.support.stage6_h2 import write_profile
+    from app.storage.canonical_backup import BackupError
+    root=tmp/"selector"
+    root.mkdir()
+    src=write_profile(tmp/"source.env",source_settings)
+    dst=write_profile(tmp/"target.env",target_settings)
+    assert cutover(root,package,src,dst,offline_confirmed=True,base=source_settings)["state"]=="activated"
+    first=receipt(root)
+    with pytest.raises(BackupError,match="ACTIVE_SOURCE_MISMATCH"):
+        cutover(root,package,src,dst,offline_confirmed=True,base=source_settings)
+    assert receipt(root)==first
+    # A second verified switch must use the effective active profile.
+    assert cutover(root,package,dst,src,offline_confirmed=True,base=source_settings)["state"]=="activated"
+    second=receipt(root)
+    assert second["source"]==first["target"] and second["target"]==first["source"]
+    with TestClient(create_app(source_settings,managed_root=root)) as client:
+        assert client.app.state.storage.database_url==source_settings.database_url
+    # Failure to reach either store cannot establish absence of post-switch
+    # writes. Refuse automatic rollback, preserving current pointer.
+    from app.storage import cutover as module
+    with monkeypatch.context() as p:
+        def unavailable(*a,**k):
+            raise OSError("fixture unreachable target")
+        p.setattr(module,"view",unavailable)
+        with pytest.raises(OSError,match="unreachable target"):
+            rollback(root,package,offline_confirmed=True)
+    assert receipt(root)==second
+    assert rollback(root,package,offline_confirmed=True)["state"]=="rolled_back"
+    assert load_settings(root,source_settings).storage_mode==target_settings.storage_mode
+    # A rolled-back receipt is also eligible for a new verified cutover.
+    assert cutover(root,package,dst,src,offline_confirmed=True,base=source_settings)["state"]=="activated"
+    print("STAGE6 H22 REPEATED CUTOVER PASS - active/rolled back receipts, stale source and unavailable rollback refusal",flush=True)
