@@ -8,6 +8,33 @@ from app.storage.canonical_backup import BackupError, verify_backup, require
 from app.storage.maintenance import integrity, export_backup
 
 
+def target_settings(path):
+    """Read explicit target identity; never inherit a source storage identity."""
+    from dotenv import dotenv_values
+    from app.core.config import Settings
+    require(path.is_file(),"TARGET_PROFILE_REQUIRED")
+    values={str(k).lower():v for k,v in dotenv_values(path,interpolate=False).items() if v is not None}
+    mode=values.get("storage_mode")
+    require(mode in ("sql","s3"),"TARGET_PROFILE_INVALID")
+    fields=("database_url",) if mode=="sql" else ("s3_endpoint_url","s3_bucket","s3_prefix",
+                                        "s3_region","s3_access_key","s3_secret_key")
+    require(all(values.get(k) for k in fields),"TARGET_PROFILE_INVALID")
+    if mode=="sql":
+        from sqlalchemy.engine import make_url
+        url=make_url(values["database_url"])
+        if url.get_backend_name()=="sqlite":
+            require(url.database not in (None,":memory:") and Path(url.database).is_absolute()
+                    and Path(url.database).is_file(),"SQLITE_TARGET_NOT_INITIALIZED")
+    # Supply every storage identity input explicitly. No default/source env
+    # can redirect the target. Restore does not start Docker or migrate.
+    selected={k:values[k] for k in fields}
+    if mode=="s3":
+        selected["s3_prefix"]=selected["s3_prefix"].strip("/")
+    return Settings(_env_file=None,storage_mode=mode,auto_migrate=False,
+                    local_docker_autostart=False,local_docker_autocreate=False,
+                    api_token="offline-maintenance-not-served",**selected)
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(prog="idm storage")
     sub=parser.add_subparsers(dest="command",required=True)
@@ -20,12 +47,24 @@ def main(argv=None):
     p=sub.add_parser("verify")
     p.add_argument("--input",type=Path,required=True)
     p.add_argument("--deep",action="store_true",required=True)
+    p=sub.add_parser("restore")
+    p.add_argument("--input",type=Path,required=True)
+    p.add_argument("--target-profile",type=Path,required=True)
+    p.add_argument("--offline-confirmed",action="store_true",required=True)
+    p.add_argument("--dry-run",action="store_true")
+    p.add_argument("--resume",action="store_true")
     args=parser.parse_args(argv)
     backend=None
     try:
         if args.command=="verify":
             doc=verify_backup(args.input)
             result={"status":"pass","graph_sha256":doc["graph_sha256"],"counts":doc["counts"]}
+        elif args.command=="restore":
+            from app.storage.factory import make_storage_backend
+            from app.storage.canonical_restore import restore_backup
+            backend=make_storage_backend(target_settings(args.target_profile))
+            result=restore_backup(backend,args.input,offline_confirmed=args.offline_confirmed,
+                                  resume=args.resume,dry_run=args.dry_run)
         else:
             from app.core.config import get_settings
             from app.storage.factory import make_storage_backend
