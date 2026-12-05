@@ -714,3 +714,12 @@ def test_postgres_stage6_jobs_api(pg_schema, monkeypatch):
     settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
                         database_url=pg_schema.database_url, api_token="test-only-stage2-catalog-token")
     exercise_api(settings, monkeypatch)
+
+
+def test_postgres_stage6_d4_e(pg_schema):
+    from tests.support.stage6_yolo_export import exercise_export
+    from tests.support.stage6_jobs_sql_fault import exercise_sql_completion
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-only-stage2-catalog-token")
+    exercise_export(settings)
+    exercise_sql_completion(settings)
