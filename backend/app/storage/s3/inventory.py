@@ -44,7 +44,13 @@ def scan_s3(backend,inv):
     def body(key):
         require(key in initial,"MISSING_BINARY")
         used.add(key)
-        response=client.get_object(Bucket=bucket,Key=prefix+key)
+        from botocore.exceptions import ClientError
+        try:
+            response=client.get_object(Bucket=bucket,Key=prefix+key)
+        except ClientError as exc:
+            if backend._is_missing(exc):
+                raise BackupError("MISSING_BINARY") from exc
+            raise
         stream=response["Body"]
         try:
             if initial[key][1] is not None:
