@@ -249,7 +249,7 @@ def graph_negatives(root,target):
     project=next(iter(records["projects"].values()))
     version=next(x for x in records["dataset_versions"].values() if x["state"]=="published")
     mutations=[("projects",project["id"],{**project,"domain_id":str(uuid4())}),
-               ("dataset_versions",version["id"],{**version,"publication":{**version["publication"],"input_sha256":"0"*64}})]
+               ("dataset_versions",version["id"],{**version,"publication":{**version["publication"],"content_sha256":"0"*64}})]
     for kind,identity,row in mutations:
         path=record_path(kind,identity)
         f=root/path
