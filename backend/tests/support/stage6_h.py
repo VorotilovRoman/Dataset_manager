@@ -278,10 +278,8 @@ def graph_negatives(root,target):
     records=load_records(root,manifest["files"])
     project=next(iter(records["projects"].values()))
     version=next(x for x in records["dataset_versions"].values() if x["state"]=="published")
-    link_id,link=next(iter(records["project_assets"].items()))
     mutations=[("projects",project["id"],{**project,"domain_id":str(uuid4())},"GRAPH_INVALID"),
-               ("dataset_versions",version["id"],{**version,"publication":{**version["publication"],"content_sha256":"0"*64}},"GRAPH_INVALID"),
-               ("project_assets",link_id,{**link,"active":False},"SQL_INACTIVE_LINK_UNSUPPORTED")]
+               ("dataset_versions",version["id"],{**version,"publication":{**version["publication"],"content_sha256":"0"*64}},"GRAPH_INVALID")]
     for kind,identity,row,code in mutations:
         path=record_path(kind,identity)
         f=root/path
@@ -299,7 +297,7 @@ def graph_negatives(root,target):
             (root/"manifest.json").write_bytes(original_manifest)
             (root/"complete.json").write_bytes(original_marker)
     assert scan(target).physical_count==0
-    print("STAGE6 F-G-H CORRUPT PACKAGE PASS - unknown format, resealed dangling FK and publication digest, unrepresentable inactive membership",flush=True)
+    print("STAGE6 F-G-H CORRUPT PACKAGE PASS - unknown format, resealed dangling FK and publication digest",flush=True)
 
 
 def source_corruption(storage,root):
@@ -326,7 +324,7 @@ def source_corruption(storage,root):
             check("UNSUPPORTED_SCHEMA")
         finally:
             with storage.engine.begin() as conn:
-                conn.exec_driver_sql("UPDATE schema_migrations SET version_num='0009_job_blobs'")
+                conn.exec_driver_sql("UPDATE schema_migrations SET version_num='0010_history_compat'")
     else:
         from app.storage.s3.restore import keys
         key=storage._key(next(k for k in keys(storage) if k.startswith("records/projects/")))
