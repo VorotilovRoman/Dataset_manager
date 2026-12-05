@@ -58,7 +58,7 @@ def scan_sql(backend,inv,*,connection=None):
     from dataclasses import asdict
     with (consistent_connection(backend.engine) if connection is None else nullcontext(connection)) as conn:
         head = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalars().all()
-        require(head==["0009_job_blobs"],"UNSUPPORTED_SCHEMA")
+        require(head==["0010_history_compat"],"UNSUPPORTED_SCHEMA")
         actual = set(inspect(conn).get_table_names())
         require(actual==set(m.metadata.tables)|{"schema_migrations"},"UNKNOWN_SQL_TABLE")
         table_counts = {t.name:conn.scalar(select(func.count()).select_from(t)) for t in m.metadata.tables.values()}
@@ -89,6 +89,13 @@ def scan_sql(backend,inv,*,connection=None):
                 if row["display_name_search"]!=expected:
                     inv.issue("SEARCH_INDEX_MISMATCH","project_assets")
                 inv.record("project_assets",{**row,"active":True})
+        for row in rows(conn,m.catalog_history):
+            with inv.guard("catalog_history"):
+                kind,identity,doc=row["kind"],row["identity"],row["document"]
+                require(isinstance(doc,dict),"INVALID_HISTORY_RECORD")
+                require((kind=="domains" and doc.get("tombstone") is True) or
+                        (kind=="project_assets" and doc.get("active") is False),"INVALID_HISTORY_RECORD")
+                inv.record(kind,doc,identity)
         for row in rows(conn,m.assets):
             aid=row["id"]
             with inv.guard("assets",aid):
@@ -132,8 +139,7 @@ def scan_sql(backend,inv,*,connection=None):
                            "objects":sorted(objects,key=lambda x:x["id"])})
         for row in rows(conn,m.audit_events):
             with inv.guard("audit",row["id"]):
-                from app.storage.canonical_restore import ABSENT_ACTOR
-                inv.record("audit",{**row,"actor":None if row["actor"]==ABSENT_ACTOR else row["actor"]})
+                inv.record("audit",row)
         used=set()
         for row in conn.execute(select(m.jobs).execution_options(yield_per=100)):
             jid=row.id
