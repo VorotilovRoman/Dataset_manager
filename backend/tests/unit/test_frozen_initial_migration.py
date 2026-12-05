@@ -51,7 +51,7 @@ def test_frozen_migration_matches_original_sqlite_schema(tmp_path):
             with storage.engine.connect() as conn:
                 assert conn.exec_driver_sql(
                     "SELECT version_num FROM schema_migrations"
-                ).scalar_one() == "0009_job_blobs"
+                ).scalar_one() == "0010_history_compat"
         finally:
             storage.close()
     finally:
@@ -88,7 +88,7 @@ def test_existing_v1_sqlite_database_is_not_recreated(tmp_path):
             )) == "  СВАРКА  "
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM schema_migrations"
-            ).scalar_one() == "0009_job_blobs"
+            ).scalar_one() == "0010_history_compat"
             assert conn.scalar(select(domains.c.name_search).where(
                 domains.c.id == domain_id
             )) == "сварка"
