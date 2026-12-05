@@ -40,9 +40,9 @@ def plan(py, folder):
         dict(name="docker preflight",command=[py,"-m","scripts.stage3_docker_preflight"],timeout=180),
         dict(name="Stage0-4 full regression", requires=["dependencies","docker preflight"], command=["cmd.exe","/d","/c","scripts\\test_stage4_final.cmd","--full"], timeout=28800, marker="STAGE 0-4 DEVELOPMENT-HOST REGRESSION GATE PASS"),
         dict(name="Stage5 local regression", requires=["dependencies"], command=[py,"scripts/run_stage5_local_gate.py"], timeout=1800),
-        dict(name="Stage5 PostgreSQL provider", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage3_postgres_acceptance.py","--stage5-datasets"], timeout=1800),
-        dict(name="Stage5 SILO provider", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage3_minio_acceptance.py","--stage5-datasets"], timeout=1800),
-        dict(name="Stage5 SILO publication TCP", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage5_s3_faults.py"], timeout=3600),
+        dict(name="Stage5 PostgreSQL provider", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage3_postgres_acceptance.py","--stage5-datasets"], timeout=1800, marker="STAGE 5 POSTGRESQL DATASET CATALOG ACCEPTANCE PASSED"),
+        dict(name="Stage5 SILO provider", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage3_minio_acceptance.py","--stage5-datasets"], timeout=1800, marker="STAGE 5 REAL S3 DATASET ACCEPTANCE PASSED"),
+        dict(name="Stage5 SILO publication TCP", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage5_s3_faults.py"], timeout=3600, marker="STAGE5 S3 PHYSICAL PRE/POST-COMMIT TCP 8/8 PASS"),
         dict(name="Stage5 sqlite 1000 annotated assets", requires=["dependencies"], command=[py,"scripts/run_stage5_dataset_load.py","--provider","sqlite","--full"], timeout=28800, marker="STAGE5 DATASET LOAD SQLITE 1000 ASSETS PASS"),
         dict(name="Stage5 postgres 1000 annotated assets", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage5_dataset_load.py","--provider","postgres","--full"], timeout=28800, marker="STAGE5 DATASET LOAD POSTGRES 1000 ASSETS PASS"),
         dict(name="Stage5 s3 1000 annotated assets", requires=["dependencies","docker preflight"], command=[py,"scripts/run_stage5_dataset_load.py","--provider","s3","--full"], timeout=28800, marker="STAGE5 DATASET LOAD S3 1000 ASSETS PASS"),
@@ -297,6 +297,8 @@ def main():
              tempfile.TemporaryDirectory(prefix="idm-stage6-full-junit-",dir=directory) as reports:
             groups=plan(sys.executable,Path(reports))
             names_by_command={tuple(g["command"]):g["name"] for g in groups}
+            if len(names_by_command)!=EXPECTED:
+                raise RuntimeError("Duplicate final matrix command")
             def execute(command,logger,*,env,cwd,timeout,marker=None):
                 guarded_sha(ROOT,sha)
                 name=names_by_command[tuple(command)]
