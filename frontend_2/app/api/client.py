@@ -74,10 +74,14 @@ class ApiClient:
 
     def _request(self, path: str, method: str = "GET",
                  payload: dict[str, Any] | None = None, revision: int | None = None,
-                 *, max_response_bytes: int = 1024 * 1024, require_etag: bool = False) -> dict[str, Any]:
+                 *, max_response_bytes: int = 1024 * 1024, require_etag: bool = False,
+                 idempotency_key: str | None = None) -> dict[str, Any]:
         if not 1 <= max_response_bytes <= 32 * 1024 * 1024:
             raise ValueError("Invalid API response limit")
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+        if idempotency_key is not None:
+            from uuid import UUID
+            headers["Idempotency-Key"] = str(UUID(idempotency_key))
         if payload is not None:
             headers["Content-Type"] = "application/json"
         if revision is not None:
