@@ -3,7 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 import json
-from threading import Barrier
+from threading import Barrier, Event
+from unittest.mock import patch
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.main import create_app
+from app.jobs.yolo_export import YoloExport
 from tests.support.stage6_executor import wait_state
 
 API = "/api/v1"
@@ -93,19 +95,43 @@ def exercise_export(settings):
             job = response.json()
             assert response.headers["Location"] == f"{API}/jobs/{job['id']}"
             return job["id"]
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(submit) for _ in range(2)]
-            ids = [f.result(timeout=120) for f in futures]
-        assert ids[0] == ids[1]
-        assert client.get(API + "/jobs", headers=auth).json()["total"] == 1
-        # Mutate both draft composition and latest annotation after acceptance.
-        altered = replace_items(version["revision"], items[1:])
-        post(f"/annotation-sets/{sid}/revisions", {
-            "base_revision_id": pinned, "operation_id": str(uuid4()), "image_labels": [], "objects": []})
-        assert client.post(route + "/exports", headers=headers("draft-race"),
-                           json=command).json()["id"] == ids[0]
-        assert client.post(route + "/exports", headers=headers("draft-race"),
-                           json={**command, "allow_unannotated": False}).status_code == 409
+        # Hold the actual production handler until draft and annotation
+        # drift is committed. This makes execution-after-drift deterministic.
+        original_run = YoloExport.run
+        entered, release = Event(), Event()
+
+        def held(self, plan, output, checkpoint):
+            entered.set()
+            if not release.wait(60):
+                raise RuntimeError("Export test fixture timeout")
+            return original_run(self, plan, output, checkpoint)
+
+        with patch.object(YoloExport, "run", held):
+            try:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    futures = [pool.submit(submit) for _ in range(2)]
+                    ids = [f.result(timeout=120) for f in futures]
+                assert ids[0] == ids[1]
+                assert entered.wait(30)
+                assert client.get(API + "/jobs", headers=auth).json()["total"] == 1
+                assert client.get(f"{API}/jobs/{ids[0]}", headers=auth).json()["state"] == "running"
+                queued = client.post(route + "/exports", headers=headers("cancel-queued"), json=command)
+                assert queued.status_code == 202
+                qid = queued.json()["id"]
+                cancelled = client.post(f"{API}/jobs/{qid}/cancel", headers=auth,
+                                        json={"expected_revision": queued.json()["revision"]})
+                assert cancelled.status_code == 200 and cancelled.json()["state"] == "cancelled"
+                assert client.get(f"{API}/jobs/{qid}/download", headers=auth).status_code == 409
+                # Mutate both draft composition and latest annotation after acceptance.
+                altered = replace_items(version["revision"], items[1:])
+                post(f"/annotation-sets/{sid}/revisions", {
+                    "base_revision_id": pinned, "operation_id": str(uuid4()), "image_labels": [], "objects": []})
+                assert client.post(route + "/exports", headers=headers("draft-race"),
+                                   json=command).json()["id"] == ids[0]
+                assert client.post(route + "/exports", headers=headers("draft-race"),
+                                   json={**command, "allow_unannotated": False}).status_code == 409
+            finally:
+                release.set()
 
         def downloaded(job_id):
             wait_state(client.app.state.jobs, UUID(job_id), "completed")
