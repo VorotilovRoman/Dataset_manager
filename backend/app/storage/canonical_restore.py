@@ -110,3 +110,32 @@ def restore_backup(backend,root,*,offline_confirmed=False,resume=False,dry_run=F
         from app.storage.sql.restore import restore_sql
         mode=restore_sql(backend,pkg,resume=resume,dry_run=dry_run)
     return {**result,"mode":mode,"activated":False}
+
+def distinct(source,target):
+    """Conservative identity check; aliases cannot authorize shared writes."""
+    from sqlalchemy.engine import make_url
+    if hasattr(source,"engine") and hasattr(target,"engine"):
+        a,b=make_url(source.database_url),make_url(target.database_url)
+        if a.get_backend_name()==b.get_backend_name()=="sqlite":
+            require(not Path(a.database).samefile(Path(b.database)),"SAME_STORAGE")
+        elif a.get_backend_name()==b.get_backend_name()=="postgresql":
+            # Require different databases, even if host aliases differ.
+            require(a.database!=b.database,"SAME_OR_AMBIGUOUS_STORAGE")
+    elif not hasattr(source,"engine") and not hasattr(target,"engine"):
+        if source.bucket==target.bucket:
+            a,b=source.prefix.rstrip("/")+"/",target.prefix.rstrip("/")+"/"
+            require(not (a.startswith(b) or b.startswith(a)),"OVERLAPPING_STORAGE")
+
+
+def migrate(source,target,output,*,offline_confirmed=False,checkpoint=lambda: None):
+    """Keep the canonical package and never switch or delete either storage."""
+    from app.storage.maintenance import export_backup, scan, stable
+    require(offline_confirmed is True,"OFFLINE_CONFIRMATION_REQUIRED")
+    distinct(source,target)
+    before=scan(source,checkpoint=checkpoint).report()
+    require(before["status"]=="pass","SOURCE_INTEGRITY_FAILED")
+    manifest,report=export_backup(source,output,offline_confirmed=True,checkpoint=checkpoint)
+    require(stable(before,report),"SOURCE_CHANGED")
+    result=restore_backup(target,output,offline_confirmed=True,checkpoint=checkpoint)
+    require(stable(before,scan(source,checkpoint=checkpoint).report()),"SOURCE_CHANGED")
+    return {**result,"source_sha256":manifest["graph_sha256"]}
