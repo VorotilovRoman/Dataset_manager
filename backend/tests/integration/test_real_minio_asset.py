@@ -790,3 +790,29 @@ def test_real_minio_stage6_h2(settings,tmp_path,monkeypatch):
     finally:
         target.close()
     tcp_restore(settings,tmp_path/"package",monkeypatch)
+
+def test_real_minio_stage6_h22(settings,tmp_path,monkeypatch):
+    from urllib.parse import urlsplit
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql.backend import SQLBackend
+    from tests.support.stage6_h import s3_target,compare
+    from tests.support.stage6_h22 import sqlite_source,historical_roundtrip,repeated_cutover
+    endpoint=urlsplit(settings.s3_endpoint_url)
+    assert endpoint.scheme=="http" and endpoint.hostname=="127.0.0.1" and endpoint.port
+    assert settings.s3_bucket.startswith("idm-stage3-minio-")
+    source_settings,package=sqlite_source(tmp_path)
+    source=SQLBackend(source_settings)
+    ts=s3_target(settings)
+    target=S3Backend(ts)
+    try:
+        target.client.create_bucket(Bucket=target.bucket)
+        target.client.head_bucket(Bucket=target.bucket)
+        folder=tmp_path/"silo"
+        folder.mkdir()
+        historical_roundtrip(ts,target,package,folder,"SQLite->SILO->SQLite")
+        repeated_cutover(tmp_path,source_settings,ts,package,monkeypatch)
+        compare(source,package)
+        compare(target,package)
+    finally:
+        target.close()
+        source.close()
