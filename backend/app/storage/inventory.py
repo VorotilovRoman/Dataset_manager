@@ -101,6 +101,11 @@ class Inventory:
 
     def report(self):
         issues = self.issues + validate_graph(self.records,self.files)
+        truncated = len(issues)>10000 or any(x["code"]=="ISSUE_LIMIT" for x in issues)
+        if truncated:
+            self.inconclusive=True
+            issues=[x for x in issues if x["code"]!="ISSUE_LIMIT"][:9999]
+            issues.append(dict(code="ISSUE_LIMIT",entity_type="storage",entity_id=None,severity="error"))
         # Never call truncated/unstable scans a global PASS.
         status = "inconclusive" if self.inconclusive else "fail" if any(x["severity"]=="error" for x in issues) else "pass"
         counts = Counter(x["severity"] for x in issues)
