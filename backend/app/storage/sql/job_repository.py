@@ -52,7 +52,7 @@ class SQLJobRepository:
     def check_ready(self):
         try:
             with self.engine.connect() as conn:
-                if conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() not in ("0008_durable_jobs", "0009_job_blobs"):
+                if conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() not in ("0008_durable_jobs", "0009_job_blobs", "0010_history_compat"):
                     raise unavailable()
         except SQLAlchemyError as exc:
             raise unavailable() from exc
