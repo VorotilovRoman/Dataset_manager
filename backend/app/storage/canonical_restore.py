@@ -75,7 +75,6 @@ def preflight(package,provider):
     if provider in ("sqlite","postgresql"):
         require(all(x["facts"]["byte_size"]<=512*1024*1024 for x in r["assets"].values()),"RESTORE_BINARY_LIMIT")
     else:
-        require(all(x["deleted_at"] is None for x in r["assets"].values()),"S3_DELETED_ASSET_UNSUPPORTED")
         require(all(x["facts"]["byte_size"]<=512*1024*1024 for x in r["assets"].values()),"RESTORE_BINARY_LIMIT")
     # Materialize only the bounded descriptors, not the bytes.
     tuple(package.job_blobs())
