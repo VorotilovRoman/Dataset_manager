@@ -17,6 +17,7 @@ from PIL import Image
 from app.domain.dataset_validation import validate_dataset, require_valid_publication
 from app.domain.datasets import bounded_items, check_publication, MAX_DATASET_ITEMS
 from app.domain.jobs import JobError
+from app.domain.assets import AssetError
 from app.jobs.blobs import CHUNK, LIMITS, SPOOL, limit_error
 from app.jobs.executor import BoundedOutput
 
@@ -169,6 +170,20 @@ def skip_reason(item):
     return None
 
 
+@contextmanager
+def verified_original(assets, asset_id):
+    try:
+        stream = assets.open_verified_original_for_download(asset_id)
+    except AssetError as exc:
+        if exc.status == 404 or exc.code == "ASSET_INTEGRITY_ERROR":
+            raise JobError(503, "JOB_INTEGRITY_FAILED", "Original is missing or fails verification") from exc
+        if exc.status == 507:
+            raise JobError(503, "JOB_INTERNAL_ERROR", "Temporary export storage unavailable") from exc
+        raise JobError(503, "JOB_STORAGE_UNAVAILABLE", "Original storage unavailable") from exc
+    with stream:
+        yield stream
+
+
 class YoloExport:
     def __init__(self, assets):
         self.assets = assets
@@ -204,7 +219,7 @@ class YoloExport:
                            "output_sha256": None, "output_byte_size": None, "skipped_reason": None}
                     reason = skip_reason(item)
                     if reason is None:
-                        with self.assets.open_verified_original_for_download(UUID(item["asset_id"])) as source:
+                        with verified_original(self.assets, UUID(item["asset_id"])) as source:
                             # EXIF orientation must not alter Stage4 pixel coordinates.
                             with Image.open(source) as image:
                                 if image.getexif().get(274, 1) != 1:
