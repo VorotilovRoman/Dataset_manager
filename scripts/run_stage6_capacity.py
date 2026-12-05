@@ -91,6 +91,16 @@ def main():
             old["process_resources"]=old_resources
             print("[STAGE6 C4 LEGACY]",json.dumps(old),flush=True)
             stop()
+            phase="legacy restart regression"
+            legacy_restart=time.perf_counter()
+            start()
+            assert select_layout(storage) is None
+            verify()
+            old["legacy_restart_seconds"]=time.perf_counter()-legacy_restart
+            old["legacy_restart_process_resources"]=read_process_resources(process.pid)
+            assert old["legacy_restart_process_resources"] and old["legacy_restart_process_resources"]["peak_working_set_bytes"]>0
+            stop()
+            print("STAGE6 K LEGACY CAPACITY RESTART PASS",flush=True)
             phase="offline migration"
             migration={}
             def timed(label, action):
