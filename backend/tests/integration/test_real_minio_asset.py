@@ -676,3 +676,25 @@ def test_real_minio_stage6_jobs_api(settings, monkeypatch):
     monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
         _ for _ in ()).throw(AssertionError("S3 job API accessed SQL")))
     exercise_api(settings, monkeypatch)
+
+
+def test_real_minio_stage6_d4_e(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from app.storage.s3.backend import S3Backend
+    from app.storage.s3.dataset_layout import activate_empty
+    from tests.support.stage6_yolo_export import exercise_export
+    from tests.support.stage6_jobs_tcp import exercise_tcp
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 export accessed SQL")))
+    # Both legacy and activated v2 layouts on independent disposable prefixes.
+    exercise_export(settings)
+    v2 = settings.model_copy(update={"s3_prefix": "idm/stage3/" + uuid4().hex})
+    storage = S3Backend(v2)
+    try:
+        storage.initialize()
+        assert activate_empty(storage)["schema_version"] == 2
+    finally:
+        storage.close()
+    exercise_export(v2)
+    physical = settings.model_copy(update={"s3_prefix": "idm/stage3/" + uuid4().hex})
+    exercise_tcp(physical, monkeypatch)
