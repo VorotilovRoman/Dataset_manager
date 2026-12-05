@@ -199,6 +199,12 @@ def scan_s3(backend,inv,*,restore_intent=None):
             ident=identity(key)
             require(row["id"]==ident,"RECORD_ID_MISMATCH")
             inv.record("audit",{"actor":None,"details":{},**row},ident)
+    for key in keys("records/legacy_jobs/"):
+        with inv.guard("legacy_jobs"):
+            row=doc1(key)
+            ident=identity(key)
+            require(row["id"]==ident,"RECORD_ID_MISMATCH")
+            inv.record("legacy_jobs",row,ident)
     store=S3JobBlobStore(backend)
     for key in keys("records/jobs/"):
         with inv.guard("jobs"):
