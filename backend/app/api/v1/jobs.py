@@ -2,7 +2,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,6 +12,7 @@ from app.domain.catalog import entity_tag
 from app.domain.jobs import JobKind, JobState, MAX_COUNTER
 from app.jobs.blobs import CHUNK
 from app.jobs.records import missing, unavailable
+from app.jobs.yolo_export import KIND, capture_export
 
 router = APIRouter(tags=["Jobs"], dependencies=[Depends(require_api_token)],
                    responses={code: {"model": CatalogErrorResponse}
@@ -49,6 +50,11 @@ class JobMutation(BaseModel):
     expected_revision: int = Field(strict=True, ge=1, le=MAX_COUNTER)
 
 
+class ExportRequest(JobMutation):
+    allow_draft: bool = Field(default=False, strict=True)
+    allow_unannotated: bool = Field(default=False, strict=True)
+
+
 def get_executor(request: Request):
     worker = getattr(request.app.state, "job_executor", None)
     if worker is None:
@@ -60,6 +66,18 @@ def get_executor(request: Request):
 def tagged(response, job):
     response.headers["ETag"] = entity_tag(job.revision)
     return JobRead.model_validate(job)
+
+
+@router.post("/dataset-versions/{version_id}/exports", status_code=202, response_model=JobRead)
+def create_export(version_id: UUID, payload: ExportRequest, request: Request, response: Response,
+                  key: str = Header(..., alias="Idempotency-Key"), worker=Depends(get_executor)):
+    command = payload.model_dump()
+    normalized = {"version_id": str(version_id), **command}
+    state = request.app.state
+    job = worker.submit(KIND, key, normalized,
+                        lambda: capture_export(state.datasets, state.annotations, state.assets, version_id, command))
+    response.headers["Location"] = f"/api/v1/jobs/{job.id}"
+    return tagged(response, job)
 
 
 @router.get("/jobs", response_model=Page[JobRead])
@@ -112,10 +130,17 @@ def download_job(job_id: UUID, worker=Depends(get_executor)):
     context = worker.artifact(job_id)
     ref, stream = context.__enter__()
     try:
-        return VerifiedDownload(context, stream, media_type="application/octet-stream",
+        job = worker.repo.get_job(job_id)
+        is_export = job is not None and job.kind == KIND
+        # Explicitly injected test handlers may use the same domain kind;
+        # real exports use the ZIP media type and safe UUID filename.
+        from app.jobs.yolo_export import YoloExport
+        is_export = is_export and isinstance(worker.handlers.get(KIND), YoloExport)
+        extension = "zip" if is_export else "bin"
+        return VerifiedDownload(context, stream, media_type="application/zip" if is_export else "application/octet-stream",
                                 headers={"Content-Length": str(ref.byte_size),
                                          "X-Content-SHA256": ref.sha256,
-                                         "Content-Disposition": f'attachment; filename="{job_id}.bin"',
+                                         "Content-Disposition": f'attachment; filename="{job_id}.{extension}"',
                                          "Cache-Control": "no-store"})
     except BaseException:
         context.__exit__(None, None, None)
