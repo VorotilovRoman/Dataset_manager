@@ -818,6 +818,10 @@ def test_real_minio_stage6_h22(settings,tmp_path,monkeypatch):
         source.close()
 
 def test_real_minio_stage6_k(settings,tmp_path,monkeypatch):
+    import os
+    import pytest
+    if os.environ.get("IDM_STAGE6_K_WORKLOAD")!="1":
+        pytest.skip("K large workload requires explicit full gate; dedicated group verifies execution")
     from app.storage.s3.backend import S3Backend
     from app.storage.s3.dataset_layout import activate_empty
     from tests.support.stage6_k import exercise_large_export
