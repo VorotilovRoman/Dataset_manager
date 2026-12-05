@@ -23,9 +23,10 @@ def receipt_path(root):
 
 def profile(path):
     from app.storage.maintenance_cli import target_settings
-    path = Path(path).resolve(strict=True)
+    path = Path(path).resolve()
     require(path.is_file(), "PROFILE_INVALID")
-    before = path.read_bytes()
+    with path.open("rb") as stream:
+        before = stream.read(65537)
     require(len(before) <= 65536, "PROFILE_LIMIT")
     settings = target_settings(path)
     require(path.read_bytes() == before, "PROFILE_CHANGED")
@@ -44,7 +45,8 @@ def receipt(root):
     if not path.exists() and not path.is_symlink():
         return None
     require(path.is_file() and not path.is_symlink(), "CUTOVER_RECEIPT_INVALID")
-    raw = path.read_bytes()
+    with path.open("rb") as stream:
+        raw = stream.read(65537)
     doc = strict_json(raw, 65536)
     require(isinstance(doc, dict) and canonical(doc) == raw and set(doc) == {
         "schema_version", "state", "source", "target", "package_sha256",
@@ -107,10 +109,12 @@ def startup_check(settings):
 
 def publish(root, doc):
     path = receipt_path(root)
+    raw=canonical(doc)
+    require(len(raw)<=65536,"CUTOVER_RECEIPT_LIMIT")
     fd, name = mkstemp(prefix=".cutover-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as output:
-            output.write(canonical(doc))
+            output.write(raw)
             output.flush()
             os.fsync(output.fileno())
         os.replace(name, path)
