@@ -182,7 +182,11 @@ def main() -> int:
             if (root / "data/runtime/storage-cutover.json").exists():
                 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
                 from app.core.config import load_settings
-                current = load_settings(root)
+                try:
+                    current = load_settings(root)
+                except Exception:
+                    print("Configuration error: verified storage profile invalid", file=sys.stderr)
+                    return 2
                 print(active_mode({"STORAGE_MODE": current.storage_mode, "DATABASE_URL": current.database_url or ""}))
                 return 0
             print(active_mode(read_env(env)))
