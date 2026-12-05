@@ -240,7 +240,7 @@ class BackupWriter:
         require(len(raw) <= MAX_MANIFEST, "MANIFEST_LIMIT")
         write_bytes(self.stage / "manifest.json", raw)
         write_bytes(self.stage / "complete.json", canonical({"manifest_sha256": sha256(raw).hexdigest()}))
-        verify_backup(self.stage, checkpoint=self.checkpoint)
+        verify_backup(self.stage, checkpoint=self.checkpoint, _staged=True)
         atomic_publish(self.stage, self.output)
         self.stage = None
         return manifest
@@ -296,9 +296,10 @@ def load_records(root, entries):
     return result
 
 
-def verify_backup(root, *, checkpoint=lambda: None):
+def verify_backup(root, *, checkpoint=lambda: None, _staged=False):
     from app.storage.canonical_graph import validate_graph
     root = Path(root)
+    require(_staged or not root.name.startswith(".idm-incomplete-"), "INCOMPLETE_BACKUP")
     actual, dirs = tree(root)
     require({"manifest.json", "complete.json"} <= actual, "INCOMPLETE_BACKUP")
     raw = read_small(root / "manifest.json", MAX_MANIFEST)
