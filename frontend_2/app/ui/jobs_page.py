@@ -213,7 +213,7 @@ class JobsPage(QScrollArea):
             self._busy=False
             try:
                 done(value)
-                self.error.clear()
+                if not quiet:self.error.clear()
             except Exception:
                 self.error.setText("Некорректный ответ API")
             self._buttons()
@@ -319,7 +319,7 @@ class JobsPage(QScrollArea):
         self._offset=max(0,self._offset+delta);self.refresh()
 
     def refresh(self):
-        if not self._connected or self._busy:return
+        if not self._active or not self._connected or self._busy:return
         offset,state=self._offset,self.filter.currentData() or ""
         identifier=self._job["id"] if self._job else None
         def operation(c):
@@ -397,6 +397,7 @@ class JobsPage(QScrollArea):
                   if not self.severity.currentData() or r["severity"]==self.severity.currentData()]
         else:
             self.detail_info.setText(f'YOLO Detect · {d["version_id"]} · rev {d["revision"]}\n'+
+                  "Snapshot SHA-256: "+d["snapshot_sha256"]+"\n"+
                   json.dumps({k:d[k] for k in ("exported_counts","skipped_counts","warning_counts")},ensure_ascii=False))
             rows=[(r["index"],r["name"],r["id"],r["class_revision"]) for r in d["items"]]
         self.detail_table.setRowCount(len(rows))
