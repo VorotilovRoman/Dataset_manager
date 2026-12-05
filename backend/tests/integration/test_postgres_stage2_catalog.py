@@ -782,3 +782,12 @@ def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
             verify_visibility(ts,package)
             compare(target,package)
         compare(source,package)
+
+def test_postgres_stage6_k(pg_schema,tmp_path,monkeypatch):
+    from tests.support.stage6_h import fresh_pg
+    from tests.support.stage6_k import exercise_large_export, ambiguous_commit
+    from app.storage.sql.backend import SQLBackend
+    with fresh_pg(pg_schema) as (settings,source):
+        exercise_large_export(settings,lambda:SQLBackend(settings),tmp_path,monkeypatch)
+        with fresh_pg(pg_schema) as (_,target):
+            ambiguous_commit(target,tmp_path/"large-backup",monkeypatch)
