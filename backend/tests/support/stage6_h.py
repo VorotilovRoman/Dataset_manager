@@ -278,9 +278,11 @@ def graph_negatives(root,target):
     records=load_records(root,manifest["files"])
     project=next(iter(records["projects"].values()))
     version=next(x for x in records["dataset_versions"].values() if x["state"]=="published")
-    mutations=[("projects",project["id"],{**project,"domain_id":str(uuid4())}),
-               ("dataset_versions",version["id"],{**version,"publication":{**version["publication"],"content_sha256":"0"*64}})]
-    for kind,identity,row in mutations:
+    link_id,link=next(iter(records["project_assets"].items()))
+    mutations=[("projects",project["id"],{**project,"domain_id":str(uuid4())},"GRAPH_INVALID"),
+               ("dataset_versions",version["id"],{**version,"publication":{**version["publication"],"content_sha256":"0"*64}},"GRAPH_INVALID"),
+               ("project_assets",link_id,{**link,"active":False},"SQL_INACTIVE_LINK_UNSUPPORTED")]
+    for kind,identity,row,code in mutations:
         path=record_path(kind,identity)
         f=root/path
         raw=f.read_bytes()
@@ -290,14 +292,14 @@ def graph_negatives(root,target):
             entries=[{**e,"byte_size":len(changed),"sha256":sha256(changed).hexdigest()} if e["path"]==path else e
                      for e in manifest["files"]]
             seal({**manifest,"files":entries,"counts":counts(entries),"graph_sha256":graph_hash(entries)})
-            with pytest.raises(BackupError,match="GRAPH_INVALID"):
+            with pytest.raises(BackupError,match=code):
                 restore_backup(target,root,offline_confirmed=True)
         finally:
             f.write_bytes(raw)
             (root/"manifest.json").write_bytes(original_manifest)
             (root/"complete.json").write_bytes(original_marker)
     assert scan(target).physical_count==0
-    print("STAGE6 F-G-H CORRUPT PACKAGE PASS - unknown format, resealed dangling FK and publication metadata",flush=True)
+    print("STAGE6 F-G-H CORRUPT PACKAGE PASS - unknown format, resealed dangling FK and publication digest, unrepresentable inactive membership",flush=True)
 
 
 def source_corruption(storage,root):
