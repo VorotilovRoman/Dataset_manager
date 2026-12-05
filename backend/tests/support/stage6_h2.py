@@ -2,6 +2,7 @@
 
 All tests use disposable databases or prefixes, never operator profiles.
 """
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -167,6 +168,29 @@ with exclusive(root):
 """
 
 
+@contextmanager
+def reacquire_after_death(root, *, timeout=15):
+    """Windows releases byte locks asynchronously after TerminateProcess.
+
+    Retry only acquisition, never the body. The normal live-owner gate is
+    still nonblocking. Never delete, truncate or replace the lock file.
+    """
+    started=time.monotonic()
+    attempts=0
+    with ExitStack() as stack:
+        while True:
+            attempts+=1
+            try:
+                stack.enter_context(exclusive(root))
+                break
+            except BackupError as exc:
+                if exc.code!="STORAGE_MAINTENANCE_BUSY" or time.monotonic()-started>=timeout:
+                    raise
+                time.sleep(.1)
+        print(f"STAGE6 H2 LOCK REACQUIRED attempts={attempts} seconds={time.monotonic()-started:.3f}",flush=True)
+        yield
+
+
 def kill_restore(tmp,settings,storage,package):
     profile=write_profile(tmp/"kill-target.env",settings)
     ready=tmp/"child-ready"
@@ -188,8 +212,10 @@ def kill_restore(tmp,settings,storage,package):
         if proc.poll() is None:
             proc.kill()
         proc.wait(timeout=15)
-    # The OS releases the lock after actual process termination.
-    with exclusive(root):
+    # A signaled process handle does not guarantee Windows has finished
+    # releasing byte locks. Verify actual release within a bounded deadline.
+    assert proc.returncode is not None and proc.returncode!=0
+    with reacquire_after_death(root):
         if settings.storage_mode=="sql":
             inv=scan(storage)
             assert inv.report()["status"]=="pass" and inv.physical_count==0,inv.report()
