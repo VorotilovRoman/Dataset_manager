@@ -17,6 +17,7 @@ from app.domain.jobs import TERMINAL
 def scan_s3(backend,inv,*,restore_intent=None):
     prefix=backend.prefix+"/"
     client,bucket=backend.client,backend.bucket
+    from app.domain.catalog import normalize_search
     used=set()
     def listing():
         token=None
@@ -108,6 +109,8 @@ def scan_s3(backend,inv,*,restore_intent=None):
                 row=doc1(key)
                 ident=identity(key)
                 require(row["id"]==ident,"RECORD_ID_MISMATCH")
+                if kind in ("domains","projects","classes") and row.get("name_search")!=normalize_search(row["name"]):
+                    inv.issue("SEARCH_INDEX_MISMATCH",kind,ident)
                 if kind=="domains":
                     row.setdefault("tombstone",False)
                 if kind=="annotation_revisions":
