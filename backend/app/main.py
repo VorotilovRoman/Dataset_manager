@@ -34,13 +34,14 @@ logger = logging.getLogger("idm.http")
 def create_app(settings: Settings | None = None, *, job_handlers=None) -> FastAPI:
     current = settings if settings is not None else get_settings()
 
-    handlers = dict(job_handlers or {})
+    explicit_handlers = None if job_handlers is None else dict(job_handlers)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_logging(current.app_log_level)
         backend = make_storage_backend(current)
         worker = None
+        handlers = dict(explicit_handlers or {})
         app.state.jobs = None
         app.state.job_executor = None
         try:
@@ -97,6 +98,10 @@ def create_app(settings: Settings | None = None, *, job_handlers=None) -> FastAP
                 from app.storage.s3.job_blobs import S3JobBlobStore
                 worker = JobExecutor(jobs, S3JobBlobStore(backend), handlers)
             if worker is not None:
+                if explicit_handlers is None:
+                    from app.jobs.yolo_export import KIND, YoloExport
+                    handlers[KIND] = YoloExport(app.state.assets)
+                    worker.handlers.update(handlers)
                 worker.recover()
                 app.state.job_executor = worker
                 # No synthetic/default handler or consumption of queued jobs
