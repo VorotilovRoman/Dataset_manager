@@ -149,18 +149,26 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
                       sha256: str, byte_size: int,
                       cancel: TransferControl | None = None) -> dict:
     """Download to a sibling .part, cancel real socket I/O, verify SHA before replace."""
-    dest = Path(destination).resolve()
+    return download_verified(client, f"/api/v1/assets/{valid_id(asset_id)}/file", destination,
+                             sha256, byte_size, cancel)
+
+
+def download_verified(client, route, destination, sha256, byte_size, cancel=None, *, no_replace=False):
+    """Internal fixed-route binary transfer; no redirect or unverified publication."""
+    dest = Path(destination).absolute()
+    if no_replace and (dest.exists() or dest.is_symlink()):
+        raise ApiError("Файл уже существует; выберите другое имя")
+    if not no_replace:
+        dest = dest.resolve()
     if not dest.parent.is_dir() or byte_size <= 0 or len(sha256) != 64:
         raise ApiError("Неверные параметры сохранения оригинала")
     control = cancel or TransferControl()
     control.check()
-    aid = valid_id(asset_id)
     parsed = urlsplit(client.base_url)
     connection = (
         http.client.HTTPSConnection if parsed.scheme == "https"
         else http.client.HTTPConnection
     )(parsed.hostname, parsed.port, timeout=max(1.0, client.timeout))
-    route = f"/api/v1/assets/{aid}/file"
     temp: Path | None = None
     response = None
     hasher = hashlib.sha256()
@@ -185,7 +193,9 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
         # opening the destination temp file. Supports chunked replies (None).
         if response.length is not None and response.length != byte_size:
             raise ApiError("Длина HTTP-оригинала не совпадает с каталогом")
-        fd, name = tempfile.mkstemp(prefix=".idm-asset-", suffix=".part",
+        if no_replace and (response.length != byte_size or response.headers.get("X-Content-SHA256") != sha256):
+            raise ApiError("Заголовки артефакта не совпадают с заданием")
+        fd, name = tempfile.mkstemp(prefix=".idm-job-" if no_replace else ".idm-asset-", suffix=".part",
                                     dir=str(dest.parent))
         temp = Path(name)
         with os.fdopen(fd, "wb") as output:
@@ -215,7 +225,13 @@ def download_original(client: ApiClient, asset_id: str, destination: str,
         if size != byte_size or hasher.hexdigest() != sha256:
             raise ApiError("SHA-256 или размер оригинала не совпадает")
         control.check()
-        os.replace(temp, dest)
+        if no_replace:
+            # Atomic publication without overwrite, including a racing creator.
+            # On filesystems without hard links, fail closed.
+            os.link(temp, dest)
+            temp.unlink()
+        else:
+            os.replace(temp, dest)
         temp = None
         return {"path": str(dest), "bytes": size}
     except ApiError:
