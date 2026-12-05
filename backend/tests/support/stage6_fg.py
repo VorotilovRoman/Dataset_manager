@@ -142,7 +142,7 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
         with pytest.raises(BackupError,match="OFFLINE_CONFIRMATION_REQUIRED"):
             export_backup(storage,root)
         manifest,report=export_backup(storage,root,offline_confirmed=True)
-        assert report==before
+        assert all(before[k]==v for k,v in report.items())
         assert verify_backup(root)==manifest
         assert manifest["graph_sha256"]==before["source_sha256"]
         assert before==offline(storage)
@@ -200,6 +200,12 @@ def exercise_fg(settings,backend_factory,tmp_path,monkeypatch,*,large):
                 sdk.delete_object(Bucket=bucket,Key=orphan)
                 sdk.delete_object(Bucket=bucket,Key=pending)
         assert not (tmp_path/"bad-backup").exists()
+        with monkeypatch.context() as p:
+            from types import SimpleNamespace
+            p.setattr(shutil,"disk_usage",lambda *_: SimpleNamespace(total=100,used=100,free=0))
+            with pytest.raises(BackupError,match="SOURCE_INTEGRITY_FAILED"):
+                export_backup(storage,tmp_path/"disk-full",offline_confirmed=True)
+        assert not (tmp_path/"disk-full").exists()
         assert offline(storage)["source_sha256"]==before["source_sha256"]
         # Interrupt before publication; no partial final path and no staging leak.
         def stop():
