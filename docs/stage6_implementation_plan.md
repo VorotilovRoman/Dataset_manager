@@ -18,7 +18,7 @@
 | 6-H | Import/restore/migrate, 6 directions | G | H.1 FUNCTIONAL GATE ACCEPTED; H.2.1/H.2.2 FUNCTIONAL GATE ACCEPTED; K/residuals OPEN |
 | 6-I | React export/jobs/diagnostics | D–H | FUNCTIONAL GATE ACCEPTED |
 | 6-J | Native PySide6 equivalent | D–H | FUNCTIONAL GATE ACCEPTED |
-| 6-K | Full fresh gate, audit, PR | A–J | PLANNED |
+| 6-K | Full fresh gate, audit, PR | A–J | CODE / NOT RUN |
 
 После каждого пакета: review, код+тесты, Windows gate владельца, актуализация docs и evidence. Зависимые пакеты не принимать до обязательного gate. Работать только stage6; PR после полного свежего gate, merge по разрешению.
 
@@ -327,3 +327,7 @@ Combined React and PySide6 jobs/export/integrity workspace published on stage6, 
 ## Stage 6-I + J — owner gate accepted (05.12.2026 UTC)
 
 Reviewed full log and JSON summary on `111cfa56c507bcfc5ff455e182b0ecd45c37762a`: 11/11 groups PASS, 36 local Qt nodes + 14 subtests, JUnit verified, all six real GUI/provider combinations PASS, Git audit 2755 blobs PASS. 174.870 s total; no timeouts, failed/blocked groups or stream errors. See [I/J acceptance evidence](stage6_ij_gui.md#owner-acceptance--05122026-utc). No additional I/J run needed for this docs-only update. K remains mandatory for full fresh regression, physical faults and residual F/G/H checks. Browser/Qt/session limits and manual visual/archived-project coverage remain as documented. TARGET/CI/CD Stage6.5. No production code or schema changes.
+
+## Stage 6-K — consolidated final regression prepared (CODE / NOT RUN)
+
+The I/J gate passed 11/11 at 111cfa56c507bcfc5ff455e182b0ecd45c37762a. New mandatory `scripts/test_stage6_full.cmd` runs 71 groups fresh on one clean stage6 SHA: Stage0–5 full regression and all Stage6 A–J leaf gates, C4 real legacy capacity restart/migration/v2 capacity, new K 1000 pinned PNG / >=128MiB verified YOLO export / canonical backup per provider, cancellation and bounds, SQL actual COMMIT then lost caller acknowledgement and exact resume, Git audit. Shared preflight/audit consolidated; S3 legacy capacity is reused in C4, with explicit v1 restart before upgrade. Full log + atomic progress and final JSON, no partial or resume mode. See [stage6_k_final_gate.md](stage6_k_final_gate.md) for exact matrix, requirements coverage, evidence, residual scope and limitations. Static matrix audit: 71 unique groups/commands, correct dependency order and 45 referenced paths verified. Runtime NOT RUN; local GitHub DNS unavailable. Required owner files `stage6_full.log` and `summary.json` from printed directory on PASS/FAIL; if interrupted before summary, log and progress.json if present. No production code, schema, GUI, master or CI/CD changes. Distributed S3 multi-writer excluded by TZ; opaque result_ref and unavailable-target fallback fail closed; physical PG post-COMMIT acknowledgement loss, conversion policy, manual GUI/archived-project scope and remaining bounds not unconditionally accepted. Stage6.5 TARGET/CI/CD/release corpus deferred. No PR/merge until reviewed full gate and residual decisions.
