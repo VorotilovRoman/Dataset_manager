@@ -40,13 +40,15 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
   // One serial operation across polling, selection and actions. Unmount
   // aborts active HTTP; stale callbacks cannot publish a download.
   useEffect(() => { alive.current = true; return () => { alive.current = false; current.current?.abort() } }, [])
-  async function work(fn: (signal: AbortSignal) => Promise<void>, quiet = false) {
+  async function work(fn: (signal: AbortSignal) => Promise<void>, quiet = false, timeout = 120000) {
     if (current.current || !alive.current) return
     const control = new AbortController(); current.current = control
+    const timer = window.setTimeout(() => { if (alive.current && !control.signal.aborted) { setError('Превышено время запроса; проверьте историю перед повтором'); control.abort() } }, timeout)
     setBusy(true); if (!quiet) { setError(''); setNotice('') }
     try { await fn(control.signal) }
     catch (e) { if (alive.current && !control.signal.aborted) setError(message(e)) }
     finally {
+      window.clearTimeout(timer)
       if (current.current === control) current.current = null
       if (alive.current) { setBusy(false); setDownloading(false) }
     }
@@ -63,10 +65,9 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
       if (j.revision !== selected?.revision) setDetail(null)
       setSelected(j)
     }
-    setError('')
   }
   async function catalog(signal: AbortSignal) {
-    const [p, status] = await Promise.all([allProjects(token), getStorageStatus(token)])
+    const [p, status] = await Promise.all([allProjects(token,signal), getStorageStatus(token,signal)])
     check(signal); setProjects(p); setProvider(status.provider + ' · ' + status.state)
   }
   useEffect(() => {
@@ -80,10 +81,12 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
     if (!active) current.current?.abort()
   }, [active, token])
   function projectChange(id: string, include = archived) {
+    if (current.current) return
     setPid(id); setDid(''); setVid(''); setDatasets([]); setVersions([]); setVersion(null); setDraft(false); setNulls(false)
     if (id) void work(async s => { const rows = await listDatasets(token,id,include,s); check(s); setDatasets(rows) })
   }
   function datasetChange(id: string) {
+    if (current.current) return
     setDid(id); setVid(''); setVersions([]); setVersion(null); setDraft(false); setNulls(false)
     if (id) void work(async s => {
       const rows = await listVersions(token,id,s)
@@ -93,6 +96,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
     })
   }
   function versionChange(id: string) {
+    if (current.current) return
     setVid(id); setVersion(null); setDraft(false); setNulls(false)
     if (id) void work(async s => { const v = await getVersion(token,id,s); check(s); setVersion(v) })
   }
@@ -134,7 +138,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
         document.body.appendChild(a); a.click(); a.remove()
         setNotice('Размер и SHA-256 проверены. Файл передан браузеру.')
       } finally { window.setTimeout(() => URL.revokeObjectURL(url), 30000) }
-    })
+    }, false, 300000)
   }
   const button = (label: string, fn: () => void, disabled = false) => <button className="button subtle" disabled={busy || disabled} onClick={fn}>{label}</button>
   if (!token) return <section className="empty-state"><h2>Подключитесь к backend</h2></section>
@@ -180,7 +184,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
         {'status' in detail ? <><h3>Целостность: {detail.status.toUpperCase()}</h3><p>Всего нарушений: {detail.total}. Фильтр применяется к текущей странице.</p>
           <label>Важность<select value={severity} onChange={e=>setSeverity(e.target.value)}><option value="">Все</option><option value="error">error</option><option value="warning">warning</option></select></label>
           <table className="catalog-table"><tbody>{detail.items.filter(i=>!severity||i.severity===severity).map((i,k)=><tr key={k}><td>{i.severity}</td><td>{i.code}</td><td>{i.entity_type}</td><td>{i.entity_id||'—'}</td></tr>)}</tbody></table></> :
-          <><h3>Сводка YOLO Detect</h3><p>Версия {detail.version_id} · rev {detail.revision}</p><p>Экспорт: {JSON.stringify(detail.exported_counts)} · Пропуски: {JSON.stringify(detail.skipped_counts)}</p><p>Предупреждения: {JSON.stringify(detail.warning_counts)}</p>
+          <><h3>Сводка YOLO Detect</h3><p>Версия {detail.version_id} · rev {detail.revision}</p><p>Snapshot SHA-256: <code>{detail.snapshot_sha256}</code></p><p>Экспорт: {JSON.stringify(detail.exported_counts)} · Пропуски: {JSON.stringify(detail.skipped_counts)}</p><p>Предупреждения: {JSON.stringify(detail.warning_counts)}</p>
           <table className="catalog-table"><thead><tr><th>Индекс</th><th>Класс</th><th>Историческая ревизия</th></tr></thead><tbody>{detail.items.map(i=><tr key={i.id}><td>{i.index}</td><td>{i.name} · {i.code}<small>{i.id}</small></td><td>{i.class_revision}</td></tr>)}</tbody></table></>}
         <div className="jobs-actions">{button('Предыдущие детали',()=>readDetail(selected,Math.max(0,detail.offset-20)),detail.offset===0)}<span>{detail.offset} / {detail.total}</span>{button('Следующие детали',()=>readDetail(selected,detail.offset+20),detail.offset+detail.items.length>=detail.total)}</div>
       </div>}
