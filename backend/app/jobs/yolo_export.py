@@ -70,7 +70,10 @@ def capture_export(datasets, annotations, assets, version_id, command):
             raise changed()
     items = bounded_items(items)
     if not draft:
-        check_publication(items, version.split_provenance, version.classes_snapshot, version.publication)
+        try:
+            check_publication(items, version.split_provenance, version.classes_snapshot, version.publication)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise JobError(503, "JOB_ARTIFACT_INVALID", "Published dataset failed verification") from exc
 
     # Validate historical pins using the common Stage5 validation algorithm.
     # Published membership may later be detached; historical scope still
@@ -150,7 +153,7 @@ def member(path):
     info = ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
     info.compress_type = ZIP_STORED
     info.create_system = 3
-    info.external_attr = 0o100644 << 16
+    info.external_attr = ((0o40755 << 16) | 0x10) if path.endswith("/") else (0o100644 << 16)
     return info
 
 
@@ -238,7 +241,7 @@ class YoloExport:
                     warnings.append({"code": "NO_EXPORTED_TRAIN_IMAGES"})
                 if not mapping:
                     warnings.append({"code": "NO_DETECTION_CLASSES"})
-                yaml = {"path": ".", "train": "images/train", "val": "images/val",
+                yaml = {"train": "images/train", "val": "images/val",
                         "test": "images/test", "names": [row["name"] for row in mapping]}
                 # JSON is a YAML 1.2 subset; quoting is unambiguous.
                 for split in counts:
