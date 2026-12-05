@@ -59,6 +59,10 @@ def select_settings(root, base):
     if doc is None:
         return base
     selected = read_profile(doc["target" if doc["state"] == "activated" else "source"])
+    return with_selected(base, selected)
+
+
+def with_selected(base, selected):
     return base.model_copy(update={**{key: getattr(selected, key) for key in FIELDS},
         "auto_migrate": False, "local_docker_autostart": False, "local_docker_autocreate": False})
 
@@ -69,7 +73,7 @@ def identity(settings, root):
         url = make_url(settings.database_url)
         if url.get_backend_name() == "sqlite" and url.database not in (None, ":memory:"):
             p = Path(url.database)
-            return ("sqlite", str((Path(root) / p).resolve()))
+            return ("sqlite", str(p.resolve()))
         return ("sql", url)
     return ("s3", settings.s3_endpoint_url, settings.s3_region, settings.s3_bucket,
             settings.s3_prefix.strip("/"))
@@ -133,7 +137,7 @@ def cutover(root, package_path, source_profile, target_profile, *, offline_confi
             distinct(source,target)
             src_view = view(source,package,target=False)
             dst_view = view(target,package,target=True)
-            startup_check(dst_settings)
+            startup_check(with_selected(current,dst_settings))
             require(src_view==view(source,package,target=False) and dst_view==view(target,package,target=True),
                     "CUTOVER_SOURCE_OR_TARGET_CHANGED")
             package.recheck()
