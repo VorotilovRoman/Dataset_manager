@@ -125,6 +125,8 @@ def build_plan(pkg):
         p.job_parts(doc,path)
     for row in r["jobs"].values():
         p.raw(f"records/jobs/{row['id']}.json",pack(row,MAX_RECORD))
+    for row in r["legacy_jobs"].values():
+        p.doc(f"records/legacy_jobs/{row['id']}.json",{**row,"schema_version":1})
     for row in r["audit"].values():
         p.doc(f"records/audit/{row['id']}.json",{**row,"schema_version":1})
     return p
