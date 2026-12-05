@@ -3,6 +3,8 @@ from contextlib import contextmanager
 from sqlalchemy import select, func, inspect
 
 from app.storage.sql import models as m
+from hashlib import sha256
+from app.storage.canonical_backup import canonical
 from app.storage.canonical_backup import (
     CHUNK, BackupError, require, blob_path, preview_path, snapshot_path, artifact_path, uuid_text,
 )
@@ -58,7 +60,9 @@ def scan_sql(backend,inv):
         require(head==["0009_job_blobs"],"UNSUPPORTED_SCHEMA")
         actual = set(inspect(conn).get_table_names())
         require(actual==set(m.metadata.tables)|{"schema_migrations"},"UNKNOWN_SQL_TABLE")
-        inv.physical_count = sum(conn.scalar(select(func.count()).select_from(t)) for t in m.metadata.tables.values())
+        table_counts = {t.name:conn.scalar(select(func.count()).select_from(t)) for t in m.metadata.tables.values()}
+        inv.physical_count = sum(table_counts.values())
+        inv.physical_sha256 = sha256(canonical(table_counts)).hexdigest()
         # SQL FK constraints may have been bypassed by an external writer.
         for t in m.metadata.tables.values():
             for fk in t.foreign_keys:
@@ -122,7 +126,7 @@ def scan_sql(backend,inv):
             with inv.guard("audit",row["id"]):
                 inv.record("audit",row)
         used=set()
-        for row in conn.execute(select(m.jobs)).all():
+        for row in conn.execute(select(m.jobs).execution_options(yield_per=100)):
             jid=row.id
             with inv.guard("jobs",jid):
                 if row.job_document is None:
@@ -134,7 +138,7 @@ def scan_sql(backend,inv):
                 except Exception as exc:
                     raise BackupError("JOB_PROJECTION_MISMATCH") from exc
                 inv.record("jobs",encode(job))
-                if job.state not in TERMINAL:
+                if inv.require_terminal and job.state not in TERMINAL:
                     inv.issue("JOB_NOT_TERMINAL","jobs",jid)
                 for kind,ref in (("snapshot",job.snapshot),("artifact",job.artifact)):
                     if ref is None:
