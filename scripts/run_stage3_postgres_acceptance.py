@@ -97,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     modes.add_argument("--stage6-job-blobs", action="store_true")
     modes.add_argument("--stage6-executor", action="store_true")
     modes.add_argument("--stage6-jobs-api", action="store_true")
+    modes.add_argument("--stage6-d4-e", action="store_true")
     args = parser.parse_args(argv)
     docker = shutil.which("docker")
     if not docker:
@@ -139,8 +140,9 @@ def main(argv: list[str] | None = None) -> int:
             ),
             "PGCONNECT_TIMEOUT": "5",
         })
-        if args.stage6_baseline or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api:
-            required = ("test_postgres_stage6_jobs_api" if args.stage6_jobs_api else
+        if args.stage6_baseline or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e:
+            required = ("test_postgres_stage6_d4_e" if args.stage6_d4_e else
+                        "test_postgres_stage6_jobs_api" if args.stage6_jobs_api else
                         "test_postgres_stage6_executor" if args.stage6_executor else
                         "test_postgres_stage6_job_blobs" if args.stage6_job_blobs else
                         "test_postgres_stage6_jobs" if args.stage6_jobs else "test_postgres_stage6_golden")
@@ -202,7 +204,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
 
     if exit_code == 0 and cleanup_ok:
-        if args.stage6_jobs_api:
+        if args.stage6_d4_e:
+            print("STAGE6 REAL POSTGRESQL D4-E PASS")
+        elif args.stage6_jobs_api:
             print("STAGE6 REAL POSTGRESQL JOBS API PASS")
         elif args.stage6_executor:
             print("STAGE6 REAL POSTGRESQL EXECUTOR PASS")
