@@ -100,6 +100,7 @@ def main(argv=None) -> int:
     modes.add_argument("--stage6-fg", action="store_true")
     modes.add_argument("--stage6-h", action="store_true")
     modes.add_argument("--stage6-h2", action="store_true")
+    modes.add_argument("--stage6-h22", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
     docker = shutil.which("docker")
     if not docker:
@@ -149,8 +150,9 @@ def main(argv=None) -> int:
             "IDM_STAGE3_MINIO_SECRET": secret,
         })
         print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
-        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout or args.stage6_legacy_preflight or args.stage6_legacy_copy or args.stage6_legacy_cutover or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h2:
-            required = ("test_real_minio_stage6_h2" if args.stage6_h2
+        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout or args.stage6_legacy_preflight or args.stage6_legacy_copy or args.stage6_legacy_cutover or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h2 or args.stage6_h22:
+            required = ("test_real_minio_stage6_h22" if args.stage6_h22
+                        else "test_real_minio_stage6_h2" if args.stage6_h2
                         else "test_real_minio_stage6_h" if args.stage6_h
                         else "test_real_minio_stage6_fg" if args.stage6_fg
                         else "test_real_minio_stage6_d4_e" if args.stage6_d4_e
@@ -206,7 +208,8 @@ def main(argv=None) -> int:
                     flush=True,
                 )
     if status == 0 and cleaned:
-        print("STAGE6 REAL SILO H2 PASS" if args.stage6_h2
+        print("STAGE6 REAL SILO H22 PASS" if args.stage6_h22
+              else "STAGE6 REAL SILO H2 PASS" if args.stage6_h2
               else "STAGE6 REAL SILO H PASS" if args.stage6_h
               else "STAGE6 REAL SILO F-G PASS" if args.stage6_fg
               else "STAGE6 REAL SILO D4-E PASS" if args.stage6_d4_e
