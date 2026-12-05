@@ -1,6 +1,6 @@
 # Stage 6-I + J — React and PySide6
 
-Status: CODE / NOT RUN. Combined GUI implementation, based on accepted H.2.2 and schema 0010. No schema migration or master/CI/CD changes.
+Status: FUNCTIONAL GATE ACCEPTED / K RESIDUALS OPEN. Combined GUI implementation, based on accepted H.2.2 and schema 0010. No schema migration or master/CI/CD changes.
 
 ## Functional contract
 
@@ -30,4 +30,8 @@ Expected final: STAGE6 IJ GROUPS PASS=11 FAIL_OR_BLOCKED=0 EXPECTED=11 and STAGE
 
 ## Limits and next stage
 
-Full build and gate not run in assistant environment (GitHub DNS unavailable for local clone, no project Qt environment). Code published through repository connector; no claim of verified build, GUI acceptance or runtime test PASS yet. No manual visual acceptance. Archive selection is supported in UI but archived-project exports are not certified. Offline CLI remains the maintenance boundary. K must rerun affected backend/provider/GUI regressions including 0010 migration matrix, physical fault cases and residual F/G/H checks, and classify unresolved opaque legacy result_ref, inaccessible-target rollback, distributed external writer fencing and post-COMMIT acknowledgement loss. Stage6.5 TARGET/CI/CD remain deferred.
+Owner full I/J gate passed on the tested SHA; evidence below. No independent local build in assistant environment. No manual visual acceptance. Archive selection is supported in UI but archived-project exports are not certified. Offline CLI remains the maintenance boundary. K must rerun affected backend/provider/GUI regressions including 0010 migration matrix, physical fault cases and residual F/G/H checks, and classify unresolved opaque legacy result_ref, inaccessible-target rollback, distributed external writer fencing and post-COMMIT acknowledgement loss. Stage6.5 TARGET/CI/CD remain deferred.
+
+## Owner acceptance — 05.12.2026 UTC
+
+Reviewed complete stage6_ij.log (97 physical lines) and summary(7).json (summary.json). Tested and verified SHA `111cfa56c507bcfc5ff455e182b0ecd45c37762a`; clean stage6. 11/11 groups PASS, all exit 0, no timeout/stream error, all markers present, elapsed 174.870 s. Qt 36 passed + 14 subtests (JUnit verified), three Chromium nodes and three native Qt flows on SQLite/PG17/SILO v2 PASS. Vite build 1.13 s, 1598 modules. Git audit 2755 blobs PASS. SQLite cleanup succeeded on attempt 2. I/J functional gate accepted within tested scope. No rerun needed solely for documentation. Existing limits remain; K fresh regression and residual policy mandatory. No production code, migration, master or CI/CD changes.
