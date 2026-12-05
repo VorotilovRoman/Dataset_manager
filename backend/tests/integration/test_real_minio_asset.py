@@ -723,13 +723,14 @@ def test_real_minio_stage6_fg(settings,tmp_path,monkeypatch):
 
 def test_real_minio_stage6_h(settings,tmp_path,monkeypatch):
     from app.storage.s3.backend import S3Backend
-    from tests.support.stage6_h import transfer_dir,seed,export,restore,compare,s3_target,fresh_sqlite,s3_resume
+    from tests.support.stage6_h import transfer_dir,seed,export,restore,compare,s3_target,fresh_sqlite,s3_resume,source_corruption
     root=transfer_dir()
     seed(settings,tmp_path)
     source=S3Backend(settings)
     try:
         native=tmp_path/"native-silo-v1"
         export(source,native)
+        source_corruption(source,native)
         with fresh_sqlite(tmp_path/"silo-to-sqlite.sqlite3") as (ts,target):
             restore(ts,target,native,"SILO->SQLite")
         for package,label in ((root/"sqlite-backup","SQLite->SILO"),
