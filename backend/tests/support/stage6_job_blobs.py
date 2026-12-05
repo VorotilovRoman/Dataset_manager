@@ -103,7 +103,7 @@ def exercise_sql(storage, monkeypatch):
     repo = SQLJobRepository(storage.engine)
     repo.initialize()
     old = repo.create_job(proposed())
-    migrate("upgrade", "head")
+    migrate("upgrade", "0009_job_blobs")
     assert repo.get_job(old.id) == old
     factory = lambda: SQLJobBlobStore(storage.engine)
     snap, artifact = exercise(factory, monkeypatch, large=True)
