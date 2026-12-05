@@ -41,9 +41,9 @@ def validate_graph(records, files):
     """Return stable, bounded, deduplicated issue records; no raw values/messages."""
     from app.domain.annotations import (Geometry, AppendRevision, ImageLabel,
         ObjectAnnotation, ClassSnapshot, validate_revision, CreateAnnotationSet)
-    from app.domain.catalog import ClassRecord
+    from app.domain.catalog import ClassRecord, normalize_name, normalize_slug, normalize_code, normalize_color
     from app.domain.datasets import DraftItem, bounded_items, check_publication, assign_split, read_split_provenance
-    from app.domain.assets import ImageFacts
+    from app.domain.assets import ImageFacts, validate_original_filename, validate_user_description
     from app.jobs.records import decode
     issues, seen, required_binary = [], set(), set()
     def issue(code, kind, identity, severity="error"):
@@ -90,6 +90,10 @@ def validate_graph(records, files):
                 for key in ("revision", "revision_no", "version_no"):
                     if key in row:
                         positive(row[key])
+                if kind in ("domains","projects","classes","datasets"):
+                    require(isinstance(row["name"],str) and normalize_name(row["name"])==row["name"] and 1<=len(row["name"])<=200,"INVALID_NAME")
+                if kind in ("domains","projects"):
+                    require(normalize_slug(row["slug"])==row["slug"],"INVALID_SLUG")
                 if kind == "domains":
                     require(type(row["tombstone"]) is bool, "INVALID_DOMAIN")
                     parent, chain = row["parent_id"], {identity}
@@ -102,10 +106,12 @@ def validate_graph(records, files):
                         ref("domains", row["domain_id"])
                 elif kind == "classes":
                     ref("projects", row["project_id"])
-                    require(row["kind"] in ("image","object","both") and type(row["is_active"]) is bool, "INVALID_CLASS")
+                    require(row["kind"] in ("image","object","both") and type(row["is_active"]) is bool
+                            and normalize_code(row["code"])==row["code"] and normalize_color(row["color_hex"])==row["color_hex"], "INVALID_CLASS")
                 elif kind == "assets":
                     facts = ImageFacts(**row["facts"])
                     digest_text(facts.sha256)
+                    require(validate_original_filename(facts.original_filename)==facts.original_filename and facts.mime_type in ("image/png","image/jpeg","image/tiff","image/webp"),"INVALID_IMAGE_FACTS")
                     require(all(type(x) is int and x > 0 for x in (facts.byte_size, facts.width,
                         facts.height, facts.channels, facts.bit_depth, facts.frame_count)), "INVALID_IMAGE_FACTS")
                     binary(blob_path(facts.sha256), facts.byte_size, facts.sha256)
@@ -117,6 +123,7 @@ def validate_graph(records, files):
                     binary(preview_path(identity), info["byte_size"], digest_text(info["sha256"]))
                     require(set(row["user_metadata"]) == {"description","revision"}, "INVALID_ASSET_METADATA")
                     positive(row["user_metadata"]["revision"])
+                    require(validate_user_description(row["user_metadata"]["description"])==row["user_metadata"]["description"],"INVALID_ASSET_METADATA")
                 elif kind == "project_assets":
                     ref("projects", row["project_id"]); ref("assets", row["asset_id"])
                     require(type(row["active"]) is bool, "INVALID_MEMBERSHIP")
@@ -246,6 +253,21 @@ def validate_graph(records, files):
                 used.add(key)
             except (KeyError,TypeError):
                 issue("INVALID_RECORD",kind,identity)
+    job_events = defaultdict(list)
+    for event in records["audit"].values():
+        if event.get("entity_type")=="job":
+            job_events[event.get("entity_id")].append(event)
+    job_keys=set()
+    for jid,row in records["jobs"].items():
+        try:
+            key=(row["kind"],row["key_sha256"])
+            require(key not in job_keys,"DUPLICATE_JOB_KEY")
+            job_keys.add(key)
+            events=job_events[jid]
+            require(len(events)==row["revision"] and sum(e["action"]=="create" for e in events)==1
+                    and sum(e["action"]=="complete" for e in events)==int(row["state"]=="completed"),"JOB_AUDIT_MISMATCH")
+        except Exception as exc:
+            issue(exc.code if isinstance(exc,BackupError) else "INVALID_JOB_AUDIT","jobs",jid)
     for path,entry in files.items():
         if entry["type"] != "record" and path not in required_binary:
             issue("UNREFERENCED_BINARY","binary",None)
