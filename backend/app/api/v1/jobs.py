@@ -132,10 +132,6 @@ def download_job(job_id: UUID, worker=Depends(get_executor)):
     try:
         job = worker.repo.get_job(job_id)
         is_export = job is not None and job.kind == KIND
-        # Explicitly injected test handlers may use the same domain kind;
-        # real exports use the ZIP media type and safe UUID filename.
-        from app.jobs.yolo_export import YoloExport
-        is_export = is_export and isinstance(worker.handlers.get(KIND), YoloExport)
         extension = "zip" if is_export else "bin"
         return VerifiedDownload(context, stream, media_type="application/zip" if is_export else "application/octet-stream",
                                 headers={"Content-Length": str(ref.byte_size),
