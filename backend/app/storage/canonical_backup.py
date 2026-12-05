@@ -309,7 +309,7 @@ def verify_backup(root, *, checkpoint=lambda: None):
         "format", "version", "source_version", "snapshot_id", "created_at",
         "required_features", "files", "counts", "graph_sha256"}, "INVALID_MANIFEST")
     require(doc["format"] == FORMAT and type(doc["version"]) is int and doc["version"] == VERSION
-            and doc["required_features"] == FEATURES and doc["source_version"] == 1, "UNSUPPORTED_FORMAT")
+            and doc["required_features"] == FEATURES and type(doc["source_version"]) is int and doc["source_version"] == 1, "UNSUPPORTED_FORMAT")
     uuid_text(doc["snapshot_id"])
     require(utc(doc["created_at"]) == doc["created_at"], "INVALID_TIMESTAMP")
     entries = doc["files"]
@@ -334,6 +334,14 @@ def verify_backup(root, *, checkpoint=lambda: None):
             size, digest = hash_stream(stream, checkpoint=checkpoint)
         require(size == entry["byte_size"] and digest == entry["sha256"], "FILE_HASH_MISMATCH")
     records = load_records(root, entries)
+    from PIL import Image
+    for asset_id, asset in records["assets"].items():
+        try:
+            with Image.open(root / preview_path(asset_id)) as image:
+                require(image.format == "WEBP" and image.size == (asset["preview"]["width"], asset["preview"]["height"]), "INVALID_PREVIEW")
+                image.load()
+        except (OSError, ValueError, KeyError) as exc:
+            raise BackupError("INVALID_PREVIEW") from exc
     issues = validate_graph(records, seen)
     require(not any(i["severity"] == "error" for i in issues), "GRAPH_INVALID")
     require(tree(root) == (actual, dirs), "BACKUP_CHANGED")
