@@ -723,3 +723,11 @@ def test_postgres_stage6_d4_e(pg_schema):
                         database_url=pg_schema.database_url, api_token="test-only-stage2-catalog-token")
     exercise_export(settings)
     exercise_sql_completion(settings)
+
+
+def test_postgres_stage6_fg(pg_schema,tmp_path,monkeypatch):
+    from app.storage.sql.backend import SQLBackend
+    from tests.support.stage6_fg import exercise_fg
+    settings=Settings(_env_file=None,storage_mode="sql",auto_migrate=True,
+                      database_url=pg_schema.database_url,api_token="test-only-stage2-catalog-token")
+    exercise_fg(settings,lambda:SQLBackend(settings),tmp_path,monkeypatch,large=True)
