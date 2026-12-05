@@ -41,7 +41,7 @@ def validate_graph(records, files):
     """Return stable, bounded, deduplicated issue records; no raw values/messages."""
     from app.domain.annotations import (Geometry, AppendRevision, ImageLabel,
         ObjectAnnotation, ClassSnapshot, validate_revision, CreateAnnotationSet)
-    from app.domain.catalog import ClassRecord, normalize_name, normalize_slug, normalize_code, normalize_color
+    from app.domain.catalog import ClassRecord, normalize_name, normalize_slug, normalize_code, normalize_color, normalize_search
     from app.domain.datasets import DraftItem, bounded_items, check_publication, assign_split, read_split_provenance
     from app.domain.assets import ImageFacts, validate_original_filename, validate_user_description
     from app.jobs.records import decode
@@ -183,7 +183,9 @@ def validate_graph(records, files):
                     uuid_text(row["entity_id"])
                     # Historical audit may refer to deleted domains/links;
                     # never treat a historical target as a live FK.
-                    require(isinstance(row["action"],str) and isinstance(row["entity_type"],str), "INVALID_AUDIT")
+                    require(isinstance(row["action"],str) and isinstance(row["entity_type"],str)
+                            and (row["actor"] is None or isinstance(row["actor"],str))
+                            and isinstance(row["details"],dict), "INVALID_AUDIT")
             except Exception as exc:
                 issue(exc.code if isinstance(exc,BackupError) else "INVALID_RECORD",kind,identity)
 
@@ -241,13 +243,13 @@ def validate_graph(records, files):
         except Exception as exc:
             issue(exc.code if isinstance(exc,BackupError) else "INVALID_DATASET_VERSION","datasets",did)
     for kind, fields in (("domains",("slug",)),("projects",("slug",)),("classes",("project_id","code")),
-                         ("annotation_sets",("project_id","asset_id","name")),("assets",("facts",))):
+                         ("annotation_sets",("project_id","asset_id","name")),("datasets",("project_id","name")),("assets",("facts",))):
         used = set()
         for identity,row in records[kind].items():
             try:
                 if kind == "domains" and row["tombstone"]:
                     continue
-                key = row["facts"]["sha256"] if kind == "assets" else tuple(row[k] for k in fields)
+                key = row["facts"]["sha256"] if kind == "assets" else (row["project_id"],normalize_search(row["name"])) if kind=="datasets" else tuple(row[k] for k in fields)
                 if key in used:
                     issue("DUPLICATE_IDENTITY",kind,identity)
                 used.add(key)
