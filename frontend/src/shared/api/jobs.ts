@@ -31,7 +31,7 @@ export const listJobs = (t: string, offset = 0, state = '', signal?: AbortSignal
   apiRequest<CatalogPage<Job>>('/jobs?limit=20&offset=' + offset + (state ? '&state=' + encodeURIComponent(state) : ''), t, { signal })
 export const getJob = (t: string, id: string, signal?: AbortSignal) => tagged(t, path(id), { signal })
 export const admit = (t: string, pending: Admission, signal?: AbortSignal) => {
-  const init = 'versionId' in pending ? json(pending.command) : { method: 'POST' }
+  const init: RequestInit = 'versionId' in pending ? json(pending.command) : { method: 'POST' }
   return tagged(t, 'versionId' in pending ? '/dataset-versions/' + encodeURIComponent(pending.versionId) + '/exports' : '/admin/integrity-check',
     { ...init, signal, headers: { ...init.headers, 'Idempotency-Key': pending.key } })
 }
