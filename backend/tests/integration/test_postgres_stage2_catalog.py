@@ -753,3 +753,14 @@ def test_postgres_stage6_h_return(pg_schema):
     from tests.support.stage6_h import transfer_dir,fresh_pg,restore
     with fresh_pg(pg_schema) as (settings,pg):
         restore(settings,pg,transfer_dir()/"silo-backup","SILO->PostgreSQL17")
+
+
+def test_postgres_stage6_h2(pg_schema,tmp_path,monkeypatch):
+    from tests.support.stage6_h import fresh_pg,sqlite_settings,seed
+    from tests.support.stage6_h2 import exercise_cutover,kill_restore
+    source=sqlite_settings(tmp_path/"source.sqlite3")
+    seed(source,tmp_path)
+    with fresh_pg(pg_schema) as (settings,target):
+        exercise_cutover(tmp_path,source,settings,target,monkeypatch)
+    with fresh_pg(pg_schema) as (settings,target):
+        kill_restore(tmp_path,settings,target,tmp_path/"package")
