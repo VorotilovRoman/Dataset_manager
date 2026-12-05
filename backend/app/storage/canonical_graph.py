@@ -184,7 +184,7 @@ def validate_graph(records, files):
                     require(identity not in records["jobs"],"DUPLICATE_JOB_ID")
                     require(isinstance(row["kind"],str) and 0<len(row["kind"])<=50 and
                             isinstance(row["state"],str) and 0<len(row["state"])<=30 and
-                            type(row["progress"]) in (int,float) and 0<=row["progress"]<=100 and
+                            type(row["progress"]) is float and
                             (row["error_code"] is None or isinstance(row["error_code"],str) and len(row["error_code"])<=100),
                             "INVALID_LEGACY_JOB")
                 elif kind == "audit":
