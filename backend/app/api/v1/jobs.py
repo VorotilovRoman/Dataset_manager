@@ -13,6 +13,7 @@ from app.domain.jobs import JobKind, JobState, MAX_COUNTER
 from app.jobs.blobs import CHUNK
 from app.jobs.records import missing, unavailable
 from app.jobs.yolo_export import KIND, capture_export
+from app.jobs.integrity_check import KIND as INTEGRITY_KIND, COMMAND, capture_integrity
 
 router = APIRouter(tags=["Jobs"], dependencies=[Depends(require_api_token)],
                    responses={code: {"model": CatalogErrorResponse}
@@ -80,6 +81,15 @@ def create_export(version_id: UUID, payload: ExportRequest, request: Request, re
     return tagged(response, job)
 
 
+@router.post("/storage/integrity-checks", status_code=202, response_model=JobRead)
+def create_integrity_check(response: Response,
+                           key: str = Header(..., alias="Idempotency-Key"),
+                           worker=Depends(get_executor)):
+    job = worker.submit(INTEGRITY_KIND, key, COMMAND, capture_integrity)
+    response.headers["Location"] = f"/api/v1/jobs/{job.id}"
+    return tagged(response, job)
+
+
 @router.get("/jobs", response_model=Page[JobRead])
 def list_jobs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
               state: JobState | None = None, worker=Depends(get_executor)):
@@ -132,8 +142,10 @@ def download_job(job_id: UUID, worker=Depends(get_executor)):
     try:
         job = worker.repo.get_job(job_id)
         is_export = job is not None and job.kind == KIND
-        extension = "zip" if is_export else "bin"
-        return VerifiedDownload(context, stream, media_type="application/zip" if is_export else "application/octet-stream",
+        is_integrity = job is not None and job.kind == INTEGRITY_KIND
+        extension = "zip" if is_export else "json" if is_integrity else "bin"
+        media_type = "application/zip" if is_export else "application/json" if is_integrity else "application/octet-stream"
+        return VerifiedDownload(context, stream, media_type=media_type,
                                 headers={"Content-Length": str(ref.byte_size),
                                          "X-Content-SHA256": ref.sha256,
                                          "Content-Disposition": f'attachment; filename="{job_id}.{extension}"',
