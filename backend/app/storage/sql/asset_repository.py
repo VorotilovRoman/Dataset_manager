@@ -66,10 +66,10 @@ class SQLAssetRepository:
 
     @staticmethod
     def _find_sha(conn: Connection, sha: str):
-        return conn.execute(select(models.assets).where(
-            models.assets.c.sha256 == sha,
-            models.assets.c.deleted_at.is_(None),
-        )).first()
+        row=conn.execute(select(models.assets).where(models.assets.c.sha256==sha)).first()
+        if row is not None and row.deleted_at is not None:
+            raise AssetError(409,"ASSET_ARCHIVED","Original belongs to a deleted Asset")
+        return row
 
     @staticmethod
     def _get_asset(conn: Connection, asset_id: UUID):
