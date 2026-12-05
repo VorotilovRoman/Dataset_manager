@@ -2,7 +2,7 @@
 import logging
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, ExitStack
 
 from anyio import to_thread, CancelScope
 
@@ -24,27 +24,39 @@ from app.domain.catalog import CatalogError
 from app.domain.assets import AssetError
 from app.domain.annotations import AnnotationError
 from app.domain.datasets import DatasetError
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, load_settings, PROJECT_ROOT
 from app.core.logging import configure_logging
 from app.storage.factory import make_storage_backend
 
 logger = logging.getLogger("idm.http")
 
 
-def create_app(settings: Settings | None = None, *, job_handlers=None) -> FastAPI:
-    current = settings if settings is not None else get_settings()
+def create_app(settings: Settings | None = None, *, job_handlers=None, managed_root=None) -> FastAPI:
+    if settings is None and managed_root is None:
+        managed_root = PROJECT_ROOT
+    current = (load_settings(managed_root, settings) if managed_root is not None
+               else settings if settings is not None else get_settings())
 
     explicit_handlers = None if job_handlers is None else dict(job_handlers)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_logging(current.app_log_level)
-        backend = make_storage_backend(current)
+        guard = ExitStack()
+        backend = None
         worker = None
         handlers = dict(explicit_handlers or {})
         app.state.jobs = None
         app.state.job_executor = None
         try:
+            if managed_root is not None:
+                from app.storage.maintenance_lock import exclusive
+                guard.enter_context(exclusive(managed_root))
+                # App construction/import can precede lifespan. Never serve
+                # an obsolete cached profile after an intervening cutover.
+                if load_settings(managed_root, settings) != current:
+                    raise RuntimeError("Storage selection changed; restart backend")
+            backend = make_storage_backend(current)
             backend.initialize()
             app.state.storage = backend
             if current.storage_mode == "sql":
@@ -121,7 +133,11 @@ def create_app(settings: Settings | None = None, *, job_handlers=None) -> FastAP
                         logger.error("Job worker still stopping; storage remains open")
                 app.state.job_executor = None
                 app.state.jobs = None
-                backend.close()
+                try:
+                    if backend is not None:
+                        backend.close()
+                finally:
+                    guard.close()
 
     api = FastAPI(title=current.app_name, version="0.1.0", lifespan=lifespan)
     api.state.settings = current
