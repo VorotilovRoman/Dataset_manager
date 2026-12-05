@@ -98,6 +98,10 @@ class SQLAssetRepository:
         ))
         if prior is not None:
             return False
+        conn.execute(delete(models.catalog_history).where(
+            models.catalog_history.c.kind=="project_assets",
+            models.catalog_history.c.identity==f"{project_id}_{asset_id}",
+        ))
         conn.execute(insert(models.project_assets).values(
             project_id=str(project_id), asset_id=str(asset_id),
             display_name=display_name,
@@ -703,6 +707,16 @@ class SQLAssetRepository:
     def unlink_asset(self, project_id: UUID, asset_id: UUID) -> None:
         """Unlink only one project; do not delete shared source or metadata."""
         with self.engine.begin() as conn:
+            prior=conn.execute(select(models.project_assets).where(
+                models.project_assets.c.project_id==str(project_id),
+                models.project_assets.c.asset_id==str(asset_id),
+            )).mappings().first()
+            if prior is None:
+                raise AssetError(404,"ASSET_LINK_NOT_FOUND","Project-Asset link not found")
+            from app.storage.canonical_graph import project
+            historical=project("project_assets",{**prior,"active":False})
+            conn.execute(insert(models.catalog_history).values(kind="project_assets",
+                         identity=f"{project_id}_{asset_id}",document=historical))
             changed = conn.execute(delete(models.project_assets).where(
                 models.project_assets.c.project_id == str(project_id),
                 models.project_assets.c.asset_id == str(asset_id),
