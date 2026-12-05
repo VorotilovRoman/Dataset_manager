@@ -698,3 +698,25 @@ def test_real_minio_stage6_d4_e(settings, monkeypatch):
     exercise_export(v2)
     physical = settings.model_copy(update={"s3_prefix": "idm/stage3/" + uuid4().hex})
     exercise_tcp(physical, monkeypatch)
+
+
+def test_real_minio_stage6_fg(settings,tmp_path,monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.s3.dataset_layout import activate_empty
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_fg import exercise_fg
+    monkeypatch.setattr(sql_module,"SQLBackend",lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 inventory accessed SQL")))
+    v1=tmp_path/"v1"
+    v1.mkdir()
+    exercise_fg(settings,lambda:S3Backend(settings),v1,monkeypatch,large=False)
+    v2=settings.model_copy(update={"s3_prefix":"idm/stage3/"+uuid4().hex})
+    storage=S3Backend(v2)
+    try:
+        storage.initialize()
+        assert activate_empty(storage)["schema_version"]==2
+    finally:
+        storage.close()
+    dest=tmp_path/"v2"
+    dest.mkdir()
+    exercise_fg(v2,lambda:S3Backend(v2),dest,monkeypatch,large=True)
