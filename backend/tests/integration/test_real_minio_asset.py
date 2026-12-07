@@ -755,6 +755,19 @@ def test_real_minio_stage6_h(settings,tmp_path,monkeypatch):
         source.close()
 
 
+def _ensure_disposable_bucket(backend):
+    """Provision a missing runner bucket; never recreate an existing bucket."""
+    from botocore.exceptions import ClientError
+
+    try:
+        backend.client.head_bucket(Bucket=backend.bucket)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in {"404", "NoSuchBucket", "NotFound"}:
+            raise
+        backend.client.create_bucket(Bucket=backend.bucket)
+        backend.client.head_bucket(Bucket=backend.bucket)
+
+
 def test_real_minio_stage6_h2(settings,tmp_path,monkeypatch):
     from app.storage.s3.backend import S3Backend
     from tests.support.stage6_h import sqlite_settings,seed,s3_target
@@ -768,8 +781,7 @@ def test_real_minio_stage6_h2(settings,tmp_path,monkeypatch):
     assert settings.s3_bucket.startswith("idm-stage3-minio-")
     provision=S3Backend(settings)
     try:
-        provision.client.create_bucket(Bucket=provision.bucket)
-        provision.client.head_bucket(Bucket=provision.bucket)
+        _ensure_disposable_bucket(provision)
     finally:
         provision.close()
     print("STAGE6 H2 DISPOSABLE BUCKET READY",flush=True)
@@ -805,8 +817,7 @@ def test_real_minio_stage6_h22(settings,tmp_path,monkeypatch):
     ts=s3_target(settings)
     target=S3Backend(ts)
     try:
-        target.client.create_bucket(Bucket=target.bucket)
-        target.client.head_bucket(Bucket=target.bucket)
+        _ensure_disposable_bucket(target)
         folder=tmp_path/"silo"
         folder.mkdir()
         historical_roundtrip(ts,target,package,folder,"SQLite->SILO->SQLite")

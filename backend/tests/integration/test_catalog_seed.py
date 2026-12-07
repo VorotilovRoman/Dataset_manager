@@ -175,7 +175,7 @@ def test_cli_seed_preserves_published_dataset_on_current_schema(monkeypatch, tmp
         snapshot = {path: client.get(path, headers=AUTH).json() for path in paths}
         with client.app.state.storage.engine.connect() as conn:
             revision = conn.execute(text("SELECT version_num FROM schema_migrations")).scalar_one()
-        assert revision == "0007_dataset_publication"
+        assert revision == "0010_history_compat"
 
     settings = Settings(_env_file=None, storage_mode="sql",
                         database_url=f"sqlite:///{tmp_path / 'assets_http.sqlite3'}",

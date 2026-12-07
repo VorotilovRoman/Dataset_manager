@@ -107,10 +107,16 @@ def exercise_statistics(client):
 
 
 def assert_sql_budget(client, url, expected):
+    from threading import current_thread
+
     engine = client.app.state.datasets.engine
     statements = []
+    # Count API SQL, excluding only the actual background job worker.
+    worker = getattr(client.app.state, "job_executor", None)
+    worker_thread = getattr(worker, "_thread", None)
     def record(conn, cursor, statement, parameters, context, executemany):
-        statements.append(statement.lower())
+        if current_thread() is not worker_thread:
+            statements.append(statement.lower())
     event.listen(engine, "before_cursor_execute", record)
     try:
         assert _get(client, url) == expected

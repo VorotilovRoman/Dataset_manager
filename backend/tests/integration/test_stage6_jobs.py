@@ -71,7 +71,25 @@ def test_stage6_s3_jobs_lifespan_recovery(monkeypatch):
                 repo.transition(q.id,1,"start",NOW,total=1)
             assert error.value.status==503
         assert api.get(API+"/health/ready").status_code==503
-    with s3_client(monkeypatch,fake) as api:
-        assert api.get(API+"/health/ready").status_code==200
-        assert api.app.state.jobs.get_job(q.id).state=="running"
-        assert not api.app.state.jobs._keys("system/jobs/transactions/")
+    # Repository replay must restore the committed start before the executor
+    # applies its separate conservative interrupted-job recovery policy.
+    from app.jobs.executor import JobExecutor
+    original_recover = JobExecutor.recover
+    replayed = []
+    def observe_recover(executor):
+        job = executor.repo.get_job(q.id)
+        assert job.state == "running" and job.revision == q.revision + 1
+        assert job.total == 1
+        assert not executor.repo._keys("system/jobs/transactions/")
+        replayed.append(job)
+        return original_recover(executor)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(JobExecutor, "recover", observe_recover)
+        with s3_client(monkeypatch,fake) as api:
+            assert api.get(API+"/health/ready").status_code==200
+            job = api.app.state.jobs.get_job(q.id)
+            assert len(replayed) == 1
+            assert job.state == "failed" and job.revision == q.revision + 2
+            assert job.error_code == "JOB_INTERRUPTED" and job.retryable is True
+            assert not api.app.state.jobs._keys("system/jobs/transactions/")

@@ -1,6 +1,6 @@
 # Stage 6-K — fresh consolidated development-host regression
 
-Status: CODE / NOT RUN. I/J accepted 11/11 at 111cfa5 (acceptance docs 0268f48). K is a new full acceptance gate, not an aggregation of historical PASS results. All 71 mandatory groups must execute successfully on one clean stage6 SHA, then owner evidence must be reviewed. No production code, migration, master or CI/CD changes in this preparation packet.
+Status: FULL RUN FAIL (66/71 at e95069f); test-only remediation CODE / NOT RUN. I/J accepted 11/11 at 111cfa5 (acceptance docs 0268f48). K is a new full acceptance gate, not an aggregation of historical PASS results. All 71 mandatory groups must execute successfully on one clean stage6 SHA, then owner evidence must be reviewed. No production code, migration, master or CI/CD changes in this preparation packet.
 
 ## One Windows invocation
 
@@ -59,3 +59,11 @@ Audit against TZ_Image_Dataset_Manager_v1.0.md and stage6_test_matrix.md: FR-001
 Full runner plan statically checked against repository: 71 unique names, 71 unique commands, dependency ordering, 45 referenced script/test paths. No runtime gate executed in assistant environment: GitHub DNS resolution for git clone failed. New tests CODE / NOT RUN. Full K PASS is necessary but not sufficient for unconditional acceptance: review log/summary, skips, resource reports, residual requirement decisions and clean SHA. PR stage6 -> master only after review and owner approval. No automatic merge.
 
 Required evidence on success or failure: stage6_full.log and summary.json from printed LOG DIRECTORY. If terminated before final summary, send stage6_full.log and progress.json (if present). No console copy needed with files.
+
+## First owner full-run review (2026-12-07)
+
+Owner evidence: stage6_full.log (24,295 split lines), summary.json and progress.json. Tested and verified SHA e95069f9fd499533f0b570a256f8cfcd4431b676; all 71 groups reported; 66 PASS / 5 FAIL, zero timeouts or stream errors, elapsed 3:00:36.728. The two JSON group maps and outer gate markers agree. Failed groups: Stage0-4 full regression, Stage5 local regression, Stage5 PostgreSQL provider, D2 local, D3_1 local.
+
+Eight distinct failing nodes across nested and top-level groups: three stale 0007 expectations for migration-to-head/current-schema seed (SQLite and PostgreSQL); two API SQL budget measurements contaminated by the asynchronous job worker (retain existing 3/4 and <=6 budgets, exclude only actual worker thread); one stale S3 job lifespan expectation (observe journal replay to running before genuine executor recovery to retryable JOB_INTERRUPTED); two nested real-SILO H2/H22 tests unconditionally recreating an already-owned disposable bucket (head first, create only for explicit missing-bucket response). Dedicated H2/H22 passed. Test-only corrections retain full mandatory gates, migration refusal and existing data checks. No production behavior or schema changed. Corrections are not runtime-verified yet.
+
+All three dedicated K workloads passed: 1000 images each, 149406304-byte ZIPs, 12016-file backups, scan cancel/limit, three resource reports and both SQL post-commit reconciliation markers. SQLite 442.265 s / peak 241102848 bytes; PostgreSQL 617.610 s / 256425984 bytes; SILO 755.0 s / 271982592 bytes. Observed in-process ASGI fixture, not TARGET. Git audit PASS (2786 tracked text blobs). No K acceptance or PR readiness claim. First rerun failed scenarios as a short diagnostic, then execute all 71 groups on a clean single corrected SHA; historical or targeted PASS does not replace full acceptance. All residual requirements above still apply.
