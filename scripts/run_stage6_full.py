@@ -274,9 +274,10 @@ def plan(py, folder):
 
 
 def main():
-    if len(sys.argv)!=1:
-        print("Stage6 FULL does not support partial, skip or resume modes")
+    if sys.argv[1:] not in ([], ["--master"]):
+        print("Stage6 FULL supports only --master or default stage6; no partial, skip or resume modes")
         return 2
+    branch = "master" if sys.argv[1:] else "stage6"
     directory=make_log_dir()
     env={**os.environ,"PYTHONNOUSERSITE":"1","PYTHONUNBUFFERED":"1",
          "PYTHONIOENCODING":"utf-8","QT_QPA_PLATFORM":"offscreen"}
@@ -286,11 +287,11 @@ def main():
             env.pop(key)
     log=Log(directory/"stage6_full.log",os.environ)
     summary={"gate":"6-K","expected_groups":EXPECTED,"start_utc":utc(),
-             "sha":None,"groups":{},"passed":False}
+             "sha":None,"branch":branch,"groups":{},"passed":False}
     print("Full redacted log:",directory/"stage6_full.log",flush=True)
     try:
         summary["environment"]=environment_facts()
-        sha=guarded_sha(ROOT)
+        sha=guarded_sha(ROOT,branch=branch)
         summary["sha"]=sha
         log.write("STAGE6 FULL SHA="+sha)
         with tempfile.TemporaryDirectory(prefix="idm-stage6-h-transfer-",dir=directory) as transfer, \
@@ -300,7 +301,7 @@ def main():
             if len(names_by_command)!=EXPECTED:
                 raise RuntimeError("Duplicate final matrix command")
             def execute(command,logger,*,env,cwd,timeout,marker=None):
-                guarded_sha(ROOT,sha)
+                guarded_sha(ROOT,sha,branch=branch)
                 name=names_by_command[tuple(command)]
                 child=dict(env)
                 if name.startswith("H / "):
@@ -308,7 +309,7 @@ def main():
                 if name.startswith("K "):
                     child["IDM_STAGE6_K_WORKLOAD"]="1"
                 result=run_command(command,logger,env=child,cwd=cwd,timeout=timeout,marker=marker)
-                guarded_sha(ROOT,sha)
+                guarded_sha(ROOT,sha,branch=branch)
                 return result
             # Persist each completed group's result even if a subsequent
             # group raises a SHA/cleanup guard or the owner interrupts.
@@ -320,7 +321,7 @@ def main():
                     isolated={**group,"requires":[]}
                     summary["groups"].update(run_groups([isolated],log,env=env,cwd=ROOT,execute=execute))
                 write_summary(directory/"progress.json",summary)
-        guarded_sha(ROOT,sha)
+        guarded_sha(ROOT,sha,branch=branch)
         summary["verified_sha"]=sha
         passed=sum(g["passed"] for g in summary["groups"].values())
         summary["passed"]=passed==EXPECTED
