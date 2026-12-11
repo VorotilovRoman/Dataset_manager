@@ -1,5 +1,7 @@
 # Stage 6 — технический план реализации (04.12.2026)
 
+> **Current status (2026-12-11):** Stage 0–5 accepted/merged; Stage 6 A–K automated regression PASS 71/71 on `eed70872a174a575e8af75ebb5474a557940591b`. [Evidence and residual requirements](stage6_k_final_gate.md). Stage 6 final owner disposition/merge pending; Stage 6.5 TARGET, representative corpus and CI/CD NOT RUN. Earlier statuses below are historical.
+
 **PLANNED / NOT RUN**. База master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab` (PR #6 merged, [Stage5 acceptance](stage5_acceptance.md), fresh 14/14). Норматив: [ТЗ](TZ_Image_Dataset_Manager_v1.0.md) §§2–4, 5.5, 6–7, FR-040–046, UC-07–11, NFR-01–09. Ниже проектные решения, не реализованный API. Численные инженерные критерии сверх ТЗ предлагаются для утверждения при реализации; требования ТЗ не ослабляются.
 
 ## 1. Цели и границы
@@ -18,7 +20,7 @@
 | 6-H | Import/restore/migrate, 6 directions | G | H.1 FUNCTIONAL GATE ACCEPTED; H.2.1/H.2.2 FUNCTIONAL GATE ACCEPTED; K/residuals OPEN |
 | 6-I | React export/jobs/diagnostics | D–H | FUNCTIONAL GATE ACCEPTED |
 | 6-J | Native PySide6 equivalent | D–H | FUNCTIONAL GATE ACCEPTED |
-| 6-K | Full fresh gate, audit, PR | A–J | CODE / NOT RUN |
+| 6-K | Full fresh gate, audit, PR | A–J | Automated PASS 71/71; merge pending |
 
 После каждого пакета: review, код+тесты, Windows gate владельца, актуализация docs и evidence. Зависимые пакеты не принимать до обязательного gate. Работать только stage6; PR после полного свежего gate, merge по разрешению.
 
