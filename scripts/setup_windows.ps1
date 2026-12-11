@@ -77,8 +77,8 @@ try {
     }
     Push-Location (Join-Path $root 'frontend')
     try {
-        & npm.cmd install
-        if ($LASTEXITCODE -ne 0) { throw '[Setup] npm install failed.' }
+        & npm.cmd ci --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw '[Setup] npm ci failed.' }
         if (-not $SkipChromium) {
             if (-not (Get-Command npx.cmd -ErrorAction SilentlyContinue)) {
                 throw '[Setup] npx.cmd not found.'
