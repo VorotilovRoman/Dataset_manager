@@ -1,8 +1,10 @@
 # Image Dataset Manager
 
+> **Current status (2026-12-11):** Stage 0–5 accepted/merged; Stage 6 A–K automated regression PASS 71/71 on `eed70872a174a575e8af75ebb5474a557940591b`. [Evidence and residual requirements](docs/stage6_k_final_gate.md). Stage 6 final owner disposition/merge pending; Stage 6.5 TARGET, representative corpus and CI/CD NOT RUN. Earlier statuses below are historical.
+
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
-**Состояние на 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — все три заключительные группы испытаний PASS (full 3/3, audit 5/5, residual 3/3); рекомендован к приёмке в реализованном функциональном объёме на рабочем ПК, утверждение владельцем и merge ещё не выполнены.
+**Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](docs/stage5_acceptance.md). Stage6 — [план](docs/stage6_implementation_plan.md), [матрица](docs/stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
 
 [![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -13,8 +15,8 @@
 - JPEG/PNG/TIFF/WebP: одиночная и пакетная загрузка, byte-exact original, SHA-256, глобальная дедупликация, миниатюры, связи с проектами.
 - React и PySide6: галерея, фильтры дат, полноразмерное представление первого кадра, zoom/pan, скачивание, привязка/отвязка, описание с ревизией и проверка целостности.
 - Независимые SQL/S3 repositories, verified streams, S3 journal/recovery, диагностика и изолированные тесты.
-- Аннотации: отдельная вкладка в обоих клиентах, multi-label, BBox, независимые наборы, неизменяемые ревизии, фильтры, конфликты и безопасное повторение операций. Все заключительные gates PASS; готово к утверждению владельцем.
-- Датасеты, экспорт и каноническая миграция — последующие этапы.
+- Аннотации: отдельная вкладка в обоих клиентах, multi-label, BBox, независимые наборы, неизменяемые ревизии, фильтры, конфликты и безопасное повторение операций. Stage4 ACCEPTED / MERGED.
+- Датасеты: CRUD, pinned revisions, split, validate, immutable publish, stats, оба GUI — Stage5 ACCEPTED. Экспорт/jobs/перенос — Stage6.
 
 ## Хранилище и модель данных
 
@@ -26,10 +28,10 @@
 
 - Domain → Project, Project → Class; Project ↔ Asset через project_assets.
 - Глобальный SHA определяет оригинал; удаление связи не удаляет общий файл.
-- SQL: NOT NULL, FK, UNIQUE, CHECK, транзакции, audit; миграции 0001 → 0002 → 0003 → 0004. S3: один writer на prefix, durable journal/replay, не distributed ACID.
+- SQL: NOT NULL, FK, UNIQUE, CHECK, транзакции, audit; миграции 0001 → … → 0007_dataset_publication. S3: один writer на prefix, durable journal/replay, не distributed ACID.
 - `ix_projects_domain_active_created` обслуживает список проектов по domain_id, активности и created_at; `ix_classes_project_active_code` — список классов проекта по code. Реальные PostgreSQL EXPLAIN и бюджет запросов проверены.
 - Asset search: `0003_asset_search`, нормализованные поля поиска и индексы; исторические миграции неизменяемы.
-- Annotation sets/revisions реализованы (Stage 4); dataset versions — Stage 5.
+- Annotation sets/revisions реализованы (Stage 4); dataset versions реализованы (Stage 5).
 - Переключение профиля не переносит данные. Канонический перенос и backup/restore приложения — Stage 6.
 
 ## Быстрый запуск Windows
@@ -62,7 +64,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 .\scripts\test_stage3_closeout.cmd --full
 ```
 
-Последний Closeout: 416 backend passed / 22 skipped, Qt 51/51, stability 8/8, React 12/12 выполненных E2E, 9/9 групп, 1000 PNG и 2×128 МиБ на каждом провайдере. Нового запуска после merge не было; после документационных правок повторять без причины не нужно. [Приёмка](docs/acceptance.md), [команды](docs/testing_guide.md).
+Последний полный Stage5 gate: 14/14 на d762679, 105/105 focused, backend 571 PASS / 26 SKIP, TCP 8/8, 33 003 Asset в нагрузке/ёмкости, оба GUI × 3 провайдера. [Приёмка](docs/stage5_acceptance.md). После merge деревья совпали; нового запуска не было.
 
 ## Дальнейшая разработка
 
@@ -72,9 +74,9 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 | Stage 2.0–2.7 | ACCEPTED, MERGED PR #2 — Domain/Project/Class, seed, оба GUI |
 | Stage 2.8-A/B, E (тема) | CLOSED — среда, N+1, согласование темы |
 | Stage 3 + Closeout | ACCEPTED на рабочем ПК, MERGED PR #4 |
-| Stage 4 | PRELIMINARY — разметка и ревизии |
-| Stage 5 | PLANNED — датасеты, split, версии и публикация |
-| Stage 6 | PLANNED — YOLO, jobs, целостность, миграция, backup/restore |
+| Stage 4 | ACCEPTED / MERGED PR #5 |
+| Stage 5 | ACCEPTED / MERGED PR #6, full 14/14 |
+| Stage 6 | Automated PASS 71/71 — [gate evidence](docs/stage6_k_final_gate.md); owner disposition/merge pending |
 | Stage 6.5 | REQUIRED / OPEN — TARGET, CI/CD, воспроизводимость, публичная поставка |
 | Stage 7–8 | После MVP — дополнительные форматы, ML |
 
@@ -91,14 +93,12 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 | scripts/, .run/ | Установка, запуск, тесты, PyCharm |
 | docs/ | [Навигация](docs/README.md) |
 
-[ТЗ](docs/TZ_Image_Dataset_Manager_v1.0.md) · [Архитектура](docs/architecture.md) · [API](docs/api.md) · [Roadmap](docs/roadmap.md) · [Stage 4 предварительно](docs/stage4_preliminary_plan.md) · [Курс](docs/course_requirements.md) · [MVP pre-release](docs/mvp_pre_release_plan.md) · [История](docs/history.md).
+[ТЗ](docs/TZ_Image_Dataset_Manager_v1.0.md) · [Архитектура](docs/architecture.md) · [API](docs/api.md) · [Roadmap](docs/roadmap.md) · [Stage 5 приёмка](docs/stage5_acceptance.md) · [Stage 6 план](docs/stage6_implementation_plan.md) · [Курс](docs/course_requirements.md) · [MVP pre-release](docs/mvp_pre_release_plan.md) · [История](docs/history.md).
 
 ## Безопасность
 
 Не коммитить .env, config/storage-profiles.local.json, данные, .venv, node_modules, секреты и необезличенные журналы. Для удалённого API HTTPS. Разрушающие тесты только на одноразовых ресурсах; перед восстановлением бэкап. Git audit не гарантирует отсутствие всех секретов. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/README.md).
 
-## Stage 4 (рабочая ветка stage4, ещё не принята)
+## Stage 6
 
-Backend аннотаций и project-scoped фильтры прошли первичный паритет SQLite/PostgreSQL17/SILO. Встроенная вкладка «Аннотации» реализована в React/PySide6, испытания GUI пока не проведены. Проверка: `scripts/test_stage4_gui.cmd`. Полный Stage4 Closeout и PR ещё предстоят. Исторический статус master выше относится к принятому Stage 3. [План](docs/stage4_implementation_plan.md) · [Протокол](docs/stage4_acceptance.md).
-
-Stage 4 update 02.12.2026: full development-host regression 3/3 and additional audit 5/5 PASS, 486 backend tests, 6/6 expanded GUI groups. Current evidence and remaining direct subcases: [Stage 4 final audit](docs/stage4_final_audit.md). Not merged or formally accepted yet.
+[План](docs/stage6_implementation_plan.md) · [Матрица](docs/stage6_test_matrix.md) · [Handoff](docs/stage6_handoff.md). Код не начат. S3 aggregate journal cap 32 MiB; модернизация согласована до канонической миграции.

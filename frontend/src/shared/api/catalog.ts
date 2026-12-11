@@ -16,8 +16,8 @@ export const createDomain = (token: string, input: DomainInput) => apiRequest<Do
 export const updateDomain = (token: string, record: Domain, input: DomainInput) => apiRequest<Domain>(`/domains/${record.id}`, token, json('PATCH', input, record.revision))
 export const deleteDomain = (token: string, record: Domain) => apiRequest<void>(`/domains/${record.id}`, token, deleting(record.revision))
 
-export const listProjects = (token: string, query: CatalogQuery & { domain_id?: string } = {}) =>
-  apiRequest<CatalogPage<Project>>('/projects' + params(query), token)
+export const listProjects = (token: string, query: CatalogQuery & { domain_id?: string } = {}, signal?: AbortSignal) =>
+  apiRequest<CatalogPage<Project>>('/projects' + params(query), token, { signal })
 export const createProject = (token: string, input: ProjectInput) => apiRequest<Project>('/projects', token, json('POST', input))
 export const updateProject = (token: string, record: Project, input: ProjectInput) => apiRequest<Project>(`/projects/${record.id}`, token, json('PATCH', input, record.revision))
 export const deleteProject = (token: string, record: Project) => apiRequest<void>(`/projects/${record.id}`, token, deleting(record.revision))
@@ -41,6 +41,6 @@ async function allPages<T>(fetchPage: (query: CatalogQuery) => Promise<CatalogPa
   }
 }
 export const allDomains = (token: string) => allPages(query => listDomains(token, query), 'name')
-export const allProjects = (token: string) => allPages(query => listProjects(token, query), 'name')
+export const allProjects = (token: string, signal?: AbortSignal) => allPages(query => listProjects(token, query, signal), 'name')
 
 export const allClasses = (token: string, projectId: string) => allPages(query => listClasses(token, projectId, { ...query, include_inactive: true }), 'code')

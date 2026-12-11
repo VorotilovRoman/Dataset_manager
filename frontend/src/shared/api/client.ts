@@ -27,5 +27,5 @@ export async function apiRequest<T>(path: string, token: string, init: RequestIn
   return res.json() as Promise<T>
 }
 
-export const getStorageStatus = (token: string) => apiRequest<StorageStatus>('/storage/status', token)
+export const getStorageStatus = (token: string, signal?: AbortSignal) => apiRequest<StorageStatus>('/storage/status', token, { signal })
 export const runSelfTest = (token: string) => apiRequest<SelfTestResult>('/storage/self-test', token, { method: 'POST' })

@@ -162,7 +162,7 @@ class S3AnnotationRepository:
         command = CreateAnnotationSet(pid, aid, row["name"], row["task_kind"])
         if command.name != row["name"]:
             raise ValueError("Noncanonical annotation set name")
-        if not self.catalog.has_project_record(pid) or self.assets.get_asset(aid) is None:
+        if not self.catalog.has_project_record(pid) or self.assets.get_historical_asset(aid) is None:
             raise ValueError("Unknown annotation project or asset")
         _maybe(row["latest_revision_id"])
         if _date(row["updated_at"]) < _date(row["created_at"]):
@@ -186,7 +186,7 @@ class S3AnnotationRepository:
         pid, aid = _uuid(set_row["project_id"]), _uuid(set_row["asset_id"])
         historical = {s.id: ClassRecord(s.id, pid, s.code, s.name, s.color_hex, s.kind, True,
                                          s.class_revision) for s in snapshots}
-        image = self.assets.get_asset(aid)
+        image = self.assets.get_historical_asset(aid)
         if image is None:
             raise ValueError("Missing annotation asset")
         expected = validate_revision(command, project_id=pid, task_kind=set_row["task_kind"],
@@ -368,7 +368,7 @@ class S3AnnotationRepository:
 
     def _accessible(self, sid):
         row = self._sets.get(sid)
-        if row is None or self.catalog.get_project(_uuid(row["project_id"])) is None:
+        if row is None or self.catalog.get_project(_uuid(row["project_id"])) is None or self.assets.get_asset(_uuid(row["asset_id"])) is None:
             raise _not_found("SET")
         return row
 

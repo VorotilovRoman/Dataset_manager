@@ -85,6 +85,23 @@ def main(argv=None) -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--stage4-annotations", action="store_true")
     modes.add_argument("--stage5-datasets", action="store_true")
+    modes.add_argument("--stage6-baseline", action="store_true")
+    modes.add_argument("--stage6-v2-documents", action="store_true")
+    modes.add_argument("--stage6-v2-repository", action="store_true")
+    modes.add_argument("--stage6-v2-layout", action="store_true")
+    modes.add_argument("--stage6-legacy-preflight", action="store_true")
+    modes.add_argument("--stage6-legacy-copy", action="store_true")
+    modes.add_argument("--stage6-legacy-cutover", action="store_true")
+    modes.add_argument("--stage6-jobs", action="store_true")
+    modes.add_argument("--stage6-job-blobs", action="store_true")
+    modes.add_argument("--stage6-executor", action="store_true")
+    modes.add_argument("--stage6-jobs-api", action="store_true")
+    modes.add_argument("--stage6-d4-e", action="store_true")
+    modes.add_argument("--stage6-fg", action="store_true")
+    modes.add_argument("--stage6-h", action="store_true")
+    modes.add_argument("--stage6-h2", action="store_true")
+    modes.add_argument("--stage6-h22", action="store_true")
+    modes.add_argument("--stage6-k", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
     docker = shutil.which("docker")
     if not docker:
@@ -134,8 +151,25 @@ def main(argv=None) -> int:
             "IDM_STAGE3_MINIO_SECRET": secret,
         })
         print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
-        if args.stage4_annotations or args.stage5_datasets:
-            required = ("test_real_minio_stage5_datasets" if args.stage5_datasets
+        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout or args.stage6_legacy_preflight or args.stage6_legacy_copy or args.stage6_legacy_cutover or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h2 or args.stage6_h22 or args.stage6_k:
+            required = ("test_real_minio_stage6_k" if args.stage6_k
+                        else "test_real_minio_stage6_h22" if args.stage6_h22
+                        else "test_real_minio_stage6_h2" if args.stage6_h2
+                        else "test_real_minio_stage6_h" if args.stage6_h
+                        else "test_real_minio_stage6_fg" if args.stage6_fg
+                        else "test_real_minio_stage6_d4_e" if args.stage6_d4_e
+                        else "test_real_minio_stage6_jobs_api" if args.stage6_jobs_api
+                        else "test_real_minio_stage6_executor" if args.stage6_executor
+                        else "test_real_minio_stage6_job_blobs" if args.stage6_job_blobs
+                        else "test_real_minio_stage6_jobs" if args.stage6_jobs
+                        else "test_real_minio_stage6_legacy_cutover" if args.stage6_legacy_cutover
+                        else "test_real_minio_stage6_legacy_copy" if args.stage6_legacy_copy
+                        else "test_real_minio_stage6_legacy_preflight" if args.stage6_legacy_preflight
+                        else "test_real_minio_stage6_v2_layout" if args.stage6_v2_layout
+                        else "test_real_minio_stage6_v2_repository" if args.stage6_v2_repository
+                        else "test_real_minio_stage6_v2_documents" if args.stage6_v2_documents
+                        else "test_real_minio_stage6_golden" if args.stage6_baseline
+                        else "test_real_minio_stage5_datasets" if args.stage5_datasets
                         else "test_real_minio_stage4_annotations")
             with tempfile.TemporaryDirectory(prefix="idm-stage4-s3-") as directory:
                 report = Path(directory) / "annotations.xml"
@@ -176,7 +210,24 @@ def main(argv=None) -> int:
                     flush=True,
                 )
     if status == 0 and cleaned:
-        print("STAGE 5 REAL S3 DATASET ACCEPTANCE PASSED" if args.stage5_datasets
+        print("STAGE6 REAL SILO K PASS" if args.stage6_k
+              else "STAGE6 REAL SILO H22 PASS" if args.stage6_h22
+              else "STAGE6 REAL SILO H2 PASS" if args.stage6_h2
+              else "STAGE6 REAL SILO H PASS" if args.stage6_h
+              else "STAGE6 REAL SILO F-G PASS" if args.stage6_fg
+              else "STAGE6 REAL SILO D4-E PASS" if args.stage6_d4_e
+              else "STAGE6 REAL SILO JOBS API PASS" if args.stage6_jobs_api
+              else "STAGE6 REAL SILO EXECUTOR PASS" if args.stage6_executor
+              else "STAGE6 REAL SILO JOB BLOBS PASS" if args.stage6_job_blobs
+              else "STAGE6 REAL SILO JOBS PASS" if args.stage6_jobs
+              else "STAGE6 REAL SILO LEGACY CUTOVER PASS" if args.stage6_legacy_cutover
+              else "STAGE6 REAL SILO LEGACY COPY PASS" if args.stage6_legacy_copy
+              else "STAGE6 REAL SILO LEGACY PREFLIGHT PASS" if args.stage6_legacy_preflight
+              else "STAGE6 REAL SILO V2 LAYOUT PASS" if args.stage6_v2_layout
+              else "STAGE6 REAL SILO V2 REPOSITORY PASS" if args.stage6_v2_repository
+              else "STAGE6 REAL SILO V2 DOCUMENTS PASS" if args.stage6_v2_documents
+              else "STAGE6 REAL SILO GOLDEN PASS" if args.stage6_baseline
+              else "STAGE 5 REAL S3 DATASET ACCEPTANCE PASSED" if args.stage5_datasets
               else "STAGE 4 REAL S3 ANNOTATION ACCEPTANCE PASSED" if args.stage4_annotations
               else "STAGE 3-D REAL MINIO ASSET ACCEPTANCE PASSED", flush=True)
         return 0

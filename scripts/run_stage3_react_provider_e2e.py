@@ -44,6 +44,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--annotations", action="store_true")
     group.add_argument("--datasets", action="store_true")
+    group.add_argument("--jobs", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -148,9 +149,11 @@ def main(argv: list[str] | None = None) -> int:
                 api_port=api_port, store_port=store_port, password=password,
                 access=access, secret=secret, bucket=bucket, prefix=prefix)
             phase = "standalone Uvicorn"
+            if args.jobs:
+                env["IDM_GUI_TEST_ROOT"] = str(temp)
             executable, backend_env = python_process_invocation(env)
             backend = _spawn(
-                [executable, "-m", "uvicorn", "app.main:app",
+                [executable, "-m", "uvicorn", * (["tests.support.stage6_gui_server:create", "--factory"] if args.jobs else ["app.main:app"]),
                  "--host", "127.0.0.1", "--port", str(api_port),
                  "--log-level", "warning"],
                 cwd=BACKEND, env=backend_env, log=backend_log)
@@ -187,12 +190,12 @@ def main(argv: list[str] | None = None) -> int:
             }
             command = [node, str(playwright), "test", ASSET_SPEC, "--workers=1"]
             report = temp / "annotation-e2e.xml"
-            if args.annotations or args.datasets:
-                command[3] = 'tests/e2e/datasets.spec.ts' if args.datasets else ANNOTATION_SPEC
+            if args.annotations or args.datasets or args.jobs:
+                command[3] = 'tests/e2e/jobs.spec.ts' if args.jobs else 'tests/e2e/datasets.spec.ts' if args.datasets else ANNOTATION_SPEC
                 command.append("--reporter=list,junit")
                 test_env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
             completed = subprocess.run(command, cwd=FRONTEND, env=test_env, check=False, timeout=240)
-            passed = completed.returncode == 0 and (not (args.annotations or args.datasets) or mandatory_browser_pass(report, 'Stage 5 embedded dataset workspace' if args.datasets else 'Stage 4 embedded annotation workspace'))
+            passed = completed.returncode == 0 and (not (args.annotations or args.datasets or args.jobs) or mandatory_browser_pass(report, 'Stage 6 embedded jobs workspace' if args.jobs else 'Stage 5 embedded dataset workspace' if args.datasets else 'Stage 4 embedded annotation workspace'))
             if not passed:
                 print("[STAGE3-I REACT FAIL] Chromium gallery E2E failed",
                       file=sys.stderr)
@@ -239,10 +242,10 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr, flush=True)
     if passed and container_clean and process_clean and temp_clean:
         print(
-            ("STAGE 5 REACT " if args.datasets else "STAGE 4 REACT " if args.annotations else "STAGE 3-I REACT ")
+            ("STAGE 6 REACT " if args.jobs else "STAGE 5 REACT " if args.datasets else "STAGE 4 REACT " if args.annotations else "STAGE 3-I REACT ")
             + ("POSTGRESQL17" if args.provider == "postgres"
                else "REAL SILO/S3")
-            + (" DATASET E2E PASSED" if args.datasets else " ANNOTATION E2E PASSED" if args.annotations else " ISOLATED BROWSER GALLERY E2E PASSED"),
+            + (" JOBS E2E PASSED" if args.jobs else " DATASET E2E PASSED" if args.datasets else " ANNOTATION E2E PASSED" if args.annotations else " ISOLATED BROWSER GALLERY E2E PASSED"),
             flush=True,
         )
         return 0

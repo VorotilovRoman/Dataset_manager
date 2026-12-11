@@ -238,8 +238,9 @@ def main(argv=None) -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--annotations", action="store_true")
     group.add_argument("--datasets", action="store_true")
+    group.add_argument("--jobs", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
-    if args.annotations or args.datasets:
+    if args.annotations or args.datasets or args.jobs:
         # Imported only for the Stage 4 mode; preserve isolated legacy runner imports.
         from stage4_gui_gate import ANNOTATION_SPEC, mandatory_browser_pass
     node = shutil.which("node.exe" if sys.platform == "win32" else "node")
@@ -262,6 +263,8 @@ def main(argv=None) -> int:
         while vite_port == api_port:
             vite_port = free_port()
         env = isolated_env(database, token, api_port)
+        if args.jobs:
+            env["IDM_GUI_TEST_ROOT"] = str(temp)
         base = f"http://127.0.0.1:{vite_port}"
         api: subprocess.Popen[bytes] | None = None
         frontend: subprocess.Popen[bytes] | None = None
@@ -274,7 +277,7 @@ def main(argv=None) -> int:
             print("[STAGE3 REACT E2E] Starting temporary SQLite backend and Vite",
                   flush=True)
             api = _spawn(
-                [sys.executable, "-m", "uvicorn", "app.main:app",
+                [sys.executable, "-m", "uvicorn", * (["tests.support.stage6_gui_server:create", "--factory"] if args.jobs else ["app.main:app"]),
                  "--host", "127.0.0.1", "--port", str(api_port),
                  "--log-level", "warning"],
                 cwd=BACKEND, env=env, log=backend_log,
@@ -315,12 +318,12 @@ def main(argv=None) -> int:
             print("[STAGE3 REACT E2E] Running real Chromium gallery test", flush=True)
             command = [node, str(playwright), "test", ASSET_SPEC, "--workers=1"]
             report = temp / "annotation-e2e.xml"
-            if args.annotations or args.datasets:
-                command[3] = 'tests/e2e/datasets.spec.ts' if args.datasets else ANNOTATION_SPEC
+            if args.annotations or args.datasets or args.jobs:
+                command[3] = 'tests/e2e/jobs.spec.ts' if args.jobs else 'tests/e2e/datasets.spec.ts' if args.datasets else ANNOTATION_SPEC
                 command.append("--reporter=list,junit")
                 e2e_env["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
             result = subprocess.run(command, cwd=FRONTEND, env=e2e_env, check=False, timeout=240)
-            passed = result.returncode == 0 and (not (args.annotations or args.datasets) or mandatory_browser_pass(report, 'Stage 5 embedded dataset workspace' if args.datasets else 'Stage 4 embedded annotation workspace'))
+            passed = result.returncode == 0 and (not (args.annotations or args.datasets or args.jobs) or mandatory_browser_pass(report, 'Stage 6 embedded jobs workspace' if args.jobs else 'Stage 5 embedded dataset workspace' if args.datasets else 'Stage 4 embedded annotation workspace'))
         except (OSError, RuntimeError, ValueError, HTTPError, URLError,
                 subprocess.TimeoutExpired) as exc:
             print(f"[STAGE3 REACT E2E FAIL] phase={phase}: "
@@ -350,7 +353,7 @@ def main(argv=None) -> int:
             cleaned = frontend_clean and backend_clean and files_clean
 
     if passed and cleaned:
-        print("STAGE 5 REACT SQLITE DATASET E2E PASSED" if args.datasets else "STAGE 4 REACT SQLITE ANNOTATION E2E PASSED" if args.annotations else
+        print("STAGE 6 REACT SQLITE JOBS E2E PASSED" if args.jobs else "STAGE 5 REACT SQLITE DATASET E2E PASSED" if args.datasets else "STAGE 4 REACT SQLITE ANNOTATION E2E PASSED" if args.annotations else
               "STAGE 3-F REACT ISOLATED BROWSER ACCEPTANCE PASSED", flush=True)
         return 0
     return 1

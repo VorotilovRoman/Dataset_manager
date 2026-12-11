@@ -115,6 +115,7 @@ def test_sql_dry_run_does_not_create_database(monkeypatch, tmp_path):
 @pytest.mark.parametrize("revision", [
     "0002_stage2_catalog", "0003_asset_search", "0004_annotation_revisions",
     "0005_dataset_catalog", "0006_dataset_split", "0007_dataset_publication",
+    "0008_durable_jobs", "0009_job_blobs", "0010_history_compat",
 ])
 def test_cli_seed_compatible_catalog_revisions(monkeypatch, tmp_path, capsys, revision):
     import json
@@ -175,7 +176,7 @@ def test_cli_seed_preserves_published_dataset_on_current_schema(monkeypatch, tmp
         snapshot = {path: client.get(path, headers=AUTH).json() for path in paths}
         with client.app.state.storage.engine.connect() as conn:
             revision = conn.execute(text("SELECT version_num FROM schema_migrations")).scalar_one()
-        assert revision == "0007_dataset_publication"
+        assert revision == "0010_history_compat"
 
     settings = Settings(_env_file=None, storage_mode="sql",
                         database_url=f"sqlite:///{tmp_path / 'assets_http.sqlite3'}",

@@ -92,6 +92,18 @@ def main(argv: list[str] | None = None) -> int:
                        help="Require the exact Stage 4 annotation parity/concurrency test")
     modes.add_argument("--stage5-datasets", action="store_true",
                        help="Require the exact Stage 5 dataset catalog test")
+    modes.add_argument("--stage6-baseline", action="store_true")
+    modes.add_argument("--stage6-jobs", action="store_true")
+    modes.add_argument("--stage6-job-blobs", action="store_true")
+    modes.add_argument("--stage6-executor", action="store_true")
+    modes.add_argument("--stage6-jobs-api", action="store_true")
+    modes.add_argument("--stage6-d4-e", action="store_true")
+    modes.add_argument("--stage6-fg", action="store_true")
+    modes.add_argument("--stage6-h", action="store_true")
+    modes.add_argument("--stage6-h2", action="store_true")
+    modes.add_argument("--stage6-h22", action="store_true")
+    modes.add_argument("--stage6-k", action="store_true")
+    modes.add_argument("--stage6-h-return", action="store_true")
     args = parser.parse_args(argv)
     docker = shutil.which("docker")
     if not docker:
@@ -134,7 +146,26 @@ def main(argv: list[str] | None = None) -> int:
             ),
             "PGCONNECT_TIMEOUT": "5",
         })
-        if args.stage5_datasets:
+        if args.stage6_baseline or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h_return or args.stage6_h2 or args.stage6_h22 or args.stage6_k:
+            required = ("test_postgres_stage6_k" if args.stage6_k else
+                        "test_postgres_stage6_h22" if args.stage6_h22 else
+                        "test_postgres_stage6_h2" if args.stage6_h2 else
+                        "test_postgres_stage6_h_return" if args.stage6_h_return else
+                        "test_postgres_stage6_h" if args.stage6_h else
+                        "test_postgres_stage6_fg" if args.stage6_fg else
+                        "test_postgres_stage6_d4_e" if args.stage6_d4_e else
+                        "test_postgres_stage6_jobs_api" if args.stage6_jobs_api else
+                        "test_postgres_stage6_executor" if args.stage6_executor else
+                        "test_postgres_stage6_job_blobs" if args.stage6_job_blobs else
+                        "test_postgres_stage6_jobs" if args.stage6_jobs else "test_postgres_stage6_golden")
+            with tempfile.TemporaryDirectory(prefix="idm-stage6-pg-") as directory:
+                report = Path(directory) / "golden.xml"
+                exit_code = subprocess.run([sys.executable, "-m", "pytest", f"{TEST_FILE}::{required}",
+                                            "-v", "-s", "--junitxml", str(report)], cwd=ROOT, env=env,
+                                           check=False).returncode
+                if exit_code == 0 and not _mandatory_passed(report, required):
+                    exit_code = 1
+        elif args.stage5_datasets:
             with tempfile.TemporaryDirectory(prefix="idm-stage5-pg-") as directory:
                 report = Path(directory) / "datasets.xml"
                 cmd = [sys.executable, "-m", "pytest", f"{TEST_FILE}::{STAGE5_TEST}",
@@ -185,7 +216,31 @@ def main(argv: list[str] | None = None) -> int:
                 )
 
     if exit_code == 0 and cleanup_ok:
-        if args.stage5_datasets:
+        if args.stage6_k:
+            print("STAGE6 REAL POSTGRESQL K PASS")
+        elif args.stage6_h22:
+            print("STAGE6 REAL POSTGRESQL H22 PASS")
+        elif args.stage6_h2:
+            print("STAGE6 REAL POSTGRESQL H2 PASS")
+        elif args.stage6_h_return:
+            print("STAGE6 REAL POSTGRESQL H RETURN PASS")
+        elif args.stage6_h:
+            print("STAGE6 REAL POSTGRESQL H PASS")
+        elif args.stage6_fg:
+            print("STAGE6 REAL POSTGRESQL F-G PASS")
+        elif args.stage6_d4_e:
+            print("STAGE6 REAL POSTGRESQL D4-E PASS")
+        elif args.stage6_jobs_api:
+            print("STAGE6 REAL POSTGRESQL JOBS API PASS")
+        elif args.stage6_executor:
+            print("STAGE6 REAL POSTGRESQL EXECUTOR PASS")
+        elif args.stage6_job_blobs:
+            print("STAGE6 REAL POSTGRESQL JOB BLOBS PASS")
+        elif args.stage6_jobs:
+            print("STAGE6 REAL POSTGRESQL JOBS PASS")
+        elif args.stage6_baseline:
+            print("STAGE6 REAL POSTGRESQL GOLDEN PASS")
+        elif args.stage5_datasets:
             print("STAGE 5 POSTGRESQL DATASET CATALOG ACCEPTANCE PASSED")
         elif args.stage4_annotations:
             print("STAGE 4 POSTGRESQL ANNOTATION ACCEPTANCE PASSED")

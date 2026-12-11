@@ -531,3 +531,318 @@ def test_real_minio_stage5_datasets(settings, monkeypatch):
     finally:
         direct.close()
     print("STAGE5 REAL S3 DATASET STATISTICS PASS", flush=True)
+
+
+def test_real_minio_stage6_golden(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_corpus import exercise
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 golden graph accessed SQL")))
+    exercise(lambda: TestClient(create_app(settings)))
+
+
+def test_real_minio_stage6_v2_documents(settings, monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_v2_documents import exercise_bounded, exercise_faults
+
+    backend = S3Backend(settings)
+    try:
+        backend.initialize()
+        exercise_bounded(backend)
+        exercise_faults(backend, monkeypatch)
+    finally:
+        backend.close()
+
+
+def test_real_minio_stage6_v2_repository(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_v2_repository import (
+        select_candidate, exercise_parity, exercise_history_io, exercise_recovery,
+    )
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 v2 accessed SQL")))
+    select_candidate(monkeypatch)
+    factory = lambda: TestClient(create_app(settings))
+    exercise_parity(factory)
+    exercise_history_io(factory, monkeypatch)
+    exercise_recovery(factory, monkeypatch)
+
+
+def test_real_minio_stage6_v2_layout(settings, monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_layout import exercise_layout
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 v2 layout accessed SQL")))
+    backend = S3Backend(settings)
+    try:
+        exercise_layout(backend, lambda: TestClient(create_app(settings)))
+    finally:
+        backend.close()
+
+
+def test_real_minio_stage6_legacy_preflight(settings, monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_upgrade import exercise_preflight
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 legacy preflight accessed SQL")))
+    backend = S3Backend(settings)
+    try:
+        exercise_preflight(backend, lambda: TestClient(create_app(settings)))
+    finally:
+        backend.close()
+
+
+def test_real_minio_stage6_legacy_copy(settings, monkeypatch, tmp_path):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_upgrade_copy import exercise_copy
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 legacy copy accessed SQL")))
+    backend = S3Backend(settings)
+    try:
+        exercise_copy(backend, lambda: TestClient(create_app(settings)), tmp_path, monkeypatch)
+    finally:
+        backend.close()
+
+
+def test_real_minio_stage6_legacy_cutover(settings, monkeypatch, tmp_path):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_upgrade_cutover import exercise_cutover
+
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 legacy cutover accessed SQL")))
+    for rollback in (True, False):
+        isolated = settings.model_copy(update={"s3_prefix": settings.s3_prefix + "/" + uuid4().hex})
+        directory = tmp_path / ("rollback" if rollback else "postwrite")
+        directory.mkdir()
+        backend = S3Backend(isolated)
+        try:
+            exercise_cutover(backend, lambda: TestClient(create_app(isolated)), directory,
+                             monkeypatch, rollback=rollback)
+        finally:
+            backend.close()
+
+
+def test_real_minio_stage6_jobs(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_jobs import exercise_s3
+    monkeypatch.setattr(sql_module,"SQLBackend",lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 jobs accessed SQL")))
+    storage=S3Backend(settings)
+    try:
+        exercise_s3(storage,monkeypatch)
+    finally:
+        storage.close()
+
+
+def test_real_minio_stage6_job_blobs(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_job_blobs import exercise_s3
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 job blobs accessed SQL")))
+    storage = S3Backend(settings)
+    try:
+        exercise_s3(storage, monkeypatch, large=True)
+    finally:
+        storage.close()
+
+
+def test_real_minio_stage6_executor(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_executor import exercise_s3
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 executor accessed SQL")))
+    storage = S3Backend(settings)
+    try:
+        exercise_s3(storage, monkeypatch)
+    finally:
+        storage.close()
+
+
+def test_real_minio_stage6_jobs_api(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_jobs_api import exercise_api
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 job API accessed SQL")))
+    exercise_api(settings, monkeypatch)
+
+
+def test_real_minio_stage6_d4_e(settings, monkeypatch):
+    from app.storage.sql import backend as sql_module
+    from app.storage.s3.backend import S3Backend
+    from app.storage.s3.dataset_layout import activate_empty
+    from tests.support.stage6_yolo_export import exercise_export
+    from tests.support.stage6_jobs_tcp import exercise_tcp
+    monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 export accessed SQL")))
+    # Both legacy and activated v2 layouts on independent disposable prefixes.
+    exercise_export(settings)
+    v2 = settings.model_copy(update={"s3_prefix": "idm/stage3/" + uuid4().hex})
+    storage = S3Backend(v2)
+    try:
+        storage.initialize()
+        assert activate_empty(storage)["schema_version"] == 2
+    finally:
+        storage.close()
+    exercise_export(v2)
+    physical = settings.model_copy(update={"s3_prefix": "idm/stage3/" + uuid4().hex})
+    exercise_tcp(physical, monkeypatch)
+
+
+def test_real_minio_stage6_fg(settings,tmp_path,monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from app.storage.s3.dataset_layout import activate_empty
+    from app.storage.sql import backend as sql_module
+    from tests.support.stage6_fg import exercise_fg
+    monkeypatch.setattr(sql_module,"SQLBackend",lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 inventory accessed SQL")))
+    v1=tmp_path/"v1"
+    v1.mkdir()
+    exercise_fg(settings,lambda:S3Backend(settings),v1,monkeypatch,large=False)
+    v2=settings.model_copy(update={"s3_prefix":"idm/stage3/"+uuid4().hex})
+    storage=S3Backend(v2)
+    try:
+        storage.initialize()
+        assert activate_empty(storage)["schema_version"]==2
+    finally:
+        storage.close()
+    dest=tmp_path/"v2"
+    dest.mkdir()
+    exercise_fg(v2,lambda:S3Backend(v2),dest,monkeypatch,large=True)
+
+def test_real_minio_stage6_h(settings,tmp_path,monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_h import transfer_dir,seed,export,restore,compare,s3_target,fresh_sqlite,s3_resume,source_corruption
+    root=transfer_dir()
+    seed(settings,tmp_path)
+    source=S3Backend(settings)
+    try:
+        native=tmp_path/"native-silo-v1"
+        export(source,native)
+        source_corruption(source,native)
+        with fresh_sqlite(tmp_path/"silo-to-sqlite.sqlite3") as (ts,target):
+            restore(ts,target,native,"SILO->SQLite")
+        for package,label in ((root/"sqlite-backup","SQLite->SILO"),
+                              (root/"postgres-backup","PostgreSQL17->SILO"),
+                              (native,"SILO->SILO")):
+            ts=s3_target(settings)
+            target=S3Backend(ts)
+            try:
+                restore(ts,target,package,label)
+                if label=="SILO->SILO":
+                    export(target,root/"silo-backup")
+            finally:
+                target.close()
+        ts=s3_target(settings)
+        target=S3Backend(ts)
+        try:
+            s3_resume(ts,target,native,monkeypatch)
+        finally:
+            target.close()
+        compare(source,native)
+    finally:
+        source.close()
+
+
+def _ensure_disposable_bucket(backend):
+    """Provision a missing runner bucket; never recreate an existing bucket."""
+    from botocore.exceptions import ClientError
+
+    try:
+        backend.client.head_bucket(Bucket=backend.bucket)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in {"404", "NoSuchBucket", "NotFound"}:
+            raise
+        backend.client.create_bucket(Bucket=backend.bucket)
+        backend.client.head_bucket(Bucket=backend.bucket)
+
+
+def test_real_minio_stage6_h2(settings,tmp_path,monkeypatch):
+    from app.storage.s3.backend import S3Backend
+    from tests.support.stage6_h import sqlite_settings,seed,s3_target
+    from tests.support.stage6_h2 import exercise_cutover,kill_restore,tcp_restore
+    # H.1 seeded the real provider via normal startup; H.2 starts from
+    # SQLite, so explicitly provision only the disposable test bucket.
+    # Do not initialize the target prefix (restore requires it empty).
+    from urllib.parse import urlsplit
+    endpoint=urlsplit(settings.s3_endpoint_url)
+    assert endpoint.scheme=="http" and endpoint.hostname=="127.0.0.1" and endpoint.port
+    assert settings.s3_bucket.startswith("idm-stage3-minio-")
+    provision=S3Backend(settings)
+    try:
+        _ensure_disposable_bucket(provision)
+    finally:
+        provision.close()
+    print("STAGE6 H2 DISPOSABLE BUCKET READY",flush=True)
+    # SQLite fixture is deliberately local; the S3 target itself must use
+    # no SQL fallback. Native SQLite is needed for cross-provider cutover.
+    source=sqlite_settings(tmp_path/"source.sqlite3")
+    seed(source,tmp_path)
+    ts=s3_target(settings)
+    target=S3Backend(ts)
+    try:
+        exercise_cutover(tmp_path,source,ts,target,monkeypatch)
+    finally:
+        target.close()
+    ts=s3_target(settings)
+    target=S3Backend(ts)
+    try:
+        kill_restore(tmp_path,ts,target,tmp_path/"package")
+    finally:
+        target.close()
+    tcp_restore(settings,tmp_path/"package",monkeypatch)
+
+def test_real_minio_stage6_h22(settings,tmp_path,monkeypatch):
+    from urllib.parse import urlsplit
+    from app.storage.s3.backend import S3Backend
+    from app.storage.sql.backend import SQLBackend
+    from tests.support.stage6_h import s3_target,compare
+    from tests.support.stage6_h22 import sqlite_source,historical_roundtrip,repeated_cutover
+    endpoint=urlsplit(settings.s3_endpoint_url)
+    assert endpoint.scheme=="http" and endpoint.hostname=="127.0.0.1" and endpoint.port
+    assert settings.s3_bucket.startswith("idm-stage3-minio-")
+    source_settings,package=sqlite_source(tmp_path)
+    source=SQLBackend(source_settings)
+    ts=s3_target(settings)
+    target=S3Backend(ts)
+    try:
+        _ensure_disposable_bucket(target)
+        folder=tmp_path/"silo"
+        folder.mkdir()
+        historical_roundtrip(ts,target,package,folder,"SQLite->SILO->SQLite")
+        repeated_cutover(tmp_path,source_settings,ts,package,monkeypatch)
+        compare(source,package)
+        compare(target,package)
+    finally:
+        target.close()
+        source.close()
+
+def test_real_minio_stage6_k(settings,tmp_path,monkeypatch):
+    import os
+    import pytest
+    if os.environ.get("IDM_STAGE6_K_WORKLOAD")!="1":
+        pytest.skip("K large workload requires explicit full gate; dedicated group verifies execution")
+    from app.storage.s3.backend import S3Backend
+    from app.storage.s3.dataset_layout import activate_empty
+    from tests.support.stage6_k import exercise_large_export
+    from app.storage.sql import backend as sql_module
+    monkeypatch.setattr(sql_module,"SQLBackend",lambda *_: (
+        _ for _ in ()).throw(AssertionError("S3 K workload accessed SQL")))
+    storage=S3Backend(settings)
+    try:
+        storage.initialize()
+        assert activate_empty(storage)["schema_version"]==2
+    finally:
+        storage.close()
+    exercise_large_export(settings,lambda:S3Backend(settings),tmp_path,monkeypatch)

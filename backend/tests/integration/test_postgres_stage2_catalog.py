@@ -251,7 +251,7 @@ def test_postgres_upgrade_existing_0001_keeps_all_rows(pg_schema):
     with storage.engine.connect() as conn:
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0007_dataset_publication"
+        ).scalar_one() == "0010_history_compat"
         for table, row_id, original, search in (
             (domains, ids[0], "  СВАРКА  ", "сварка"),
             (projects, ids[1], "  ПРОЕКТ  ", "проект"),
@@ -522,7 +522,7 @@ def test_postgres_stage3_asset_metadata_listing_and_unicode_attach(pg_schema):
         assert conn.scalar(select(func.count()).select_from(project_assets)) == 2
         assert conn.exec_driver_sql(
             "SELECT version_num FROM schema_migrations"
-        ).scalar_one() == "0007_dataset_publication"
+        ).scalar_one() == "0010_history_compat"
 
 
 def test_postgres_stage3_asset_rest_parity(pg_schema):
@@ -682,3 +682,116 @@ def test_postgres_stage5_dataset_catalog(pg_schema):
         url, expected = exercise_statistics(client)
         assert_sql_budget(client, url, expected)
     print("STAGE5 REAL POSTGRESQL DATASET STATISTICS PASS", flush=True)
+
+
+def test_postgres_stage6_golden(pg_schema):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.support.stage6_corpus import exercise
+
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-token-change-me-123")
+    exercise(lambda: TestClient(create_app(settings)))
+
+
+def test_postgres_stage6_jobs(pg_schema, monkeypatch):
+    from tests.support.stage6_jobs import exercise_sql
+    exercise_sql(pg_schema, monkeypatch)
+
+
+def test_postgres_stage6_job_blobs(pg_schema, monkeypatch):
+    from tests.support.stage6_job_blobs import exercise_sql
+    exercise_sql(pg_schema, monkeypatch)
+
+
+def test_postgres_stage6_executor(pg_schema, monkeypatch):
+    from tests.support.stage6_executor import exercise_sql
+    exercise_sql(pg_schema, monkeypatch)
+
+
+def test_postgres_stage6_jobs_api(pg_schema, monkeypatch):
+    from tests.support.stage6_jobs_api import exercise_api
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-only-stage2-catalog-token")
+    exercise_api(settings, monkeypatch)
+
+
+def test_postgres_stage6_d4_e(pg_schema):
+    from tests.support.stage6_yolo_export import exercise_export
+    from tests.support.stage6_jobs_sql_fault import exercise_sql_completion
+    settings = Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                        database_url=pg_schema.database_url, api_token="test-only-stage2-catalog-token")
+    exercise_export(settings)
+    exercise_sql_completion(settings)
+
+
+def test_postgres_stage6_fg(pg_schema,tmp_path,monkeypatch):
+    from app.storage.sql.backend import SQLBackend
+    from tests.support.stage6_fg import exercise_fg
+    settings=Settings(_env_file=None,storage_mode="sql",auto_migrate=True,
+                      database_url=pg_schema.database_url,api_token="test-only-stage2-catalog-token")
+    exercise_fg(settings,lambda:SQLBackend(settings),tmp_path,monkeypatch,large=True)
+
+def test_postgres_stage6_h(pg_schema,tmp_path,monkeypatch):
+    from tests.support.stage6_h import transfer_dir,fresh_pg,fresh_sqlite,restore,export,compare,sql_rollback,source_corruption
+    root=transfer_dir()
+    source=root/"sqlite-backup"
+    with fresh_pg(pg_schema) as (settings,pg):
+        sql_rollback(pg,source,monkeypatch)
+        restore(settings,pg,source,"SQLite->PostgreSQL17")
+        package=root/"postgres-backup"
+        export(pg,package)
+        source_corruption(pg,package)
+        with fresh_sqlite(tmp_path/"pg-to-sqlite.sqlite3") as (ts,target):
+            restore(ts,target,package,"PostgreSQL17->SQLite")
+        with fresh_pg(pg_schema) as (ts,target):
+            restore(ts,target,package,"PostgreSQL17->PostgreSQL17")
+        compare(pg,package)
+
+
+def test_postgres_stage6_h_return(pg_schema):
+    from tests.support.stage6_h import transfer_dir,fresh_pg,restore
+    with fresh_pg(pg_schema) as (settings,pg):
+        restore(settings,pg,transfer_dir()/"silo-backup","SILO->PostgreSQL17")
+
+
+def test_postgres_stage6_h2(pg_schema,tmp_path,monkeypatch):
+    from tests.support.stage6_h import fresh_pg,sqlite_settings,seed
+    from tests.support.stage6_h2 import exercise_cutover,kill_restore
+    source=sqlite_settings(tmp_path/"source.sqlite3")
+    seed(source,tmp_path)
+    with fresh_pg(pg_schema) as (settings,target):
+        exercise_cutover(tmp_path,source,settings,target,monkeypatch)
+    with fresh_pg(pg_schema) as (settings,target):
+        kill_restore(tmp_path,settings,target,tmp_path/"package")
+
+def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
+    from tests.support.stage6_h import fresh_pg,fresh_sqlite,compare
+    from tests.support.stage6_h22 import old_schema,historical_source,verify_visibility,historical_roundtrip,repeated_cutover,pg_tcp_rollback
+    from app.storage.canonical_restore import restore_backup
+    with fresh_pg(pg_schema) as (settings,source):
+        old_schema(source)
+        package=historical_source(settings,tmp_path)
+        verify_visibility(settings,package)
+        compare(source,package)
+        with fresh_sqlite(tmp_path/"target.sqlite3") as (ts,target):
+            historical_roundtrip(ts,target,package,tmp_path,"PostgreSQL17->SQLite->SQLite")
+            repeated_cutover(tmp_path,settings,ts,package,monkeypatch)
+        with fresh_pg(pg_schema) as (ts,target):
+            pg_tcp_rollback(ts,target,package,monkeypatch)
+            verify_visibility(ts,package)
+            compare(target,package)
+        compare(source,package)
+
+def test_postgres_stage6_k(pg_schema,tmp_path,monkeypatch):
+    import os
+    import pytest
+    if os.environ.get("IDM_STAGE6_K_WORKLOAD")!="1":
+        pytest.skip("K large workload requires explicit full gate; dedicated group verifies execution")
+    from tests.support.stage6_h import fresh_pg
+    from tests.support.stage6_k import exercise_large_export, ambiguous_commit
+    from app.storage.sql.backend import SQLBackend
+    with fresh_pg(pg_schema) as (settings,source):
+        exercise_large_export(settings,lambda:SQLBackend(settings),tmp_path,monkeypatch)
+        with fresh_pg(pg_schema) as (_,target):
+            ambiguous_commit(target,tmp_path/"large-backup",monkeypatch)

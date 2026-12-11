@@ -1,5 +1,7 @@
 # Stage 5 — технический план
 
+Stage 5 CLOSED / MERGED PR #6; master ff7da5f2f502f1cabcdd3855cec827dd3a0400ab. Исторические промежуточные статусы ниже не являются текущими. [Stage6](stage6_implementation_plan.md).
+
 Статус на 04.12.2026: 5-A–5-H gates PASS в проверенном объёме; 5-H review fix PASS (86/86); 5-I extended 3/3 PASS; accepted scope; 5-J extended 10/10 PASS; 5-K closeout 8/8 PASS; capacity 4/4 PASS; historical cumulative 7/7 PASS; S3 deferral agreed; fresh full 14/14 PASS on d762679. ACCEPTED in observed-host scope; [итоговая приёмка](stage5_acceptance.md). Последняя сводка: [stage5_handoff.md](stage5_handoff.md). История ниже. База master d4aec67013f6f8c773d64953c26c8c4ff4e33ee0. Норматив: FR-030–036, §6.4–6.5, UC-06–08 ТЗ. Экспорт и перенос — Stage 6; TARGET/CI/CD — 6.5.
 
 ## Архитектурные решения
@@ -190,3 +192,5 @@ Independent groups continue after group failure; preflight failure stops the run
 ## Итоговая приёмка Stage 5 — 04.12.2026
 
 Полный журнал владельца проверен: 14/14 PASS на одном чистом SHA `d762679495908a8fab2b7e30a4d7fbfe5583df1e` (105 local incl. 16 seed; 2 real provider nodes, 8/8 TCP, all 6 load/capacity groups, Stage0–4 regression, 6 Stage5 GUI/provider combinations, Git audit). [Полный протокол результатов, метрики, SHA-256 журнала и ограничения](stage5_acceptance.md). Stage 5 ACCEPTED в объёме испытанного рабочего ПК, PR/merge pending. Исторические CODE/NOT RUN и ожидания предыдущих запусков выше не являются текущим статусом. Stage6: сначала S3 history redesign + safe migration, затем canonical migration/export. TARGET/CI/CD Stage6.5 NOT RUN. No product/test changes after tested SHA, documentation only.
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

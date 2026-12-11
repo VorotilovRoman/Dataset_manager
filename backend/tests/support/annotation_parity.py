@@ -245,6 +245,7 @@ def exercise_annotation_cross_operations(client):
 
 def exercise_sql_annotation_budget(client):
     """Real SQL statements and EXPLAIN, not a timing substitute for 1000-Asset load."""
+    from threading import current_thread
     from sqlalchemy import event
     from tests.integration.test_asset_catalog_api import distinct_png
 
@@ -258,7 +259,13 @@ def exercise_sql_annotation_budget(client):
         result = save(client, sid, {"base_revision_id": None, "image_labels": [{"class_id": cid}], "objects": []})
         assert result.status_code == 201, result.text
     statements = []
+    # The API budget is independent of the asynchronous Stage 6 job poller.
+    # Exclude only this app's actual worker thread, not any SQL by text.
+    worker = getattr(client.app.state, "job_executor", None)
+    worker_thread = getattr(worker, "_thread", None)
     def record(_conn, _cursor, stmt, params, _ctx, _many):
+        if current_thread() is worker_thread:
+            return
         if stmt.lstrip().upper().startswith("SELECT"):
             statements.append((stmt, params))
     event.listen(engine, "before_cursor_execute", record)

@@ -1,12 +1,7 @@
-> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/migration.md).
+# План канонического переноса и восстановления (Stage 6)
 
-# План миграции (этап 6, ещё не реализован)
+**Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; fresh 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Приёмка](stage5_acceptance.md). Stage6 [план](stage6_implementation_plan.md) — PLANNED / NOT RUN. TARGET/CI/CD Stage6.5 NOT RUN.
 
-1. Запретить запись и получить консистентный снимок источника.
-2. Создать канонический `manifest.json` и экспорт JSON-документов + исходных бинарных объектов.
-3. Перенести в пустое целевое хранилище с теми же UUID.
-4. Сверить количество сущностей, ревизии, ссылки, длину файлов и SHA-256.
-5. При несовпадениях оставить активным исходный режим; не удалять данные.
-6. Переключить конфигурацию, перезапустить backend, проверить API и открыть запись.
+**PLANNED / NOT RUN.** [Подробный план 6-C/6-G/6-H](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md). Сначала upgrade S3 history v1→v2; канонический формат не копирует внутренний layout. Offline/exclusive source, dry-run, complete manifest + graph and binary SHA, import into empty target, verify, explicit config switch and restart. 6 directed pairs SQLite/PG17/SILO, round trips and restore. Source never deleted; rollback config only before new target writes. No hot migration; .env switch is not transfer. CLI idm storage export/import/migrate/verify planned; do not run nonexistent commands. Current native backup instructions remain in database_setup.md.
 
-**Запрещено:** представлять редактирование `.env` как фактическую миграцию данных. Команды `idm storage export/import/migrate/verify` появятся на этапе 6.
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

@@ -1,6 +1,6 @@
 # Сводная приёмка
 
-> **Актуально 02.12.2026:** Stage 0–3 приняты в реализованном функциональном объёме на рабочем Windows-ПК. Closeout 9/9 PASS на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026, merge SHA `f35746ed4efc965c013a22035f121eb29989d331`. TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. Stage 4 — все три заключительные группы испытаний PASS (full 3/3, audit 5/5, residual 3/3); рекомендован к приёмке в реализованном функциональном объёме на рабочем ПК, утверждение владельцем и merge ещё не выполнены. [Полная прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/acceptance.md).
+> **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](stage5_acceptance.md). Stage6 — [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
 
 | Этап | Доказательство |
 |---|---|
@@ -8,8 +8,9 @@
 | 2.0–2.7 | PR #2, a6642fd, Windows 140/8, Qt20/20, React9/9, seed/Compose3/3 |
 | 2.8-A/B, E тема | CLOSED: dependency repair и SQL 2/2/3 statement budget, подтверждение темы |
 | 3 + Closeout | PR #4 MERGED; 9/9 development host |
-| 4 | READY FOR OWNER ACCEPTANCE — full 3/3, audit 5/5, residual 3/3 |
-| 5–6 | PLANNED |
+| 4 | ACCEPTED / MERGED PR #5 — [приёмка](stage4_acceptance.md) |
+| 5 | ACCEPTED / MERGED PR #6 — 14/14 [приёмка](stage5_acceptance.md) |
+| 6 | PLANNED — [план](stage6_implementation_plan.md) |
 | 6.5 | REQUIRED / OPEN |
 
 ## 02.12.2026 — Closeout Windows acceptance: 9/9 PASS
@@ -67,3 +68,5 @@ GitHub comparison `9f19788..20754e2`: 3 commits, 19 changed files, none under ba
 - Git audit 1811 tracked text blobs PASS; clean tree gate PASS. Expected injected HTTP errors are not failures. Earlier full regression and additional coverage remain linked to their own tested SHAs. GitHub compare 9f19788..c8c5c03 shows only tests, runners and documentation (21 changed files, no production/runtime/migration files); no rerun of 3000-image load, 40 physical TCP cuts or full regression merely for these changes.
 
 **Decision:** mandatory consolidated, additional and residual execution gates all PASS on the development host. Stage 4 implementation is ready for owner acceptance in the implemented functional scope, with explicit limitations in [final audit](stage4_final_audit.md); do not claim every fine-grained planning permutation independently tested. No new product changes, no merge, no Stage 5 implementation. TARGET and CI/CD remain required Stage 6.5 (NOT RUN); backup/restore and canonical transfer remain Stage 6. The documentation-only closeout commit is not a new execution SHA.
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

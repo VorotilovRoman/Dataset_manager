@@ -61,6 +61,7 @@ class S3Backend(StorageBackend):
                 options["CreateBucketConfiguration"] = {"LocationConstraint": self.region}
             self.client.create_bucket(**options)
 
+        self._require_no_restore()
         schema_key = self._key("system/schema.json")
         try:
             schema_object = self.client.get_object(Bucket=self.bucket, Key=schema_key)
@@ -82,8 +83,21 @@ class S3Backend(StorageBackend):
                 raise RuntimeError("Incompatible S3 schema version")
         self.check_ready()
 
+    def _require_no_restore(self) -> None:
+        # Import intent is durable before any target records. An incomplete
+        # prefix must never initialize as a normal application storage.
+        try:
+            obj = self.client.get_object(Bucket=self.bucket, Key=self._key("system/restore/intent.json"))
+        except ClientError as exc:
+            if self._is_missing(exc):
+                return
+            raise
+        obj["Body"].close()
+        raise RuntimeError("Canonical restore pending; explicit offline resume required")
+
     def check_ready(self) -> None:
         self.client.head_bucket(Bucket=self.bucket)
+        self._require_no_restore()
         obj = self.client.get_object(Bucket=self.bucket, Key=self._key("system/schema.json"))
         schema = json.loads(obj["Body"].read())
         if schema.get("schema_version") != SCHEMA_VERSION:

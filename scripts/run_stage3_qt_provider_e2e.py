@@ -54,6 +54,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--annotations", action="store_true")
     group.add_argument("--datasets", action="store_true")
+    group.add_argument("--jobs", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -140,10 +141,12 @@ def main(argv: list[str] | None = None) -> int:
             env["IDM_STAGE3_QT_E2E_TOKEN"] = token
             env["IDM_STAGE3_QT_E2E_PROVIDER"] = args.provider
             env["IDM_STAGE3_QT_E2E_DIR"] = str(temp)
+            if args.jobs:
+                env["IDM_GUI_TEST_ROOT"] = str(temp)
             exe, env = python_process_invocation(env)
             phase = "isolated uvicorn"
             backend = _spawn(
-                [exe, "-m", "uvicorn", "app.main:app",
+                [exe, "-m", "uvicorn", * (["tests.support.stage6_gui_server:create", "--factory"] if args.jobs else ["app.main:app"]),
                  "--host", "127.0.0.1", "--port", str(port),
                  "--log-level", "warning"],
                 cwd=BACKEND, env=env, log=log)
@@ -159,11 +162,11 @@ def main(argv: list[str] | None = None) -> int:
             phase = "offscreen Qt MainWindow and real HTTP gallery"
             print(f"[STAGE3-I QT] Ready: fresh {args.provider} "
                   "backend, starting real PySide6 MainWindow E2E", flush=True)
-            command = ([exe, "-m", "scripts.run_stage5_qt_dataset_case"] if args.datasets else
+            command = ([exe, "-m", "scripts.run_stage6_qt_jobs_case"] if args.jobs else [exe, "-m", "scripts.run_stage5_qt_dataset_case"] if args.datasets else
                        [exe, "-m", "scripts.run_stage4_qt_annotation_case"] if args.annotations else qt_child_command(exe))
-            result = subprocess.run(command, cwd=ROOT, env=env, timeout=240 if args.datasets else 180, check=False)
-            marker = temp / ("stage5-qt-dataset.pass" if args.datasets else "stage4-qt-annotation.pass")
-            passed = result.returncode == 0 and (not (args.annotations or args.datasets) or
+            result = subprocess.run(command, cwd=ROOT, env=env, timeout=240 if args.datasets or args.jobs else 180, check=False)
+            marker = temp / ("stage6-qt-jobs.pass" if args.jobs else "stage5-qt-dataset.pass" if args.datasets else "stage4-qt-annotation.pass")
+            passed = result.returncode == 0 and (not (args.annotations or args.datasets or args.jobs) or
                 marker.is_file() and marker.read_text(encoding="utf-8") == args.provider)
             if not passed:
                 print("[STAGE3-I QT FAIL] Offscreen gallery child failed",
@@ -202,10 +205,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("[STAGE3-I QT FAIL] Own temporary directory cleanup "
                       "unconfirmed", file=sys.stderr, flush=True)
     if passed and backend_clean and docker_clean and files_clean:
-        print(("STAGE 5 PYSIDE6 " if args.datasets else "STAGE 4 PYSIDE6 " if args.annotations else "STAGE 3-I PYSIDE6 ")
+        print(("STAGE 6 PYSIDE6 " if args.jobs else "STAGE 5 PYSIDE6 " if args.datasets else "STAGE 4 PYSIDE6 " if args.annotations else "STAGE 3-I PYSIDE6 ")
               + {"sqlite": "SQLITE", "postgres": "POSTGRESQL17",
                  "s3": "REAL SILO/S3"}[args.provider]
-              + (" DATASET E2E PASSED" if args.datasets else " ANNOTATION E2E PASSED" if args.annotations else " ISOLATED LIVE GALLERY E2E PASSED"), flush=True)
+              + (" JOBS E2E PASSED" if args.jobs else " DATASET E2E PASSED" if args.datasets else " ANNOTATION E2E PASSED" if args.annotations else " ISOLATED LIVE GALLERY E2E PASSED"), flush=True)
         return 0
     return 1
 

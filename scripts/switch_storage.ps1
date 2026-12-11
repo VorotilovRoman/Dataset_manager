@@ -40,6 +40,7 @@ function Stop-ManagedBackend {
 }
 
 try {
+    if (Test-Path (Join-Path $runtime 'storage-cutover.json')) { throw 'Verified cutover receipt exists. Use canonical cutover/rollback CLI; configuration was NOT changed.' }
     # Do not replace configuration under an unmanaged PyCharm backend.
     if (-not $NoBackend) {
         Stop-ManagedBackend

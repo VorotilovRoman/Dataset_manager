@@ -23,6 +23,7 @@ from app.domain.assets import (
 from app.domain.catalog import normalize_search, stale_revision
 from app.storage.contracts.repositories import CatalogPage
 from app.storage.sql import models
+from app.storage.sql.history import history_enabled
 
 
 class SQLAssetRepository:
@@ -66,10 +67,10 @@ class SQLAssetRepository:
 
     @staticmethod
     def _find_sha(conn: Connection, sha: str):
-        return conn.execute(select(models.assets).where(
-            models.assets.c.sha256 == sha,
-            models.assets.c.deleted_at.is_(None),
-        )).first()
+        row=conn.execute(select(models.assets).where(models.assets.c.sha256==sha)).first()
+        if row is not None and row.deleted_at is not None:
+            raise AssetError(409,"ASSET_ARCHIVED","Original belongs to a deleted Asset")
+        return row
 
     @staticmethod
     def _get_asset(conn: Connection, asset_id: UUID):
@@ -98,6 +99,11 @@ class SQLAssetRepository:
         ))
         if prior is not None:
             return False
+        if history_enabled(conn):
+            conn.execute(delete(models.catalog_history).where(
+                models.catalog_history.c.kind=="project_assets",
+                models.catalog_history.c.identity==f"{project_id}_{asset_id}",
+            ))
         conn.execute(insert(models.project_assets).values(
             project_id=str(project_id), asset_id=str(asset_id),
             display_name=display_name,
@@ -703,10 +709,21 @@ class SQLAssetRepository:
     def unlink_asset(self, project_id: UUID, asset_id: UUID) -> None:
         """Unlink only one project; do not delete shared source or metadata."""
         with self.engine.begin() as conn:
+            prior=conn.execute(select(models.project_assets).where(
+                models.project_assets.c.project_id==str(project_id),
+                models.project_assets.c.asset_id==str(asset_id),
+            )).mappings().first()
+            if prior is None:
+                raise AssetError(404,"ASSET_LINK_NOT_FOUND","Project-Asset link not found")
+            from app.storage.canonical_graph import project
+            historical=project("project_assets",{**prior,"active":False})
             changed = conn.execute(delete(models.project_assets).where(
                 models.project_assets.c.project_id == str(project_id),
                 models.project_assets.c.asset_id == str(asset_id),
             ))
             if changed.rowcount != 1:
                 raise AssetError(404, "ASSET_LINK_NOT_FOUND", "Project-Asset link not found")
+            if history_enabled(conn):
+                conn.execute(insert(models.catalog_history).values(kind="project_assets",
+                             identity=f"{project_id}_{asset_id}",document=historical))
             self._audit(conn, "unlink", asset_id)

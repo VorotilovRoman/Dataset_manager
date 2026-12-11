@@ -26,6 +26,7 @@ from app.domain.catalog import (
 )
 from app.storage.contracts.repositories import CatalogListQuery, CatalogPage
 from app.storage.sql import models
+from app.storage.sql.history import history_enabled
 
 T = TypeVar("T")
 
@@ -247,12 +248,16 @@ class SQLCatalogRepository:
                 ))
                 if children or projects:
                     raise conflict("Domain has child domains or projects")
+                from app.storage.canonical_graph import project
+                historical=project("domains",{**row._mapping,"tombstone":True,"revision":expected_revision+1})
                 deleted = conn.execute(delete(models.domains).where(
                     models.domains.c.id == str(domain_id),
                     models.domains.c.revision == expected_revision,
                 ))
                 if deleted.rowcount != 1:
                     raise stale_revision()
+                if history_enabled(conn):
+                    conn.execute(insert(models.catalog_history).values(kind="domains",identity=str(domain_id),document=historical))
                 self._audit(conn, "delete", "domain", str(domain_id))
         except IntegrityError as exc:
             raise conflict("Domain is still referenced") from exc

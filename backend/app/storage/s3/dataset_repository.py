@@ -142,34 +142,38 @@ class S3DatasetRepository:
             raise ValueError("Invalid dataset versions")
         drafts = 0
         for number, version in enumerate(row["versions"], 1):
-            fields = {"id", "dataset_id", "version_no", "state", "revision", "created_at", "published_at"}
-            if not fields <= set(version) <= fields | {"items", "split_provenance", "classes_snapshot", "publication"}:
-                raise ValueError("Invalid version fields")
-            item = _version(version)
-            require_revision(item.revision)
-            if (item.dataset_id != did or type(item.version_no) is not int or item.version_no != number
-                    or item.created_at < record.created_at or item.created_at > record.updated_at):
-                raise ValueError("Invalid dataset version identity or sequence")
-            if item.state == "draft":
-                if item.published_at is not None or item.publication is not None or item.classes_snapshot or number != len(row["versions"]):
-                    raise ValueError("Invalid draft state")
-                drafts += 1
-            elif item.state == "published":
-                if item.published_at is None or not item.created_at <= item.published_at <= record.updated_at or item.revision < 2:
-                    raise ValueError("Invalid published version state")
-                check_publication(self._decode_items(version), item.split_provenance,
-                                  item.classes_snapshot, item.publication)
-            else:
-                raise ValueError("Unsupported dataset version state")
-            if "items" in version:
-                items = self._decode_items(version)
-                self._validate_references(record.project_id, items, membership=False)
-            if version.get("split_provenance") is not None:
-                items = self._decode_items(version)
-                if assign_split(items, read_split_provenance(version["split_provenance"])) != items:
-                    raise ValueError("Split provenance does not match dataset items")
+            self._validate_version_row(record, version, number, len(row["versions"]))
+            drafts += version["state"] == "draft"
         if drafts > 1:
             raise ValueError("Multiple active dataset drafts")
+
+    def _validate_version_row(self, record, version, number, total):
+        did = record.id
+        fields = {"id", "dataset_id", "version_no", "state", "revision", "created_at", "published_at"}
+        if not fields <= set(version) <= fields | {"items", "split_provenance", "classes_snapshot", "publication"}:
+            raise ValueError("Invalid version fields")
+        item = _version(version)
+        require_revision(item.revision)
+        if (item.dataset_id != did or type(item.version_no) is not int or item.version_no != number
+                or item.created_at < record.created_at or item.created_at > record.updated_at):
+            raise ValueError("Invalid dataset version identity or sequence")
+        if item.state == "draft":
+            if item.published_at is not None or item.publication is not None or item.classes_snapshot or number != total:
+                raise ValueError("Invalid draft state")
+        elif item.state == "published":
+            if item.published_at is None or not item.created_at <= item.published_at <= record.updated_at or item.revision < 2:
+                raise ValueError("Invalid published version state")
+            check_publication(self._decode_items(version), item.split_provenance,
+                              item.classes_snapshot, item.publication)
+        else:
+            raise ValueError("Unsupported dataset version state")
+        if "items" in version:
+            items = self._decode_items(version)
+            self._validate_references(record.project_id, items, membership=False)
+        if version.get("split_provenance") is not None:
+            items = self._decode_items(version)
+            if assign_split(items, read_split_provenance(version["split_provenance"])) != items:
+                raise ValueError("Split provenance does not match dataset items")
 
     def _validate_index(self, rows):
         names, versions = set(), {}
@@ -458,7 +462,8 @@ class S3DatasetRepository:
     def _validate_references(self, project_id, items, *, membership):
         assets = self.annotations.assets
         for item in items:
-            if assets.get_asset(item.asset_id) is None or (
+            asset=assets.get_asset(item.asset_id) if membership else assets.get_historical_asset(item.asset_id)
+            if asset is None or (
                 membership and not assets.has_membership(project_id, item.asset_id)
             ):
                 raise invalid_item_reference()

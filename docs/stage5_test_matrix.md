@@ -1,5 +1,7 @@
 # Stage 5 — матрица испытаний
 
+Stage 5 CLOSED / MERGED PR #6; master ff7da5f2f502f1cabcdd3855cec827dd3a0400ab. Исторические промежуточные статусы ниже не являются текущими. [Stage6](stage6_implementation_plan.md).
+
 Статус: 5-A–5-H пройдены в реализованном объёме; 5-H review fix PASS (86/86), 5-I React и 5-J PySide6 extended gates PASS; 5-K Closeout 8/8, capacity 4/4, final regression cumulative 7/7 (62a5a1f + d720468); перенос модернизации S3 согласован; обязательный свежий полный gate 14/14 PASS на d762679; [итоговая приёмка](stage5_acceptance.md). Таблица задаёт целевые сценарии; фактическое покрытие — в evidence ниже и [handoff](stage5_handoff.md). Параметры и evidence привязывать к SHA. SQLite, PostgreSQL17, SILO/S3 — обязательные реальные provider gates; fake S3 дополнительно, не замена реального.
 
 | ID | FR | Сценарий / ожидаемый результат |
@@ -176,3 +178,5 @@ Independent groups continue after group failure; preflight failure stops the run
 ## Итоговая приёмка Stage 5 — 04.12.2026
 
 Полный журнал владельца проверен: 14/14 PASS на одном чистом SHA `d762679495908a8fab2b7e30a4d7fbfe5583df1e` (105 local incl. 16 seed; 2 real provider nodes, 8/8 TCP, all 6 load/capacity groups, Stage0–4 regression, 6 Stage5 GUI/provider combinations, Git audit). [Полный протокол результатов, метрики, SHA-256 журнала и ограничения](stage5_acceptance.md). Stage 5 ACCEPTED в объёме испытанного рабочего ПК, PR/merge pending. Исторические CODE/NOT RUN и ожидания предыдущих запусков выше не являются текущим статусом. Stage6: сначала S3 history redesign + safe migration, затем canonical migration/export. TARGET/CI/CD Stage6.5 NOT RUN. No product/test changes after tested SHA, documentation only.
+
+> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

@@ -127,7 +127,7 @@ def exercise_upgrade(storage):
         conn.execute(text("DELETE FROM datasets WHERE id=:id"), {"id": dataset})
     migrate("head")
     with storage.engine.connect() as conn:
-        assert conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() == "0007_dataset_publication"
+        assert conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() == "0010_history_compat"
         assert conn.scalar(select(models.projects.c.name).where(models.projects.c.id == project)) == "Before"
 
 

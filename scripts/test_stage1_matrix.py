@@ -438,7 +438,7 @@ def main() -> int:
                 raise RuntimeError('PySide6 missing. Install: python -m pip install -r frontend_2/requirements.txt') from exc
         if not args.skip_unit:
             print('[unit] Python backend tests', flush=True)
-            completed = run([sys.executable, '-m', 'pytest', 'backend/tests', '-q'])
+            completed = run([sys.executable, '-m', 'pytest', 'backend/tests', '-q', '-rs'])
             print(completed.stdout[-3000:], flush=True)
             print('[unit] desktop fake API + GUI tests', flush=True)
             qt_env = os.environ.copy()

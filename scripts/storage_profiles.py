@@ -179,6 +179,16 @@ def main() -> int:
     env = root / ".env"
     try:
         if args.action == "active":
+            if (root / "data/runtime/storage-cutover.json").exists():
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+                from app.core.config import load_settings
+                try:
+                    current = load_settings(root)
+                except Exception:
+                    print("Configuration error: verified storage profile invalid", file=sys.stderr)
+                    return 2
+                print(active_mode({"STORAGE_MODE": current.storage_mode, "DATABASE_URL": current.database_url or ""}))
+                return 0
             print(active_mode(read_env(env)))
             return 0
         profiles = initialize(template, private, env)
@@ -188,7 +198,13 @@ def main() -> int:
         if args.mode is None:
             parser.error("--mode is required")
         if args.action == "apply":
-            atomic_update_env(env, selected_settings(args.mode, profiles))
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+            from app.storage.maintenance_lock import exclusive
+            from app.storage.cutover import receipt
+            with exclusive(root):
+                if receipt(root) is not None:
+                    raise ValueError("Verified cutover active; use canonical cutover/rollback CLI")
+                atomic_update_env(env, selected_settings(args.mode, profiles))
             print(f"Selected profile: {args.mode}")  # never print tokens, DB URLs or passwords
         elif args.action == "docker-params":
             print(json.dumps(docker_params(args.mode, profiles)))
