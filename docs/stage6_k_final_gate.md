@@ -1,6 +1,6 @@
 # Stage 6-K — fresh consolidated development-host regression
 
-Status: FULL RUN FAIL (69/71 at 9bc6b1f); seed compatibility remediation CODE / NOT RUN. I/J accepted 11/11 at 111cfa5 (acceptance docs 0268f48). K is a fresh full acceptance gate: all 71 mandatory groups must pass on one clean stage6 SHA, then owner evidence must be reviewed. No migration, master or CI/CD changes in the latest remediation.
+Status: AUTOMATED GATE PASS (71/71, 2026-12-11, tested SHA eed70872a174a575e8af75ebb5474a557940591b); evidence reviewed. Functional acceptance limited to tested scope; residual decisions and manual GUI acceptance remain open. Stage6.5 release gate NOT RUN. No automatic merge.
 
 ## One Windows invocation
 
@@ -75,3 +75,17 @@ Tested and verified SHA `9bc6b1f32db19f54a6f2d7d89bedd5a01135bb67`. All 71 group
 All three dedicated K workloads passed again: 1000 assets, 149406304-byte export, 12016-file backup, scan cancellation/limit, and both SQL post-COMMIT reconciliation markers. Observed in-process ASGI workload seconds/peak bytes: SQLite 689.891/239169536, PostgreSQL 1290.969/254074880, SILO 1462.906/264093696. Not TARGET certification or physical post-COMMIT TCP certification.
 
 Remediation: `10c19038` explicitly adds known `0010_history_compat` to the seed allowlist; `f450ad8f` expands the existing migration-revision test through 0008, 0009 and 0010, preserving unknown-revision refusal and the existing published-data invariant test. Migration scripts and schema unchanged. Runtime verification pending. First run `python -m pytest backend/tests/integration/test_catalog_seed.py -q` with the project test environment, then the unchanged full 71-group runner on one clean SHA. Targeted passes are diagnostic only. K remains unaccepted; no PR/merge until full PASS and residual review.
+
+## Third owner full-run review (2026-12-11) — PASS
+
+All 71 groups passed on the same verified SHA `eed70872a174a575e8af75ebb5474a557940591b`; elapsed 5:54:14.358; 0 failed/blocked, 0 top-level timeouts/stream errors. The final summary and progress group maps match and the combined log ends with the expected full PASS marker. The apparent `GATE FAIL one`, `GATE BLOCKED two` and timeout text under A local are intentional runner self-test output, not top-level failures. Broad regression provider/CI-gated skips remain scoped; no claim that skips passed. Git audit 2796 tracked text blobs. Previous seed fix now runtime-confirmed.
+
+Evidence SHA-256: log `bc9104b4502ca7dd6c3f2d0bb891db7d3fa73d608bafb333cb51313d866dfdab`; summary `8f0fa506335329389548a0faedd0f732df8130ff05b68a1598f91bd6d30e5b3f`. Logs not committed. Three K workloads each exported 1000 assets (149406304 bytes), verified backup 12016 files, cancellation/limit and restart; both SQL post-COMMIT reconciliation markers present. Observed workload seconds/peak bytes: SQLite 712.688/237318144; PostgreSQL 1192.796/253415424; SILO 1467.656/265424896. Not TARGET or physical PG post-COMMIT TCP certification.
+
+### Residual disposition against normative TZ
+
+- S3 distributed multi-writer excluded from MVP; offline exclusive operations required. Opaque legacy refs and inaccessible-target rollback remain fail-closed, require operator reconciliation if encountered.
+- FR-043 specifies skip with report **or** conversion to selected format. Existing skip policy tested; selected-format conversion not implemented. Owner must decide whether skip-only is sufficient for intended MVP; no silent waiver or conversion claim.
+- Manual visual GUI and archived-project export not certified; automatic React/Qt/provider checks passed. Physical PG post-COMMIT TCP remains unverified (logical commit/ack loss covered).
+- NFR-04/05 TARGET, representative real corpus, CI/CD and reproducible/public delivery remain Stage6.5 prerequisites; no release certification.
+- Automated K gate accepted within tested scope; all A–K automated packages passed. Draft PR may be prepared for review. Unconditional acceptance/merge requires owner disposition of remaining requirements. Documentation-only follow-up records tested SHA, not a new runtime run.
