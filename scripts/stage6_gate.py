@@ -58,12 +58,14 @@ def git(root, *args):
                           text=True, encoding="utf-8", timeout=60).stdout.strip()
 
 
-def guarded_sha(root, expected=None):
-    if git(root, "branch", "--show-current") != "stage6":
-        raise RuntimeError("stage6 branch required")
+def guarded_sha(root, expected=None, *, branch="stage6"):
+    if branch not in {"stage6", "master"}:
+        raise RuntimeError("unsupported gate branch")
+    if git(root, "branch", "--show-current") != branch:
+        raise RuntimeError(f"{branch} branch required")
     sha = git(root, "rev-parse", "HEAD")
-    if sha != git(root, "rev-parse", "--verify", "refs/remotes/origin/stage6"):
-        raise RuntimeError("sync stage6 with origin/stage6 before gate")
+    if sha != git(root, "rev-parse", "--verify", f"refs/remotes/origin/{branch}"):
+        raise RuntimeError(f"sync {branch} with origin/{branch} before gate")
     if expected is not None and sha != expected:
         raise RuntimeError("HEAD changed")
     if git(root, "status", "--porcelain"):
