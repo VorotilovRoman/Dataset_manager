@@ -195,6 +195,7 @@ def main():
         if not group("independent Python resolution parity", lambda:
                      snapshots_match(directory / "install-1.json", directory / "install-2.json")):
             raise RuntimeError("clean installations resolved different Python versions")
+        summary["installed_versions"] = json.loads((directory / "install-1.json").read_text(encoding="utf-8"))
         # The 71-group runner includes actual Compose profiles/seed, both GUIs,
         # provider faults, large workload, migrations, backup and Git audit.
         def full():
@@ -203,6 +204,9 @@ def main():
             ok = command([py, "scripts/run_stage6_full.py", "--master"],
                          clones[1], envs[1], timeout=86400, marker=FULL_MARKER)
             guarded_sha(clones[1], sha, branch="master")
+            reports = list(runtimes[1].glob("idm-stage6-*/summary.json"))
+            if len(reports) == 1:
+                summary["functional_summary"] = json.loads(reports[0].read_text(encoding="utf-8"))
             return ok and verify_full(runtimes[1], sha)
         if not group("full Stage0-6 functional regression (71 groups)", full):
             raise RuntimeError("functional regression failed")
