@@ -1,6 +1,6 @@
 # Дорожная карта Image Dataset Manager
 
-> **Current status (2026-12-11):** Stage 0–5 accepted/merged; Stage 6 A–K automated regression PASS 71/71 on `eed70872a174a575e8af75ebb5474a557940591b`. [Evidence and residual requirements](stage6_k_final_gate.md). Stage 6 final owner disposition/merge pending; Stage 6.5 TARGET, representative corpus and CI/CD NOT RUN. Earlier statuses below are historical.
+> **Актуально 12.12.2026:** Stage 0–5 ACCEPTED / MERGED; Stage 6 automated PASS 71/71 on `eed70872`, PR #7 MERGED (squash `9d250b5`). Stage 6.5 OPEN / NOT RUN — [актуальный план работ](stage6_5_implementation_plan.md); TARGET, representative corpus, CI/CD and residual review remain open. Earlier status entries are historical.
 
 **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](stage5_acceptance.md). Stage6 — [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
 
