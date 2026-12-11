@@ -1,6 +1,6 @@
 # Image Dataset Manager
 
-> **Current status (2026-12-11):** Stage 0–5 accepted/merged; Stage 6 A–K automated regression PASS 71/71 on `eed70872a174a575e8af75ebb5474a557940591b`. [Evidence and residual requirements](docs/stage6_k_final_gate.md). Stage 6 final owner disposition/merge pending; Stage 6.5 TARGET, representative corpus and CI/CD NOT RUN. Earlier statuses below are historical.
+> **Актуально 12.12.2026:** Stage 0–5 ACCEPTED / MERGED; Stage 6 automated PASS 71/71 on `eed70872`, PR #7 MERGED (squash `9d250b5`). Stage 6.5 OPEN / NOT RUN — [актуальный план работ](docs/stage6_5_implementation_plan.md); TARGET, representative corpus, CI/CD and residual review remain open. Earlier status entries are historical.
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
@@ -76,8 +76,8 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 | Stage 3 + Closeout | ACCEPTED на рабочем ПК, MERGED PR #4 |
 | Stage 4 | ACCEPTED / MERGED PR #5 |
 | Stage 5 | ACCEPTED / MERGED PR #6, full 14/14 |
-| Stage 6 | Automated PASS 71/71 — [gate evidence](docs/stage6_k_final_gate.md); owner disposition/merge pending |
-| Stage 6.5 | REQUIRED / OPEN — TARGET, CI/CD, воспроизводимость, публичная поставка |
+| Stage 6 | MERGED (PR #7), automated PASS 71/71; residual review remains |
+| Stage 6.5 | OPEN / NOT RUN — [план](docs/stage6_5_implementation_plan.md) |
 | Stage 7–8 | После MVP — дополнительные форматы, ML |
 
 Тема согласована с преподавателем (подтверждение владельца 30.11.2026). Учебная сдача и расширенный MVP — разные рубежи. Публичный Git/LMS, CI/CD и точная воспроизводимость остаются обязательными.
