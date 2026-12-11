@@ -1,5 +1,7 @@
 # Stage 6 — матрица испытаний
 
+> **Current status (2026-12-11):** Stage 0–5 accepted/merged; Stage 6 A–K automated regression PASS 71/71 on `eed70872a174a575e8af75ebb5474a557940591b`. [Evidence and residual requirements](stage6_k_final_gate.md). Stage 6 final owner disposition/merge pending; Stage 6.5 TARGET, representative corpus and CI/CD NOT RUN. Earlier statuses below are historical.
+
 **PLANNED / NOT RUN**. [План](stage6_implementation_plan.md), [ТЗ](TZ_Image_Dataset_Manager_v1.0.md). SQL=SQLite+реальный PostgreSQL17; S3=реальный SILO, fake дополнительно. Все mandatory nodes, evidence, SHA и cleanup фиксируются по мере реализации; проектные критерии отмечены.
 
 | ID | Пакет/требование | Проверка | Критерий |
