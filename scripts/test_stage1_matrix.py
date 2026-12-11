@@ -292,6 +292,10 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             if config_result.returncode != 0:
                 raise RuntimeError('Compose config invalid')
             print(f'[{profile}] start isolated Compose services...', flush=True)
+            if env.get('IDM_MASTER_CLEAN_BUILD') == '1':
+                print(f'[{profile}] clean Docker build (no layer cache, pull base images)...', flush=True)
+                run(base + ['build', '--no-cache', '--pull'], env=env)
+                print(f'[{profile}] CLEAN BUILD PASS', flush=True)
             started_compose_up = True  # An interrupted "up" may create partial resources.
             started = run(base + ['up', '-d', '--build'], env=env)
             if started.returncode:
