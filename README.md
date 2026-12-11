@@ -58,6 +58,14 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 
 ## Проверки
 
+**Обязательная полная проверка master перед Stage 6.5:**
+
+```powershell
+.\scripts\test_master_full.cmd
+```
+
+Две независимые чистые установки, 9 внешних групп и полный Stage0–6 gate 71/71. [Инструкция и критерии](docs/master_full_gate.md). CODE / NOT RUN на Windows/Docker.
+
 ```powershell
 .\scripts\test_stage3_closeout.cmd --local
 # Полная регрессия с Docker и одноразовыми хранилищами:
