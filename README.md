@@ -1,5 +1,7 @@
 # Image Dataset Manager
 
+> **Current status (2026-12-11):** Stage 0–5 accepted/merged; Stage 6 A–K automated regression PASS 71/71 on `eed70872a174a575e8af75ebb5474a557940591b`. [Evidence and residual requirements](docs/stage6_k_final_gate.md). Stage 6 final owner disposition/merge pending; Stage 6.5 TARGET, representative corpus and CI/CD NOT RUN. Earlier statuses below are historical.
+
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
 **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](docs/stage5_acceptance.md). Stage6 — [план](docs/stage6_implementation_plan.md), [матрица](docs/stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
@@ -74,7 +76,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 | Stage 3 + Closeout | ACCEPTED на рабочем ПК, MERGED PR #4 |
 | Stage 4 | ACCEPTED / MERGED PR #5 |
 | Stage 5 | ACCEPTED / MERGED PR #6, full 14/14 |
-| Stage 6 | PLANNED — [план](docs/stage6_implementation_plan.md): S3 history v2, jobs/export, integrity, migrate/restore, GUI |
+| Stage 6 | Automated PASS 71/71 — [gate evidence](docs/stage6_k_final_gate.md); owner disposition/merge pending |
 | Stage 6.5 | REQUIRED / OPEN — TARGET, CI/CD, воспроизводимость, публичная поставка |
 | Stage 7–8 | После MVP — дополнительные форматы, ML |
 
