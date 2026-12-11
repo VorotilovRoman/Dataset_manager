@@ -1,0 +1,38 @@
+# Полная проверка master перед Stage 6.5 (12.12.2026)
+
+**Статус: CODE / NOT RUN на Windows/Docker.** Stage6 gate 71/71 ранее успешно выполнен на stage6 SHA eed70872, PR #7 merged. Новый master baseline требуется по решению владельца перед созданием ветки stage6.5. Не считать прежний PASS доказательством новой чистой установки.
+
+## Единственная команда полного прогона
+
+```powershell
+git switch master
+git pull --ff-only origin master
+git rev-parse HEAD
+git status --short
+.\scripts\test_master_full.cmd
+```
+
+Windows, Python 3.12 (py launcher или python), Node/npm, Git, Docker Desktop Linux Engine, доступ к пакетным репозиториям и registry, достаточно свободного места в TEMP и Docker disk. Не нужны существующая .venv, node_modules или рабочая БД. Не запускать другие тесты одновременно. Runner не создаёт ветку Stage6.5 и не меняет рабочую конфигурацию. Требует чистый master, origin/master совпадает с HEAD, полную Git history. Остановка/ошибка не считается PASS.
+
+## Девять обязательных внешних групп
+
+1. Preflight и 4 offline unit contracts, Node/npm, Docker Compose и Linux Engine.
+2. Чистый checkout 1 (из local Git objects текущего master, не копирование рабочей папки).
+3. Установка 1 штатным setup_windows.ps1.
+4. Проверка установки 1: isolated .venv, pip check, portability, npm build, npm ls, actual headless Chromium, Qt offscreen widget, полный список Python versions.
+5. Чистый checkout 2, независимо от первого.
+6. Установка 2.
+7. Проверка установки 2.
+8. Сравнение Python interpreter/package versions двух независимых установок.
+9. Полная функциональная регрессия на второй установке: все прежние 71 группы Stage0–6, на том же master SHA, включая три фактических Compose-профиля с clean Docker build --no-cache --pull, чистыми volumes, реальными API, seed и обоими GUI. Включены все принятые provider/capacity/large image/annotation/dataset/job/export/backup/restore/recovery/network regression gates. Невыполненная обязательная группа или отсутствие ожидаемого marker/JUnit => FAIL.
+
+Встроенный отчёт требует ровно 71/71, master branch, tested/verified SHA, отсутствие blocked/timeout/stream errors и clean-build markers sqlite/postgres/s3. Внешние девять — группы, а не замена 71 тестовой группы.
+
+## Изоляция и воспроизводимость
+
+Два независимых временных клона, caches npm/Chromium раздельны, pip cache disabled. Не копируются .env, .venv, node_modules, data или приватные profiles, application/test env overrides не передаются. .env создаётся из шаблона только в disposable clone. Сохраняются системные/proxy settings, но не PIP/Node test overrides. npm ci использует обязательный package-lock вместо npm install. Существующие provider runners создают собственные случайные ports, контейнеры/volumes и очищают только их. Docker images могут остаться в локальном cache; никакого prune. При полном PASS удаляются только созданные work clones и caches; при FAIL сохраняются для диагностики. Тайм-аут не доказывает cleanup.
+
+Python requirements пока содержат диапазоны; сравнение двух свежих разрешений проверяет воспроизводимость в условиях данного запуска, не гарантирует повторяемость в будущем. Docker tags и Python transitive dependencies не являются закреплённым digest/hash lock. Точный release lock и CI/CD остаются задачами Stage6.5; не выдавать их за пройденный gate. Не сертифицирует TARGET, ручную визуальную приёмку, физический post-COMMIT PostgreSQL TCP или не реализованную конвертацию. Полный gate может занять больше предыдущих шести часов.
+
+## Доказательства
+Ожидается MASTER FULL GATE PASS - OWNER LOG REVIEW REQUIRED. Из напечатанного LOG DIRECTORY прислать только master_full.log и summary.json (включает установленный Python snapshot и nested functional_summary). При прерывании — progress.json и log. Нет необходимости присылать developer data, резервные копии, изображения, .env или консоль отдельно. В этой среде проверены синтаксис Python, 4/4 offline unit tests и сохранение 71 группы; полный Windows/Docker прогон не выполнен. Stage6.5 branch не создавать до проверки результата владельца.
