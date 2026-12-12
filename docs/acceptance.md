@@ -11,7 +11,7 @@
 | 4 | ACCEPTED / MERGED PR #5 — [приёмка](stage4_acceptance.md) |
 | 5 | ACCEPTED / MERGED PR #6 — 14/14 [приёмка](stage5_acceptance.md) |
 | 6 | 71/71 на eed70872, PR #7, [протокол](stage6_k_final_gate.md) |
-| 6.5 | В работе, начата проверка установки |
+| 6.5 | 6.5-B прошёл 11/11 на Windows, далее [ручная проверка](gui_acceptance.md) |
 
 ## 02.12.2026 — Closeout Windows acceptance: 9/9 PASS
 

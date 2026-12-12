@@ -92,7 +92,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 | Stage 4 | ACCEPTED / MERGED PR #5 |
 | Stage 5 | ACCEPTED / MERGED PR #6, full 14/14 |
 | Stage 6 | MERGED (PR #7), automated PASS 71/71; residual review remains |
-| Stage 6.5 | В работе, 6.5-B — [план](docs/stage6_5_implementation_plan.md) |
+| Stage 6.5 | 6.5-B прошёл 11/11, далее 6.5-C — [план](docs/stage6_5_implementation_plan.md) |
 | Stage 7–8 | После MVP — дополнительные форматы, ML |
 
 Тема согласована с преподавателем (подтверждение владельца 30.11.2026). Учебная сдача и расширенный MVP — разные рубежи. Публичный Git/LMS, CI/CD и точная воспроизводимость остаются обязательными.
