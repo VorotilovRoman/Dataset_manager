@@ -83,7 +83,24 @@ def install_snapshot(root, output, env, log):
     for command, marker, cwd in commands:
         if not run_command(command, log, env=env, cwd=cwd, timeout=900, marker=marker)["passed"]:
             return False
-    return output.is_file()
+    if not output.is_file():
+        return False
+    versions = json.loads(output.read_text(encoding="utf-8"))["packages"]
+    return matches_windows_lock(versions, root / "backend" / "constraints.txt")
+
+
+def matches_windows_lock(versions, path):
+    # The isolated Windows clone installs backend, tests, pip and the complete Qt set.
+    pins = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, separator, version = line.partition("==")
+        if not separator or not version or name in pins:
+            return False
+        pins[name] = version
+    pins.pop("uvloop", None)  # Unix-only uvicorn extra
+    return bool(pins) and versions == pins
 
 
 def verify_full(runtime, sha):

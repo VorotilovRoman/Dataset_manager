@@ -11,6 +11,16 @@ from stage6_gate import guarded_sha
 
 
 class MasterGateTests(unittest.TestCase):
+    def test_equal_but_unpinned_environments_are_rejected(self):
+        from run_master_full import matches_windows_lock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "constraints.txt"
+            path.write_text("pkg==1.0\nuvloop==0.24.0\n", encoding="utf-8")
+            self.assertTrue(matches_windows_lock({"pkg": "1.0"}, path))
+            self.assertFalse(matches_windows_lock({"pkg": "2.0"}, path))
+            self.assertFalse(matches_windows_lock({"pkg": "1.0", "other": "3"}, path))
+            self.assertFalse(matches_windows_lock({}, path))
+
     def test_environment_isolation(self):
         with patch.dict(os.environ, {"PATH": "test", "API_TOKEN": "secret",
                                     "DATABASE_URL": "production", "PYTEST_ADDOPTS": "-k x",

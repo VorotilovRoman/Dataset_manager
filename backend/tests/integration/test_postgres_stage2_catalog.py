@@ -781,7 +781,23 @@ def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
             pg_tcp_rollback(ts,target,package,monkeypatch)
             verify_visibility(ts,package)
             compare(target,package)
+        from tests.support.postcommit_tcp import verify_postcommit_cut
+        with fresh_pg(pg_schema) as (ts, target):
+            verify_postcommit_cut(ts, target, package)
         compare(source,package)
+
+
+def test_postgres_postcommit_tcp(pg_schema, tmp_path):
+    from tests.support.stage6_h import fresh_pg, fresh_sqlite, export
+    from tests.support.postcommit_tcp import verify_postcommit_cut
+    from tests.support.stage6_yolo_export import exercise_export
+    package = tmp_path / "postcommit"
+    with fresh_sqlite(tmp_path / "source.sqlite3") as (settings, source):
+        exercise_export(settings)
+        export(source, package)
+    with fresh_pg(pg_schema) as (settings, target):
+        verify_postcommit_cut(settings, target, package)
+
 
 def test_postgres_stage6_k(pg_schema,tmp_path,monkeypatch):
     import os

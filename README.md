@@ -8,6 +8,8 @@
 
 Бейдж — состояние workflow, не подтверждение текущей приёмки. Итоговый CI отложен ([Issue #3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)).
 
+[Версии зависимостей, конвертация в PNG/JPEG, PostgreSQL и отдельный тест MinIO](docs/master_four_checks.md)
+
 ## Что работает
 - Domain/Project/Class CRUD, ETag/If-Match, поиск, пагинация, безопасный seed.
 - JPEG/PNG/TIFF/WebP: одиночная и пакетная загрузка, byte-exact original, SHA-256, глобальная дедупликация, миниатюры, связи с проектами.

@@ -1,7 +1,7 @@
-FROM node:22-alpine
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 WORKDIR /srv/frontend
 COPY package*.json ./
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 COPY . .
 EXPOSE 5173
 CMD ["npm", "run", "dev"]

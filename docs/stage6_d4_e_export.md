@@ -1,3 +1,5 @@
+> **12.12.2026.** [Четыре проверки master](master_four_checks.md) описывает текущие версии зависимостей, политику экспорта и проверки провайдеров. Ранние результаты относятся к указанным в них коммитам.
+
 # Stage6 D.4 residual + E — consolidated implementation and gate
 
 ## Combined Stage6-D.4 residual + Stage6-E (implementation baseline, 05.12.2026)

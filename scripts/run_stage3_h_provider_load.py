@@ -101,7 +101,7 @@ def start_container(docker: str, provider: str, name: str,
             "-e", "POSTGRES_USER=idm_ci",
             "-e", "POSTGRES_DB=idm_stage1_ci",
             "-e", "POSTGRES_PASSWORD=" + password,
-            "-p", "127.0.0.1::5432", "postgres:17-alpine",
+            "-p", "127.0.0.1::5432", "postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
         ]
     else:
         params = [

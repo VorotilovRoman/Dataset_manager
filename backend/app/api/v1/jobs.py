@@ -1,5 +1,6 @@
 """Authenticated provider-neutral job management; admission belongs to E/F."""
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -52,6 +53,7 @@ class JobMutation(BaseModel):
 
 
 class ExportRequest(JobMutation):
+    unsupported_format: Literal["skip", "png", "jpeg"] = "skip"
     allow_draft: bool = Field(default=False, strict=True)
     allow_unannotated: bool = Field(default=False, strict=True)
 
@@ -73,6 +75,9 @@ def tagged(response, job):
 def create_export(version_id: UUID, payload: ExportRequest, request: Request, response: Response,
                   key: str = Header(..., alias="Idempotency-Key"), worker=Depends(get_executor)):
     command = payload.model_dump()
+    # Old job keys and snapshot hashes must remain replayable.
+    if command["unsupported_format"] == "skip":
+        del command["unsupported_format"]
     normalized = {"version_id": str(version_id), **command}
     state = request.app.state
     job = worker.submit(KIND, key, normalized,

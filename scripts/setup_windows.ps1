@@ -58,12 +58,15 @@ try {
     & $python (Join-Path $root 'scripts\repair_run_configs.py')
     if ($LASTEXITCODE -ne 0) { throw '[Setup] PyCharm run configuration repair failed.' }
 
-    & $python -m pip install --upgrade pip
+    & $python -m pip install --upgrade "pip==26.3.1"
     if ($LASTEXITCODE -ne 0) { throw '[Setup] pip upgrade failed.' }
     & $python -m pip install -r (Join-Path $root 'backend\requirements-dev.txt')
     if ($LASTEXITCODE -ne 0) { throw '[Setup] Backend dependencies failed.' }
     & $python -m pip install -r (Join-Path $root 'frontend_2\requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw '[Setup] PySide6 dependencies failed.' }
+
+    & $python -m pip check
+    if ($LASTEXITCODE -ne 0) { throw '[Setup] pip check failed.' }
 
     # Fail fast on outdated or user-site packages. Requirements already mandate
     # AnyIO >=4.15 and httpx2 >=2, but a reused .venv can retain stale imports.

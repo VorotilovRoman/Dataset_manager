@@ -70,6 +70,8 @@ def main():
         wait(lambda:page.dataset.findData(dataset["id"])>=0,"Datasets")
         select(page.dataset,dataset["id"])
         wait(lambda:page._version and page._version["id"]==published["id"],"Published default")
+        check(page.format_policy.currentData()=="skip","Unexpected conversion default")
+        page.format_policy.setCurrentIndex(page.format_policy.findData("png"))
         original=api.admit
         accepted=[]
         seen=[]
@@ -83,6 +85,7 @@ def main():
             wait(lambda:page._pending is not None and bool(accepted),"Lost accepted response")
         pending=deepcopy(page._pending)
         check(pending==seen[0],"Pending key or request lost")
+        check(pending["command"]["unsupported_format"]=="png","Conversion policy lost")
         click(page.replay_btn)
         wait(lambda:page._job and page._job["id"]==accepted[0] and page._job["state"]=="completed","Replay completed")
         check(api.list_jobs(client)["total"]==1,"Duplicate admission")

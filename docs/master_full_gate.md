@@ -44,7 +44,7 @@ Windows, Python 3.12 (py launcher или python), Node/npm, Git, Docker Desktop 
 
 ## Девять обязательных внешних групп
 
-1. Preflight и 4 offline unit contracts, Node/npm, Docker Compose и Linux Engine.
+1. Preflight и 5 автономных тестов сценария, Node/npm, Docker Compose и Linux Engine.
 2. Чистый checkout 1 (из local Git objects текущего master, не копирование рабочей папки).
 3. Установка 1 штатным setup_windows.ps1.
 4. Проверка установки 1: isolated .venv, pip check, portability, npm build, npm ls, actual headless Chromium, Qt offscreen widget, полный список Python versions.
@@ -60,7 +60,7 @@ Windows, Python 3.12 (py launcher или python), Node/npm, Git, Docker Desktop 
 
 Два независимых временных клона, caches npm/Chromium раздельны, pip cache disabled. Не копируются .env, .venv, node_modules, data или приватные profiles, application/test env overrides не передаются. .env создаётся из шаблона только в disposable clone. Сохраняются системные/proxy settings, но не PIP/Node test overrides. npm ci использует обязательный package-lock вместо npm install. Существующие provider runners создают собственные случайные ports, контейнеры/volumes и очищают только их. Docker images могут остаться в локальном cache; никакого prune. При полном PASS удаляются только созданные work clones и caches; при FAIL сохраняются для диагностики. Тайм-аут не доказывает cleanup.
 
-Python requirements пока содержат диапазоны; сравнение двух свежих разрешений проверяет воспроизводимость в условиях данного запуска, не гарантирует повторяемость в будущем. Docker tags и Python transitive dependencies не являются закреплённым digest/hash lock. Точный release lock и CI/CD остаются задачами Stage6.5; не выдавать их за пройденный gate. Не сертифицирует TARGET, ручную визуальную приёмку, физический post-COMMIT PostgreSQL TCP или не реализованную конвертацию. Полный gate может занять больше предыдущих шести часов.
+Версии Python-пакетов проверяются по [ограничениям](../backend/constraints.txt) в каждом чистом клоне и между установками. Базовые образы Docker закреплены по digest. [Четыре проверки master](master_four_checks.md) описывает границы воспроизводимости. Этот запуск не заменяет TARGET, визуальную приёмку, отдельную проверку upstream MinIO и CI/CD.
 
 ## Доказательства
 Ожидается MASTER FULL GATE PASS - OWNER LOG REVIEW REQUIRED. Из напечатанного LOG DIRECTORY прислать только master_full.log и summary.json (включает установленный Python snapshot и nested functional_summary). При прерывании — progress.json и log. Нет необходимости присылать developer data, резервные копии, изображения, .env или консоль отдельно.

@@ -22,7 +22,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = "pgsty/silo:RELEASE.2026-11-12T00-00-00Z"  # same image as infra/compose.yml
+IMAGE = "pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"  # same image as infra/compose.yml
 TEST_FILE = "backend/tests/integration/test_real_minio_asset.py"
 READY_TIMEOUT_SECONDS = 120
 
@@ -53,17 +53,44 @@ def _port(docker: str, container_id: str) -> int:
     raise RuntimeError("Refusing any S3 acceptance port not bound to 127.0.0.1")
 
 
-def _await_ready(docker: str, container_id: str, port: int) -> None:
+UPSTREAM_CASES = (
+    "test_real_minio_original_preview_cross_project_and_restart",
+    "test_real_minio_integrity_detection_on_missing_original",
+    "test_real_minio_link_failure_fails_closed_and_replays",
+    "test_real_minio_stage3_asset_rest_parity",
+    "test_real_minio_stage6_d4_e",
+)
+
+
+def _upstream_image(docker):
+    build = subprocess.run([docker, "build", "--pull", "-q", "infra/minio-check"],
+                           cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=3600, check=False)
+    image = build.stdout.strip()
+    if build.returncode or not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+        raise RuntimeError("Cannot build pinned upstream MinIO")
+    print("[UPSTREAM MINIO] 7aac2a2c5b7c " + image, flush=True)
+    return image
+
+
+def _upstream_report(report):
+    import xml.etree.ElementTree as ET
+    try:
+        cases = list(ET.parse(report).getroot().iter("testcase"))
+        return (sorted(c.get("name", "") for c in cases) == sorted(UPSTREAM_CASES)
+                and not any(el.tag in {"skipped", "failure", "error"} for c in cases for el in c))
+    except (OSError, ET.ParseError):
+        return False
+
+
+def _await_ready(docker: str, container_id: str, port: int, *, upstream=False) -> None:
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         alive = _docker(docker, "inspect", "-f", "{{.State.Running}}", container_id)
         if alive.returncode or alive.stdout.strip() != "true":
             raise RuntimeError("Disposable S3 server exited before readiness")
-        service = _docker(
-            docker, "exec", container_id, "silo", "healthcheck", "ready",
-            timeout=8,
-        )
-        if service.returncode == 0:
+        if upstream or _docker(
+            docker, "exec", container_id, "silo", "healthcheck", "ready", timeout=8,
+        ).returncode == 0:
             try:
                 with urlopen(
                     f"http://127.0.0.1:{port}/minio/health/ready", timeout=3,
@@ -83,6 +110,7 @@ def main(argv=None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--upstream", action="store_true", help="Unmodified MinIO instead of SILO")
     modes.add_argument("--stage4-annotations", action="store_true")
     modes.add_argument("--stage5-datasets", action="store_true")
     modes.add_argument("--stage6-baseline", action="store_true")
@@ -117,8 +145,9 @@ def main(argv=None) -> int:
 
     try:
         _ensure_docker(docker)
+        image = _upstream_image(docker) if args.upstream else IMAGE
         print(
-            "[STAGE3 MINIO] Starting isolated SILO/MinIO without volumes or fixed ports.",
+            "[STAGE3 MINIO] Starting isolated " + ("upstream MinIO" if args.upstream else "SILO"),
             flush=True,
         )
         result = _docker(
@@ -127,7 +156,7 @@ def main(argv=None) -> int:
             "-e", "MINIO_ROOT_USER=" + access,
             "-e", "MINIO_ROOT_PASSWORD=" + secret,
             "-p", "127.0.0.1::9000",
-            IMAGE, "server", "/data", "--console-address", ":9001",
+            image, "server", "/tmp/data" if args.upstream else "/data", "--console-address", ":9001",
             timeout=240,
         )
         if result.returncode:
@@ -139,7 +168,10 @@ def main(argv=None) -> int:
             raise RuntimeError("Docker returned an invalid container ID")
         cid = candidate
         port = _port(docker, cid)
-        _await_ready(docker, cid, port)
+        if args.upstream:
+            _await_ready(docker, cid, port, upstream=True)
+        else:
+            _await_ready(docker, cid, port)
         print(f"[STAGE3 MINIO] Ready at 127.0.0.1:{port}", flush=True)
         env = os.environ.copy()
         env.update({
@@ -151,7 +183,14 @@ def main(argv=None) -> int:
             "IDM_STAGE3_MINIO_SECRET": secret,
         })
         print("[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.", flush=True)
-        if args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout or args.stage6_legacy_preflight or args.stage6_legacy_copy or args.stage6_legacy_cutover or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h2 or args.stage6_h22 or args.stage6_k:
+        if args.upstream:
+            with tempfile.TemporaryDirectory(prefix="idm-upstream-") as directory:
+                report = Path(directory) / "minio.xml"
+                run = subprocess.run(
+                    [sys.executable, "-m", "pytest", *(f"{TEST_FILE}::{case}" for case in UPSTREAM_CASES),
+                     "-v", "-s", "--junitxml", str(report)], env=env, cwd=ROOT, check=False, timeout=1800)
+                status = 0 if run.returncode == 0 and _upstream_report(report) else 1
+        elif args.stage4_annotations or args.stage5_datasets or args.stage6_baseline or args.stage6_v2_documents or args.stage6_v2_repository or args.stage6_v2_layout or args.stage6_legacy_preflight or args.stage6_legacy_copy or args.stage6_legacy_cutover or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h2 or args.stage6_h22 or args.stage6_k:
             required = ("test_real_minio_stage6_k" if args.stage6_k
                         else "test_real_minio_stage6_h22" if args.stage6_h22
                         else "test_real_minio_stage6_h2" if args.stage6_h2
@@ -210,7 +249,8 @@ def main(argv=None) -> int:
                     flush=True,
                 )
     if status == 0 and cleaned:
-        print("STAGE6 REAL SILO K PASS" if args.stage6_k
+        print("UPSTREAM MINIO 5/5 PASS" if args.upstream
+              else "STAGE6 REAL SILO K PASS" if args.stage6_k
               else "STAGE6 REAL SILO H22 PASS" if args.stage6_h22
               else "STAGE6 REAL SILO H2 PASS" if args.stage6_h2
               else "STAGE6 REAL SILO H PASS" if args.stage6_h

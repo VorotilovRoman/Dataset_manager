@@ -66,7 +66,14 @@ class JobsPage(QScrollArea):
         for item in (self.draft,self.nulls):
             layout.addWidget(item)
             item.toggled.connect(self._buttons)
-        self._label(layout,"8-bit PNG/JPEG; другие форматы пропускаются с предупреждениями.")
+        self._label(layout,"Несовместимые изображения")
+        self.format_policy=QComboBox()
+        self.format_policy.setAccessibleName("Несовместимые изображения")
+        self.format_policy.addItem("Пропустить с предупреждением","skip")
+        self.format_policy.addItem("Преобразовать в PNG","png")
+        self.format_policy.addItem("Преобразовать в JPEG (с потерями)","jpeg")
+        layout.addWidget(self.format_policy)
+        self._label(layout,"Только для копий в ZIP. 16 бит → 8 бит, фон белый. Многостраничные снимки и нестандартная ориентация пропускаются.")
         line=QHBoxLayout()
         self.catalog_btn=self._button(line,"Обновить каталог экспорта",self.load_catalog)
         self.version_refresh=self._button(line,"Обновить версию экспорта",self._version_changed)
@@ -175,6 +182,7 @@ class JobsPage(QScrollArea):
         with QSignalBlocker(self.archived):
             self.archived.setChecked(False)
         self.draft.setChecked(False); self.nulls.setChecked(False)
+        self.format_policy.setCurrentIndex(0)
         self.provider.setText("Не подключено")
         self.version_info.clear(); self.error.clear(); self.notice.clear()
         self._render_jobs()
@@ -273,6 +281,7 @@ class JobsPage(QScrollArea):
     def _set_version(self,v):
         self._version=v
         self.draft.setChecked(False); self.nulls.setChecked(False)
+        self.format_policy.setCurrentIndex(0)
         self.version_info.setText(f'{v["id"]} · rev {v["revision"]} · {v["state"]}' if v else "")
 
     def _version_changed(self,*_):
@@ -286,6 +295,7 @@ class JobsPage(QScrollArea):
         v=self._version
         if not v or self._pending or self._busy or (v["state"]=="draft" and not self.draft.isChecked()):return
         self._pending={"key":str(uuid4()),"version_id":v["id"],"command":{"expected_revision":v["revision"],
+            "unsupported_format":self.format_policy.currentData(),
             "allow_draft":self.draft.isChecked(),"allow_unannotated":self.nulls.isChecked()}}
         self.replay()
 
@@ -439,6 +449,7 @@ class JobsPage(QScrollArea):
         self.version.setEnabled(form and bool(self.dataset.currentData()))
         self.draft.setEnabled(form and v.get("state")=="draft")
         self.nulls.setEnabled(form and bool(v))
+        self.format_policy.setEnabled(form and bool(v))
         self.version_refresh.setEnabled(form and bool(self.version.currentData()))
         self.export_btn.setEnabled(form and bool(v) and (v.get("state")!="draft" or self.draft.isChecked()))
         self.integrity_btn.setEnabled(form)

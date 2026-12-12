@@ -1,7 +1,7 @@
 """Stage6-E: freeze exact version/pins; reproducible YOLO Detect export.
 
 No provider-specific reads, no mutation of datasets/annotations/originals.
-Unsupported inputs are explicitly skipped, never silently converted to negatives.
+Conversion is opt-in and never changes image geometry or the stored original.
 """
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -184,6 +184,49 @@ def verified_original(assets, asset_id):
         yield stream
 
 
+def conversion_pixels(image):
+    """Return an 8-bit copy in the original coordinate system, without EXIF."""
+    if image.mode.startswith("I;16"):
+        # Fixed, rounded full-range mapping. Never stretch contrast per image.
+        pixels = image.convert("I").point(lambda x: (x + 128) / 257).convert("L")
+    elif image.mode in ("I", "F"):
+        raise invalid("Signed or floating point conversion needs an explicit range")
+    elif "A" in image.getbands() or "transparency" in image.info:
+        with image.convert("RGBA") as rgba:
+            pixels = Image.new("RGB", image.size, "white")
+            pixels.paste(rgba, mask=rgba.getchannel("A"))
+    else:
+        pixels = image.convert("L" if image.mode in ("1", "L") else "RGB")
+    pixels.info.clear()
+    return pixels
+
+
+@contextmanager
+def export_source(source, facts, convert, checkpoint):
+    if convert is None:
+        yield source, EXTENSIONS[facts["mime_type"]]
+        return
+    # Even converted rows must match the immutable admission snapshot.
+    digest, size = sha256(), 0
+    while block := source.read(CHUNK):
+        checkpoint()
+        digest.update(block)
+        size += len(block)
+    if size != facts["byte_size"] or digest.hexdigest() != facts["sha256"]:
+        raise JobError(503, "JOB_ARTIFACT_INVALID", "Original differs from frozen snapshot")
+    source.seek(0)
+    with SpooledTemporaryFile(max_size=SPOOL, mode="w+b") as encoded:
+        with Image.open(source) as image, conversion_pixels(image) as pixels:
+            checkpoint()
+            if convert == "jpeg":
+                pixels.save(encoded, format="JPEG", quality=95, subsampling=0)
+            else:
+                pixels.save(encoded, format="PNG", compress_level=6)
+        checkpoint()
+        encoded.seek(0)
+        yield encoded, ".jpg" if convert == "jpeg" else ".png"
+
+
 class YoloExport:
     def __init__(self, assets):
         self.assets = assets
@@ -201,6 +244,9 @@ class YoloExport:
 
     def run(self, plan, output, checkpoint):
         doc, snapshot_sha = plan
+        policy = doc["policy"].get("unsupported_format", "skip")
+        if policy not in ("skip", "png", "jpeg"):
+            raise invalid("Unknown export conversion policy")
         classes = sorted((row for row in doc["classes_snapshot"] if row["kind"] in ("object", "both")),
                          key=lambda row: row["id"])
         mapping = [{"index": index, **row} for index, row in enumerate(classes)]
@@ -218,6 +264,14 @@ class YoloExport:
                     row = {**item, "image_path": None, "label_path": None,
                            "output_sha256": None, "output_byte_size": None, "skipped_reason": None}
                     reason = skip_reason(item)
+                    convert = None
+                    if reason == "UNSUPPORTED_FORMAT_SKIPPED" and policy != "skip":
+                        if facts["frame_count"] != 1:
+                            reason = "MULTIFRAME_SKIPPED"
+                        elif facts["source_mode"] in ("I", "F"):
+                            reason = "UNSUPPORTED_RANGE_SKIPPED"
+                        else:
+                            reason, convert = None, policy
                     if reason is None:
                         with verified_original(self.assets, UUID(item["asset_id"])) as source:
                             # EXIF orientation must not alter Stage4 pixel coordinates.
@@ -228,16 +282,21 @@ class YoloExport:
                                     raise invalid("Original dimensions differ from snapshot")
                             source.seek(0)
                             if reason is None:
-                                path = f"images/{item['split']}/{item['asset_id']}{EXTENSIONS[facts['mime_type']]}"
-                                labels = f"labels/{item['split']}/{item['asset_id']}.txt"
-                                digest, size = sha256(), 0
-                                with archive.open(member(path), "w", force_zip64=True) as target:
-                                    while block := source.read(CHUNK):
-                                        checkpoint()
-                                        digest.update(block)
-                                        size += len(block)
-                                        target.write(block)
-                                if size != facts["byte_size"] or digest.hexdigest() != facts["sha256"]:
+                                with export_source(source, facts, convert, checkpoint) as (payload, suffix):
+                                    path = f"images/{item['split']}/{item['asset_id']}{suffix}"
+                                    labels = f"labels/{item['split']}/{item['asset_id']}.txt"
+                                    digest, size = sha256(), 0
+                                    with archive.open(member(path), "w", force_zip64=True) as target:
+                                        while block := payload.read(CHUNK):
+                                            checkpoint()
+                                            digest.update(block)
+                                            size += len(block)
+                                            target.write(block)
+                                if convert:
+                                    row["converted_to"] = convert
+                                    warnings.append({"code": "IMAGE_CONVERTED", "asset_id": item["asset_id"],
+                                                     "format": convert})
+                                elif size != facts["byte_size"] or digest.hexdigest() != facts["sha256"]:
                                     raise JobError(503, "JOB_ARTIFACT_INVALID", "Original differs from frozen snapshot")
                                 label = label_bytes(item, indices)
                                 archive.writestr(member(labels), label)
@@ -267,6 +326,8 @@ class YoloExport:
                             "class_mapping": mapping, "exported_counts": counts,
                             "format_policy": "original 8-bit single-frame PNG/JPEG; skip others",
                             "null_policy": "skip", "classification_policy": "skip"}
+                if policy != "skip":
+                    manifest["format_policy"] = f"keep compatible originals; convert eligible others to {policy}"
                 archive.writestr(member("manifest.json"), canonical(manifest))
                 archive.writestr(member("warnings.json"), canonical(warnings))
             spool.seek(0)

@@ -49,9 +49,13 @@ test('Stage 6 embedded jobs workspace', async ({page,request}) => {
   const selected=page.getByTestId('selected-job')
   const create=page.getByRole('button',{name:'Создать экспорт',exact:true})
   const exportRoute='**/api/v1/dataset-versions/'+published.id+'/exports'
+  const format = page.getByLabel('Несовместимые изображения')
+  await expect(format).toHaveValue('skip')
+  await format.selectOption('png')
   let key='',accepted=''
   // Actual server accepts the POST, then the browser loses its response.
   await page.route(exportRoute,async route=>{
+    expect(route.request().postDataJSON().unsupported_format).toBe('png')
     key=route.request().headers()['idempotency-key']
     const r=await route.fetch();expect(r.status()).toBe(202);accepted=(await r.json()).id
     await route.abort('failed')
@@ -60,6 +64,7 @@ test('Stage 6 embedded jobs workspace', async ({page,request}) => {
   await expect(page.getByRole('button',{name:'Повторить тот же запрос'})).toBeEnabled()
   await page.route(exportRoute,async route=>{
     expect(route.request().headers()['idempotency-key']).toBe(key)
+    expect(route.request().postDataJSON().unsupported_format).toBe('png')
     await route.continue()
   },{times:1})
   await page.getByRole('button',{name:'Повторить тот же запрос'}).click()

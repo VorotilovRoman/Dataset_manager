@@ -1,6 +1,6 @@
 # Аудит master по ТЗ 1.2 · 12.12.2026
 
-**Решение — оставить приёмку открытой.** На [acc988eb](https://github.com/VorotilovRoman/Dataset_manager/commit/acc988eb9db8771f2dd05a8e16deccd1a8860ffa) прошли три повторных сценария. На этом SHA нет единого полного прогона. [Протокол и условия допуска](master_full_gate.md) · [архитектура и измерения](architecture.md) · [ручная проверка](gui_acceptance.md) · [CI/CD](github_actions.md).
+**Приёмка master открыта.** На acc988eb прошли три повторных сценария. Ниже сохранены основания исходного аудита и внесены результаты [четырёх доработок](master_four_checks.md). [Протокол допуска](master_full_gate.md) · [измерения](architecture.md) · [ручная проверка](gui_acceptance.md) · [CI/CD](github_actions.md).
 
 Использована [редакция 1.2](TZ_Image_Dataset_Manager_v1.0.md) из docs. Корневая редакция 1.0 архивная. Нумерация в разделе 5 имеет пропуски. Учтены все 31 FR, 10 NFR и 11 UC. Это аудит исходников, тестов и имеющихся протоколов. Повторной сертификации на новом SHA не проводилось.
 
@@ -39,7 +39,7 @@
 | FR-040 | Ч | jobs.py, test_stage6_d4_e.py | Публикация и явный черновик, ZIP и предупреждения. Экспорт архивного проекта требует ручного решения |
 | FR-041 | Р | [yolo_export.py](../backend/app/jobs/yolo_export.py), test_stage6_d4_e.py | Проверить стабильность индексов и нормализацию по оригиналу |
 | FR-042 | Р | yolo_export.py, test_stage6_d4_e.py | Метки изображения остаются в manifest, классификация не становится детекцией |
-| FR-043 | Ч | yolo_export.py, skip_reason и warnings.json | Поддержан пропуск с отчётом. Выбранный формат конверсии отсутствует. Согласовать достаточность с учётом риска R-05 |
+| FR-043 | Р | yolo_export.py, test_export_conversion.py, stage6_yolo_export.py | Выбор skip/png/jpeg, SHA оригинала и копии, координаты, предупреждения. Ручная проверка выбора в обоих GUI остаётся в плане |
 | FR-044 | Р | [inventory.py](../backend/app/storage/inventory.py), test_stage6_fg.py | Повреждение SHA, JSON, графа ссылок и публикации в одноразовой копии |
 | FR-045 | Ч | test_stage6_h.py, test_stage6_h2.py, test_stage6_h22.py | Для переносимых данных сверить шесть направлений и три восстановления. Непрозрачный result_ref блокирует перенос |
 | FR-046 | Р | jobs.py, test_stage6_jobs_api.py, test_stage6_job_blobs.py | История, ошибка, отмена, повтор, скачивание после рестарта |
@@ -48,9 +48,9 @@
 
 | ID | Статус | Основание | Что остаётся |
 |---|---|---|---|
-| NFR-01 | Ч | test_catalog_rest_parity.py, test_asset_rest_parity.py, [Compose](../infra/compose.yml) | Профиль s3-minio использует pgsty/silo. Согласовать применимость к п. 12 R-03 или испытать отдельный MinIO. AWS не аттестован |
+| NFR-01 | Ч | test_asset_rest_parity.py, [Compose](../infra/compose.yml) | Штатно SILO. На адаптированном локальном MinIO 5/5. Требуется --upstream на неизменённой сборке. AWS не аттестован |
 | NFR-02 | Р | test_asset_api.py, test_dataset_publication.py, test_stage6_h.py | Сверить SHA и снимки после восстановления |
-| NFR-03 | Ч | test_stage6_executor.py, test_stage6_h22.py, test_stage6_k.py | Потеря ответа после фиксации проверена логически. Физический разрыв TCP PostgreSQL не подтверждён |
+| NFR-03 | Р | test_stage6_executor.py, test_postgres_postcommit_tcp, H.2.2 | PostgreSQL 17.12, обрыв TCP после реального COMMIT, независимая сверка и повтор уже восстановленного пакета прошли. Повторить на целевом стенде |
 | NFR-04 | О | [Замеры первой страницы](architecture.md) на рабочем ПК | 4 vCPU, 8 ГиБ, SSD, 1000 файлов по 1–10 МБ, 50 строк, p95 ≤ 2 с, отсутствие чтения оригиналов |
 | NFR-05 | Ч | test_asset_batch_api.py, [параллельные загрузки](stage3_i_parallel_128.md) | На TARGET проверить лимит 128 МиБ, память при двух загрузках и ошибку внутри пакета |
 | NFR-06 | Ч | main.py, upload_body_limit.py, test_dataset_final_security.py | Перепроверить авторизацию, MIME, размер, пути, приватность и очистку журналов на релизном SHA, включая историю Git |

@@ -95,3 +95,21 @@ def test_minio_runner_failed_tests_still_clean_container(monkeypatch, capsys):
     assert runner.main() == 1
     assert calls[-1][0] == "stop"
     assert "ACCEPTANCE PASSED" not in capsys.readouterr().out
+
+
+def test_upstream_requires_all_five_unique_cases(tmp_path):
+    report = tmp_path / "upstream.xml"
+    cases = [f'<testcase name="{name}"/>' for name in runner.UPSTREAM_CASES]
+    assert len(cases) == 5
+    for rows, expected in (
+        (cases, True), (cases[:-1], False), (cases + cases[:1], False),
+        ([cases[0].replace("/>", "><skipped/></testcase>"), *cases[1:]], False),
+    ):
+        report.write_text("<testsuite>" + "".join(rows) + "</testsuite>", encoding="utf-8")
+        assert runner._upstream_report(report) is expected
+
+
+def test_upstream_does_not_fall_back_to_silo(monkeypatch):
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **kw: cp(stdout="latest"))
+    with pytest.raises(RuntimeError, match="upstream MinIO"):
+        runner._upstream_image("docker")

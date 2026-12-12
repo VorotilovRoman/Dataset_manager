@@ -195,6 +195,39 @@ def exercise_export(settings):
         inspect_zip(results[0][1], "published", published["revision"])
         assert client.get(route, headers=auth).json() == published
         original_sha = sha256(results[0][1]).hexdigest()
+        # A change in policy changes the idempotency binding, explicit skip is legacy-compatible.
+        def convert(key, policy):
+            return client.post(route + "/exports", headers=headers(key),
+                               json={**payload, "unsupported_format": policy})
+        assert convert("published-one", "skip").json()["id"] == results[0][0]
+        assert convert("published-one", "png").status_code == 409
+        assert convert("bad-format", "bmp").status_code == 422
+        for policy, suffix in (("png", ".png"), ("jpeg", ".jpg")):
+            result = convert("convert-" + policy, policy)
+            assert result.status_code == 202, result.text
+            data = downloaded(result.json()["id"])
+            with ZipFile(BytesIO(data)) as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+                assert manifest["policy"]["unsupported_format"] == policy
+                by_id = {row["asset_id"]: row for row in manifest["items"]}
+                assert archive.read(by_id[positive]["image_path"]) == raw[positive]
+                assert by_id[unstarted]["skipped_reason"] == "UNANNOTATED_SKIPPED"
+                assert by_id[classification]["skipped_reason"] == "CLASSIFICATION_ONLY_SKIPPED"
+                row = by_id[tiff]
+                assert row["converted_to"] == policy and row["skipped_reason"] is None
+                assert row["original"]["sha256"] == sha256(raw[tiff]).hexdigest()
+                assert row["image_path"].endswith(suffix)
+                content = archive.read(row["image_path"])
+                assert sha256(content).hexdigest() == row["output_sha256"]
+                assert len(content) == row["output_byte_size"]
+                with Image.open(BytesIO(content)) as decoded:
+                    assert decoded.format == policy.upper() and decoded.size == (12, 9)
+                    assert decoded.mode == "L" and decoded.getpixel((0, 0)) == 5
+                box = archive.read(row["label_path"]).decode().split()
+                assert list(map(float, box[1:])) == [4/12, 2.5/9, 4/12, 3/9]
+                assert {"code": "IMAGE_CONVERTED", "asset_id": tiff, "format": policy} in json.loads(
+                    archive.read("warnings.json"))
+        assert client.get(f"{API}/assets/{tiff}/file", headers=auth).content == raw[tiff]
     with TestClient(create_app(settings)) as client:
         response = client.get(f"{API}/jobs/{results[0][0]}/download", headers=auth)
         assert response.status_code == 200 and sha256(response.content).hexdigest() == original_sha

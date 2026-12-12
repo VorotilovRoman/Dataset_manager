@@ -1,6 +1,10 @@
 # REST API v1 — реализованные маршруты
 
-> **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](stage5_acceptance.md). Stage6 — [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
+Применяется API v1 с поддержкой заданий. Описания прежних этапов ниже относятся к своим коммитам.
+
+## Политика экспорта от 12.12.2026
+
+POST /api/v1/dataset-versions/{version_id}/exports принимает необязательное поле unsupported_format со значением skip, png или jpeg. По умолчанию skip. Изменение формата требует нового Idempotency-Key. [Правила и ограничения](master_four_checks.md).
 
 Base path /api/v1. Swagger /docs и OpenAPI /openapi.json работающего backend — точные DTO/параметры. Health публичный; storage/catalog/asset routes Bearer.
 
@@ -132,7 +136,7 @@ Final packet CODE / NOT RUN: `scripts/test_stage5_final.cmd` seven independent g
 
 Independent groups continue after group failure; preflight failure stops the run. Zero mandatory group failures and exactly 14 successes required. Each underlying runner retains its own exact checks, isolation and cleanup. Full backend's documented provider-gated skips and scoped Compose browser skips are not counted as individual passes; required real provider/client suites run separately. Original per-package scripts overlap and need not be repeated separately within this full run. Expected final markers: STAGE5 FULL GROUPS PASS=14 FAIL=0 EXPECTED=14 and STAGE5 FULL ATTESTATION TESTS PASS - OWNER LOG REVIEW REQUIRED. Record complete fresh log, SHA, actual metrics, skips and cleanup. Full runner CODE / NOT RUN; Stage5 overall acceptance and PR blocked until review of this run. No changes to product code or migrations; master unchanged, no Actions; TARGET and CI/CD remain Stage6.5 NOT RUN. GUI pending operation UUID persistence across client restart is not certified, unchanged from previous scope.
 
-> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.
+> Исторические результаты Stage 5 и 6 приведены для соответствующих версий.
 
 ## Stage6 status — 05.12.2026
 

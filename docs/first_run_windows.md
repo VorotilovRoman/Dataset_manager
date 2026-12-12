@@ -1,3 +1,5 @@
+> **12.12.2026.** [Четыре проверки master](master_four_checks.md) описывает текущие версии зависимостей, политику экспорта и проверки провайдеров. Ранние результаты относятся к указанным в них коммитам.
+
 > **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/first_run_windows.md).
 
 # Установка и первый запуск Image Dataset Manager на Windows

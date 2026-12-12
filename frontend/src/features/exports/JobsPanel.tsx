@@ -23,6 +23,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
   const [version, setVersion] = useState<Version|null>(null)
   const [archived, setArchived] = useState(false)
   const [draft, setDraft] = useState(false)
+  const [format, setFormat] = useState<'skip' | 'png' | 'jpeg'>('skip')
   const [nulls, setNulls] = useState(false)
   const [page, setPage] = useState<CatalogPage<api.Job>|null>(null)
   const [filter, setFilter] = useState('')
@@ -156,8 +157,15 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
       {version && <p>Зафиксированная версия {version.id}, rev {version.revision}, {version.state}. Изменение версии требует нового чтения.</p>}
       <label><input type="checkbox" checked={draft} disabled={busy || !!pending || version?.state !== 'draft'} onChange={e=>setDraft(e.target.checked)}/> Разрешить экспорт черновика (точная ревизия, без публикации)</label>
       <label><input type="checkbox" checked={nulls} disabled={busy || !!pending} onChange={e=>setNulls(e.target.checked)}/> Разрешить изображения без закреплённой разметки (пропускаются)</label>
-      <p>Поддерживаются 8-bit PNG/JPEG; неподдерживаемые форматы пропускаются с предупреждениями.</p>
-      <div className="jobs-actions">{button('Обновить каталог экспорта',()=>void work(catalog),!!pending)}{button('Обновить версию экспорта',()=>versionChange(vid),!!pending||!vid)}<button className="button primary" disabled={busy || !!pending || !version || (version.state==='draft'&&!draft)} onClick={()=>version && submit({key:crypto.randomUUID(),versionId:version.id,command:{expected_revision:version.revision,allow_draft:draft,allow_unannotated:nulls}})}>Создать экспорт</button></div>
+      <label>Несовместимые изображения
+        <select disabled={busy || !!pending} value={format} onChange={e=>setFormat(e.target.value as typeof format)}>
+          <option value="skip">Пропустить с предупреждением</option>
+          <option value="png">Преобразовать в PNG</option>
+          <option value="jpeg">Преобразовать в JPEG (с потерями)</option>
+        </select>
+      </label>
+      <p>Только для копий в ZIP. 16 бит → 8 бит, прозрачность заменяется белым фоном. Многостраничные снимки и нестандартная ориентация пропускаются.</p>
+      <div className="jobs-actions">{button('Обновить каталог экспорта',()=>void work(catalog),!!pending)}{button('Обновить версию экспорта',()=>versionChange(vid),!!pending||!vid)}<button className="button primary" disabled={busy || !!pending || !version || (version.state==='draft'&&!draft)} onClick={()=>version && submit({key:crypto.randomUUID(),versionId:version.id,command:{expected_revision:version.revision,allow_draft:draft,allow_unannotated:nulls,unsupported_format:format}})}>Создать экспорт</button></div>
     </section>
     <section className="panel"><h3>Глубокая диагностика</h3><p>Создаёт отчёт проверки целостности. Завершённое задание не означает PASS отчёта.</p>
       {button('Запустить глубокую диагностику',()=>submit({key:crypto.randomUUID()}),!!pending)}

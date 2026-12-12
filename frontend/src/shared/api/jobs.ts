@@ -9,7 +9,7 @@ export interface Job {
   created_at: string; updated_at: string; artifact: { byte_size: number; sha256: string } | null
 }
 export interface ExportCommand {
-  expected_revision: number; allow_draft: boolean; allow_unannotated: boolean
+  expected_revision: number; allow_draft: boolean; allow_unannotated: boolean; unsupported_format?: 'skip' | 'png' | 'jpeg'
 }
 export type Admission = { key: string; versionId: string; command: ExportCommand } | { key: string }
 export interface Issue { code: string; severity: string; entity_type: string; entity_id: string | null }

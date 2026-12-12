@@ -102,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     modes.add_argument("--stage6-h", action="store_true")
     modes.add_argument("--stage6-h2", action="store_true")
     modes.add_argument("--stage6-h22", action="store_true")
+    modes.add_argument("--postcommit-tcp", action="store_true")
     modes.add_argument("--stage6-k", action="store_true")
     modes.add_argument("--stage6-h-return", action="store_true")
     args = parser.parse_args(argv)
@@ -125,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             "-e", "POSTGRES_DB=idm_stage1_ci",
             "-e", "POSTGRES_PASSWORD=" + password,
             "-p", "127.0.0.1::5432",
-            "postgres:17-alpine", timeout=180,
+            "postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67", timeout=180,
         )
         if result.returncode != 0:
             raise RuntimeError("Cannot create disposable PostgreSQL. Check Docker and free disk space.")
@@ -146,8 +147,9 @@ def main(argv: list[str] | None = None) -> int:
             ),
             "PGCONNECT_TIMEOUT": "5",
         })
-        if args.stage6_baseline or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h_return or args.stage6_h2 or args.stage6_h22 or args.stage6_k:
-            required = ("test_postgres_stage6_k" if args.stage6_k else
+        if args.postcommit_tcp or args.stage6_baseline or args.stage6_jobs or args.stage6_job_blobs or args.stage6_executor or args.stage6_jobs_api or args.stage6_d4_e or args.stage6_fg or args.stage6_h or args.stage6_h_return or args.stage6_h2 or args.stage6_h22 or args.stage6_k:
+            required = ("test_postgres_postcommit_tcp" if args.postcommit_tcp else
+                        "test_postgres_stage6_k" if args.stage6_k else
                         "test_postgres_stage6_h22" if args.stage6_h22 else
                         "test_postgres_stage6_h2" if args.stage6_h2 else
                         "test_postgres_stage6_h_return" if args.stage6_h_return else
@@ -216,7 +218,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
 
     if exit_code == 0 and cleanup_ok:
-        if args.stage6_k:
+        if args.postcommit_tcp:
+            print("POSTGRESQL17 TCP POSTCOMMIT PASS")
+        elif args.stage6_k:
             print("STAGE6 REAL POSTGRESQL K PASS")
         elif args.stage6_h22:
             print("STAGE6 REAL POSTGRESQL H22 PASS")
