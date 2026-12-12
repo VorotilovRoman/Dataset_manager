@@ -12,6 +12,9 @@ TOKEN = "unit-tests-preflight-token-12345"
 
 
 def settings(**overrides):
+    # The full master runner disables Docker management in its environment.
+    overrides.setdefault("local_docker_autostart", True)
+    overrides.setdefault("local_docker_autocreate", False)
     return Settings(_env_file=None, api_token=TOKEN, **overrides)
 
 
