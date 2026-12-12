@@ -48,7 +48,7 @@
 
 | ID | Статус | Основание | Что остаётся |
 |---|---|---|---|
-| NFR-01 | Ч | test_asset_rest_parity.py, [Compose](../infra/compose.yml) | Штатно SILO. На адаптированном локальном MinIO 5/5. Требуется --upstream на неизменённой сборке. AWS не аттестован |
+| NFR-01 | Р | test_asset_rest_parity.py, [Compose](../infra/compose.yml), [протокол](master_four_checks.md) | Штатно SILO. Отдельно проверен оригинальный MinIO на c950fcc, 5/5 включая REST. Проверка ограничена испытанными сценариями. AWS не аттестован |
 | NFR-02 | Р | test_asset_api.py, test_dataset_publication.py, test_stage6_h.py | Сверить SHA и снимки после восстановления |
 | NFR-03 | Р | test_stage6_executor.py, test_postgres_postcommit_tcp, H.2.2 | PostgreSQL 17.12, обрыв TCP после реального COMMIT, независимая сверка и повтор уже восстановленного пакета прошли. Повторить на целевом стенде |
 | NFR-04 | О | [Замеры первой страницы](architecture.md) на рабочем ПК | 4 vCPU, 8 ГиБ, SSD, 1000 файлов по 1–10 МБ, 50 строк, p95 ≤ 2 с, отсутствие чтения оригиналов |
