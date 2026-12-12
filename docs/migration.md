@@ -1,7 +1,23 @@
-# План канонического переноса и восстановления (Stage 6)
+# Перенос и восстановление данных · Stage 6
 
-**Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; fresh 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Приёмка](stage5_acceptance.md). Stage6 [план](stage6_implementation_plan.md) — PLANNED / NOT RUN. TARGET/CI/CD Stage6.5 NOT RUN.
+[Реализация CLI](../backend/app/storage/maintenance_cli.py) · [Каноническая копия](stage6_fg_inventory_backup.md) · [Импорт](stage6_h_restore_migration.md) · [Переключение](stage6_h2_cutover.md) · [История](stage6_h22_history.md)
 
-**PLANNED / NOT RUN.** [Подробный план 6-C/6-G/6-H](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md). Сначала upgrade S3 history v1→v2; канонический формат не копирует внутренний layout. Offline/exclusive source, dry-run, complete manifest + graph and binary SHA, import into empty target, verify, explicit config switch and restart. 6 directed pairs SQLite/PG17/SILO, round trips and restore. Source never deleted; rollback config only before new target writes. No hot migration; .env switch is not transfer. CLI idm storage export/import/migrate/verify planned; do not run nonexistent commands. Current native backup instructions remain in database_setup.md.
+Переключение профиля меняет источник данных. Для переноса используется автономное обслуживание. ZIP YOLO содержит выборку для обучения и не подходит для восстановления каталога.
 
-> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.
+## Последовательность для репетиции
+
+1. В отдельной среде зафиксировать версию приложения, схему, профиль источника, пустую цель и прежнюю конфигурацию. Исключить совпадение путей, БД и префиксов. Подготовить цель заранее. SQLite требует существующий файл с абсолютным путём. Восстановление само не запускает Docker и миграции.
+2. Остановить API, задачи и всех сторонних писателей. Подтверждать offline только после проверки исключительного доступа. Для старого S3 отдельно изучить [переход на v2](stage6_c3_cutover.md).
+3. Выполнить check, затем export в новый каталог и verify с глубокой проверкой. Сохранить независимую копию источника. Восстановить пробно через restore с dry-run, затем импортировать в подготовленную цель. Альтернатива для переноса между профилями — migrate с явными профилями и каталогом копии.
+4. Сверить UUID, связи, ревизии и снимки классов, число версий и SHA оригиналов. Сопоставить содержимое экспорта одной публикации. Только после сверки выполнять cutover, затем перезапуск и проверку ready, каталога и заданий до допуска записи.
+5. При отказе сохранить состояние обеих сторон. Использовать resume только для совпадающего контекста восстановления. При непрозрачном историческом result_ref остановиться и выяснить принадлежность результата. Если цель недоступна или нельзя исключить новые записи, автоматический rollback-cutover запрещён. Сначала восстановить видимость цели и сверить изменения.
+
+Безопасный просмотр синтаксиса из каталога backend в окружении проекта:
+
+```powershell
+python -m app.storage.maintenance_cli --help
+python -m app.storage.maintenance_cli restore --help
+python -m app.storage.maintenance_cli cutover --help
+```
+
+Для протокола проверить SQLite ↔ PostgreSQL, SQLite ↔ SILO, PostgreSQL ↔ SILO и восстановление в чистую цель того же типа для каждого профиля. Записывать SHA кода, типы хранилищ, идентификатор копии, результат сверки и итог переключения без секретов. [Ограничения и статус](master_audit.md).

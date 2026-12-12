@@ -1,10 +1,8 @@
 # Image Dataset Manager
 
-> **Актуально 12.12.2026:** Stage 0–5 ACCEPTED / MERGED; Stage 6 automated PASS 71/71 on `eed70872`, PR #7 MERGED (squash `9d250b5`). Stage 6.5 OPEN / NOT RUN — [актуальный план работ](docs/stage6_5_implementation_plan.md); TARGET, representative corpus, CI/CD and residual review remain open. Earlier status entries are historical.
+> **12.12.2026.** Stage 6 слит через PR #7. Полная приёмка master открыта. [Результаты](docs/master_full_gate.md) · [Аудит ТЗ](docs/master_audit.md) · [План 6.5](docs/stage6_5_implementation_plan.md).
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
-
-**Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](docs/stage5_acceptance.md). Stage6 — [план](docs/stage6_implementation_plan.md), [матрица](docs/stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
 
 [![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
@@ -16,7 +14,8 @@
 - React и PySide6: галерея, фильтры дат, полноразмерное представление первого кадра, zoom/pan, скачивание, привязка/отвязка, описание с ревизией и проверка целостности.
 - Независимые SQL/S3 repositories, verified streams, S3 journal/recovery, диагностика и изолированные тесты.
 - Аннотации: отдельная вкладка в обоих клиентах, multi-label, BBox, независимые наборы, неизменяемые ревизии, фильтры, конфликты и безопасное повторение операций. Stage4 ACCEPTED / MERGED.
-- Датасеты: CRUD, pinned revisions, split, validate, immutable publish, stats, оба GUI — Stage5 ACCEPTED. Экспорт/jobs/перенос — Stage6.
+- Датасеты: CRUD, pinned revisions, split, validate, immutable publish, stats, оба GUI — Stage5 ACCEPTED.
+- Экспорт YOLO Detect, история заданий, отмена и повтор, проверка целостности, автономный [перенос и восстановление](docs/migration.md).
 
 ## Хранилище и модель данных
 
@@ -28,7 +27,7 @@
 
 - Domain → Project, Project → Class; Project ↔ Asset через project_assets.
 - Глобальный SHA определяет оригинал; удаление связи не удаляет общий файл.
-- SQL: NOT NULL, FK, UNIQUE, CHECK, транзакции, audit; миграции 0001 → … → 0007_dataset_publication. S3: один writer на prefix, durable journal/replay, не distributed ACID.
+- SQL: NOT NULL, FK, UNIQUE, CHECK, транзакции, audit; миграции 0001 → … → 0010_history_compat. S3: один writer на prefix, durable journal/replay, не distributed ACID.
 - `ix_projects_domain_active_created` обслуживает список проектов по domain_id, активности и created_at; `ix_classes_project_active_code` — список классов проекта по code. Реальные PostgreSQL EXPLAIN и бюджет запросов проверены.
 - Asset search: `0003_asset_search`, нормализованные поля поиска и индексы; исторические миграции неизменяемы.
 - Annotation sets/revisions реализованы (Stage 4); dataset versions реализованы (Stage 5).
@@ -64,7 +63,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 .\scripts\test_master_full.cmd
 ```
 
-Две независимые чистые установки, 9 внешних групп и полный Stage0–6 gate 71/71. [Инструкция и критерии](docs/master_full_gate.md). CODE / NOT RUN на Windows/Docker.
+Две независимые чистые установки, 9 внешних групп и полный Stage0–6 gate 71/71. [Инструкция и критерии](docs/master_full_gate.md). Последний полный запуск дал 8/9 и 68/71. Отдельный повтор трёх сценариев прошёл успешно.
 
 ```powershell
 .\scripts\test_stage3_closeout.cmd --local
@@ -72,7 +71,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 .\scripts\test_stage3_closeout.cmd --full
 ```
 
-Последний полный Stage5 gate: 14/14 на d762679, 105/105 focused, backend 571 PASS / 26 SKIP, TCP 8/8, 33 003 Asset в нагрузке/ёмкости, оба GUI × 3 провайдера. [Приёмка](docs/stage5_acceptance.md). После merge деревья совпали; нового запуска не было.
+Последний полный Stage5 gate: 14/14 на d762679, 105/105 focused, backend 571 PASS / 26 SKIP, TCP 8/8, 33 003 Asset в нагрузке/ёмкости, оба GUI × 3 провайдера. [Приёмка](docs/stage5_acceptance.md).
 
 ## Дальнейшая разработка
 
@@ -109,4 +108,4 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 
 ## Stage 6
 
-[План](docs/stage6_implementation_plan.md) · [Матрица](docs/stage6_test_matrix.md) · [Handoff](docs/stage6_handoff.md). Код не начат. S3 aggregate journal cap 32 MiB; модернизация согласована до канонической миграции.
+[План](docs/stage6_implementation_plan.md) · [Матрица](docs/stage6_test_matrix.md) · [Handoff](docs/stage6_handoff.md). [Протокол 71/71](docs/stage6_k_final_gate.md) · [Проверка интерфейсов](docs/gui_acceptance.md) · [План CI/CD](docs/github_actions.md).

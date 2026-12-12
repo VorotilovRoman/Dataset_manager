@@ -1,6 +1,6 @@
 > **Историческая отметка 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/mvp_pre_release_plan.md).
 
-> **Актуально 12.12.2026:** Stage 0–5 ACCEPTED / MERGED; Stage 6 automated PASS 71/71 on `eed70872`, PR #7 MERGED (squash `9d250b5`). Stage 6.5 OPEN / NOT RUN — [актуальный план работ](stage6_5_implementation_plan.md); TARGET, representative corpus, CI/CD and residual review remain open. Earlier status entries are historical.
+> **12.12.2026.** Stage 6 принят в автоматизированном объёме на `eed70872` и слит через PR #7. [Проверка master](master_full_gate.md) остаётся открытой. На `520929d9` прошли 8/9 и 68/71, на `acc988eb` отдельно прошли 3/3 повторных сценария. [Stage 6.5](stage6_5_implementation_plan.md) отложен до единого успешного прогона. [Аудит ТЗ](master_audit.md).
 
 # MVP pre-release — обязательная аттестация перед релизом
 
@@ -97,5 +97,3 @@ Independent groups continue after group failure; preflight failure stops the run
 
 
 Stage6 перед pre-release: S3 v2 migration, jobs/export/integrity, canonical six directions+restore, 6 GUI/provider combinations, fresh full Stage0–6 gate. TARGET/CI/CD остаются отдельной обязательной приёмкой 6.5.
-
-> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

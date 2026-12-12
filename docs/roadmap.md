@@ -1,8 +1,8 @@
 # Дорожная карта Image Dataset Manager
 
-> **Актуально 12.12.2026:** Stage 0–5 ACCEPTED / MERGED; Stage 6 automated PASS 71/71 on `eed70872`, PR #7 MERGED (squash `9d250b5`). Stage 6.5 OPEN / NOT RUN — [актуальный план работ](stage6_5_implementation_plan.md); TARGET, representative corpus, CI/CD and residual review remain open. Earlier status entries are historical.
+> **12.12.2026.** Stage 6 принят в автоматизированном объёме на `eed70872` и слит через PR #7. [Проверка master](master_full_gate.md) остаётся открытой. На `520929d9` прошли 8/9 и 68/71, на `acc988eb` отдельно прошли 3/3 повторных сценария. [Stage 6.5](stage6_5_implementation_plan.md) отложен до единого успешного прогона. [Аудит ТЗ](master_audit.md).
 
-**Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](stage5_acceptance.md). Stage6 — [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
+**История на 04.12.2026.** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; свежий full 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Stage5 acceptance](stage5_acceptance.md). Stage6 — [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), CODE NOT STARTED. TARGET/CI/CD — Stage6.5 NOT RUN.
 
 Историческая отметка 03.12.2026: Stage 0–4 ACCEPTED в реализованном функциональном объёме на рабочем ПК. PR #5 MERGED, SHA `27c2a5da4bf8b0d0dd93eb1c41257ffbea32acc6`. Full 3/3, audit 5/5, residual 3/3. [История прежней дорожной карты](https://github.com/VorotilovRoman/Dataset_manager/blob/27c2a5da4bf8b0d0dd93eb1c41257ffbea32acc6/docs/roadmap.md).
 
@@ -156,7 +156,7 @@ Independent groups continue after group failure; preflight failure stops the run
 
 Полный журнал владельца проверен: 14/14 PASS на одном чистом SHA `d762679495908a8fab2b7e30a4d7fbfe5583df1e` (105 local incl. 16 seed; 2 real provider nodes, 8/8 TCP, all 6 load/capacity groups, Stage0–4 regression, 6 Stage5 GUI/provider combinations, Git audit). [Полный протокол результатов, метрики, SHA-256 журнала и ограничения](stage5_acceptance.md). Stage 5 ACCEPTED в объёме испытанного рабочего ПК, PR/merge pending. Исторические CODE/NOT RUN и ожидания предыдущих запусков выше не являются текущим статусом. Stage6: сначала S3 history redesign + safe migration, затем canonical migration/export. TARGET/CI/CD Stage6.5 NOT RUN. No product/test changes after tested SHA, documentation only.
 
-> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.
+
 
 ## Stage6-A — implementation packet (04.12.2026)
 
