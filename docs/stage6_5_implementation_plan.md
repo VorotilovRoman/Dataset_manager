@@ -3,24 +3,45 @@
 ## Исходное состояние
 - Stage 0–5 приняты и слиты. Stage 6: fresh 71/71 на `eed70872a174a575e8af75ebb5474a557940591b`, 11.12.2026, 5:54:14, без ошибок обязательных групп. [Протокол K](stage6_k_final_gate.md).
 - PR #7 MERGED (squash) 12.12.2026 01:59 МСК; база работ master `9d250b50187a88b37e3ad8edef4d18537f26d1e4`, PR head `4f28734ed9f53219897b5fc1da8738eb0ae70f99`. Шесть последних коммитов stage6 — только документация. Не считать squash SHA отдельно испытанным.
-- Stage 6.5 OPEN / NOT RUN. Нормативные FR/NFR/UC не изменены. Не вводить Stage 7/8 и новые функции без отдельного решения.
+- Владелец принял master. Ветка `stage6.5` создана от [b2831bfa](https://github.com/VorotilovRoman/Dataset_manager/commit/b2831bfa6d9b798be392a026616102b5b0ceed31). Следующая полная приёмка запланирована на master после слияния. Нормативные FR/NFR/UC сохранены.
 
-## Обязательный pre-Stage6.5 master baseline
+## 6.5-A. Сверка исходной версии
 
-По решению владельца, сначала полная проверка текущего master через [test_master_full.cmd](master_full_gate.md): 9 внешних групп (две чистые установки, зависимости, GUI, comparison), все 71 функциональные группы, 3 clean Docker builds. Полный прогон 520929d9 дал 8/9 и 68/71. Точечная проверка acc988eb дала 3/3. Единый полный прогон отложен. Ветку stage6.5 создать только после просмотра успешных доказательств. Этот прогон является baseline, а не финальной release certification.
+Между деревьями `eed70872` и `9d250b50` изменились шесть Markdown-файлов. [От слияния до начала 6.5](https://github.com/VorotilovRoman/Dataset_manager/compare/9d250b50...b2831bfa) изменились 57 путей, включая 18 Markdown-файлов. Изменения затрагивают экспорт, обе реализации GUI, зависимости, Docker, тесты и запуск проверок. Результат 71/71 относится к `eed70872`. [История проверки master](master_full_gate.md) сохранена.
 
-Подготовлены [аудит требований](master_audit.md), [замеры](architecture.md), [чек-лист GUI](gui_acceptance.md) и [план CI/CD](github_actions.md). [Четыре проверки master](master_four_checks.md) начаты по отдельному решению владельца до Stage 6.5. На c950fcc подтверждены обновление существующей .venv и оригинальный MinIO 5/5 на Windows с Docker. Две новые чистые установки остаются частью отложенного полного прогона.
+[Аудит](master_audit.md) охватывает 31 FR, 10 NFR и 11 UC. [Проверки master](master_four_checks.md) описывают конвертацию, TCP, MinIO и зависимости. В исходной версии закреплено 58 версий Python, включая uvloop для Linux. В npm lock есть 125 записей пакетов с integrity. Базовые образы и внешние сервисы в Compose используют SHA-256. Проверки состава выполняются до установки.
+
+## 6.5-B. Проверка установки
+
+На Windows нужны Python 3.12, Git с полной историей, Node.js и npm, Docker Desktop с Linux Engine, доступ к реестрам и свободное место в TEMP. Запускать из чистой рабочей копии без параллельных тестов.
+
+```powershell
+git switch stage6.5
+git pull --ff-only origin stage6.5
+.\scripts\test_stage65_install.cmd
+```
+
+Сценарий проверяет ветку, совпадение SHA с origin и наличие принятого предка. Обязательны 11 групп.
+
+1. Предварительные проверки инструментов, сценариев запуска и зависимостей.
+2. Два независимых клона с отдельными кэшами. На каждый приходятся три группы — клонирование, установка, проверка версий и GUI. Проверяются pip check, npm ls, сборка React, запуск Chromium и Qt.
+3. Сравнение двух снимков Python и установленных пакетов.
+4. Три отдельных проекта Compose для SQLite, PostgreSQL и S3/SILO. Каждый включает сборку с `--no-cache --pull`, API, Playwright, PySide6, seed dry-run/apply/repeat и удаление своих контейнеров и томов. Для PostgreSQL выполняется запрос к серверу с проверкой версии 17 и единственной записи `0010_history_compat` в schema_migrations.
+
+Для приёмки B нужны 11/11, одинаковые sha и verified_sha, код 0 и три подтверждения CLEAN INSTALL PASS. В каталоге `%TEMP%\idm-stage65-install-*` сохраняются `stage65_install.log` и `summary.json`. При прерывании доступен `progress.json`. После сбоя могут остаться временные клоны. Данные разработчика не нужны. Полный сценарий 71 группы в эту команду не входит.
+
+Локально на Linux прошли 13 проверок сценариев и зависимостей, 32 профильных теста, 3 теста PostgreSQL 17 с миграциями до 0010, включая TCP-разрыв после COMMIT, а также pip check и сборка React. Windows и Compose ожидают фактического запуска.
 
 ## Порядок работ
 | Пакет | Задачи | Gate / доказательства | Статус |
 |---|---|---|---|
-| 6.5-A / R5 | Сверка состава master с проверенной веткой, аудит зависимостей и открытых требований, фиксация baseline; создать отдельную рабочую ветку stage6.5 перед изменениями кода | Git diff/tree, журнал требований, clean SHA; без повторного шестичасового теста только для документации | OPEN |
-| 6.5-B / R2 | Воспроизводимая чистая установка Windows и Docker: pinned Python, Node lock, pip check, PostgreSQL17 migrations до 0010, seed dry-run/apply/repeat, React build, Qt запуск; проверка всех трёх профилей | скрипт установки и clean-host gate; версии, exit codes, логи; не использовать рабочие БД | OPEN |
+| 6.5-A / R5 | Сверка состава master с проверенной веткой, аудит зависимостей и открытых требований, фиксация baseline; создать отдельную рабочую ветку stage6.5 перед изменениями кода | Git diff/tree, журнал требований, clean SHA; без повторного шестичасового теста только для документации | Сверка завершена |
+| 6.5-B / R2 | Воспроизводимая чистая установка Windows и Docker: pinned Python, Node lock, pip check, PostgreSQL17 migrations до 0010, seed dry-run/apply/repeat, React build, Qt запуск; проверка всех трёх профилей | скрипт установки и clean-host gate; версии, exit codes, логи; не использовать рабочие БД | Сценарий готов, Windows/Docker ожидают проверки |
 | 6.5-C / R5 | Ручная визуальная приёмка React и PySide6: импорт, просмотр 8/16-bit, BBox, публикация, export, job errors/cancel/retry, диагностика, архивные проекты; не менее 20 разнообразных реальных примеров, разрешённых к использованию | чек-лист по шести GUI/provider комбинациям, SHA оригиналов, результаты и дефекты | OPEN |
 | 6.5-D / R1 | TARGET 4 vCPU, 8 GiB RAM, SSD, эффективные Docker лимиты, изолированные профили SQLite/PG17/SILO | `scripts/test_stage3_i_resources_target.cmd --full` на подходящем хосте; 6/6 фактических workloads, 2x128 MiB и 1000 изображений/provider, p95 первой страницы <=2s, SHA, память, cleanup; дополнительно реальный корпус 1–10 MB и отсутствие чтения исходных BLOB при каталоге | NOT RUN / нужен TARGET |
 | 6.5-E / R3 | CI для PR/push: зависимости, Ruff, backend, SQLite/PG17, S3, frontend build/typecheck, подходящие GUI gates; обязательные JUnit nodes и причины skips | зелёный GitHub Actions run на реальном SHA, отчёты; включение Actions только по разрешению владельца | OPEN / approval pending |
 | 6.5-F / R4/R6 | CD и поставка: версия MVP, воспроизводимый артефакт, checksums, инструкции установки/миграции/резервного копирования, release notes, проверка секретов и истории, публичная поставка | green CI, publish artifact/deploy, fresh install smoke, owner review; публикация по разрешению | OPEN |
-| 6.5-G / R5 | Финальная регрессия на release candidate: свежий full Stage0–6 gate при релизном SHA, TARGET, representative corpus, CI и CD evidence; проверка diff/cleanup, документирование рисков | 71/71 full gate, обязательные release gates R1–R6, no unresolved release blockers | NOT RUN |
+| 6.5-G / R5 | Финальная регрессия на master после слияния stage6.5 через test_master_full.cmd, 9/9 и 71/71, свежий full Stage0–6 gate при релизном SHA, TARGET, representative corpus, CI и CD evidence; проверка diff/cleanup, документирование рисков | 71/71 full gate, обязательные release gates R1–R6, no unresolved release blockers | NOT RUN |
 
 B и C можно выполнять параллельно организационно; D зависит от готовности TARGET, E от подтверждения владельца, F от зелёного CI и G от всех обязательных результатов. Один итоговый полный прогон после завершения необходимых исправлений, не после каждого документационного коммита. Не заявлять production readiness по одному green runner.
 
@@ -33,6 +54,5 @@ B и C можно выполнять параллельно организаци
 - TARGET и CI/CD не приняты; release gates не отменены слиянием PR #7.
 
 ## Следующее действие
-Когда владелец возобновит проверку, выполнить [полный сценарий master](master_full_gate.md) и проверить доказательства на одном SHA. При успехе создать ветку stage6.5 от проверенной версии и перейти к A. При отказе сохранить первое исключение и диагностику процессов, исправить причину и снова проверить master. В интересах воспроизводимости исключить рабочие БД, токены и личные профили.
 
-Сводный нормативный checklist: [MVP pre-release R1–R6](mvp_pre_release_plan.md). Все статусы 6.5 остаются OPEN/NOT RUN до фактических доказательств.
+Проверить 6.5-B на Windows с Docker. Параллельно подготовить корпус для [ручной приёмки](gui_acceptance.md), стенд TARGET и [CI/CD](github_actions.md). Общие критерии выпуска приведены в [MVP pre-release R1–R6](mvp_pre_release_plan.md).

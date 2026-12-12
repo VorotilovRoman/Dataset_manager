@@ -1,6 +1,6 @@
 > **Историческая отметка 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/mvp_pre_release_plan.md).
 
-> **12.12.2026.** Stage 6 принят в автоматизированном объёме на `eed70872` и слит через PR #7. [Проверка master](master_full_gate.md) остаётся открытой. На `520929d9` прошли 8/9 и 68/71, на `acc988eb` отдельно прошли 3/3 повторных сценария. [Stage 6.5](stage6_5_implementation_plan.md) отложен до единого успешного прогона. [Аудит ТЗ](master_audit.md).
+> **12.12.2026.** Владелец принял [master](master_full_gate.md). [Stage 6.5](stage6_5_implementation_plan.md) начат в ветке `stage6.5` от `b2831bfa`. Полную приёмку повторим после слияния. [Аудит ТЗ](master_audit.md).
 
 # MVP pre-release — обязательная аттестация перед релизом
 

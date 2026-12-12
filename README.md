@@ -1,6 +1,6 @@
 # Image Dataset Manager
 
-> **12.12.2026.** Stage 6 слит через PR #7. Полная приёмка master открыта. [Результаты](docs/master_full_gate.md) · [Аудит ТЗ](docs/master_audit.md) · [План 6.5](docs/stage6_5_implementation_plan.md).
+> **12.12.2026.** Владелец принял [master](docs/master_full_gate.md). [Stage 6.5](docs/stage6_5_implementation_plan.md) начат в ветке `stage6.5` от `b2831bfa`. Полную приёмку повторим после слияния. [Аудит ТЗ](docs/master_audit.md).
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
@@ -59,7 +59,13 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 
 ## Проверки
 
-**Обязательная полная проверка master перед Stage 6.5:**
+**Чистая установка и три профиля в ветке stage6.5** (Windows, Docker Desktop)
+
+```powershell
+.\scripts\test_stage65_install.cmd
+```
+
+**Повторная полная проверка master после слияния Stage 6.5**
 
 ```powershell
 .\scripts\test_master_full.cmd
@@ -86,7 +92,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 | Stage 4 | ACCEPTED / MERGED PR #5 |
 | Stage 5 | ACCEPTED / MERGED PR #6, full 14/14 |
 | Stage 6 | MERGED (PR #7), automated PASS 71/71; residual review remains |
-| Stage 6.5 | OPEN / NOT RUN — [план](docs/stage6_5_implementation_plan.md) |
+| Stage 6.5 | В работе, 6.5-B — [план](docs/stage6_5_implementation_plan.md) |
 | Stage 7–8 | После MVP — дополнительные форматы, ML |
 
 Тема согласована с преподавателем (подтверждение владельца 30.11.2026). Учебная сдача и расширенный MVP — разные рубежи. Публичный Git/LMS, CI/CD и точная воспроизводимость остаются обязательными.

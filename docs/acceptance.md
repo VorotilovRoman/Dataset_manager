@@ -1,6 +1,6 @@
 # Сводная приёмка
 
-> **12.12.2026.** Stage 6 принят в автоматизированном объёме на `eed70872` и слит через PR #7. [Проверка master](master_full_gate.md) остаётся открытой. На `520929d9` прошли 8/9 и 68/71, на `acc988eb` отдельно прошли 3/3 повторных сценария. [Stage 6.5](stage6_5_implementation_plan.md) отложен до единого успешного прогона. [Аудит ТЗ](master_audit.md).
+> **12.12.2026.** Владелец принял [master](master_full_gate.md). [Stage 6.5](stage6_5_implementation_plan.md) начат в ветке `stage6.5` от `b2831bfa`. Полную приёмку повторим после слияния. [Аудит ТЗ](master_audit.md).
 
 | Этап | Доказательство |
 |---|---|
@@ -11,7 +11,7 @@
 | 4 | ACCEPTED / MERGED PR #5 — [приёмка](stage4_acceptance.md) |
 | 5 | ACCEPTED / MERGED PR #6 — 14/14 [приёмка](stage5_acceptance.md) |
 | 6 | 71/71 на eed70872, PR #7, [протокол](stage6_k_final_gate.md) |
-| 6.5 | REQUIRED / OPEN |
+| 6.5 | В работе, начата проверка установки |
 
 ## 02.12.2026 — Closeout Windows acceptance: 9/9 PASS
 
