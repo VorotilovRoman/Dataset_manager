@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from io import BytesIO
+from threading import get_ident
 from uuid import UUID, uuid4
 
 from PIL import Image
@@ -143,9 +144,13 @@ def test_list_is_metadata_only_with_bounded_statement_count(tmp_path):
             assert upload(client, p, distinct_png(index), filename=f"item-{index:03}.png").status_code == 201
         repo = SQLAssetRepository(client.app.state.storage.engine)
         statements = []
+        # list_assets runs synchronously here. The job worker uses the same engine.
+        caller = get_ident()
+
         def count_sql(_conn, _cursor, statement, _params, _context, _executemany):
-            if statement.lstrip().upper().startswith("SELECT"):
+            if get_ident() == caller and statement.lstrip().upper().startswith("SELECT"):
                 statements.append(statement)
+
         event.listen(repo.engine, "before_cursor_execute", count_sql)
         try:
             page = repo.list_assets(AssetListQuery(limit=10))
