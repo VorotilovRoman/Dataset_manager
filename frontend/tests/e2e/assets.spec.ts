@@ -78,6 +78,7 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
   const project = await create.json() as { id: string; revision: number }
   let secondaryProject: { id: string; revision: number } | null = null
 
+  let failed = false
   try {
     // Create the second project BEFORE rendering the UI: no mocked
     // provider data, and the native project selector must list both.
@@ -649,32 +650,41 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
       await page.unroute(downloadRoute)
       await abortDialog.getByRole('button', { name: 'Закрыть просмотр' }).click()
     }
+  } catch (error) {
+    failed = true
+    throw error
   } finally {
-    // Delete the project link and project, leaving the globally deduplicated
-    // original only in the *disposable* test bucket/database.
-    const r = await request.get(`${base}/api/v1/projects/${project.id}/assets`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (r.ok()) {
-      const body = await r.json() as { items: { asset: { id: string } }[] }
-      for (const item of body.items) {
-        await request.delete(`${base}/api/v1/projects/${project.id}/assets/${item.asset.id}`, {
-          headers: { Authorization: `Bearer ${token}` },
+    try {
+      // Delete the project link and project, leaving the globally deduplicated
+      // original only in the *disposable* test bucket/database.
+      const r = await request.get(`${base}/api/v1/projects/${project.id}/assets`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (r.ok()) {
+        const body = await r.json() as { items: { asset: { id: string } }[] }
+        for (const item of body.items) {
+          await request.delete(`${base}/api/v1/projects/${project.id}/assets/${item.asset.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        }
+      }
+      await request.delete(`${base}/api/v1/projects/${project.id}`, {
+        headers: { Authorization: `Bearer ${token}`, 'If-Match': `"rev-${project.revision}"` },
+      })
+      if (secondaryProject) {
+        // The test cleans up only its own disposable project. Do not try to
+        // delete global Asset blobs: they are owned by the isolated provider.
+        await request.delete(`${base}/api/v1/projects/${secondaryProject.id}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'If-Match': `"rev-${secondaryProject.revision}"`,
+          },
         })
       }
-    }
-    await request.delete(`${base}/api/v1/projects/${project.id}`, {
-      headers: { Authorization: `Bearer ${token}`, 'If-Match': `"rev-${project.revision}"` },
-    })
-    if (secondaryProject) {
-      // The test cleans up only its own disposable project. Do not try to
-      // delete global Asset blobs: they are owned by the isolated provider.
-      await request.delete(`${base}/api/v1/projects/${secondaryProject.id}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'If-Match': `"rev-${secondaryProject.revision}"`,
-        },
-      })
+    } catch (cleanupError) {
+      if (!failed) throw cleanupError
+      // Preserve the first failure and never log a request with its bearer token.
+      console.warn('Gallery project cleanup also failed on the disposable provider')
     }
   }
 })

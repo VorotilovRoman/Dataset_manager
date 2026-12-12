@@ -239,3 +239,38 @@ def test_cleanup_refuses_unrelated_directory_without_deleting_it(monkeypatch, tm
     with pytest.raises(ValueError, match="Refusing cleanup outside"):
         runner._cleanup_isolated_directory(folder, attempts=2)
     assert (folder / "assets-test.sqlite3").read_bytes() == b"do-not-remove"
+
+
+def test_exited_server_records_windows_code_without_probing_reused_port(monkeypatch, capsys):
+    from unittest.mock import Mock
+    child = Mock(pid=321)
+    child.poll.return_value = -1073741819
+    monkeypatch.setattr(runner.socket, "create_connection", lambda *a, **k: pytest.fail("port reused"))
+    runner._server_snapshot("backend", child, 34567)
+    assert "pid=321 port=34567 exit=-1073741819 (0xC0000005) tcp=not-probed" in capsys.readouterr().err
+    child.terminate.assert_not_called()
+
+
+def test_server_exits_during_probe(monkeypatch, capsys):
+    from unittest.mock import Mock
+    child = Mock(pid=123)
+    child.poll.side_effect = [None, 7]
+    connect = Mock(side_effect=ConnectionRefusedError(111, "private message"))
+    monkeypatch.setattr(runner.socket, "create_connection", connect)
+    runner._server_snapshot("Vite", child, 34567)
+    connect.assert_called_once_with(("127.0.0.1", 34567), timeout=1)
+    report = capsys.readouterr().err
+    assert "exit=7" in report and "ConnectionRefusedError" in report
+    assert "private message" not in report
+
+
+def test_live_server_probe_closes_connection_without_sending_data(monkeypatch, capsys):
+    from unittest.mock import MagicMock
+    child = MagicMock(pid=234)
+    child.poll.return_value = None
+    connect = MagicMock()
+    monkeypatch.setattr(runner.socket, "create_connection", connect)
+    runner._server_snapshot("backend", child, 34567)
+    assert "running tcp=connected" in capsys.readouterr().err
+    connect.return_value.__exit__.assert_called_once()
+    connect.return_value.__enter__.return_value.sendall.assert_not_called()

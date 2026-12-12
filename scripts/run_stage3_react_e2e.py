@@ -147,6 +147,22 @@ def _spawn(cmd: list[str], *, cwd: Path, env: dict[str, str], log: Path) -> subp
         )
 
 
+def _server_snapshot(name: str, proc: subprocess.Popen[bytes], port: int) -> None:
+    """Inspect our child before teardown, without replaying any HTTP request."""
+    code = proc.poll()
+    tcp = "not-probed"
+    if code is None:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                tcp = "connected"
+        except OSError as exc:
+            tcp = f"{type(exc).__name__}({getattr(exc, 'winerror', None) or exc.errno})"
+        code = proc.poll()
+    state = "running" if code is None else f"exit={code} (0x{code & 0xffffffff:08X})"
+    print(f"[SERVER BEFORE STOP] {name} pid={proc.pid} port={port} {state} tcp={tcp}",
+          file=sys.stderr, flush=True)
+
+
 def _stop(proc: subprocess.Popen[bytes] | None) -> bool:
     if proc is None or proc.poll() is not None:
         return True
@@ -276,11 +292,14 @@ def main(argv=None) -> int:
         try:
             print("[STAGE3 REACT E2E] Starting temporary SQLite backend and Vite",
                   flush=True)
+            # Own the actual Windows interpreter, not the venv redirector.
+            from stage3_h_resources import python_process_invocation
+            exe, child = python_process_invocation(env)
             api = _spawn(
-                [sys.executable, "-m", "uvicorn", * (["tests.support.stage6_gui_server:create", "--factory"] if args.jobs else ["app.main:app"]),
+                [exe, "-X", "faulthandler", "-m", "uvicorn", * (["tests.support.stage6_gui_server:create", "--factory"] if args.jobs else ["app.main:app"]),
                  "--host", "127.0.0.1", "--port", str(api_port),
                  "--log-level", "warning"],
-                cwd=BACKEND, env=env, log=backend_log,
+                cwd=BACKEND, env=child, log=backend_log,
             )
             _ready(f"http://127.0.0.1:{api_port}/api/v1/health/ready",
                    process=api, name="backend")
@@ -332,6 +351,11 @@ def main(argv=None) -> int:
         finally:
             # Neither PID originates from a developer service, and we never
             # enumerate/kill unrelated processes or touch fixed ports.
+            if not passed:
+                if frontend is not None:
+                    _server_snapshot("Vite", frontend, vite_port)
+                if api is not None:
+                    _server_snapshot("SQLite backend", api, api_port)
             frontend_clean = _stop(frontend)
             backend_clean = _stop(api)
             if not passed:

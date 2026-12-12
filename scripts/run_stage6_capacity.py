@@ -15,7 +15,7 @@ import run_stage3_postgres_acceptance as pg
 import run_stage3_minio_acceptance as silo
 from run_stage3_h_provider_load import configure_provider_env, start_container, verify_empty_provider, container_snapshot
 from run_stage3_load import PREFIX, clean_test_directory, git_sha, print_sanitized_backend_tail
-from run_stage3_react_e2e import BACKEND, _spawn, _stop, free_port
+from run_stage3_react_e2e import BACKEND, _server_snapshot, _spawn, _stop, free_port
 from stage3_h_resources import python_process_invocation, read_process_resources
 from stage5_capacity_cases import exercise as legacy_capacity
 from stage6_capacity_cases import extend_history, annotated_stats
@@ -62,7 +62,7 @@ def main():
             def start():
                 nonlocal process
                 exe,child=python_process_invocation(env)
-                process=_spawn([exe,"-m","uvicorn","app.main:app","--host","127.0.0.1","--port",str(port),
+                process=_spawn([exe,"-X","faulthandler","-m","uvicorn","app.main:app","--host","127.0.0.1","--port",str(port),
                                 "--log-level","warning"],cwd=BACKEND,env=child,log=log)
                 deadline=time.monotonic()+1800
                 while time.monotonic()<deadline:
@@ -75,7 +75,10 @@ def main():
                 raise RuntimeError("Capacity startup timeout")
             def stop():
                 nonlocal process
-                assert _stop(process)
+                if process.poll() is not None:
+                    raise RuntimeError("Capacity backend exited before planned stop")
+                if not _stop(process):
+                    raise RuntimeError("Capacity backend did not stop")
                 process=None
             phase="legacy capacity"
             start()
@@ -148,6 +151,8 @@ def main():
             for value in (token,password,access,secret,str(root)): message=message.replace(value,"[REDACTED]")
             print(f"[STAGE6 C4 FAIL] phase={phase} {type(exc).__name__}: {message[:500]}",file=sys.stderr,flush=True)
         finally:
+            if not passed and process is not None:
+                _server_snapshot("SILO backend", process, port)
             stopped=_stop(process)
             if not passed: print_sanitized_backend_tail(log,token,root,extra_secrets=(password,access,secret))
             if storage is not None: storage.close()
