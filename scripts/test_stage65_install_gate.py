@@ -148,3 +148,51 @@ class LockTests(unittest.TestCase):
             self.assertTrue(images)
             for image in images:
                 self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
+
+
+class StartupTests(unittest.TestCase):
+    def test_clean_runs_directly(self):
+        import run_stage65_install as start
+        with (patch.object(start, "git", side_effect=["stage6.5", "sha", "sha", "false", ""]),
+              patch.object(start, "run_gate", return_value=0) as gate):
+            self.assertEqual(start.launch(Path(".")), 0)
+            gate.assert_called_once_with(install_only=True)
+
+    def test_reject_wrong_branch_or_divergence(self):
+        import run_stage65_install as start
+        for responses in (["master"], ["stage6.5", "a", "b"]):
+            with (patch.object(start, "git", side_effect=responses),
+                  patch.object(start, "run_gate") as gate,
+                  self.assertRaises(RuntimeError)):
+                start.launch(Path("."))
+            gate.assert_not_called()
+
+    def test_isolated_checkout(self):
+        import run_stage65_install as start
+        for shallow in (False, True):
+            answers = ["stage6.5", "sha", "sha", "true" if shallow else "false",
+                       "" if shallow else "?? local.txt"]
+            if shallow:
+                answers.append("origin-url")
+            answers.append("false")
+            with (tempfile.TemporaryDirectory() as folder,
+                  patch.object(start, "git", side_effect=answers),
+                  patch.object(start, "guarded_sha") as guard,
+                  patch.object(start.subprocess, "run") as run):
+                run.return_value.returncode = 0
+                self.assertEqual(start.launch(Path(folder)), 0)
+                clone_cmd = run.call_args_list[0].args[0]
+                self.assertEqual(clone_cmd[-2], "origin-url" if shallow else folder)
+                guard.assert_called_once_with(Path(clone_cmd[-1]), "sha", branch="stage6.5")
+                self.assertEqual(run.call_args.kwargs["cwd"], Path(clone_cmd[-1]) / "scripts")
+
+    def test_moving_tip_never_executed(self):
+        import run_stage65_install as start
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(start, "git", side_effect=["stage6.5", "sha", "sha", "false", "?? x"]),
+              patch.object(start, "guarded_sha", side_effect=RuntimeError("HEAD changed")),
+              patch.object(start.subprocess, "run") as run):
+            run.return_value.returncode = 0
+            with self.assertRaisesRegex(RuntimeError, "HEAD changed"):
+                start.launch(Path(folder))
+            self.assertEqual(run.call_count, 1)

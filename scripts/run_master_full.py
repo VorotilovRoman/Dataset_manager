@@ -163,14 +163,25 @@ def run_gate(*, install_only):
     work.mkdir()
     print("LOG DIRECTORY=" + str(directory), flush=True)
 
+    def failure(exc):
+        if isinstance(exc, RuntimeError):
+            return log.clean(str(exc))
+        if isinstance(exc, subprocess.CalledProcessError):
+            return f"Command failed (exit {exc.returncode})"
+        return type(exc).__name__
+
     def group(name, fn):
         log.write("[" + branch.upper() + " START] " + name)
+        error = None
         try:
             passed = bool(fn())
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-            log.write("[" + branch.upper() + " ERROR] " + type(exc).__name__)
+            error = failure(exc)
+            log.write("[" + branch.upper() + " ERROR] " + error)
             passed = False
         summary["groups"][name] = {"passed": passed}
+        if error:
+            summary["groups"][name]["error"] = error
         write_summary(directory / "progress.json", summary)
         log.write("[" + branch.upper() + " " + ("PASS" if passed else "FAIL") + "] " + name)
         return passed
@@ -261,7 +272,8 @@ def run_gate(*, install_only):
         summary["passed"] = (len(summary["groups"]) == expected and
                              all(g["passed"] for g in summary["groups"].values()))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
-        log.write(label + " FAIL - " + type(exc).__name__)
+        summary["error"] = failure(exc)
+        log.write(label + " FAIL - " + summary["error"])
     finally:
         # Retain disposable clones on failure for diagnosis; never delete user data.
         # On success remove only the two clones we created, retaining logs/evidence.
