@@ -77,8 +77,10 @@ def exercise_cutover(backend, factory, tmp_path, monkeypatch, *, rollback):
             operation()
         assert snapshot(backend) == frozen
 
-    activate = lambda: activate_legacy_upgrade(backend, root)
-    revert = lambda: rollback_legacy_upgrade(backend, root)
+    def activate():
+        return activate_legacy_upgrade(backend, root)
+    def revert():
+        return rollback_legacy_upgrade(backend, root)
     # Candidate corruption and missing receipt must block activation without writes.
     put(Bucket=bucket, Key=payload_key, Body=b"corrupt")
     fail_closed(activate, "Staged generation changed")

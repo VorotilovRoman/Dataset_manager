@@ -14,7 +14,6 @@ A request with a signed Connection header is rejected, never rewritten.
 from __future__ import annotations
 
 from contextlib import contextmanager
-import re
 import select
 import socket
 import socketserver

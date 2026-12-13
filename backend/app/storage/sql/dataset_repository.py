@@ -194,11 +194,11 @@ class SQLDatasetRepository:
                                           version_no=number, state="draft", classes_snapshot=[],
                                           split_provenance=previous.split_provenance if previous else None))
             if previous:
-                I = models.dataset_items
+                items_table = models.dataset_items
                 self._check_published(conn, previous)
-                conn.execute(insert(I).from_select(["version_id", "asset_id", "split", "annotation_revision_id"],
-                    select(literal(str(vid)), I.c.asset_id, I.c.split, I.c.annotation_revision_id)
-                    .where(I.c.version_id == previous.id)))
+                conn.execute(insert(items_table).from_select(["version_id", "asset_id", "split", "annotation_revision_id"],
+                    select(literal(str(vid)), items_table.c.asset_id, items_table.c.split, items_table.c.annotation_revision_id)
+                    .where(items_table.c.version_id == previous.id)))
             self._change(conn, dataset_id, expected_revision)
             self._audit(conn, "create", "dataset_version", vid)
             return _version(self._row(conn, V, vid))
@@ -207,11 +207,11 @@ class SQLDatasetRepository:
     def list_items(self, version_id, limit, offset):
         # One statement: the version revision and all rows are from the same
         # statement snapshot (including empty versions). Bounded by the write cap.
-        I = models.dataset_items
+        items_table = models.dataset_items
         with self.engine.connect() as conn:
-            rows = conn.execute(select(V.c.revision, I.c.asset_id, I.c.annotation_revision_id, I.c.split)
-                                .select_from(V.outerjoin(I, I.c.version_id == V.c.id))
-                                .where(V.c.id == str(version_id)).order_by(I.c.asset_id)).all()
+            rows = conn.execute(select(V.c.revision, items_table.c.asset_id, items_table.c.annotation_revision_id, items_table.c.split)
+                                .select_from(V.outerjoin(items_table, items_table.c.version_id == V.c.id))
+                                .where(V.c.id == str(version_id)).order_by(items_table.c.asset_id)).all()
             if not rows:
                 raise _missing("Dataset version")
             items = [DraftItem(UUID(row.asset_id), UUID(row.annotation_revision_id)
@@ -256,11 +256,11 @@ class SQLDatasetRepository:
                     raise invalid_item_reference()
 
     def _store_items(self, conn, d, v, items, provenance, action):
-        I = models.dataset_items
+        items_table = models.dataset_items
         self._validate_items(conn, d.project_id, items)
-        conn.execute(delete(I).where(I.c.version_id == v.id))
+        conn.execute(delete(items_table).where(items_table.c.version_id == v.id))
         if items:
-            conn.execute(insert(I), [
+            conn.execute(insert(items_table), [
                 {"version_id": v.id, "asset_id": str(item.asset_id), "split": item.split,
                  "annotation_revision_id": str(item.annotation_revision_id) if item.annotation_revision_id else None}
                 for item in items])
@@ -280,10 +280,10 @@ class SQLDatasetRepository:
             return self._store_items(conn, d, v, items, None, "items")
 
     def auto_split(self, version_id, expected_revision, spec):
-        I = models.dataset_items
+        items_table = models.dataset_items
         with self._write() as conn:
             d, v = self._draft_for_write(conn, version_id, expected_revision)
-            rows = conn.execute(select(I).where(I.c.version_id == v.id)).all()
+            rows = conn.execute(select(items_table).where(items_table.c.version_id == v.id)).all()
             items = bounded_items(DraftItem(UUID(row.asset_id),
                                   UUID(row.annotation_revision_id) if row.annotation_revision_id else None,
                                   row.split) for row in rows)
@@ -292,9 +292,9 @@ class SQLDatasetRepository:
 
     def _validation_report(self, conn, d, v, allow_unannotated):
         """Use the caller's transaction; publish must call this under the same locks."""
-        I, A, PA = models.dataset_items, models.assets, models.project_assets
+        items_table, A, PA = models.dataset_items, models.assets, models.project_assets
         R, S = models.annotation_revisions, models.annotation_sets
-        rows = conn.execute(select(I).where(I.c.version_id == v.id)).all()
+        rows = conn.execute(select(items_table).where(items_table.c.version_id == v.id)).all()
         items = bounded_items(DraftItem(UUID(row.asset_id),
                               UUID(row.annotation_revision_id) if row.annotation_revision_id else None,
                               row.split) for row in rows)
@@ -347,10 +347,10 @@ class SQLDatasetRepository:
 
     @staticmethod
     def _items_in_transaction(conn, version_id):
-        I = models.dataset_items
+        items_table = models.dataset_items
         return bounded_items(DraftItem(UUID(row.asset_id),
                 UUID(row.annotation_revision_id) if row.annotation_revision_id else None, row.split)
-                for row in conn.execute(select(I).where(I.c.version_id == str(version_id))))
+                for row in conn.execute(select(items_table).where(items_table.c.version_id == str(version_id))))
 
     def _check_published(self, conn, version):
         try:
@@ -390,21 +390,21 @@ class SQLDatasetRepository:
         # Lock the version only: all supported mutations take this lock before
         # changing item rows. Historical annotation content and asset facts
         # are immutable; no dependence on active membership or current classes.
-        I, A = models.dataset_items, models.assets
+        items_table, A = models.dataset_items, models.assets
         R, S = models.annotation_revisions, models.annotation_sets
-        L, O = models.image_labels, models.object_annotations
+        L, objects_table = models.image_labels, models.object_annotations
         with self._write() as conn:
             v = conn.execute(self._lock(select(V).where(V.c.id == str(version_id)))).first()
             if v is None:
                 raise _missing("Dataset version")
             d = self._row(conn, D, v.dataset_id)
-            rows = conn.execute(select(I.c.asset_id, I.c.annotation_revision_id, I.c.split,
+            rows = conn.execute(select(items_table.c.asset_id, items_table.c.annotation_revision_id, items_table.c.split,
                          A.c.byte_size, A.c.deleted_at, R.c.status, R.c.classes_snapshot,
                          S.c.project_id, S.c.asset_id.label("revision_asset"))
-                .select_from(I.outerjoin(A, I.c.asset_id == A.c.id)
-                              .outerjoin(R, I.c.annotation_revision_id == R.c.id)
+                .select_from(items_table.outerjoin(A, items_table.c.asset_id == A.c.id)
+                              .outerjoin(R, items_table.c.annotation_revision_id == R.c.id)
                               .outerjoin(S, R.c.set_id == S.c.id))
-                .where(I.c.version_id == v.id)).all()
+                .where(items_table.c.version_id == v.id)).all()
             items, facts = [], {}
             for row in rows:
                 try:
@@ -436,29 +436,29 @@ class SQLDatasetRepository:
             def grouped(table):
                 result = {}
                 # Join through the version, no IN parameter explosion, no N+1.
-                query = select(I.c.asset_id, table.c.class_id, func.count().label("n")).select_from(
-                    I.join(table, I.c.annotation_revision_id == table.c.revision_id)
-                ).where(I.c.version_id == v.id)
-                grouping = [I.c.asset_id, table.c.class_id]
-                if table is O:
-                    query = query.add_columns(O.c.kind)
-                    grouping.append(O.c.kind)
+                query = select(items_table.c.asset_id, table.c.class_id, func.count().label("n")).select_from(
+                    items_table.join(table, items_table.c.annotation_revision_id == table.c.revision_id)
+                ).where(items_table.c.version_id == v.id)
+                grouping = [items_table.c.asset_id, table.c.class_id]
+                if table is objects_table:
+                    query = query.add_columns(objects_table.c.kind)
+                    grouping.append(objects_table.c.kind)
                 for row in conn.execute(query.group_by(*grouping)):
-                    if table is O and row.kind != "bbox":
+                    if table is objects_table and row.kind != "bbox":
                         raise _unavailable()
                     result.setdefault(row.asset_id, {})[row.class_id] = row.n
                 return result
-            labels, objects = grouped(L), grouped(O)
+            labels, objects = grouped(L), grouped(objects_table)
             def resolve(item):
                 aid = str(item.asset_id)
                 row = facts[aid]
-                l, o = labels.get(aid, {}), objects.get(aid, {})
+                label_counts, object_counts = labels.get(aid, {}), objects.get(aid, {})
                 if item.annotation_revision_id is not None:
                     try:
                         ids = [c["id"] for c in row.classes_snapshot]
-                        if len(ids) != len(set(ids)) or set(ids) != set(l) | set(o):
+                        if len(ids) != len(set(ids)) or set(ids) != set(label_counts) | set(object_counts):
                             raise ValueError("Snapshot mismatch")
                     except (TypeError, KeyError, ValueError) as exc:
                         raise _unavailable() from exc
-                return row.byte_size, l, o
+                return row.byte_size, label_counts, object_counts
             return dataset_statistics(_version(v), items, resolve)

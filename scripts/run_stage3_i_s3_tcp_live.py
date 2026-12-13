@@ -24,19 +24,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 from uuid import uuid4
 
-SCRIPTS = Path(__file__).resolve().parent
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import run_stage3_postgres_acceptance as pg
 import run_stage3_minio_acceptance as silo
 from run_stage3_h_provider_load import (
     configure_provider_env, start_container, verify_empty_provider,
-    container_snapshot,
 )
 from run_stage3_h_s3_large import s3_counts
 from run_stage3_large_upload import (

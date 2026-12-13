@@ -54,6 +54,12 @@ GitHub Actions уже работал. [Первый запуск на 9a59e8a5](
 
 [Расширенный запуск 5c766f59](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/49106847625) включает три Compose-профиля и оригинальный MinIO. В каждом профиле прошли чистая сборка, API, каталог обоих клиентов, seed и очистка. Playwright выполнил 3 из 7 сценариев на профиль, остальные 4 требуют расширенной изолированной регрессии. Результат всех заданий фиксируется в required на странице запуска. [Условия запуска](github_actions.md) и [инструкция установки](distribution.md) описывают отличия временной сборки от выпуска. Защита master и одобрение окружения production настраиваются отдельно. Публикация первой версии отложена до приёмки.
 
+### Пауза GitHub Actions и строгий Ruff · 13.12.2026
+
+До паузы успешно завершились [расширенная проверка](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/49106847625) и [последний обычный CI](https://github.com/VorotilovRoman/Dataset_manager/actions/runs/49107319297). Эти результаты относятся к предыдущим коммитам. По решению владельца запуски в master и stage6.5 остановлены через расширение .disabled до явного разрешения перед MVP. [Границы паузы](github_actions.md).
+
+Исправлены все 276 замечаний в 69 файлах. Удалён ruff_baseline.json. Команда `python scripts/ci_checks.py lint` выполняет строгий Ruff с тем же набором правил и каталогов. Миграции и интерфейсы API не менялись. На Linux локально прошли Ruff 0, backend 634 PASS / 57 SKIP, PostgreSQL 17 32 PASS / 3 SKIP, Qt offscreen 64/64 и проверки сценариев 22/22. Пропуски проверены по JUnit. Полный Windows-сценарий и Docker при этих правках не запускались.
+
 ## Порядок работ
 | Пакет | Задачи | Gate / доказательства | Статус |
 |---|---|---|---|
@@ -61,7 +67,7 @@ GitHub Actions уже работал. [Первый запуск на 9a59e8a5](
 | 6.5-B / R2 | Воспроизводимая чистая установка Windows и Docker: pinned Python, Node lock, pip check, PostgreSQL17 migrations до 0010, seed dry-run/apply/repeat, React build, Qt запуск; проверка всех трёх профилей | скрипт установки и clean-host gate; версии, exit codes, логи; не использовать рабочие БД | PASS 11/11 · c07e80d6 |
 | 6.5-C / R5 | Ручная визуальная приёмка React и PySide6: импорт, просмотр 8/16-bit, BBox, публикация, export, job errors/cancel/retry, диагностика, архивные проекты; не менее 20 разнообразных реальных примеров, разрешённых к использованию | чек-лист по шести GUI/provider комбинациям, SHA оригиналов, результаты и дефекты | Отложено владельцем |
 | 6.5-D / R1 | TARGET 4 vCPU, 8 GiB RAM, SSD, эффективные Docker лимиты, изолированные профили SQLite/PG17/SILO | `scripts/test_stage3_i_resources_target.cmd --full` на подходящем хосте; 6/6 фактических workloads, 2x128 MiB и 1000 изображений/provider, p95 первой страницы <=2s, SHA, память, cleanup; дополнительно реальный корпус 1–10 MB и отсутствие чтения исходных BLOB при каталоге | NOT RUN / нужен TARGET |
-| 6.5-E / R3 | CI для PR/push: зависимости, Ruff, backend, SQLite/PG17, S3, frontend build/typecheck, подходящие GUI gates; обязательные JUnit nodes и причины skips | Проверки на реальном SHA и отчёты Actions | CI работает в stage6.5, итоговый master после слияния |
+| 6.5-E / R3 | CI для PR/push: зависимости, Ruff, backend, SQLite/PG17, S3, frontend build/typecheck, подходящие GUI gates; обязательные JUnit nodes и причины skips | Проверки на реальном SHA и отчёты Actions | Проверено до паузы. Возобновление только по разрешению владельца |
 | 6.5-F / R4/R6 | CD и поставка: версия MVP, воспроизводимый артефакт, checksums, инструкции установки/миграции/резервного копирования, release notes, проверка секретов и истории, публичная поставка | green CI, publish artifact/deploy, fresh install smoke, owner review; публикация по разрешению | Сборка и установка ZIP прошли. Публикация не запускалась |
 | 6.5-G / R5 | Финальная регрессия на master после слияния stage6.5 через test_master_full.cmd, 9/9 и 71/71, свежий full Stage0–6 gate при релизном SHA, TARGET, representative corpus, CI и CD evidence; проверка diff/cleanup, документирование рисков | 71/71 full gate, обязательные release gates R1–R6, no unresolved release blockers | NOT RUN |
 
@@ -77,4 +83,4 @@ B и C можно выполнять параллельно организаци
 
 ## Дальнейшая приёмка
 
-Ручная проверка C отложена. Для D требуется стенд TARGET. При готовности к слиянию проверить результаты CI на последнем SHA и назначить обязательную проверку required. После слияния выполнить [полную приёмку master](master_full_gate.md) на Windows. До публичной поставки закрыть оставшиеся пункты [R1–R6](mvp_pre_release_plan.md) либо явно согласовать ограничения. Автоматический выпуск без подтверждения владельца выключен.
+Ручная проверка C отложена. Для D требуется стенд TARGET. После разрешения владельца перед MVP проверить CI на последнем SHA и согласовать обязательную проверку required. После слияния выполнить [полную приёмку master](master_full_gate.md) на Windows. До публичной поставки закрыть оставшиеся пункты [R1–R6](mvp_pre_release_plan.md) либо явно согласовать ограничения. Автоматический выпуск без подтверждения владельца выключен.

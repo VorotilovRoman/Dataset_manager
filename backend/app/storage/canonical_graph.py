@@ -1,6 +1,5 @@
 """Common logical validation used by inventory and canonical verification."""
 from collections import defaultdict
-from dataclasses import asdict
 from uuid import UUID
 
 from app.storage.canonical_backup import (
@@ -127,10 +126,12 @@ def validate_graph(records, files):
                     positive(row["user_metadata"]["revision"])
                     require(validate_user_description(row["user_metadata"]["description"])==row["user_metadata"]["description"],"INVALID_ASSET_METADATA")
                 elif kind == "project_assets":
-                    ref("projects", row["project_id"]); ref("assets", row["asset_id"])
+                    ref("projects", row["project_id"])
+                    ref("assets", row["asset_id"])
                     require(type(row["active"]) is bool, "INVALID_MEMBERSHIP")
                 elif kind == "annotation_sets":
-                    ref("projects", row["project_id"]); ref("assets", row["asset_id"])
+                    ref("projects", row["project_id"])
+                    ref("assets", row["asset_id"])
                     require(CreateAnnotationSet(UUID(row["project_id"]), UUID(row["asset_id"]),
                             row["name"], row["task_kind"]).name == row["name"], "INVALID_ANNOTATION_SET")
                 elif kind == "annotation_revisions":
@@ -155,7 +156,8 @@ def validate_graph(records, files):
                     sequences[row["set_id"]].append(row)
                     if row["operation_id"]:
                         key = (row["set_id"],row["operation_id"])
-                        require(key not in operations,"DUPLICATE_OPERATION"); operations.add(key)
+                        require(key not in operations,"DUPLICATE_OPERATION")
+                        operations.add(key)
                 elif kind == "datasets":
                     ref("projects", row["project_id"])
                 elif kind == "dataset_versions":

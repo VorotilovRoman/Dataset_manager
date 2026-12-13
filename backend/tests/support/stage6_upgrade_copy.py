@@ -1,5 +1,4 @@
 """Real/fake shared exact backup and resumable staging assertions."""
-from hashlib import sha256
 import json
 
 import pytest

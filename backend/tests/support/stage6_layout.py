@@ -5,9 +5,8 @@ import pytest
 from botocore.exceptions import ClientError
 
 from app.storage.s3.dataset_layout import activate_empty, key, marker, select_layout, MARKER
-from app.storage.s3.dataset_v2_documents import canonical, MAX_METADATA, MAX_PAYLOAD
 from app.storage.s3.dataset_v2_repository import S3DatasetV2Repository
-from tests.integration.test_asset_api import API, AUTH
+from tests.integration.test_asset_api import AUTH
 from tests.integration.test_dataset_publication import _unannotated, _command, _publish
 from tests.support.stage6_corpus import exercise as golden
 

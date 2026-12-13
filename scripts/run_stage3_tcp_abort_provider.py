@@ -11,7 +11,6 @@ Run from project root:
 from __future__ import annotations
 
 import argparse
-import json
 import secrets
 import shutil
 import subprocess
@@ -22,9 +21,8 @@ from uuid import uuid4
 
 # Existing provider utilities use top-level imports from this scripts directory.
 # This path is the fixed location of our own source code, never a user input.
-SCRIPTS = Path(__file__).resolve().parent
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import run_stage3_minio_acceptance as silo
 import run_stage3_postgres_acceptance as pg

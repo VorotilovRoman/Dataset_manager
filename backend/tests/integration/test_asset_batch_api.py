@@ -7,9 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from io import BytesIO
 
-from PIL import Image
 from sqlalchemy import func, select
 
 from app.api.upload_body_limit import UploadBodyLimitMiddleware

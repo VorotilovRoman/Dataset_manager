@@ -3,13 +3,14 @@ from pathlib import Path
 import sys
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
 from run_stage3_qt_provider_e2e import (
     assert_empty_store, parse_args, CHILD, CHILD_MODULE, qt_child_command,
 )
 from stage3_qt_e2e_diagnostics import format_gallery_gate
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_qt_three_provider_names_only():

@@ -5,12 +5,11 @@ RSS benchmark. Process counters include the test process and backend together.
 """
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
 import json
 import os
 import random
 import time
-from uuid import UUID, uuid4
+from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
@@ -78,7 +77,8 @@ def exercise_large_export(settings, factory, tmp, monkeypatch):
             res=client.get(API+"/jobs/"+jid,headers=headers)
             assert res.status_code==200
             job=res.json()
-            if job["state"]=="completed":break
+            if job["state"]=="completed":
+                break
             assert job["state"] in ("queued","running"),job
             assert time.monotonic()<deadline,"large export deadline"
             time.sleep(.25)
@@ -88,14 +88,17 @@ def exercise_large_export(settings, factory, tmp, monkeypatch):
         # Read actual persisted job artifact through the authenticated endpoint.
         # TestClient may buffer HTTP in-process; do not call this a network or
         # constant-memory benchmark. Stream independently into a local file.
-        size=0;digest=sha256()
+        size=0
+        digest=sha256()
         with client.stream("GET",API+"/jobs/"+jid+"/download",headers=headers) as response:
             assert response.status_code==200
             assert response.headers["X-Content-SHA256"]==artifact["sha256"]
             assert int(response.headers["Content-Length"])==artifact["byte_size"]
             with output.open("xb") as out:
                 for block in response.iter_bytes(chunk_size=CHUNK):
-                    size+=len(block);digest.update(block);out.write(block)
+                    size+=len(block)
+                    digest.update(block)
+                    out.write(block)
         assert size==artifact["byte_size"] and digest.hexdigest()==artifact["sha256"]
         with ZipFile(output) as z:
             assert z.testzip() is None
@@ -130,7 +133,8 @@ def exercise_large_export(settings, factory, tmp, monkeypatch):
         baseline=scan(storage).report()
         assert baseline["status"]=="pass",baseline
         from app.storage import inventory as module
-        class Cancelled(Exception):pass
+        class Cancelled(Exception):
+            pass
         real=module.Inventory.binary
         def interrupted(inv,*a,**kw):
             real(inv,*a,**kw)

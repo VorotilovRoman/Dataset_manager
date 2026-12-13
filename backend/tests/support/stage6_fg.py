@@ -1,11 +1,8 @@
 """Stage6-F/G shared golden gate; only disposable databases/prefixes."""
-from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
 import json
-from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,7 +11,7 @@ from PIL import Image
 
 from app.main import create_app
 from app.storage.canonical_backup import (BackupError, verify_backup, canonical,
-    blob_path, record_path, CHUNK, strict_json)
+    blob_path, record_path, CHUNK)
 from app.storage.maintenance import integrity, export_backup
 from tests.support.stage6_yolo_export import exercise_export
 from tests.support.stage6_executor import wait_state
@@ -59,7 +56,8 @@ def malformed_backup(root):
     file=root/entry["path"]
     with file.open("r+b") as stream:
         first=stream.read(1)
-        stream.seek(0);stream.write(bytes([first[0]^1]))
+        stream.seek(0)
+        stream.write(bytes([first[0]^1]))
     with pytest.raises(BackupError,match="FILE_HASH_MISMATCH"):
         verify_backup(root)
     with file.open("r+b") as stream:

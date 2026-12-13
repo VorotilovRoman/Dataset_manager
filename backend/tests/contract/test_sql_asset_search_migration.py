@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import insert, inspect, select, text
+from sqlalchemy import insert, inspect, select
 
 from app.core.config import Settings
 from app.domain.assets import AssetListQuery

@@ -243,7 +243,8 @@ class JobExecutor:
                     if current.state != "queued" or current.revision != job.revision or self._stop.is_set():
                         return True
                     running = self._change(current, "start", total=total)
-                check = lambda done=None: self._checkpoint(job.id, running.attempt, done)
+                def check(done=None):
+                    return self._checkpoint(job.id, running.attempt, done)
                 check()
                 with SpooledTemporaryFile(max_size=SPOOL, mode="w+b") as output:
                     writer = BoundedOutput(output)

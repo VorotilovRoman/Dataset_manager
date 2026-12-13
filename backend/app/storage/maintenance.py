@@ -1,5 +1,4 @@
 """Read-only offline maintenance and drift-aware online integrity reports."""
-from contextlib import contextmanager
 from app.storage.canonical_backup import BackupWriter, BackupError, require, canonical
 from app.storage.inventory import Inventory
 

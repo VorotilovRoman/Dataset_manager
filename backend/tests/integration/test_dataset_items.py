@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.domain.datasets import DraftItem, MAX_DATASET_JSON_BYTES
+from app.domain.datasets import MAX_DATASET_JSON_BYTES
 from tests.contract.test_s3_storage import MemoryS3Client
 from tests.integration.test_s3_asset_api import s3_client
 from tests.integration.test_asset_api import API, AUTH, assert_error, make_client, make_image, new_project, upload
@@ -155,7 +155,8 @@ def test_sqlite_items_and_restart(tmp_path):
 
 def test_fake_s3_items_and_restart(monkeypatch):
     fake = MemoryS3Client()
-    factory = lambda: s3_client(monkeypatch, fake)
+    def factory():
+        return s3_client(monkeypatch, fake)
     with factory() as client:
         url, expected = exercise_items(client)
     with factory() as client:

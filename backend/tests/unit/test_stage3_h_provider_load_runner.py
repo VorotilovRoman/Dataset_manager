@@ -3,11 +3,12 @@ from pathlib import Path
 import sys
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from run_stage3_h_provider_load import (
     configure_provider_env, parse_args, verify_empty_provider,
 )
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_isolated_postgres_smoke_and_full_are_explicit():

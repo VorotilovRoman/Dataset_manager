@@ -768,7 +768,6 @@ def test_postgres_stage6_h2(pg_schema,tmp_path,monkeypatch):
 def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
     from tests.support.stage6_h import fresh_pg,fresh_sqlite,compare
     from tests.support.stage6_h22 import old_schema,historical_source,verify_visibility,historical_roundtrip,repeated_cutover,pg_tcp_rollback
-    from app.storage.canonical_restore import restore_backup
     with fresh_pg(pg_schema) as (settings,source):
         old_schema(source)
         package=historical_source(settings,tmp_path)

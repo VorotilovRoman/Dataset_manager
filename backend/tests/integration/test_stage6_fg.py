@@ -15,7 +15,8 @@ def test_stage6_sqlite_fg(tmp_path,monkeypatch):
 def test_stage6_fake_s3_fg(tmp_path,monkeypatch):
     settings=s3_settings()
     fake=MemoryS3Client()
-    factory=lambda:S3Backend(settings,client=fake)
+    def factory():
+        return S3Backend(settings,client=fake)
     monkeypatch.setattr("app.main.make_storage_backend",lambda current:factory())
     storage=factory()
     try:

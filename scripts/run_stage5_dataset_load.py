@@ -22,9 +22,8 @@ from uuid import uuid4
 
 from PIL import Image
 
-SCRIPTS = Path(__file__).resolve().parent
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import run_stage3_postgres_acceptance as pg
 import run_stage3_minio_acceptance as silo
@@ -130,7 +129,8 @@ def exercise(base,token,count,samples):
     metrics = {}
     for name,action in (("draft_stats",lambda:check_stats(get(vpath+"/stats"),v)),
                         ("validate",lambda:validate(v,vpath))):
-        for _ in range(5): action()
+        for _ in range(5):
+            action()
         times=[]
         for _ in range(samples):
             start=time.perf_counter()
@@ -163,7 +163,8 @@ def exercise(base,token,count,samples):
             vpath="/dataset-versions/"+v["id"]
             pages(vpath,v)
     path,version,summary=history[-1]
-    for _ in range(5): check_stats(get(path+"/stats"),version)
+    for _ in range(5):
+        check_stats(get(path+"/stats"),version)
     times=[]
     for _ in range(samples):
         start=time.perf_counter()

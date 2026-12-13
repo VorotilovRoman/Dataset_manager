@@ -22,9 +22,11 @@ from stage6_capacity_cases import extend_history, annotated_stats
 
 
 def main():
-    if len(sys.argv)!=1: return 2
+    if len(sys.argv)!=1:
+        return 2
     docker=shutil.which("docker")
-    if not docker: return 1
+    if not docker:
+        return 1
     token="idm-stage6-capacity-"+secrets.token_urlsafe(24)
     password,access,secret=secrets.token_hex(20),"idm6_"+secrets.token_hex(8),secrets.token_hex(24)
     name="idm-stage3-h-silo-"+uuid4().hex[:12]
@@ -66,11 +68,14 @@ def main():
                                 "--log-level","warning"],cwd=BACKEND,env=child,log=log)
                 deadline=time.monotonic()+1800
                 while time.monotonic()<deadline:
-                    if process.poll() is not None: raise RuntimeError("Capacity backend exited")
+                    if process.poll() is not None:
+                        raise RuntimeError("Capacity backend exited")
                     try:
                         with urlopen(base+"/api/v1/health/ready",timeout=5) as response:
-                            if response.status==200 and response.read(65536): return
-                    except (HTTPError,URLError,OSError,TimeoutError): pass
+                            if response.status==200 and response.read(65536):
+                                return
+                    except (HTTPError,URLError,OSError,TimeoutError):
+                        pass
                     time.sleep(1)
                 raise RuntimeError("Capacity startup timeout")
             def stop():
@@ -132,7 +137,8 @@ def main():
             stop()
             # In-process HTTP client permits counting the actual SDK requests
             # on the active repository. No simultaneous uvicorn writer.
-            factory=lambda:TestClient(create_app(settings))
+            def factory():
+                return TestClient(create_app(settings))
             phase="v2 capacity"
             v2=extend_history(factory,token,context,direct,name,prefix)
             assert legacy_hash(storage)==frozen
@@ -148,17 +154,21 @@ def main():
             passed=True
         except Exception as exc:
             message=str(exc)
-            for value in (token,password,access,secret,str(root)): message=message.replace(value,"[REDACTED]")
+            for value in (token,password,access,secret,str(root)):
+                message=message.replace(value,"[REDACTED]")
             print(f"[STAGE6 C4 FAIL] phase={phase} {type(exc).__name__}: {message[:500]}",file=sys.stderr,flush=True)
         finally:
             if not passed and process is not None:
                 _server_snapshot("SILO backend", process, port)
             stopped=_stop(process)
-            if not passed: print_sanitized_backend_tail(log,token,root,extra_secrets=(password,access,secret))
-            if storage is not None: storage.close()
+            if not passed:
+                print_sanitized_backend_tail(log,token,root,extra_secrets=(password,access,secret))
+            if storage is not None:
+                storage.close()
             try:
                 removed=cid is None or pg._docker(docker,"stop","--time","10",cid,timeout=35).returncode==0
-            except Exception: removed=False
+            except Exception:
+                removed=False
             cleaned=stopped and clean_test_directory(root)
     if passed and stopped and removed and cleaned:
         print("STAGE6 C4 REAL SILO CAPACITY PASS",flush=True)

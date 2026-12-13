@@ -14,10 +14,9 @@ from PIL import Image
 from app.core.config import Settings
 from app.main import create_app
 from app.storage.canonical_backup import BackupError, canonical, verify_backup, load_records, graph_hash, counts, record_path
-from app.storage.canonical_restore import restore_backup, Package
+from app.storage.canonical_restore import restore_backup
 from app.storage.maintenance import export_backup, scan
 from app.storage.sql.backend import SQLBackend
-from app.storage.s3.backend import S3Backend
 from tests.support.stage6_yolo_export import exercise_export
 
 API="/api/v1"

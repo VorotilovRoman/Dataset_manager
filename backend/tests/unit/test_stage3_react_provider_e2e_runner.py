@@ -3,12 +3,13 @@ from pathlib import Path
 import sys
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
 from run_stage3_react_provider_e2e import (
     assert_empty_provider_status, parse_args,
 )
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_provider_requires_explicit_known_type():

@@ -7,7 +7,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from alembic import command
@@ -147,11 +147,14 @@ def exercise_cross_races(client):
         changed=[{**before_items[0],"split":"test"}]
         doc=_command(before["revision"],True)
         if kind=="edit":
-            other=lambda:_put(client,url+"/items",before["revision"],changed)
+            def other():
+                return _put(client,url+"/items",before["revision"],changed)
         elif kind=="archive":
-            other=lambda:client.delete(parent+f'?expected_revision={parent_before["revision"]}',headers=AUTH)
+            def other():
+                return client.delete(parent+f'?expected_revision={parent_before["revision"]}',headers=AUTH)
         else:
-            other=lambda:client.delete(f"{API}/projects/{pid}/assets/{aid}",headers=AUTH)
+            def other():
+                return client.delete(f"{API}/projects/{pid}/assets/{aid}",headers=AUTH)
         pub, competing=race(lambda:_publish(client,url,doc),other)
         state=get(client,url)
         page=get(client,url+"/items")

@@ -1,18 +1,18 @@
 """NFR-05 PostgreSQL17 large TIFF runner safety checks; no Docker needed."""
 from pathlib import Path
-import json
 import subprocess
 import sys
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
 from run_stage3_h_postgres_large import (
     COUNT_SQL, parse_args, resource_summary, sql_counts,
     validate_oversize_response,
 )
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_pg_nfr05_opt_in_full_and_sizes():

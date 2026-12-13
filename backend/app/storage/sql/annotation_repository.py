@@ -22,7 +22,7 @@ from app.storage.sql import models
 S = models.annotation_sets
 R = models.annotation_revisions
 L = models.image_labels
-O = models.object_annotations
+objects_table = models.object_annotations
 P = models.projects
 A = models.assets
 C = models.classes
@@ -66,7 +66,7 @@ def _revision_query(*, detail=False):
     columns = tuple(R.c) if detail else tuple(c for c in R.c if c.name != "classes_snapshot")
     return select(*columns, select(func.count()).select_from(L).where(L.c.revision_id == R.c.id)
                   .correlate(R).scalar_subquery().label("image_label_count"),
-                  select(func.count()).select_from(O).where(O.c.revision_id == R.c.id)
+                  select(func.count()).select_from(objects_table).where(objects_table.c.revision_id == R.c.id)
                   .correlate(R).scalar_subquery().label("object_count"))
 
 
@@ -75,7 +75,7 @@ def _set_query():
     return select(S, latest.c.revision_no.label("latest_no"),
                   select(func.count()).select_from(L).where(L.c.revision_id == latest.c.id)
                   .correlate(latest).scalar_subquery().label("label_count"),
-                  select(func.count()).select_from(O).where(O.c.revision_id == latest.c.id)
+                  select(func.count()).select_from(objects_table).where(objects_table.c.revision_id == latest.c.id)
                   .correlate(latest).scalar_subquery().label("object_count"),
                   exists(select(1).select_from(PA).where(
                       PA.c.project_id == S.c.project_id, PA.c.asset_id == S.c.asset_id
@@ -193,8 +193,8 @@ class SQLAnnotationRepository:
             select(L.c.class_id).where(L.c.revision_id == str(revision_id)).order_by(L.c.class_id)))
         objects = tuple(ObjectAnnotation(UUID(item.object_key), UUID(item.class_id),
                                          Geometry(item.x, item.y, item.width, item.height), item.kind)
-                        for item in conn.execute(select(O).where(O.c.revision_id == str(revision_id))
-                                                 .order_by(O.c.object_key)))
+                        for item in conn.execute(select(objects_table).where(objects_table.c.revision_id == str(revision_id))
+                                                 .order_by(objects_table.c.object_key)))
         if not isinstance(row.classes_snapshot, list):
             raise AnnotationError(503, "ANNOTATION_STORAGE_UNAVAILABLE", "Invalid class snapshot")
         snapshot = tuple(ClassSnapshot(**{**item, "id": UUID(item["id"])})
@@ -260,7 +260,7 @@ class SQLAnnotationRepository:
                 conn.execute(insert(L), [{"id": str(uuid4()), "revision_id": str(rid),
                                           "class_id": str(item.class_id)} for item in command.image_labels])
             if command.objects:
-                conn.execute(insert(O), [{"id": str(uuid4()), "revision_id": str(rid),
+                conn.execute(insert(objects_table), [{"id": str(uuid4()), "revision_id": str(rid),
                                           "object_key": str(item.id), "class_id": str(item.class_id),
                                           "kind": item.kind, **asdict(item.geometry), "attributes": {}}
                                          for item in command.objects])

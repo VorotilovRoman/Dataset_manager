@@ -10,7 +10,7 @@ from tempfile import mkstemp
 import os
 from contextlib import ExitStack
 
-from app.storage.canonical_backup import canonical, strict_json, require, BackupError
+from app.storage.canonical_backup import canonical, strict_json, require
 from app.storage.maintenance_lock import runtime, exclusive
 
 FIELDS = ("storage_mode", "database_url", "s3_endpoint_url", "s3_bucket",
@@ -136,8 +136,10 @@ def cutover(root, package_path, source_profile, target_profile, *, offline_confi
         current = select_settings(root,raw_base)
         require(identity(current,root)==identity(src_settings,root), "ACTIVE_SOURCE_MISMATCH")
         with ExitStack() as stack:
-            source = make_storage_backend(src_settings); stack.callback(source.close)
-            target = make_storage_backend(dst_settings); stack.callback(target.close)
+            source = make_storage_backend(src_settings)
+            stack.callback(source.close)
+            target = make_storage_backend(dst_settings)
+            stack.callback(target.close)
             distinct(source,target)
             src_view = view(source,package,target=False)
             dst_view = view(target,package,target=True)
@@ -171,15 +173,18 @@ def rollback(root, package_path, *, offline_confirmed=False):
         src_settings=read_profile(doc["source"])
         dst_settings=read_profile(doc["target"])
         with ExitStack() as stack:
-            source=make_storage_backend(src_settings); stack.callback(source.close)
-            target=make_storage_backend(dst_settings); stack.callback(target.close)
+            source=make_storage_backend(src_settings)
+            stack.callback(source.close)
+            target=make_storage_backend(dst_settings)
+            stack.callback(target.close)
             require(view(source,package,target=False)==doc["source_view"] and
                     view(target,package,target=True)==doc["target_view"],"CUTOVER_POST_WRITE")
             startup_check(src_settings)
             require(view(source,package,target=False)==doc["source_view"] and
                     view(target,package,target=True)==doc["target_view"],"CUTOVER_POST_WRITE")
             package.recheck()
-            read_profile(doc["source"]); read_profile(doc["target"])
+            read_profile(doc["source"])
+            read_profile(doc["target"])
             if doc["state"] != "rolled_back":
                 publish(root,{**doc,"state":"rolled_back"})
         return {"status":"pass","state":"rolled_back","graph_sha256":doc["graph_sha256"],

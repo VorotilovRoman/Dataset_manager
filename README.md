@@ -4,9 +4,7 @@
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
-[![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
-
-Бейдж — состояние workflow, не подтверждение текущей приёмки. В ветке stage6.5 [GitHub Actions](docs/github_actions.md) проверяет backend, PostgreSQL и оба клиента, собирает ZIP и устанавливает его на чистом Linux. Для проверки с Docker используйте pull request или метку `[extended-ci]` в сообщении коммита. [Установка дистрибутива](docs/distribution.md).
+**GitHub Actions приостановлены с 13.12.2026.** Запуск разрешается только по отдельному решению владельца перед MVP. [Порядок паузы и описание CI/CD](docs/github_actions.md) · [Установка из ZIP](docs/distribution.md). Локальная проверка Ruff — `python scripts/ci_checks.py lint`.
 
 [Версии зависимостей, конвертация в PNG/JPEG, PostgreSQL и отдельный тест MinIO](docs/master_four_checks.md)
 
