@@ -25,7 +25,7 @@ from app.storage.maintenance import scan
 from app.storage.sql.backend import SQLBackend
 from app.storage.s3.backend import S3Backend
 from tests.support.stage6_h import (
-    auth, compare, export, fresh_sqlite, seed, s3_target,
+    auth, compare, export, s3_target,
 )
 
 

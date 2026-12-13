@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-import shutil
 import os
 import platform
 import queue
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -14,21 +14,21 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def utc():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def redactor(env):
     # Known environment values plus common credential forms. This is a
     # defense-in-depth filter, not a general-purpose secret scanner.
     values = sorted({str(v) for k, v in env.items()
-                     if re.search(r"TOKEN|PASSWORD|SECRET|ACCESS_KEY|MINIO_ACCESS", k, re.I)
+                     if re.search(r"TOKEN|PASSWORD|SECRET|ACCESS_KEY|MINIO_ACCESS", k, re.IGNORECASE)
                      and len(str(v)) >= 4}, key=len, reverse=True)
     def clean(line):
         for value in values:
@@ -59,7 +59,7 @@ def git(root, *args):
 
 
 def guarded_sha(root, expected=None, *, branch="stage6"):
-    if branch not in {"stage6", "master"}:
+    if branch not in {"stage6", "master", "stage6.5"}:
         raise RuntimeError("unsupported gate branch")
     if git(root, "branch", "--show-current") != branch:
         raise RuntimeError(f"{branch} branch required")
@@ -70,7 +70,12 @@ def guarded_sha(root, expected=None, *, branch="stage6"):
         raise RuntimeError("HEAD changed")
     if git(root, "status", "--porcelain"):
         raise RuntimeError("dirty worktree")
-    git(root, "diff", "--check", "origin/master...HEAD")
+    if branch == "stage6.5":
+        baseline = "b2831bfa6d9b798be392a026616102b5b0ceed31"
+        git(root, "merge-base", "--is-ancestor", baseline, "HEAD")
+        git(root, "diff", "--check", baseline + "..HEAD")
+    else:
+        git(root, "diff", "--check", "origin/master...HEAD")
     return sha
 
 

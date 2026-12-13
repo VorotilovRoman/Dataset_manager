@@ -10,7 +10,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect, insert, select
 from sqlalchemy.exc import IntegrityError
 
-from app.storage.sql.models import assets, domains, projects
+from app.storage.sql.models import assets, domains, metadata, projects
 
 TEST_URL = os.getenv("IDM_TEST_POSTGRES_URL", "")
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,7 +35,8 @@ def test_clean_postgresql_migrations_and_constraints():
             command.upgrade(config, "head")
         inspector = inspect(engine)
         names = set(inspector.get_table_names())
-        assert len(names) == 21  # 18 business + 2 diagnostic + Alembic
+        assert names == set(metadata.tables) | {"schema_migrations"}
+        assert "catalog_history" in names
         assert {"schema_migrations", "assets", "projects", "datasets"} <= names
         assert sum(len(inspector.get_indexes(t)) for t in names) >= 11
         assert {"revision", "name_search"} <= {x["name"] for x in inspector.get_columns("projects")}

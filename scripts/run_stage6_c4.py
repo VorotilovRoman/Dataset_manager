@@ -4,8 +4,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import tempfile
-from pathlib import Path
 
 from stage6_gate import (ROOT, Log, environment_facts, guarded_sha, make_log_dir,
                          run_groups, utc, write_summary)

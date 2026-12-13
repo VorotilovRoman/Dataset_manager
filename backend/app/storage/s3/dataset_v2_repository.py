@@ -21,8 +21,7 @@ from app.storage.s3.dataset_repository import (
     _dataset, _version, _uuid, _date, _now, _missing,
 )
 from app.storage.s3.dataset_v2_documents import (
-    DatasetV2Documents, LAYOUT, MAX_INTENT, MAX_METADATA, MAX_PAYLOAD,
-    canonical, head_check, locator_check, make_locator,
+    DatasetV2Documents, LAYOUT, MAX_INTENT, MAX_METADATA, canonical, head_check, locator_check, make_locator,
 )
 
 CACHE_BYTES = 8 * 1024 * 1024

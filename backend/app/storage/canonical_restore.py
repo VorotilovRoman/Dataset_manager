@@ -1,11 +1,9 @@
 """Canonical restore: explicit offline target, no implicit switch or deletion."""
 from pathlib import Path
 from hashlib import sha256
-from datetime import datetime
 
 from app.storage.canonical_backup import (
-    BackupError, verify_backup, load_records, require, canonical, hash_stream,
-    blob_path, preview_path, snapshot_path, artifact_path,
+    verify_backup, load_records, require, canonical, snapshot_path, artifact_path,
 )
 from app.jobs.records import decode
 from app.domain.jobs import TERMINAL

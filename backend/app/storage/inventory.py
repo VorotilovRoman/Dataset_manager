@@ -2,7 +2,6 @@
 from collections import Counter
 from contextlib import contextmanager
 from hashlib import sha256
-from io import BytesIO
 from tempfile import SpooledTemporaryFile
 
 from app.storage.canonical_backup import (

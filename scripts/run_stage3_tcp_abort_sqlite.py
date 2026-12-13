@@ -11,7 +11,6 @@ import http.client
 from concurrent.futures import ThreadPoolExecutor
 import secrets
 import shutil
-import sys
 import socket
 import tempfile
 import threading

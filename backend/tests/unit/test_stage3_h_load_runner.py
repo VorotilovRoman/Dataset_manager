@@ -9,8 +9,7 @@ import pytest
 from PIL import Image
 from io import BytesIO
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from run_stage3_load import clean_test_directory, image_bytes, parse_args, percentile
 
 

@@ -1,125 +1,277 @@
-name: Stage 1 - SQL, S3, React and PySide6
-
+name: Dataset Manager CI
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'vX.Y.Z (empty for a CI build)'
+        type: string
+        required: false
+      publish:
+        description: Publish approved master after all checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+env:
+  QT_QPA_PLATFORM: offscreen
+  PYTHONNOUSERSITE: '1'
 
 jobs:
-  unit:
-    name: Backend + PySide6 tests and React build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -c backend/constraints.txt ruff
+      - run: python scripts/check_portability.py
+      - run: python scripts/audit_git_history.py
+      - run: python scripts/ci_checks.py lint
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: python -m unittest discover -s scripts -p 'test_*gate.py'
+      - run: npm --prefix frontend run build
+      - run: python -m pytest backend/tests -q -rs --junitxml=backend.xml
+      - run: python scripts/ci_checks.py offline backend.xml test_stage6_sqlite_export_and_completion test_stage6_h22_local
+      - run: python -m unittest discover -s frontend_2/tests -p 'test_*.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-junit
+          path: backend.xml
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
         env:
           POSTGRES_USER: idm_ci
           POSTGRES_PASSWORD: ephemeral-ci-only
           POSTGRES_DB: idm_stage1_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U idm_ci -d idm_stage1_ci"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 15
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U idm_ci -d idm_stage1_ci" --health-interval 5s --health-timeout 3s --health-retries 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Install Python dependencies
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - name: Empty schema, upgrade, parity, concurrency and TCP
+        env:
+          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
+          IDM_STAGE2_PG_ACCEPTANCE: '1'
         run: |
-          python -m pip install -r backend/requirements-dev.txt
-          python -m pip install -r frontend_2/requirements.txt
-      - name: Check portable launch configurations
-        run: python scripts/check_portability.py
-      - name: Python lint (Ruff)
-        run: python -m ruff check --select E4,E7,E9,F backend scripts frontend_2
-      - name: Audit tracked Git history for secret patterns
-        run: python scripts/audit_git_history.py
-      - name: Backend tests (unit, contract, API, offline matrix invariants)
-        run: python -m pytest backend/tests -q
-      - name: Clean PostgreSQL migration, constraints and transaction rollback
-        env:
-          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
-        run: python -m pytest backend/tests/integration/test_postgres_initial_migration.py -q -rs
-      - name: Stage 2.1 PostgreSQL CRUD, 0001-to-0002 upgrade, concurrency and EXPLAIN
-        env:
-          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
-          IDM_STAGE2_PG_ACCEPTANCE: "1"
-        run: python -m pytest backend/tests/integration/test_postgres_stage2_catalog.py -v -rs
-      - name: Stage 2.3 shared REST contract against real PostgreSQL
-        env:
-          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
-          IDM_STAGE2_PG_ACCEPTANCE: "1"
-        run: python -m pytest backend/tests/integration/test_catalog_rest_parity.py -v -rs
-      - name: Desktop tests (mock HTTP + Qt widget)
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -m unittest discover -s frontend_2/tests -p 'test_*.py' -v
-      - name: Install React dependencies
-        working-directory: frontend
-        run: npm install --no-audit --no-fund
-      - name: React typecheck and production build
-        working-directory: frontend
-        run: npm run build
+          # Cross-provider handoff fixtures and the large K workload belong to the full gate.
+          python -m pytest -q -rs --junitxml=pg.xml backend/tests/integration/{test_postgres_initial_migration,test_postgres_stage2_catalog,test_catalog_rest_parity}.py
+          python scripts/ci_checks.py postgres pg.xml test_clean_postgresql_migrations_and_constraints test_postgres_postcommit_tcp test_postgres_rest_catalog_parity test_postgres_stage6_h22 test_postgres_stage6_h2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-junit
+          path: pg.xml
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
-  isolated-compose:
-    name: ${{ matrix.profile }} / Docker Compose + both GUIs
-    needs: unit
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+  compose:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master' || contains(github.event.head_commit.message, '[extended-ci]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         profile: [sqlite, postgres, s3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Isolated services, React, Qt and seed
+        env:
+          IDM_MASTER_CLEAN_BUILD: '1'
+          IDM_STAGE65_INSTALL: '1'
+          PROFILE: ${{ matrix.profile }}
+        shell: bash
+        run: |
+          python scripts/test_stage1_matrix.py --profile "$PROFILE" --skip-unit --with-seed | tee "$RUNNER_TEMP/profile.log"
+          grep -Fx "[$PROFILE] CLEAN INSTALL PASS" "$RUNNER_TEMP/profile.log"
+
+  upstream:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master' || contains(github.event.head_commit.message, '[extended-ci]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: python scripts/run_stage3_minio_acceptance.py --upstream
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: npm --prefix frontend run build
+      - name: Build twice and compare
+        id: hash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python scripts/release_idm.py build "$RUNNER_TEMP/out" --version "$VERSION"
+          python scripts/release_idm.py build "$RUNNER_TEMP/repeat" --version "$VERSION"
+          cmp "$RUNNER_TEMP"/out/*.zip "$RUNNER_TEMP"/repeat/*.zip
+          echo "digest=$(sha256sum "$RUNNER_TEMP"/out/*.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idm-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  install:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
-      - name: Python dependencies (API, S3 and PySide6)
-        run: |
-          python -m pip install -r backend/requirements-dev.txt
-          python -m pip install -r frontend_2/requirements.txt
-      - name: React and Playwright dependencies
-        working-directory: frontend
-        run: npm install --no-audit --no-fund
-      - name: Chromium and Linux system libraries
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-      - name: Install EGL and OpenGL libraries for PySide6 on Linux
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0
-      - name: Verify PySide6 can initialize without a display
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); print('PySide6 offscreen PASS')"
-      - name: Run actual isolated Compose profile and two GUI E2E checks
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python scripts/test_stage1_matrix.py --profile ${{ matrix.profile }} --skip-unit --with-seed
-      - name: Upload Playwright trace on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
+          node-version-file: frontend/.nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5
         with:
-          name: playwright-${{ matrix.profile }}
-          path: |
-            frontend/test-results/
-            frontend/playwright-report/
-          if-no-files-found: ignore
+          name: idm-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+      - name: Verify before extraction and install from the package
+        shell: bash
+        env:
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP"/out/*.zip | cut -d' ' -f1)" = "$DIGEST"
+          python scripts/release_idm.py verify "$RUNNER_TEMP"/out/*.zip "$GITHUB_SHA" "$RUNNER_TEMP/idm"
+          cd "$RUNNER_TEMP/idm"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libxkbcommon0
+          python -m venv .venv
+          source .venv/bin/activate
+          python -m pip install pip==26.3.1
+          python -m pip install -r backend/requirements-dev.txt -r frontend_2/requirements.txt
+          python -m pip check
+          python scripts/check_test_dependencies.py
+          python scripts/check_portability.py
+          npm --prefix frontend ci --no-audit --no-fund
+          cp -r frontend/dist "$RUNNER_TEMP/compiled"
+          npm --prefix frontend run build
+          diff -qr "$RUNNER_TEMP/compiled" frontend/dist
+          python scripts/distribution_smoke.py
+          python -m pytest -q --junitxml="$RUNNER_TEMP/smoke.xml" backend/tests/integration/{test_stage6_d4_e,test_stage6_h22,test_catalog_seed}.py
+          python scripts/ci_checks.py strict "$RUNNER_TEMP/smoke.xml" test_stage6_sqlite_export_and_completion test_stage6_h22_local test_cli_seed_preserves_published_dataset_on_current_schema
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: distribution-junit
+          path: ${{ runner.temp }}/smoke.xml
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  required:
+    if: always()
+    needs: [quality, test, postgres, compose, upstream, package, install]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject missing or failed checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          FAST: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && !contains(github.event.head_commit.message, '[extended-ci]') }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          for job, data in json.loads(os.environ["RESULTS"]).items():
+              expected = "skipped" if job in ("compose","upstream") and os.environ["FAST"]=="true" else "success"
+              if data["result"] != expected:
+                  raise SystemExit(f"{job}: {data['result']}, expected {expected}")
+          PY
+
+  release:
+    needs: [required, package]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish && inputs.version != '' && needs.required.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: idm-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: idm-${{ github.sha }}-${{ github.run_id }}
+          path: package
+      - name: Publish only the exact approved and tested artifact
+        working-directory: package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          APPROVAL: ${{ vars.IDM_APPROVED_RELEASE }}
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$APPROVAL" = "$VERSION@$GITHUB_SHA"
+          check_head() {
+            test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"
+          }
+          check_head
+          file="Dataset_manager-$VERSION.zip"
+          test "$(sha256sum "$file" | cut -d' ' -f1)" = "$DIGEST"
+          sha256sum -c "$file.sha256"
+          test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" --jq "[.[] | select(.ref == \"refs/tags/$VERSION\")] | length")" = 0
+          gh release create "$VERSION" "$file" "$file.sha256" --draft --target "$GITHUB_SHA" --title "Dataset Manager $VERSION" --notes-file RELEASE.md
+          gh release download "$VERSION" --dir draft
+          cmp "$file" "draft/$file"
+          cmp "$file.sha256" "draft/$file.sha256"
+          check_head
+          gh release edit "$VERSION" --draft=false
+          gh release download "$VERSION" --dir published
+          cmp "$file" "published/$file"
+          cmp "$file.sha256" "published/$file.sha256"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release view "$VERSION" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

@@ -86,8 +86,8 @@ def exercise(factory, audits):
     assert len(audits())==count+8
     assert repo.list_jobs(state="completed").items==[result]
     q2=repo.create_job(proposed())
-    r2=repo.transition(q2.id,1,"start",NOW,total=1)
-    c2=repo.transition(q2.id,2,"cancel",NOW)
+    repo.transition(q2.id,1,"start",NOW,total=1)
+    repo.transition(q2.id,2,"cancel",NOW)
     with pytest.raises(JobError):
         repo.transition(q2.id,3,"complete",NOW,artifact=Artifact(uuid4(),128,"c"*64))
     cancelled=repo.transition(q2.id,3,"recover",LATER)
@@ -133,7 +133,8 @@ def exercise_sql(storage, monkeypatch):
     migrate("upgrade","0007_dataset_publication")
     settings=Settings(_env_file=None,storage_mode="sql",auto_migrate=False,
                       database_url=storage.database_url,api_token="test-token-change-me-123")
-    api_factory=lambda: TestClient(create_app(settings))
+    def api_factory():
+        return TestClient(create_app(settings))
     snapshot, originals, published_url, publication_command=golden(api_factory)
     legacy_id=str(uuid4())
     old_fields=["id","kind","state","progress","result_ref","error_code","created_at","finished_at"]
@@ -231,13 +232,15 @@ def exercise_s3(storage, monkeypatch):
             def fail_put(**kw):
                 if phase!="delete" and suffix in kw["Key"]:
                     hits.append(kw["Key"])
-                    if after: put(**kw)
+                    if after:
+                        put(**kw)
                     raise OSError("injected job write failure")
                 return put(**kw)
             def fail_delete(**kw):
                 if phase=="delete" and suffix in kw["Key"]:
                     hits.append(kw["Key"])
-                    if after: delete(**kw)
+                    if after:
+                        delete(**kw)
                     raise OSError("injected job delete failure")
                 return delete(**kw)
             with monkeypatch.context() as patch:

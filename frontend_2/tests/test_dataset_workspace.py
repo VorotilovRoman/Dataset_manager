@@ -8,7 +8,6 @@ from uuid import uuid4
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from frontend_2.app.qt_runtime import configure_font_directory
-configure_font_directory()
 
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -16,6 +15,9 @@ from frontend_2.app.api import datasets as api
 from frontend_2.app.api.client import ApiClient, ApiError
 from frontend_2.app.ui.main_window import MainWindow
 from frontend_2.app.ui.datasets.page import DatasetPage
+
+
+configure_font_directory()
 
 
 class DatasetClientTests(unittest.TestCase):

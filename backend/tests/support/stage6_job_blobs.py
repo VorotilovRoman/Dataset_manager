@@ -105,7 +105,8 @@ def exercise_sql(storage, monkeypatch):
     old = repo.create_job(proposed())
     migrate("upgrade", "0009_job_blobs")
     assert repo.get_job(old.id) == old
-    factory = lambda: SQLJobBlobStore(storage.engine)
+    def factory():
+        return SQLJobBlobStore(storage.engine)
     snap, artifact = exercise(factory, monkeypatch, large=True)
     store = factory()
     criteria = (job_blob_chunks.c.blob_id == str(snap.id)) & (job_blob_chunks.c.part == 0)
@@ -148,7 +149,8 @@ def exercise_sql(storage, monkeypatch):
 def exercise_s3(storage, monkeypatch, *, large):
     from app.storage.s3.job_blobs import S3JobBlobStore
     storage.initialize()
-    factory = lambda: S3JobBlobStore(storage)
+    def factory():
+        return S3JobBlobStore(storage)
     snap, artifact = exercise(factory, monkeypatch, large=large)
     store = factory()
     sdk = storage.client

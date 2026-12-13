@@ -2,15 +2,13 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import sys
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from run_stage3_large_upload import args_for, post_file, write_rgb_tiff
 
 

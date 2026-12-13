@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import platform
 import re
 import secrets
 import shutil
@@ -26,8 +24,8 @@ from uuid import uuid4
 import run_stage3_minio_acceptance as silo_runner
 import run_stage3_postgres_acceptance as pg_runner
 from run_stage3_load import (
-    MIB, PREFIX, clean_test_directory, git_sha, json_request,
-    percentile, run_load, print_sanitized_backend_tail,
+    MIB, PREFIX, clean_test_directory, json_request,
+    run_load, print_sanitized_backend_tail,
 )
 from run_stage3_react_e2e import (
     BACKEND, _ready, _spawn, _stop, free_port, isolated_env,

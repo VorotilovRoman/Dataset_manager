@@ -1,7 +1,6 @@
 """Stage 5-F validation: same historical policy in SQL and autonomous S3."""
 from uuid import uuid4
 
-import pytest
 
 from tests.contract.test_s3_storage import MemoryS3Client
 from tests.integration.test_s3_asset_api import s3_client

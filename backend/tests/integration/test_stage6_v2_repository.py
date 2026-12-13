@@ -5,7 +5,7 @@ import pytest
 
 from tests.contract.test_s3_storage import MemoryS3Client
 from tests.integration.test_s3_asset_api import s3_client
-from tests.integration.test_asset_api import API, AUTH, new_project
+from tests.integration.test_asset_api import AUTH
 from tests.integration.test_dataset_publication import _unannotated
 from tests.support.stage6_v2_repository import (
     select_candidate, exercise_parity, exercise_history_io, exercise_recovery,

@@ -483,7 +483,7 @@ class AnnotationPage(QWidget):
         if not self._asset:
             return False
         image, obj = ({c["id"] for c in self._allowed(k)} for k in ("image", "object"))
-        return (all(l["class_id"] in image for l in self._labels)
+        return (all(label["class_id"] in image for label in self._labels)
                 and all(b["class_id"] in obj and valid(b["geometry"], self._asset["width"], self._asset["height"]) for b in self._boxes))
 
     def _mark(self):
@@ -498,7 +498,7 @@ class AnnotationPage(QWidget):
             return
         snapshot = self._revision["classes_snapshot"] if self._revision else []
         colors = {c["id"]: c for c in snapshot + ([] if self._historical else self._classes)}
-        labels = {l["class_id"] for l in self._labels}
+        labels = {label["class_id"] for label in self._labels}
         allowed = {c["id"] for c in self._allowed("image")}
         edit = self._edit()
         with QSignalBlocker(self.labels):
@@ -582,7 +582,7 @@ class AnnotationPage(QWidget):
         if not self._edit():
             return
         cid = item.data(USER)
-        self._labels = [l for l in self._labels if l["class_id"] != cid]
+        self._labels = [label for label in self._labels if label["class_id"] != cid]
         if item.checkState() == Qt.CheckState.Checked:
             self._labels.append({"class_id": cid})
         # Do not delete the emitting QListWidgetItem within its native signal.
@@ -700,7 +700,7 @@ class AnnotationPage(QWidget):
                 self.status.setText("Операция пока не найдена. Повторите ту же операцию.")
                 return
             if (saved["parent_revision_id"] != command["base_revision_id"]
-                    or sorted(saved["image_labels"], key=lambda l: l["class_id"]) != sorted(command["image_labels"], key=lambda l: l["class_id"])
+                    or sorted(saved["image_labels"], key=lambda label: label["class_id"]) != sorted(command["image_labels"], key=lambda label: label["class_id"])
                     or sorted(saved["objects"], key=lambda b: b["id"]) != sorted(command["objects"], key=lambda b: b["id"])):
                 self.status.setText("Найден operation_id с другим содержимым; подтверждение запрещено")
                 return

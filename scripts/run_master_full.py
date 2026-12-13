@@ -29,7 +29,7 @@ def isolated_env(runtime):
         "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "USERNAME", "COMPUTERNAME",
         "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS",
         "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE",
-        "REQUESTS_CA_BUNDLE", "SYSTEMROOT",
+        "REQUESTS_CA_BUNDLE",
     }
     env = {k: v for k, v in os.environ.items() if k.upper() in keep}
     # Do not inherit the active developer venv in PATH.
@@ -59,8 +59,8 @@ def isolated_env(runtime):
     return env
 
 
-def check_clone(clone, sha):
-    guarded_sha(clone, sha, branch="master")
+def check_clone(clone, sha, branch="master"):
+    guarded_sha(clone, sha, branch=branch)
     for relative in (".env", ".venv", "frontend/node_modules", "data",
                      "config/storage-profiles.local.json"):
         if (clone / relative).exists():
@@ -135,8 +135,17 @@ def snapshots_match(a, b):
 
 
 def main():
+    return run_gate(install_only=False)
+
+
+def run_gate(*, install_only):
+    branch = "stage6.5" if install_only else "master"
+    label = "STAGE 6.5 INSTALL" if install_only else "MASTER FULL"
+    prefix = "stage65-install" if install_only else "master"
+    filename = "stage65_install.log" if install_only else "master_full.log"
+    expected = 11 if install_only else EXPECTED
     if sys.argv[1:] or os.name != "nt":
-        print("Run the Windows master full gate without arguments.")
+        print("Run the Windows gate without arguments.")
         return 2
     if sys.version_info[:2] != (3, 12):
         print("Python 3.12 is required for the clean-install gate.")
@@ -145,35 +154,47 @@ def main():
     if base.is_relative_to(ROOT):
         print("TEMP must be outside the repository.")
         return 2
-    directory = Path(tempfile.mkdtemp(prefix="idm-master-", dir=base))
-    log = Log(directory / "master_full.log", os.environ)
-    summary = dict(gate="master-baseline", expected_groups=EXPECTED, sha=None,
-                   start_utc=utc(), groups={}, passed=False)
+    directory = Path(tempfile.mkdtemp(prefix=f"idm-{prefix}-", dir=base))
+    log = Log(directory / filename, os.environ)
+    summary = {"gate": "6.5-B" if install_only else "master-baseline", "branch": branch,
+               "expected_groups": expected, "sha": None,
+               "start_utc": utc(), "groups": {}, "passed": False}
     work = directory / "work"
     work.mkdir()
     print("LOG DIRECTORY=" + str(directory), flush=True)
 
+    def failure(exc):
+        if isinstance(exc, RuntimeError):
+            return log.clean(str(exc))
+        if isinstance(exc, subprocess.CalledProcessError):
+            return f"Command failed (exit {exc.returncode})"
+        return type(exc).__name__
+
     def group(name, fn):
-        log.write("[MASTER START] " + name)
+        log.write("[" + branch.upper() + " START] " + name)
+        error = None
         try:
             passed = bool(fn())
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-            log.write("[MASTER ERROR] " + type(exc).__name__)
+            error = failure(exc)
+            log.write("[" + branch.upper() + " ERROR] " + error)
             passed = False
         summary["groups"][name] = {"passed": passed}
+        if error:
+            summary["groups"][name]["error"] = error
         write_summary(directory / "progress.json", summary)
-        log.write("[MASTER " + ("PASS" if passed else "FAIL") + "] " + name)
+        log.write("[" + branch.upper() + " " + ("PASS" if passed else "FAIL") + "] " + name)
         return passed
 
     def command(argv, cwd, env, timeout=180, marker=None):
         return run_command(argv, log, env=env, cwd=cwd, timeout=timeout, marker=marker)["passed"]
 
     try:
-        sha = guarded_sha(ROOT, branch="master")
+        sha = guarded_sha(ROOT, branch=branch)
         if git(ROOT, "rev-parse", "--is-shallow-repository") != "false":
             raise RuntimeError("full Git history required")
         summary["sha"] = sha
-        log.write("MASTER FULL SHA=" + sha)
+        log.write(label + " SHA=" + sha)
         # Each clone and package/browser cache is independently fresh.
         clones = [work / "a", work / "b"]
         runtimes = [directory / "runtime-a", directory / "runtime-b"]
@@ -183,29 +204,32 @@ def main():
         if not group("preflight and runner contracts", lambda:
                      command([sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                               "-p", "test_master_full_gate.py"], ROOT, envs[0]) and
+                     (not install_only or command(
+                         [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
+                          "-p", "test_stage65_install_gate.py"], ROOT, envs[0])) and
                      command(["node", "--version"], ROOT, envs[0]) and
                      command(["cmd.exe", "/d", "/c", "npm.cmd", "--version"], ROOT, envs[0]) and
                      command(["docker", "compose", "version"], ROOT, envs[0]) and
                      command([sys.executable, "-m", "scripts.stage3_docker_preflight"], ROOT, envs[0])):
             raise RuntimeError("preflight failed")
 
-        for index, (clone, env) in enumerate(zip(clones, envs), 1):
-            def clone_step():
-                if not command(["git", "clone", "--no-hardlinks", "--branch", "master",
+        for index, (clone, env) in enumerate(zip(clones, envs, strict=True), 1):
+            def clone_step(clone=clone, env=env):
+                if not command(["git", "clone", "--no-hardlinks", "--branch", branch,
                                 str(ROOT), str(clone)], ROOT, env, timeout=900):
                     return False
-                check_clone(clone, sha)
+                check_clone(clone, sha, branch)
                 return True
             if not group(f"fresh clone {index}", clone_step):
                 raise RuntimeError("fresh clone failed")
-            if not group(f"clean setup {index}", lambda:
+            if not group(f"clean setup {index}", lambda clone=clone, env=env:
                          command(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                                   "-File", "scripts/setup_windows.ps1"], clone, env, 7200, INSTALL_MARKER)):
                 raise RuntimeError("clean setup failed")
-            def verify_install():
-                guarded_sha(clone, sha, branch="master")
+            def verify_install(clone=clone, index=index, env=env):
+                guarded_sha(clone, sha, branch=branch)
                 ok = install_snapshot(clone, directory / f"install-{index}.json", env, log)
-                guarded_sha(clone, sha, branch="master")
+                guarded_sha(clone, sha, branch=branch)
                 return ok
             if not group(f"installed dependencies and GUI {index}", verify_install):
                 raise RuntimeError("dependency or GUI verification failed")
@@ -225,14 +249,31 @@ def main():
             if len(reports) == 1:
                 summary["functional_summary"] = json.loads(reports[0].read_text(encoding="utf-8"))
             return ok and verify_full(runtimes[1], sha)
-        if not group("full Stage0-6 functional regression (71 groups)", full):
+        if install_only:
+            summary["profiles"] = {}
+            envs[1]["IDM_STAGE65_INSTALL"] = "1"
+            for profile in ("sqlite", "postgres", "s3"):
+                def matrix(profile=profile):
+                    clone = clones[1]
+                    guarded_sha(clone, sha, branch=branch)
+                    py = str(clone / ".venv" / "Scripts" / "python.exe")
+                    result = run_command(
+                        [py, "scripts/test_stage1_matrix.py", "--profile", profile,
+                         "--skip-unit", "--with-seed"], log, env=envs[1], cwd=clone,
+                        timeout=7200, marker=f"[{profile}] CLEAN INSTALL PASS")
+                    summary["profiles"][profile] = result
+                    guarded_sha(clone, sha, branch=branch)
+                    return result["passed"]
+                group(f"clean Compose {profile}", matrix)
+        elif not group("full Stage0-6 functional regression (71 groups)", full):
             raise RuntimeError("functional regression failed")
-        guarded_sha(ROOT, sha, branch="master")
+        guarded_sha(ROOT, sha, branch=branch)
         summary["verified_sha"] = sha
-        summary["passed"] = (len(summary["groups"]) == EXPECTED and
+        summary["passed"] = (len(summary["groups"]) == expected and
                              all(g["passed"] for g in summary["groups"].values()))
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
-        log.write("MASTER FULL FAIL - " + type(exc).__name__)
+        summary["error"] = failure(exc)
+        log.write(label + " FAIL - " + summary["error"])
     finally:
         # Retain disposable clones on failure for diagnosis; never delete user data.
         # On success remove only the two clones we created, retaining logs/evidence.
@@ -249,9 +290,9 @@ def main():
                 log.write("MASTER CLEANUP FAIL - inspect disposable work directory")
         summary["finish_utc"] = utc()
         write_summary(directory / "summary.json", summary)
-        log.write("MASTER FULL GATE PASS - OWNER LOG REVIEW REQUIRED" if summary["passed"]
-                  else "MASTER FULL GATE FAIL")
-        log.write("REQUIRED FILES: " + str(directory / "master_full.log") + " ; " + str(directory / "summary.json"))
+        log.write(label + " GATE PASS - OWNER LOG REVIEW REQUIRED" if summary["passed"]
+                  else label + " GATE FAIL")
+        log.write("REQUIRED FILES: " + str(directory / filename) + " ; " + str(directory / "summary.json"))
         log.close()
     return 0 if summary["passed"] else 1
 

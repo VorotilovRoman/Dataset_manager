@@ -4,14 +4,12 @@ Uses HTTP ASGI TestClient with real boto3/MinIO; no fake writes, no direct
 fixture insertion. All storage is the runner-created disposable namespace.
 """
 import hashlib
-import os
 import time
 from contextlib import contextmanager
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from run_stage3_load import percentile
-from stage3_h_resources import read_process_resources
 
 
 def api_call(api, token, path, method="GET", payload=None, expected=200, raw=False):
@@ -81,7 +79,8 @@ def extend_history(factory, token, context, direct, bucket, prefix):
     with factory() as api:
         repo = api.app.state.datasets
         assert isinstance(repo, S3DatasetV2Repository)
-        call = lambda path, method="GET", payload=None, expected=200, raw=False: api_call(api, token, path, method, payload, expected, raw)
+        def call(path, method="GET", payload=None, expected=200, raw=False):
+            return api_call(api, token, path, method, payload, expected, raw)
         for path, version, stats in old:
             assert call(path) == version and call(path+"/stats") == stats
             loc = repo._locators[UUID(version["id"])]
@@ -132,7 +131,8 @@ def extend_history(factory, token, context, direct, bucket, prefix):
     started = time.perf_counter()
     with factory() as api:
         startup_seconds = time.perf_counter()-started
-        call = lambda path: api_call(api, token, path)
+        def call(path):
+            return api_call(api, token, path)
         assert call(dp) == final_parent and call(dp+"/versions?limit=100") == versions
         for path, version, stats in history:
             assert call(path) == version and call(path+"/stats") == stats
@@ -171,7 +171,8 @@ def annotated_stats(factory, token, context):
     pid=context["project_id"]
     rows=[]
     with factory() as api:
-        call=lambda path,method="GET",payload=None,expected=200: api_call(api,token,path,method,payload,expected)
+        def call(path, method="GET", payload=None, expected=200):
+            return api_call(api,token,path,method,payload,expected)
         cid=call(f"/projects/{pid}/classes","POST",{"name":"C4 capacity defect","code":"C4DEF",
                   "color_hex":"#446688","kind":"both"},201)["id"]
         for i,item in enumerate(context["items"][:1000]):
@@ -182,7 +183,8 @@ def annotated_stats(factory, token, context):
                       "objects":[{"id":str(uuid4()),"class_id":cid,"kind":"bbox",
                                   "geometry":{"x":1,"y":2,"width":10,"height":10}}]},201)
             rows.append({**item,"annotation_revision_id":rev["id"]})
-            if (i+1)%100==0: print(f"[STAGE6 C4 ANNOTATED] {i+1}/1000",flush=True)
+            if (i+1)%100==0:
+                print(f"[STAGE6 C4 ANNOTATED] {i+1}/1000",flush=True)
         d=call(f"/projects/{pid}/datasets","POST",{"name":"C4 annotated stats"},201)
         v=call("/datasets/"+d["id"]+"/versions","POST",{"expected_revision":d["revision"]},201)
         vp="/dataset-versions/"+v["id"]
@@ -196,7 +198,8 @@ def annotated_stats(factory, token, context):
             assert len(doc["classes"])==1 and doc["classes"][0]["class_id"]==cid
             assert doc["classes"][0]["bboxes"]==1000
         def timed(version):
-            for _ in range(5): check(call(vp+"/stats"),version)
+            for _ in range(5):
+                check(call(vp+"/stats"),version)
             times=[]
             for _ in range(30):
                 start=time.perf_counter()

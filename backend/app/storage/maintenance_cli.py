@@ -2,7 +2,6 @@
 import argparse
 import json
 from pathlib import Path
-import sys
 from contextlib import ExitStack
 
 from app.storage.canonical_backup import BackupError, verify_backup, require

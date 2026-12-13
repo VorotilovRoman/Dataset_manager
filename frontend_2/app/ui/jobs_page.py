@@ -181,10 +181,13 @@ class JobsPage(QScrollArea):
         self._fill(self.filter,[("Все","")]+[(NAMES[s],s) for s in STATES])
         with QSignalBlocker(self.archived):
             self.archived.setChecked(False)
-        self.draft.setChecked(False); self.nulls.setChecked(False)
+        self.draft.setChecked(False)
+        self.nulls.setChecked(False)
         self.format_policy.setCurrentIndex(0)
         self.provider.setText("Не подключено")
-        self.version_info.clear(); self.error.clear(); self.notice.clear()
+        self.version_info.clear()
+        self.error.clear()
+        self.notice.clear()
         self._render_jobs()
         self._render_job()
         self._buttons()
@@ -213,7 +216,8 @@ class JobsPage(QScrollArea):
         generation=self._generation
         self._busy=True
         if not quiet:
-            self.error.clear(); self.notice.clear()
+            self.error.clear()
+            self.notice.clear()
         self._buttons()
         def success(value):
             if generation!=self._generation:
@@ -221,7 +225,8 @@ class JobsPage(QScrollArea):
             self._busy=False
             try:
                 done(value)
-                if not quiet:self.error.clear()
+                if not quiet:
+                    self.error.clear()
             except Exception:
                 self.error.setText("Некорректный ответ API")
             self._buttons()
@@ -243,11 +248,13 @@ class JobsPage(QScrollArea):
         def done(value):
             self._fill(self.project,[("Выберите проект","")]+[(p["name"],p["id"]) for p in value["projects"]],self.project.currentData())
             self.provider.setText(value["provider"]["provider"]+" · "+value["provider"]["state"])
-            self._page=value["page"]; self._render_jobs()
+            self._page=value["page"]
+            self._render_jobs()
         self._request(operation,done)
 
     def _project_changed(self,*_):
-        if self._busy: return
+        if self._busy:
+            return
         pid=self.project.currentData()
         self._fill(self.dataset,[("Выберите датасет","")])
         self._clear_versions()
@@ -260,10 +267,13 @@ class JobsPage(QScrollArea):
     def _clear_versions(self):
         self._version=None
         self._fill(self.version,[("Выберите версию","")])
-        self.draft.setChecked(False);self.nulls.setChecked(False);self.version_info.clear()
+        self.draft.setChecked(False)
+        self.nulls.setChecked(False)
+        self.version_info.clear()
 
     def _dataset_changed(self,*_):
-        if self._busy:return
+        if self._busy:
+            return
         did=self.dataset.currentData()
         self._clear_versions()
         if did:
@@ -280,36 +290,43 @@ class JobsPage(QScrollArea):
 
     def _set_version(self,v):
         self._version=v
-        self.draft.setChecked(False); self.nulls.setChecked(False)
+        self.draft.setChecked(False)
+        self.nulls.setChecked(False)
         self.format_policy.setCurrentIndex(0)
         self.version_info.setText(f'{v["id"]} · rev {v["revision"]} · {v["state"]}' if v else "")
 
     def _version_changed(self,*_):
-        if self._busy:return
+        if self._busy:
+            return
         vid=self.version.currentData()
         self._set_version(None)
-        if vid:self._request(lambda c:ds.get_version(c,vid),self._set_version)
+        if vid:
+            self._request(lambda c:ds.get_version(c,vid),self._set_version)
         self._buttons()
 
     def submit_export(self):
         v=self._version
-        if not v or self._pending or self._busy or (v["state"]=="draft" and not self.draft.isChecked()):return
+        if not v or self._pending or self._busy or (v["state"]=="draft" and not self.draft.isChecked()):
+            return
         self._pending={"key":str(uuid4()),"version_id":v["id"],"command":{"expected_revision":v["revision"],
             "unsupported_format":self.format_policy.currentData(),
             "allow_draft":self.draft.isChecked(),"allow_unannotated":self.nulls.isChecked()}}
         self.replay()
 
     def submit_integrity(self):
-        if self._pending or self._busy:return
+        if self._pending or self._busy:
+            return
         self._pending={"key":str(uuid4())}
         self.replay()
 
     def replay(self):
         pending=self._pending
-        if not pending:return
+        if not pending:
+            return
         def done(job):
             self._pending=None
-            self._job=job; self._detail=None
+            self._job=job
+            self._detail=None
             self._offset=0
             self._fill(self.filter,[("Все","")]+[(NAMES[s],s) for s in STATES])
             self._render_job()
@@ -320,29 +337,37 @@ class JobsPage(QScrollArea):
     def abandon(self):
         if self._pending and QMessageBox.question(self,"Неопределённый результат",
                 "Задание могло быть принято. Проверьте историю перед новым запросом.")==QMessageBox.StandardButton.Yes:
-            self._pending=None;self._buttons()
+            self._pending=None
+            self._buttons()
 
     def _filter_changed(self,*_):
-        self._offset=0; self.refresh()
+        self._offset=0
+        self.refresh()
 
     def _move(self,delta):
-        self._offset=max(0,self._offset+delta);self.refresh()
+        self._offset=max(0,self._offset+delta)
+        self.refresh()
 
     def refresh(self):
-        if not self._active or not self._connected or self._busy:return
+        if not self._active or not self._connected or self._busy:
+            return
         offset,state=self._offset,self.filter.currentData() or ""
         identifier=self._job["id"] if self._job else None
         def operation(c):
             page=api.list_jobs(c,offset,state)
-            if offset and offset>=page["total"]:page=api.list_jobs(c,0,state)
+            if offset and offset>=page["total"]:
+                page=api.list_jobs(c,0,state)
             return page,api.get_job(c,identifier) if identifier else None
         def done(value):
             page,job=value
-            self._page=page;self._offset=page["offset"]
+            self._page=page
+            self._offset=page["offset"]
             if job:
-                if self._job["revision"]!=job["revision"]:self._detail=None
+                if self._job["revision"]!=job["revision"]:
+                    self._detail=None
                 self._job=job
-            self._render_jobs();self._render_job()
+            self._render_jobs()
+            self._render_job()
         self._request(operation,done,quiet=True)
 
     def _render_jobs(self):
@@ -353,36 +378,48 @@ class JobsPage(QScrollArea):
                 values=(j["id"],"Диагностика" if j["kind"]=="integrity_check" else "YOLO Detect",
                     NAMES[j["state"]]+(" · отмена запрошена" if j["cancel_requested"] else ""),
                     f'{j["progress"]*100:.0f}% ({j["done"]}/{j["total"]})',f'{j["attempt"]} / {j["revision"]}')
-                for col,value in enumerate(values):self.table.setItem(i,col,QTableWidgetItem(str(value)))
-                if self._job and j["id"]==self._job["id"]:self.table.selectRow(i)
+                for col,value in enumerate(values):
+                    self.table.setItem(i,col,QTableWidgetItem(str(value)))
+                if self._job and j["id"]==self._job["id"]:
+                    self.table.selectRow(i)
         self.page_info.setText(f'{self._offset} / {self._page["total"] if self._page else 0}')
 
     def _select(self,row,*_):
-        if self._busy or row<0 or not self._page or row>=len(self._page["items"]):return
+        if self._busy or row<0 or not self._page or row>=len(self._page["items"]):
+            return
         identifier=self._page["items"][row]["id"]
         def done(job):
-            self._job=job;self._detail=None;self._render_job()
+            self._job=job
+            self._detail=None
+            self._render_job()
         self._request(lambda c:api.get_job(c,identifier),done)
 
     def mutate(self,action):
         job=self._job
-        if not job:return
+        if not job:
+            return
         def operation(c):
             from frontend_2.app.api.client import ApiError
-            try:return {"job":api.mutate(c,job,action)}
+            try:
+                return {"job":api.mutate(c,job,action)}
             except ApiError as exc:
                 return {"job":api.get_job(c,job["id"]),"error":str(exc)}
         def done(value):
-            self._job=value["job"];self._detail=None;self._render_job()
-            if value.get("error"):self.notice.setText(value["error"]+" · состояние сверено")
+            self._job=value["job"]
+            self._detail=None
+            self._render_job()
+            if value.get("error"):
+                self.notice.setText(value["error"]+" · состояние сверено")
             self.refresh()
         self._request(operation,done)
 
     def read_detail(self,offset):
         job=self._job
-        if not job:return
+        if not job:
+            return
         def done(value):
-            self._detail=value;self._render_detail()
+            self._detail=value
+            self._render_detail()
         self._request(lambda c:api.detail(c,job,offset),done)
 
     def _render_job(self):
@@ -393,14 +430,16 @@ class JobsPage(QScrollArea):
                (f'\n{a["byte_size"]} байт · SHA-256 {a["sha256"]}' if a else ""))
             self.progress.setValue(round(j["progress"]*1000))
         else:
-            self.job_info.clear();self.progress.setValue(0)
+            self.job_info.clear()
+            self.progress.setValue(0)
         self._render_detail()
 
     def _render_detail(self,*_):
         d=self._detail
         self.detail_table.setRowCount(0)
         self.detail_info.clear()
-        if not d:return
+        if not d:
+            return
         if "status" in d:
             self.detail_info.setText(f'Целостность: {d["status"].upper()} · нарушений: {d["total"]}')
             rows=[(r["code"],r["severity"],r["entity_type"],r["entity_id"] or "—") for r in d["items"]
@@ -412,16 +451,20 @@ class JobsPage(QScrollArea):
             rows=[(r["index"],r["name"],r["id"],r["class_revision"]) for r in d["items"]]
         self.detail_table.setRowCount(len(rows))
         for i,row in enumerate(rows):
-            for col,value in enumerate(row):self.detail_table.setItem(i,col,QTableWidgetItem(str(value)))
+            for col,value in enumerate(row):
+                self.detail_table.setItem(i,col,QTableWidgetItem(str(value)))
 
     def save_dialog(self):
-        if not self._job:return
+        if not self._job:
+            return
         extension=".json" if self._job["kind"]=="integrity_check" else ".zip"
         path,_=QFileDialog.getSaveFileName(self,"Скачать проверенный результат",self._job["id"]+extension)
-        if path:self.save(path)
+        if path:
+            self.save(path)
 
     def save(self,path):
-        if self._busy or not self._connected or not self._job:return
+        if self._busy or not self._connected or not self._job:
+            return
         if Path(path).exists() or Path(path).is_symlink():
             self.error.setText("Файл уже существует; выберите другое имя")
             return
@@ -442,9 +485,12 @@ class JobsPage(QScrollArea):
     def _buttons(self,*_):
         free=self._connected and not self._busy
         form=free and self._pending is None
-        j=self._job or {};d=self._detail or {};p=self._page or {}
+        j=self._job or {}
+        d=self._detail or {}
+        p=self._page or {}
         v=self._version or {}
-        for w in (self.project,self.archived,self.catalog_btn):w.setEnabled(form)
+        for w in (self.project,self.archived,self.catalog_btn):
+            w.setEnabled(form)
         self.dataset.setEnabled(form and bool(self.project.currentData()))
         self.version.setEnabled(form and bool(self.dataset.currentData()))
         self.draft.setEnabled(form and v.get("state")=="draft")
@@ -456,7 +502,8 @@ class JobsPage(QScrollArea):
         self.replay_btn.setEnabled(free and self._pending is not None)
         self.abandon_btn.setEnabled(free and self._pending is not None)
         self.pending_info.setText("Запрос не подтверждён. Повтор использует тот же ключ: "+self._pending["key"] if self._pending else "")
-        for w in (self.filter,self.refresh_btn,self.table):w.setEnabled(free)
+        for w in (self.filter,self.refresh_btn,self.table):
+            w.setEnabled(free)
         self.prev_btn.setEnabled(free and self._offset>0)
         self.next_btn.setEnabled(free and self._offset+len(p.get("items",[]))<p.get("total",0))
         self.cancel_btn.setEnabled(free and j.get("state") in ("queued","running") and not j.get("cancel_requested"))

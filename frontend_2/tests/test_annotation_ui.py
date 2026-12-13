@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from frontend_2.app.qt_runtime import configure_font_directory
-configure_font_directory()
 
 from PIL import Image
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF
@@ -15,6 +14,9 @@ from shiboken6 import isValid
 
 from frontend_2.app.ui.main_window import MainWindow
 from frontend_2.app.ui.annotations.page import AnnotationPage
+
+
+configure_font_directory()
 
 
 class AnnotationPageTests(unittest.TestCase):

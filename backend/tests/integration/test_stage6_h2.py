@@ -1,4 +1,3 @@
-from app.storage.sql.backend import SQLBackend
 from tests.support.stage6_h import fresh_sqlite, sqlite_settings, seed
 from tests.support.stage6_h2 import exercise_cutover, kill_restore
 

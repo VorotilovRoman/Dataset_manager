@@ -426,7 +426,7 @@ def exercise_real_annotation_corruption(settings, sid, rid, aid, revision):
 def exercise_reverse_annotation_gate(settings, monkeypatch, sid, rid, revision):
     """Real provider with injected client-side write failure, not a physical TCP cut."""
     from botocore.exceptions import EndpointConnectionError
-    from tests.support.annotation_parity import payload, save
+    from tests.support.annotation_parity import save
 
     for component, target in (("catalog", "/system/catalog/transactions/"),
                               ("asset", "/blobs/assets/")):
@@ -564,7 +564,8 @@ def test_real_minio_stage6_v2_repository(settings, monkeypatch):
     monkeypatch.setattr(sql_module, "SQLBackend", lambda *_: (
         _ for _ in ()).throw(AssertionError("S3 v2 accessed SQL")))
     select_candidate(monkeypatch)
-    factory = lambda: TestClient(create_app(settings))
+    def factory():
+        return TestClient(create_app(settings))
     exercise_parity(factory)
     exercise_history_io(factory, monkeypatch)
     exercise_recovery(factory, monkeypatch)

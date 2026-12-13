@@ -17,7 +17,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
 from frontend_2.app.api import assets as asset_api

@@ -6,7 +6,7 @@ No normal CRUD calls, no generated business IDs, no source writes.
 from datetime import datetime
 from hashlib import sha256
 from uuid import uuid4
-from sqlalchemy import inspect, select, func, insert, text
+from sqlalchemy import inspect, select, func, insert
 from app.storage.sql import models as m
 from app.storage.sql.inventory import scan_sql
 from app.storage.inventory import Inventory
@@ -64,7 +64,8 @@ def write_rows(conn,pkg):
                     pkg.checkpoint()
                     n+=len(block)
                     require(n<=facts["byte_size"],"PACKAGE_CHANGED")
-                    h.update(block);blob.write(block)
+                    h.update(block)
+                    blob.write(block)
             require(n==facts["byte_size"] and h.hexdigest()==facts["sha256"],"PACKAGE_CHANGED")
         else:
             # PostgreSQL BYTEA follows the existing Asset writer: one bounded
@@ -100,7 +101,8 @@ def write_rows(conn,pkg):
             for part in range(doc["chunks"]):
                 block=source.read(JOB_CHUNK)
                 require(len(block)==min(JOB_CHUNK,doc["byte_size"]-n),"PACKAGE_CHANGED")
-                n+=len(block);h.update(block)
+                n+=len(block)
+                h.update(block)
                 add(m.job_blob_chunks,{"blob_id":doc["id"],"part":part,"data":block})
             require(not source.read(1) and n==doc["byte_size"] and h.hexdigest()==doc["sha256"],
                     "PACKAGE_CHANGED")

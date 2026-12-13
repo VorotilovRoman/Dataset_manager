@@ -1,10 +1,10 @@
 # Документация Image Dataset Manager
 
-> **12.12.2026.** Stage 6 принят в автоматизированном объёме на `eed70872` и слит через PR #7. [Проверка master](master_full_gate.md) остаётся открытой. На `520929d9` прошли 8/9 и 68/71, на `acc988eb` отдельно прошли 3/3 повторных сценария. [Stage 6.5](stage6_5_implementation_plan.md) отложен до единого успешного прогона. [Аудит ТЗ](master_audit.md).
+> **12.12.2026.** Владелец принял [master](master_full_gate.md). [Stage 6.5](stage6_5_implementation_plan.md) начат в ветке `stage6.5` от `b2831bfa`. Полную приёмку повторим после слияния. [Аудит ТЗ](master_audit.md).
 
 | Раздел | Документы |
 |---|---|
-| Приёмка master | [Протокол](master_full_gate.md), [матрица требований](master_audit.md), [проверка интерфейсов](gui_acceptance.md), [CI/CD](github_actions.md) |
+| Приёмка master | [Протокол](master_full_gate.md), [матрица требований](master_audit.md), [проверка интерфейсов](gui_acceptance.md), [CI/CD](github_actions.md), [установка ZIP](distribution.md) |
 | Нормативы | [ТЗ 1.2](TZ_Image_Dataset_Manager_v1.0.md), [курс](course_requirements.md), [лекции](lecture_alignment.md) |
 | Архитектура | [Компоненты](architecture.md), [хранилища](storage.md), [API](api.md), [PySide6](frontend_2.md) |
 | Эксплуатация | [Первый запуск](first_run_windows.md), [БД](database_setup.md), [переключение](storage_switching.md), [preflight](startup_preflight.md), [сервисы](local_services.md), [переносимость](portability.md), [seed](seed.md) |

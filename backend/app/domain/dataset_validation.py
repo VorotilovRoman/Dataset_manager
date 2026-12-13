@@ -8,7 +8,7 @@ from typing import Callable
 from uuid import UUID
 
 from app.domain.annotations import (
-    AnnotationError, AnnotationRevision, AppendRevision, ClassSnapshot, validate_revision,
+    AnnotationError, AppendRevision, validate_revision,
 )
 from app.domain.catalog import ClassRecord, normalize_code, normalize_color, normalize_name
 from app.domain.datasets import (

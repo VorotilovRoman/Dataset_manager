@@ -185,7 +185,7 @@ def main():
         page.save_btn.click()
         await_ui(app, lambda: not page._busy and page._set["latest_revision_no"] == 5, "Save native edits")
         fifth = api.get_revision(client, page._base)
-        check({l["class_id"] for l in fifth["image_labels"]} == {cls["id"],second["id"]}, "Multi-label mismatch")
+        check({label["class_id"] for label in fifth["image_labels"]} == {cls["id"],second["id"]}, "Multi-label mismatch")
         check(fifth["objects"][0] == {**revision["objects"][0], "class_id":second["id"], "geometry":g},
               "Pointer geometry or identity changed in storage")
         label_item(second["id"]).setCheckState(Qt.CheckState.Unchecked)

@@ -27,16 +27,28 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
-from verify_stack import VerificationError, verify  # noqa: E402
 from docker_desktop_lifecycle import (  # noqa: E402
-    DockerLifecycleError, start_desktop_if_stopped, stop_desktop_if_owned,
+    DockerLifecycleError,
+    start_desktop_if_stopped,
+    stop_desktop_if_owned,
 )
+from verify_stack import VerificationError, verify  # noqa: E402
 
 PROFILES = {
     'sqlite': ('sql-sqlite', 'sql', 'sqlite', {'backend-sqlite', 'frontend-sqlite'}),
     'postgres': ('sql-postgres', 'sql', 'postgresql', {'postgres', 'backend-postgres', 'frontend-postgres'}),
     's3': ('s3-minio', 's3', 's3-compatible', {'minio', 'backend-s3', 'frontend-s3'}),
 }
+
+
+def verify_postgres_head(base, env):
+    query = ("SELECT current_setting('server_version_num')::int / 10000, "
+             "version_num FROM schema_migrations")
+    result = run(base + ['exec', '-T', 'postgres', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
+                         '-U', 'idm', '-d', 'idm', '-c', query], env=env)
+    if result.stdout.strip() != '17|0010_history_compat':
+        raise RuntimeError('Expected PostgreSQL 17 with exactly one migration head 0010_history_compat')
+    print('[postgres] PostgreSQL 17 / 0010_history_compat PASS', flush=True)
 
 
 def available_port(exclude: set[int]) -> int:
@@ -311,6 +323,8 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             print(f'[{profile}] FastAPI + React HTML + storage self-test...', flush=True)
             result = wait_for_api(backend_url, identity, frontend_url, timeout)
             assert result['provider'] == provider and result['frontend_http'] == 'passed'
+            if profile == 'postgres' and env.get('IDM_STAGE65_INSTALL') == '1':
+                verify_postgres_head(base, env)
             if browser:
                 e2e_env = {**env, 'IDM_E2E_CATALOG': '1', 'IDM_E2E_TOKEN': token, 'IDM_E2E_PROFILE': profile,
                            'IDM_E2E_BASE_URL': frontend_url}
@@ -362,8 +376,9 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
                 try:
                     client.delete_object(Bucket='image-dataset-manager', Key=object_key)
                     client.close()
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001 - still run Compose teardown
+                    # Never include credentials or endpoint details in cleanup diagnostics.
+                    print(f'[s3] object cleanup warning: {type(exc).__name__}', file=sys.stderr)
             # Compose config validation cannot create a container or volume.
             # Only attempt cleanup if Compose "up" was actually attempted.
             if not started_compose_up:
@@ -454,6 +469,10 @@ def main() -> int:
         for profile in (PROFILES if args.profile == 'all' else (args.profile,)):
             exercise_profile(profile, browser=not args.skip_browser, desktop=not args.skip_desktop,
                              timeout=args.timeout, seed=args.with_seed)
+            if (os.environ.get('IDM_STAGE65_INSTALL') == '1'
+                    and os.environ.get('IDM_MASTER_CLEAN_BUILD') == '1' and args.with_seed
+                    and not args.skip_browser and not args.skip_desktop):
+                print(f'[{profile}] CLEAN INSTALL PASS', flush=True)
         full_matrix = (
             args.profile == 'all' and not (
                 args.skip_unit or args.skip_browser or args.skip_desktop

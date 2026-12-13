@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from app.storage.s3.dataset_v2_documents import (
-    DatasetV2Documents, MAX_INTENT, MAX_PAYLOAD, canonical, decode, make_locator,
+    DatasetV2Documents, MAX_INTENT, MAX_PAYLOAD, canonical, make_locator,
 )
 
 

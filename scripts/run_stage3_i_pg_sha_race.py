@@ -11,7 +11,6 @@ Full NFR-05 2x128MiB is separately accepted and not repeated here.
 from __future__ import annotations
 
 import argparse
-import http.client
 import re
 from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
@@ -28,9 +27,8 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-SCRIPTS = Path(__file__).resolve().parent
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_stage3_postgres_acceptance as pg
 from run_stage3_h_provider_load import (
     configure_provider_env, start_container, verify_empty_provider, container_snapshot,

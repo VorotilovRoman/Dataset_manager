@@ -1,21 +1,23 @@
 """Stage 3-E N+1 regression: bounded SQL metadata pages at 1/20/100 assets."""
 from __future__ import annotations
 
-from uuid import UUID
 
 import pytest
 from sqlalchemy import event
 
 from app.domain.assets import AssetListQuery
-from tests.contract.test_sql_asset_repository import put, sql_assets
+from tests.contract import test_sql_asset_repository as repository
 from tests.integration.test_asset_catalog_api import distinct_png
+
+
+sql_assets = repository.sql_assets
 
 
 @pytest.mark.parametrize("size", [1, 20, 100])
 def test_sqlite_asset_page_queries_constant(sql_assets, size):
     backend, repo, projects = sql_assets
     for i in range(size):
-        outcome, _facts = put(repo, projects[0].id, data=distinct_png(i))
+        outcome, _facts = repository.put(repo, projects[0].id, data=distinct_png(i))
         assert outcome.asset_created and outcome.link_created
 
     statements = []

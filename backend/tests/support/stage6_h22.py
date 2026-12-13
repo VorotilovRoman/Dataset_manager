@@ -1,16 +1,14 @@
 """H.2.2 historical compatibility: real CRUD, old schema, exact roundtrip."""
 from datetime import datetime, timezone
 from io import BytesIO
-from pathlib import Path
 from uuid import uuid4
-import json
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import insert, select, update, func, inspect
+from sqlalchemy import insert, select, update, func
 
 from app.main import create_app
 from app.storage.canonical_backup import load_records, verify_backup
@@ -251,7 +249,8 @@ def pg_tcp_rollback(settings, target, package, monkeypatch):
             try:
                 peer=socket.create_connection(("127.0.0.1",url.port),timeout=5)
                 with lock:
-                    active.add(self.request); active.add(peer)
+                    active.add(self.request)
+                    active.add(peer)
                 while not stopped.is_set():
                     ready,_,_=socket_select.select([self.request,peer],[],[],.2)
                     for sock in ready:
@@ -305,7 +304,8 @@ def pg_tcp_rollback(settings, target, package, monkeypatch):
     finally:
         storage.close()
         stopped.set()
-        server.shutdown();server.server_close()
+        server.shutdown()
+        server.server_close()
         thread.join(timeout=5)
         assert not thread.is_alive()
     # The server may finish rollback asynchronously after TCP disconnect.

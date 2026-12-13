@@ -15,7 +15,7 @@ from tests.integration.test_dataset_statistics import exercise_statistics
 from tests.integration.test_dataset_closeout import exercise_body_boundary, exercise_cross_races
 from tests.integration.test_dataset_final_security import exercise_security
 from tests.support.stage6_corpus import exercise as exercise_golden
-from app.storage.s3.dataset_v2_documents import MAX_PAYLOAD, MAX_METADATA, MAX_INTENT
+from app.storage.s3.dataset_v2_documents import MAX_PAYLOAD
 from app.storage.s3.dataset_v2_repository import S3DatasetV2Repository, CACHE_BYTES
 
 

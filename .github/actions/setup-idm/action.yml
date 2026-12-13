@@ -1,0 +1,28 @@
+name: Install locked IDM tools
+description: Isolated Python environment and locked React dependencies
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - uses: actions/setup-node@v6
+      with:
+        node-version-file: frontend/.nvmrc
+        package-manager-cache: false
+    - shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libxkbcommon0
+        python -m venv .venv
+        source .venv/bin/activate
+        echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+        echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
+        python -m pip install pip==26.3.1
+        python -m pip install -r backend/requirements-dev.txt -r frontend_2/requirements.txt
+        python -m pip check
+        python scripts/check_test_dependencies.py
+        npm --prefix frontend ci --no-audit --no-fund
+        node --version
+        npm --version

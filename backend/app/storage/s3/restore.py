@@ -9,16 +9,15 @@ from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
-from botocore.exceptions import ClientError
 
 from app.storage.canonical_backup import (
-    canonical, require, hash_stream, CHUNK, MAX_FILES, MAX_JSON,
+    canonical, require, hash_stream, MAX_FILES, MAX_JSON,
     blob_path, preview_path,
 )
 from app.storage.canonical_restore import assert_graph
 from app.storage.inventory import Inventory
 from app.storage.s3.inventory import scan_s3
-from app.storage.s3.dataset_v2_documents import head_check, make_locator, MAX_PAYLOAD, MAX_METADATA
+from app.storage.s3.dataset_v2_documents import head_check, make_locator
 from app.storage.s3.job_repository import pack, MAX_RECORD
 from app.domain.catalog import normalize_search
 from app.jobs.blobs import CHUNK as JOB_CHUNK
@@ -56,7 +55,8 @@ class Plan:
                 require(len(block)==min(JOB_CHUNK,doc["byte_size"]-n),"PACKAGE_CHANGED")
                 self.put(base+f"{i:08d}.bin",len(block),sha256(block).hexdigest(),
                          "part",(path,n))
-                n+=len(block);h.update(block)
+                n+=len(block)
+                h.update(block)
             require(not stream.read(1) and n==doc["byte_size"] and h.hexdigest()==doc["sha256"],
                     "PACKAGE_CHANGED")
         self.raw(base+"manifest.json",pack(doc,MAX_RECORD))
@@ -182,13 +182,17 @@ def native_validate(backend,generation):
     from app.storage.s3.annotation_repository import S3AnnotationRepository
     from app.storage.s3.dataset_v2_repository import S3DatasetV2Repository
     from app.storage.s3.job_repository import S3JobRepository
-    catalog=S3CatalogRepository(backend);catalog.initialize()
-    assets=S3AssetRepository(backend,catalog);assets.initialize()
-    annotations=S3AnnotationRepository(backend,catalog,assets);annotations.initialize()
+    catalog=S3CatalogRepository(backend)
+    catalog.initialize()
+    assets=S3AssetRepository(backend,catalog)
+    assets.initialize()
+    annotations=S3AnnotationRepository(backend,catalog,assets)
+    annotations.initialize()
     assets.bind_annotation_index(annotations)
     datasets=S3DatasetV2Repository(backend,catalog,annotations,generation=generation)
     datasets.initialize()
-    jobs=S3JobRepository(backend,catalog);jobs.initialize()
+    jobs=S3JobRepository(backend,catalog)
+    jobs.initialize()
 
 
 def restore_s3(backend,pkg,*,resume,dry_run):

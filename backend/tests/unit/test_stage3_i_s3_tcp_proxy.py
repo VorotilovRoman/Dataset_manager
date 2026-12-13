@@ -8,7 +8,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import BytesIO
 from pathlib import Path
 import socket
 import threading

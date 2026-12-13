@@ -17,7 +17,6 @@ from io import BytesIO
 from pathlib import Path
 from threading import Event, Thread
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from PIL import Image
 

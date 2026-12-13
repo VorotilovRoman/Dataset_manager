@@ -3,9 +3,10 @@ from pathlib import Path
 import sys
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from run_stage3_h_s3_large import parse_args, s3_counts
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_s3_nfr05_sizes_default_smoke_and_explicit_full():

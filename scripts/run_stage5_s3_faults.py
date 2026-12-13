@@ -17,9 +17,8 @@ import boto3
 from botocore.config import Config
 from PIL import Image
 
-SCRIPTS = Path(__file__).resolve().parent
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import run_stage3_postgres_acceptance as pg
 import run_stage3_minio_acceptance as silo
