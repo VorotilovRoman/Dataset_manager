@@ -1,7 +1,7 @@
 name: Dataset Manager CI
 on:
   push:
-    branches: [master, stage6.5]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
     inputs:

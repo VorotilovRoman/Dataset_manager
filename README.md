@@ -6,7 +6,7 @@
 
 [![GitHub Actions: master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
 
-Бейдж — состояние workflow, не подтверждение текущей приёмки. Итоговый CI отложен ([Issue #3](https://github.com/VorotilovRoman/Dataset_manager/issues/3)).
+Бейдж — состояние workflow, не подтверждение текущей приёмки. В ветке stage6.5 [GitHub Actions](docs/github_actions.md) проверяет backend, PostgreSQL и оба клиента, собирает ZIP и устанавливает его на чистом Linux. Для проверки с Docker используйте pull request или метку `[extended-ci]` в сообщении коммита. [Установка дистрибутива](docs/distribution.md).
 
 [Версии зависимостей, конвертация в PNG/JPEG, PostgreSQL и отдельный тест MinIO](docs/master_four_checks.md)
 
@@ -92,7 +92,7 @@ Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://
 | Stage 4 | ACCEPTED / MERGED PR #5 |
 | Stage 5 | ACCEPTED / MERGED PR #6, full 14/14 |
 | Stage 6 | MERGED (PR #7), automated PASS 71/71; residual review remains |
-| Stage 6.5 | 6.5-B прошёл 11/11, далее 6.5-C — [план](docs/stage6_5_implementation_plan.md) |
+| Stage 6.5 | 6.5-B прошёл 11/11, ручная проверка отложена, внедрены CI и сборка ZIP — [план](docs/stage6_5_implementation_plan.md) |
 | Stage 7–8 | После MVP — дополнительные форматы, ML |
 
 Тема согласована с преподавателем (подтверждение владельца 30.11.2026). Учебная сдача и расширенный MVP — разные рубежи. Публичный Git/LMS, CI/CD и точная воспроизводимость остаются обязательными.

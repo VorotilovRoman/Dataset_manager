@@ -4,7 +4,7 @@
 
 | Раздел | Документы |
 |---|---|
-| Приёмка master | [Протокол](master_full_gate.md), [матрица требований](master_audit.md), [проверка интерфейсов](gui_acceptance.md), [CI/CD](github_actions.md) |
+| Приёмка master | [Протокол](master_full_gate.md), [матрица требований](master_audit.md), [проверка интерфейсов](gui_acceptance.md), [CI/CD](github_actions.md), [установка ZIP](distribution.md) |
 | Нормативы | [ТЗ 1.2](TZ_Image_Dataset_Manager_v1.0.md), [курс](course_requirements.md), [лекции](lecture_alignment.md) |
 | Архитектура | [Компоненты](architecture.md), [хранилища](storage.md), [API](api.md), [PySide6](frontend_2.md) |
 | Эксплуатация | [Первый запуск](first_run_windows.md), [БД](database_setup.md), [переключение](storage_switching.md), [preflight](startup_preflight.md), [сервисы](local_services.md), [переносимость](portability.md), [seed](seed.md) |
