@@ -1,0 +1,48 @@
+name: Windows master acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full master SHA to test
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: idm-windows-acceptance
+  cancel-in-progress: false
+jobs:
+  full:
+    if: github.ref == 'refs/heads/master' && inputs.commit == github.sha && vars.IDM_WINDOWS_GATE == 'enabled'
+    environment: windows-acceptance
+    runs-on: [self-hosted, Windows, X64, idm-disposable]
+    timeout-minutes: 1440
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Full regression only on the approved SHA
+        shell: powershell
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "master moved" }
+          $env:TEMP = Join-Path $env:RUNNER_TEMP "master-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $env:TMP = $env:TEMP
+          New-Item -ItemType Directory -Path $env:TEMP -ErrorAction Stop | Out-Null
+          & .\scripts\test_master_full.cmd
+          if ($LASTEXITCODE -ne 0) { throw "master gate failed" }
+          $reports = @(Get-ChildItem "$env:TEMP\idm-master-*\summary.json")
+          if ($reports.Count -ne 1) { throw "Expected one report" }
+          $r = Get-Content $reports[0].FullName -Raw | ConvertFrom-Json
+          if (!$r.passed -or $r.verified_sha -ne $env:GITHUB_SHA -or $r.expected_groups -ne 9 -or !$r.functional_summary.passed -or $r.functional_summary.expected_groups -ne 71) { throw "Invalid master report" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: master-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/master-${{ github.run_id }}-${{ github.run_attempt }}/idm-master-*/summary.json
+            ${{ runner.temp }}/master-${{ github.run_id }}-${{ github.run_attempt }}/idm-master-*/progress.json
+            ${{ runner.temp }}/master-${{ github.run_id }}-${{ github.run_attempt }}/idm-master-*/master_full.log
+          if-no-files-found: error
+          retention-days: 7

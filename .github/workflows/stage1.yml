@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'vX.Y.Z (empty for a private candidate build)'
+        description: 'vX.Y.Z (empty for a CI build)'
         type: string
         required: false
       publish:
@@ -57,6 +57,7 @@ jobs:
           path: backend.xml
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   postgres:
     runs-on: ubuntu-24.04
@@ -90,9 +91,10 @@ jobs:
           path: pg.xml
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   compose:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/master'
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master' || contains(github.event.head_commit.message, '[extended-ci]')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -117,7 +119,7 @@ jobs:
           grep -Fx "[$PROFILE] CLEAN INSTALL PASS" "$RUNNER_TEMP/profile.log"
 
   upstream:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/master'
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master' || contains(github.event.head_commit.message, '[extended-ci]')
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -154,6 +156,7 @@ jobs:
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   install:
     needs: package
@@ -205,6 +208,7 @@ jobs:
           path: ${{ runner.temp }}/smoke.xml
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   required:
     if: always()
@@ -214,7 +218,7 @@ jobs:
       - name: Reject missing or failed checks
         env:
           RESULTS: ${{ toJSON(needs) }}
-          FAST: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' }}
+          FAST: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && !contains(github.event.head_commit.message, '[extended-ci]') }}
         run: |
           python3 - <<'PY'
           import json, os

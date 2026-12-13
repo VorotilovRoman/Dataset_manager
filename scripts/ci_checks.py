@@ -3,9 +3,8 @@ import collections
 import json
 import subprocess
 import sys
-import tempfile
+import hashlib
 import xml.etree.ElementTree as ET
-import zipfile
 from pathlib import Path
 
 BASE = "9a59e8a5f83b060083b8478b0b621e89779dda4e"
@@ -27,20 +26,24 @@ def lint(folder):
     return findings
 
 
+def fingerprint(finding):
+    return hashlib.sha256(json.dumps(finding).encode()).hexdigest()
+
+
 def check_lint():
-    with tempfile.TemporaryDirectory() as work:
-        folder = Path(work)
-        archive = folder / "base.zip"
-        subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), BASE, *PATHS],
-                       cwd=ROOT, check=True)
-        with zipfile.ZipFile(archive) as files:
-            files.extractall(folder)
-        base = lint(folder)
+    # Store fingerprints so a squash merge never requires an unreachable Git object.
+    snapshot = json.loads((ROOT / "scripts/ruff_baseline.json").read_text())
+    base = collections.Counter(snapshot["fingerprints"])
+    if snapshot["sha"] != BASE or base.total() != 276:
+        raise ValueError("Unexpected Ruff baseline")
     current = lint(ROOT)
     print(f"Ruff: baseline {base.total()}, current {current.total()}")
-    for path, code, message, _ in current - base:
-        print(path, code, message)
-    if current - base:
+    failed = False
+    for finding, count in current.items():
+        if count > base[fingerprint(finding)]:
+            print(*finding[:3])
+            failed = True
+    if failed:
         raise RuntimeError("New Ruff diagnostics")
 
 
@@ -56,7 +59,9 @@ def check_report(path, required, mode="strict"):
             raise RuntimeError(f"Failed or unnamed case: {name}")
         skip = case.find("skipped")
         if skip is not None:
-            allowed = mode == "offline" or (mode == "postgres" and name in TRANSFER_ONLY)
+            offline = name.startswith(("test_postgres_", "test_real_minio_")) or name in {
+                "test_stage6_k_sqlite", "test_clean_postgresql_migrations_and_constraints"}
+            allowed = (mode == "offline" and offline) or (mode == "postgres" and name in TRANSFER_ONLY)
             if not allowed or not skip.get("message"):
                 raise RuntimeError(f"Unexpected skip: {name}")
             print("Skipped", name, skip.get("message"))
