@@ -2,13 +2,13 @@
 
 > **12.12.2026.** Владелец принял [master](master_full_gate.md). [Stage 6.5](stage6_5_implementation_plan.md) начат в ветке `stage6.5` от `b2831bfa`. Полную приёмку повторим после слияния. [Аудит ТЗ](master_audit.md).
 
-# MVP pre-release — обязательная аттестация перед релизом
+# Приёмка MVP и замеры после выпуска
 
-Решение владельца 02.12.2026: TARGET пока провести невозможно; перенести вместе с CI/CD в отдельную предрелизную контрольную точку после функциональных этапов 4–6 и до релиза MVP. Существующий учебный этап 3.5 не отменён как возможная более ранняя сдача; его инфраструктурные обязательства консолидированы здесь и должны быть завершены раньше, если учебная сдача произойдёт раньше MVP. Нормативные требования не изменяются.
+**Решение владельца от 13.12.2026.** Проверки MVP охватывают R2–R6. Ручная проверка GUI и полная регрессия выполняются на master после слияния Stage 6.5. Замеры TARGET (R1) перенесены на период после MVP. Методика замеров и требования NFR-04/05 действуют для последующей приёмки. Исторические разделы ниже отражают решения на дату соответствующего прогона.
 
 | Gate | Статус | Условие закрытия |
 |---|---|---|
-| R1 TARGET NFR-04/05 | OPEN / NOT RUN | Windows 4 logical CPU, 8 GiB (runner accepts 7–8 visible), SSD TEMP and Docker backing disk, verify effective Docker CPU/RAM limits. Run `scripts/test_stage3_i_resources_target.cmd --full`, 6/6 actual workloads: 2x128MiB and 1000 assets each, SHA, cleanup, p95 ≤2s, whole-host samples. Use actual release code SHA and preserve JSON+logs; verify 1–10 MB representative corpus per TZ and memory behavior. No certification solely from host preflight or smoke. |
+| R1 TARGET NFR-04/05 | После MVP, замеры ещё не выполнены | Windows 4 logical CPU, 8 GiB (runner accepts 7–8 visible), SSD TEMP and Docker backing disk, verify effective Docker CPU/RAM limits. Run `scripts/test_stage3_i_resources_target.cmd --full`, 6/6 actual workloads: 2x128MiB and 1000 assets each, SHA, cleanup, p95 ≤2s, whole-host samples. Use actual release code SHA and preserve JSON+logs; verify 1–10 MB representative corpus per TZ and memory behavior. No certification solely from host preflight or smoke. |
 | R2 Reproducibility / 2.8-C | OPEN | exact Python constraints and Node lock, clean environment installation, pip check, dependency preflight, migrations and seed from empty PostgreSQL, documented install and versions |
 | R3 CI / 2.8-D, Issue #3 | OPEN / approval pending | activate only on owner approval; automatic push/PR installs dependencies, Ruff, production-type PG17 clean migration, tests; green run on actual release commit; frontend build/typecheck and appropriate gates; account for all skips |
 | R4 CD / 2.8-F | OPEN / NOT RUN | after green CI and main-branch merge automatically publish versioned release artifact or deploy; migration application at deployment or documented artifact install, protected secrets/least privilege; demonstrate actual release |
@@ -17,7 +17,7 @@
 
 CURRENT 6/6 was observed on bda0112, development-host final Closeout 9/9 on 6e33d7e (previous baseline 10d7f5f); neither replaces TARGET. No need to rerun on unchanged code now. Target script intentionally reports target_certified=false until separate hardware and result review; do not remove safeguards or simulate target via a simple process affinity setting. No CI/CD changes/Actions runs in this planning commit. See [audit](stage3_final_audit.md).
 
-Closeout: release TARGET must remeasure current code after SQLite incremental write and S3 download spool. Fresh PG BYTEA binding and decoded full-display memory remain measurable risks; don't assume constant memory or remove actual hardware gate. R5 includes new Closeout parity and GUI tests. Closeout development-host PASS and merge do not close the release gates.
+Post-MVP TARGET must remeasure current code after SQLite incremental write and S3 download spool. Fresh PG BYTEA binding and decoded full-display memory remain measurable risks; don't assume constant memory or remove actual hardware gate. R5 includes new Closeout parity and GUI tests. Closeout development-host PASS and merge do not close the release gates.
 
 ## Stage 5-J — extended native gate acceptance (2026-12-04)
 
