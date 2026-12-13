@@ -1,125 +1,136 @@
-name: Stage 1 - SQL, S3, React and PySide6
-
+name: Dataset Manager CI
 on:
   push:
+    branches: [master, stage6.5]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+env:
+  QT_QPA_PLATFORM: offscreen
+  PYTHONNOUSERSITE: '1'
 
 jobs:
-  unit:
-    name: Backend + PySide6 tests and React build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -c backend/constraints.txt ruff
+      - run: python scripts/check_portability.py
+      - run: python scripts/audit_git_history.py
+      - run: python scripts/ci_checks.py lint
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: python -m unittest discover -s scripts -p 'test_*gate.py'
+      - run: npm --prefix frontend run build
+      - run: python -m pytest backend/tests -q -rs --junitxml=backend.xml
+      - run: python scripts/ci_checks.py offline backend.xml test_stage6_sqlite_export_and_completion test_stage6_h22_local
+      - run: python -m unittest discover -s frontend_2/tests -p 'test_*.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-junit
+          path: backend.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
         env:
           POSTGRES_USER: idm_ci
           POSTGRES_PASSWORD: ephemeral-ci-only
           POSTGRES_DB: idm_stage1_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U idm_ci -d idm_stage1_ci"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 15
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U idm_ci -d idm_stage1_ci" --health-interval 5s --health-timeout 3s --health-retries 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Install Python dependencies
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - name: Empty schema, upgrade, parity, concurrency and TCP
+        env:
+          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
+          IDM_STAGE2_PG_ACCEPTANCE: '1'
         run: |
-          python -m pip install -r backend/requirements-dev.txt
-          python -m pip install -r frontend_2/requirements.txt
-      - name: Check portable launch configurations
-        run: python scripts/check_portability.py
-      - name: Python lint (Ruff)
-        run: python -m ruff check --select E4,E7,E9,F backend scripts frontend_2
-      - name: Audit tracked Git history for secret patterns
-        run: python scripts/audit_git_history.py
-      - name: Backend tests (unit, contract, API, offline matrix invariants)
-        run: python -m pytest backend/tests -q
-      - name: Clean PostgreSQL migration, constraints and transaction rollback
-        env:
-          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
-        run: python -m pytest backend/tests/integration/test_postgres_initial_migration.py -q -rs
-      - name: Stage 2.1 PostgreSQL CRUD, 0001-to-0002 upgrade, concurrency and EXPLAIN
-        env:
-          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
-          IDM_STAGE2_PG_ACCEPTANCE: "1"
-        run: python -m pytest backend/tests/integration/test_postgres_stage2_catalog.py -v -rs
-      - name: Stage 2.3 shared REST contract against real PostgreSQL
-        env:
-          IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
-          IDM_STAGE2_PG_ACCEPTANCE: "1"
-        run: python -m pytest backend/tests/integration/test_catalog_rest_parity.py -v -rs
-      - name: Desktop tests (mock HTTP + Qt widget)
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -m unittest discover -s frontend_2/tests -p 'test_*.py' -v
-      - name: Install React dependencies
-        working-directory: frontend
-        run: npm install --no-audit --no-fund
-      - name: React typecheck and production build
-        working-directory: frontend
-        run: npm run build
+          python -m pytest -q -rs --junitxml=pg.xml backend/tests/integration/{test_postgres_initial_migration,test_postgres_stage2_catalog,test_catalog_rest_parity}.py
+          python scripts/ci_checks.py strict pg.xml test_clean_postgresql_migrations_and_constraints test_postgres_postcommit_tcp test_postgres_rest_catalog_parity test_postgres_stage6_k
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-junit
+          path: pg.xml
+          if-no-files-found: error
+          retention-days: 7
 
-  isolated-compose:
-    name: ${{ matrix.profile }} / Docker Compose + both GUIs
-    needs: unit
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+  compose:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         profile: [sqlite, postgres, s3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
         with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Python dependencies (API, S3 and PySide6)
-        run: |
-          python -m pip install -r backend/requirements-dev.txt
-          python -m pip install -r frontend_2/requirements.txt
-      - name: React and Playwright dependencies
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: npx playwright install --with-deps chromium
         working-directory: frontend
-        run: npm install --no-audit --no-fund
-      - name: Chromium and Linux system libraries
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-      - name: Install EGL and OpenGL libraries for PySide6 on Linux
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0
-      - name: Verify PySide6 can initialize without a display
+      - name: Isolated services, React, Qt and seed
         env:
-          QT_QPA_PLATFORM: offscreen
+          IDM_MASTER_CLEAN_BUILD: '1'
+          IDM_STAGE65_INSTALL: '1'
+          PROFILE: ${{ matrix.profile }}
+        shell: bash
         run: |
-          python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); print('PySide6 offscreen PASS')"
-      - name: Run actual isolated Compose profile and two GUI E2E checks
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python scripts/test_stage1_matrix.py --profile ${{ matrix.profile }} --skip-unit --with-seed
-      - name: Upload Playwright trace on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
+          python scripts/test_stage1_matrix.py --profile "$PROFILE" --skip-unit --with-seed | tee "$RUNNER_TEMP/profile.log"
+          grep -Fx "[$PROFILE] CLEAN INSTALL PASS" "$RUNNER_TEMP/profile.log"
+
+  upstream:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
         with:
-          name: playwright-${{ matrix.profile }}
-          path: |
-            frontend/test-results/
-            frontend/playwright-report/
-          if-no-files-found: ignore
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: python scripts/run_stage3_minio_acceptance.py --upstream
+
+  required:
+    if: always()
+    needs: [quality, test, postgres, compose, upstream]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject missing or failed checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          FAST: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          for job, data in json.loads(os.environ["RESULTS"]).items():
+              expected = "skipped" if job in ("compose","upstream") and os.environ["FAST"]=="true" else "success"
+              if data["result"] != expected:
+                  raise SystemExit(f"{job}: {data['result']}, expected {expected}")
+          PY
