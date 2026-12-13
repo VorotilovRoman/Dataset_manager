@@ -4,6 +4,15 @@ on:
     branches: [master, stage6.5]
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'vX.Y.Z (empty for a private candidate build)'
+        type: string
+        required: false
+      publish:
+        description: Publish approved master after all checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,8 +80,9 @@ jobs:
           IDM_TEST_POSTGRES_URL: postgresql+psycopg://idm_ci:ephemeral-ci-only@127.0.0.1:5432/idm_stage1_ci
           IDM_STAGE2_PG_ACCEPTANCE: '1'
         run: |
+          # Cross-provider handoff fixtures and the large K workload belong to the full gate.
           python -m pytest -q -rs --junitxml=pg.xml backend/tests/integration/{test_postgres_initial_migration,test_postgres_stage2_catalog,test_catalog_rest_parity}.py
-          python scripts/ci_checks.py strict pg.xml test_clean_postgresql_migrations_and_constraints test_postgres_postcommit_tcp test_postgres_rest_catalog_parity test_postgres_stage6_k
+          python scripts/ci_checks.py postgres pg.xml test_clean_postgresql_migrations_and_constraints test_postgres_postcommit_tcp test_postgres_rest_catalog_parity test_postgres_stage6_h22 test_postgres_stage6_h2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -117,9 +127,88 @@ jobs:
       - uses: ./.github/actions/setup-idm
       - run: python scripts/run_stage3_minio_acceptance.py --upstream
 
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-idm
+      - run: npm --prefix frontend run build
+      - name: Build twice and compare
+        id: hash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python scripts/release_idm.py build "$RUNNER_TEMP/out" --version "$VERSION"
+          python scripts/release_idm.py build "$RUNNER_TEMP/repeat" --version "$VERSION"
+          cmp "$RUNNER_TEMP"/out/*.zip "$RUNNER_TEMP"/repeat/*.zip
+          echo "digest=$(sha256sum "$RUNNER_TEMP"/out/*.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idm-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: frontend/.nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: idm-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+      - name: Verify before extraction and install from the package
+        shell: bash
+        env:
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP"/out/*.zip | cut -d' ' -f1)" = "$DIGEST"
+          python scripts/release_idm.py verify "$RUNNER_TEMP"/out/*.zip "$GITHUB_SHA" "$RUNNER_TEMP/idm"
+          cd "$RUNNER_TEMP/idm"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libxkbcommon0
+          python -m venv .venv
+          source .venv/bin/activate
+          python -m pip install pip==26.3.1
+          python -m pip install -r backend/requirements-dev.txt -r frontend_2/requirements.txt
+          python -m pip check
+          python scripts/check_test_dependencies.py
+          python scripts/check_portability.py
+          npm --prefix frontend ci --no-audit --no-fund
+          cp -r frontend/dist "$RUNNER_TEMP/compiled"
+          npm --prefix frontend run build
+          diff -qr "$RUNNER_TEMP/compiled" frontend/dist
+          python scripts/distribution_smoke.py
+          python -m pytest -q --junitxml="$RUNNER_TEMP/smoke.xml" backend/tests/integration/{test_stage6_d4_e,test_stage6_h22,test_catalog_seed}.py
+          python scripts/ci_checks.py strict "$RUNNER_TEMP/smoke.xml" test_stage6_sqlite_export_and_completion test_stage6_h22_local test_cli_seed_preserves_published_dataset_on_current_schema
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: distribution-junit
+          path: ${{ runner.temp }}/smoke.xml
+          if-no-files-found: error
+          retention-days: 7
+
   required:
     if: always()
-    needs: [quality, test, postgres, compose, upstream]
+    needs: [quality, test, postgres, compose, upstream, package, install]
     runs-on: ubuntu-24.04
     steps:
       - name: Reject missing or failed checks
@@ -134,3 +223,51 @@ jobs:
               if data["result"] != expected:
                   raise SystemExit(f"{job}: {data['result']}, expected {expected}")
           PY
+
+  release:
+    needs: [required, package]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish && inputs.version != '' && needs.required.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: idm-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: idm-${{ github.sha }}-${{ github.run_id }}
+          path: package
+      - name: Publish only the exact approved and tested artifact
+        working-directory: package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          APPROVAL: ${{ vars.IDM_APPROVED_RELEASE }}
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$APPROVAL" = "$VERSION@$GITHUB_SHA"
+          check_head() {
+            test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"
+          }
+          check_head
+          file="Dataset_manager-$VERSION.zip"
+          test "$(sha256sum "$file" | cut -d' ' -f1)" = "$DIGEST"
+          sha256sum -c "$file.sha256"
+          test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" --jq "[.[] | select(.ref == \"refs/tags/$VERSION\")] | length")" = 0
+          gh release create "$VERSION" "$file" "$file.sha256" --draft --target "$GITHUB_SHA" --title "Dataset Manager $VERSION" --notes-file RELEASE.md
+          gh release download "$VERSION" --dir draft
+          cmp "$file" "draft/$file"
+          cmp "$file.sha256" "draft/$file.sha256"
+          check_head
+          gh release edit "$VERSION" --draft=false
+          gh release download "$VERSION" --dir published
+          cmp "$file" "published/$file"
+          cmp "$file.sha256" "published/$file.sha256"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release view "$VERSION" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

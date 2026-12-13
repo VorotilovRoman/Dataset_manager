@@ -44,7 +44,10 @@ def check_lint():
         raise RuntimeError("New Ruff diagnostics")
 
 
-def check_report(path, required, allow_skips=False):
+TRANSFER_ONLY = {"test_postgres_stage6_h", "test_postgres_stage6_h_return", "test_postgres_stage6_k"}
+
+
+def check_report(path, required, mode="strict"):
     cases = list(ET.parse(path).iter("testcase"))
     passed = set()
     for case in cases:
@@ -53,7 +56,8 @@ def check_report(path, required, allow_skips=False):
             raise RuntimeError(f"Failed or unnamed case: {name}")
         skip = case.find("skipped")
         if skip is not None:
-            if not allow_skips or not skip.get("message"):
+            allowed = mode == "offline" or (mode == "postgres" and name in TRANSFER_ONLY)
+            if not allowed or not skip.get("message"):
                 raise RuntimeError(f"Unexpected skip: {name}")
             print("Skipped", name, skip.get("message"))
         else:
@@ -66,7 +70,7 @@ def check_report(path, required, allow_skips=False):
 if __name__ == "__main__":
     if sys.argv[1:] == ["lint"]:
         check_lint()
-    elif len(sys.argv) >= 4 and sys.argv[1] in ("offline", "strict"):
-        check_report(sys.argv[2], sys.argv[3:], sys.argv[1] == "offline")
+    elif len(sys.argv) >= 4 and sys.argv[1] in ("offline", "strict", "postgres"):
+        check_report(sys.argv[2], sys.argv[3:], sys.argv[1])
     else:
         raise SystemExit(2)
