@@ -33,14 +33,16 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 | ./start_backend.cmd | Только backend |
 | ./status.cmd | Состояние управляемого backend |
 | ./stop.cmd | Штатное завершение backend |
+| ./shortcuts.cmd | Создать ярлыки текущего пользователя |
 
-Повторный запуск использует существующий готовый backend этой установки; другой процесс на порту 8000 не останавливается. Команда stop закрывает backend, но не окна браузера и Qt. Если фоновые задания не завершились в пределах 90 секунд, остановка остаётся в процессе, принудительное завершение запрещено. Журналы — state/logs/backend-*.log и desktop-*.log. В desktop используется штатная кнопка чтения локального токена. Не публикуйте токен. Ярлыки, автоматическая авторизация, обновление и удаление пока не реализованы. Не копируйте .venv в другое место.
+Повторный запуск использует существующий готовый backend этой установки; другой процесс на порту 8000 не останавливается. Команда stop закрывает backend, но не окна браузера и Qt. Если фоновые задания не завершились в пределах 90 секунд, остановка остаётся в процессе, принудительное завершение запрещено. Журналы — state/logs/backend-*.log и desktop-*.log. В desktop используется штатная кнопка чтения локального токена. Не публикуйте токен. Команда shortcuts создаёт ярлыки Web, Desktop, Both и Stop в меню «Пуск» и Both на рабочем столе; существующие ярлыки с другой целью не заменяются. Внутри используется штатный Windows PowerShell через COM, вводить команды PowerShell не нужно. Автоматическая авторизация, обновление и удаление пока не реализованы. Не копируйте .venv в другое место.
 
 ## Локальная проверка разработчиком
 
 ```bash
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_windows_install_gate.py' -v
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_installed_lifecycle_gate.py' -v
+./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_installed_shortcuts_gate.py' -v
 ./.venv/Scripts/python.exe -m pytest backend/tests/unit/test_production_web.py backend/tests/unit/test_distribution_state_root.py -q
 ```
 

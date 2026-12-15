@@ -64,7 +64,8 @@ def launchers(root: Path, version: str) -> None:
     app = f'%~dp0versions\\{version}'
     commands = {"start.cmd": "web", "start_web.cmd": "web",
                 "start_desktop.cmd": "desktop", "start_both.cmd": "both",
-                "start_backend.cmd": "server", "stop.cmd": "stop", "status.cmd": "status"}
+                "start_backend.cmd": "server", "stop.cmd": "stop", "status.cmd": "status",
+                "shortcuts.cmd": "shortcuts"}
     for name, action in commands.items():
         text = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\scripts\\installed_manager.py" {action}\nexit /b %errorlevel%\n'
         with (root / name).open("x", encoding="ascii", newline="\r\n") as stream:
@@ -98,7 +99,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None) -> No
     print("[Install] Verifying distribution", flush=True)
     verify(archive, commit, app, require_notes=False)
     for name in ("backend/app/production_web.py", "scripts/installed_smoke.py",
-                 "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py"):
+                 "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
+                 "scripts/installed_shortcuts.py"):
         if not (app / name).is_file():
             raise ValueError("Package does not support permanent installation")
     create_state(state)

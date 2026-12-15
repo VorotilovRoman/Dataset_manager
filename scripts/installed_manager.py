@@ -154,13 +154,21 @@ def status(app: Path, runtime: Path) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status"))
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts"))
     args = parser.parse_args(argv)
     try:
         state = installation_state(APP)
         runtime = runtime_dir(state)
         with exclusive(runtime / "installed-command.lock"):
-            if args.action == "stop":
+            if args.action == "shortcuts":
+                from installed_shortcuts import create_shortcuts
+
+                try:
+                    create_shortcuts(APP.parents[1])
+                except (RuntimeError, OSError, subprocess.SubprocessError):
+                    raise LifecycleError("Shortcut creation failed; existing foreign links are not replaced") from None
+                print("[SHORTCUTS PASS] Current-user shortcuts created or already present")
+            elif args.action == "stop":
                 stop_backend(APP, runtime)
             elif args.action == "status":
                 return status(APP, runtime)
