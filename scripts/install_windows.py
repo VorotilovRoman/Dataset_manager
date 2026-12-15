@@ -78,6 +78,13 @@ def launchers(root: Path, version: str) -> None:
         text = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\scripts\\installed_dispatch.py" {action} %*\nexit /b %errorlevel%\n'
         with (root / name).open("x", encoding="ascii", newline="\r\n") as stream:
             stream.write(text)
+    # The external cleanup must survive removal of the Python version.
+    shutil.copyfile(root / "versions" / version / "scripts" / "uninstall_windows.ps1",
+                    root / "uninstall_windows.ps1")
+    with (root / "uninstall.cmd").open("x", encoding="ascii", newline="\r\n") as stream:
+        stream.write('@echo off\nsetlocal\nset "PYTHONPATH="\nset "PYTHONHOME="\n'
+                     'powershell.exe -NoLogo -NoProfile -File "%~dp0uninstall_windows.ps1"\n'
+                     'exit /b %errorlevel%\n')
 
 
 def run_step(args: list[str], cwd: Path, env: dict[str, str]) -> None:
@@ -124,7 +131,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
                  "backend/app/storage/installed_attach.py", "scripts/installed_permissions.py",
                  "backend/idm_launch_ticket.py", "backend/app/local_launch.py",
                  "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
-                 "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py"):
+                 "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py",
+                 "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1"):
         if not (app / name).is_file():
             raise ValueError("Package does not support permanent installation")
     create_state(state, profile)
@@ -156,6 +164,12 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         json.dump({"format": 1, "version": version, "commit": commit,
                    "storage": mode, "state": "state", "launcher_version": version,
                    "runtime": "bundled" if bundled_runtime else "system"}, stream, indent=2)
+    # Registration is optional; the installation remains usable if HKCU is blocked.
+    try:
+        from installed_registration import register
+        register(root, version)
+    except (OSError, ValueError):
+        print("[INSTALL WARNING] Windows Apps registration failed; use uninstall.cmd", file=sys.stderr)
     print(f"[INSTALL PASS] {root}", flush=True)
     print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
 

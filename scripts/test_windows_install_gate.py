@@ -21,7 +21,8 @@ class WindowsInstallTests(unittest.TestCase):
             "backend/app/storage/installed_attach.py", "scripts/installed_permissions.py",
             "backend/idm_launch_ticket.py", "backend/app/local_launch.py",
             "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
-            "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py"
+            "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py",
+            "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1"
         }, b"fixture")
         manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
                     "files": {k: release.digest(v) for k, v in files.items()}}
@@ -52,6 +53,8 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertIn("installed_dispatch.py", (target / "start.cmd").read_text())
             self.assertIn(" update", (target / "update.cmd").read_text())
             self.assertIn(" backup", (target / "backup.cmd").read_text())
+            self.assertTrue((target / "uninstall.cmd").is_file())
+            self.assertTrue((target / "uninstall_windows.ps1").is_file())
             self.assertIn(" desktop", (target / "start_desktop.cmd").read_text())
             self.assertIn(" stop", (target / "stop.cmd").read_text())
             self.assertIn(" both", (target / "start_both.cmd").read_text())

@@ -160,7 +160,7 @@ def status(app: Path, runtime: Path) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "restore-copy"))
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "restore-copy", "deactivate"))
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--commit")
     parser.add_argument("--backup", type=Path)
@@ -172,7 +172,13 @@ def main(argv=None) -> int:
         with exclusive(runtime / "installed-command.lock"):
             # Dispatch may have read the old receipt before an upgrade.
             installation_state(APP)
-            if args.action == "restore-copy":
+            if args.action == "deactivate":
+                from installed_uninstall import deactivate
+
+                stop_backend(APP, runtime)
+                deactivate(APP, state, runtime)
+                print("[DEACTIVATE PASS] State retained")
+            elif args.action == "restore-copy":
                 from installed_maintenance import restore_copy
 
                 if args.backup is None or args.restore_dir is None:
