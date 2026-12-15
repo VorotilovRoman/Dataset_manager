@@ -160,13 +160,25 @@ def status(app: Path, runtime: Path) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts"))
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update"))
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--commit")
     args = parser.parse_args(argv)
     try:
         state = installation_state(APP)
         runtime = runtime_dir(state)
         with exclusive(runtime / "installed-command.lock"):
-            if args.action == "shortcuts":
+            # Dispatch may have read the old receipt before an upgrade.
+            installation_state(APP)
+            if args.action in ("backup", "update"):
+                from installed_maintenance import perform
+
+                if args.action == "update" and (args.archive is None or args.commit is None):
+                    raise LifecycleError("Update requires --archive and --commit")
+                stop_backend(APP, runtime)
+                backup = perform(APP, state, runtime, args.action, args.archive, args.commit)
+                print("[MAINTENANCE PASS] " + str(backup))
+            elif args.action == "shortcuts":
                 from installed_shortcuts import create_shortcuts
 
                 try:
@@ -199,7 +211,7 @@ def main(argv=None) -> int:
     except LifecycleError as exc:
         print("[Lifecycle] " + str(exc), file=sys.stderr)
         return 2
-    except (OSError, ValueError, KeyError, KeyboardInterrupt):
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, KeyboardInterrupt):
         print("[Lifecycle] Operation failed; inspect installation and logs", file=sys.stderr)
         return 2
 

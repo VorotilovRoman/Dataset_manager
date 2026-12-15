@@ -1,0 +1,155 @@
+"""Offline local SQLite backup and same-schema application upgrade.
+
+Caller holds the installed command lock. No live schema migration, rollback
+or external provider mutation is supported by this increment.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import secrets
+import shutil
+import sys
+
+from install_windows import archive_identity, clean_environment, run_step
+from release_idm import verify, version_name
+from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot
+from idm_lifecycle import exclusive, bind_listener, LifecycleError
+
+
+def checked_receipt(app: Path) -> dict:
+    root = app.parents[1]
+    path = root / "installation.json"
+    if path.is_symlink():
+        raise LifecycleError("Unsafe receipt")
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    manifest = json.loads((app / "manifest.json").read_text(encoding="utf-8"))
+    if (receipt.get("format") != 1 or receipt.get("state") != "state"
+            or receipt.get("version") != app.name or receipt.get("commit") != manifest.get("commit")
+            or receipt.get("storage") != "sqlite" or manifest.get("schema") != SCHEMA):
+        raise LifecycleError("Only the active SQLite installation at the current schema is supported")
+    anchor = version_name(receipt.get("launcher_version", ""))
+    if not (root / "versions" / anchor / "scripts" / "installed_dispatch.py").is_file():
+        raise LifecycleError("This installation predates the stable launcher")
+    return receipt
+
+
+def sqlite_source(state: Path, runtime: Path) -> Path:
+    from dotenv import dotenv_values
+
+    env = state / ".env"
+    if env.is_symlink() or not env.is_file() or (runtime / "storage-cutover.json").exists():
+        raise LifecycleError("Storage cutover or redirected configuration requires manual maintenance")
+    values = dotenv_values(env, interpolate=False)
+    if (values.get("STORAGE_MODE") != "sql"
+            or values.get("DATABASE_URL") != "sqlite:///./data/idm.sqlite3"):
+        raise LifecycleError("Only the standard installed SQLite path is supported")
+    database = state / "data" / "idm.sqlite3"
+    check_db(database)
+    return database
+
+
+def make_backup(app: Path, state: Path, runtime: Path) -> Path:
+    receipt = checked_receipt(app)
+    database = sqlite_source(state, runtime)
+    parent = state / "backups"
+    parent.mkdir(mode=0o700, exist_ok=True)
+    if parent.resolve() != parent:
+        raise LifecycleError("Unsafe backup directory")
+    dest = parent / ("snapshot-" + secrets.token_hex(16))
+    dest.mkdir(mode=0o700)
+    snapshot(database, dest / "idm.sqlite3")
+    shutil.copyfile(state / ".env", dest / "configuration.env")
+    atomic_json(dest / "backup.json", {
+        "format": 1, "schema": SCHEMA, "version": receipt["version"], "commit": receipt["commit"],
+        "files": {name: sha256(dest / name) for name in ("idm.sqlite3", "configuration.env")},
+    })
+    return dest
+
+
+def same_migrations(old: Path, new: Path) -> None:
+    def inventory(app):
+        manifest = json.loads((app / "manifest.json").read_text(encoding="utf-8"))
+        entries = {name: digest for name, digest in manifest["files"].items()
+                   if name.startswith("backend/migrations/") or name == "backend/alembic.ini"}
+        if not entries:
+            raise LifecycleError("Migration inventory missing")
+        for name, digest in entries.items():
+            path = app / name
+            if path.resolve(strict=True) != path or sha256(path) != digest:
+                raise LifecycleError("Migration files do not match release manifest")
+        return entries
+    if inventory(old) != inventory(new):
+        raise LifecycleError("Migration change requires explicit migration and recovery plan")
+
+
+def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: dict) -> tuple[Path, dict]:
+    version, commit = archive_identity(archive)
+    if commit != expected_commit or commit == receipt["commit"] or version == app.name:
+        raise LifecycleError("Candidate must have a new version and the expected commit")
+    candidate = app.parent / version
+    verify(archive, commit, candidate, require_notes=False)
+    manifest = json.loads((candidate / "manifest.json").read_text(encoding="utf-8"))
+    if manifest["schema"] != SCHEMA:
+        raise LifecycleError("Live schema migrations are not supported")
+    for name in ("scripts/installed_manager.py", "scripts/installed_dispatch.py",
+                 "scripts/installed_maintenance.py", "scripts/installed_upgrade_smoke.py"):
+        if not (candidate / name).is_file():
+            raise LifecycleError("Candidate does not support installed upgrades")
+    same_migrations(app, candidate)
+    env = clean_environment()
+    # Bundled installations retain their original permanent base interpreter.
+    # Do not bind the new venv to a temporary extracted Python.
+    if receipt.get("runtime") == "bundled":
+        anchor = app.parent / version_name(receipt["launcher_version"]) / "python"
+        python = str(anchor / "python.exe")
+    elif receipt.get("runtime") == "system":
+        python = sys._base_executable
+    else:
+        raise LifecycleError("Unknown runtime type")
+    run_step([python, "-m", "venv", str(candidate / ".venv")], candidate, env)
+    exe = str(candidate / ".venv" / "Scripts" / "python.exe")
+    run_step([exe, "-m", "pip", "--isolated", "install", "pip==26.3.1"], candidate, env)
+    run_step([exe, "-m", "pip", "--isolated", "install", "-r",
+              str(candidate / "backend" / "requirements.txt"), "-r",
+              str(candidate / "frontend_2" / "requirements.txt")], candidate, env)
+    run_step([exe, "-m", "pip", "check"], candidate, env)
+    return candidate, dict(receipt, version=version, commit=commit)
+
+
+def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -> Path:
+    receipt = checked_receipt(app)
+    if (state / ".env").is_symlink():
+        raise LifecycleError("Unsafe state configuration")
+    before = sha256(state / ".env")
+    backup = make_backup(app, state, runtime)
+    candidate, new_receipt = prepare_candidate(app, archive, commit, receipt)
+    trial = backup / "trial-state"
+    trial.mkdir(mode=0o700)
+    (trial / "data").mkdir()
+    shutil.copyfile(backup / "configuration.env", trial / ".env")
+    snapshot(backup / "idm.sqlite3", trial / "data" / "idm.sqlite3")
+    exe = str(candidate / ".venv" / "Scripts" / "python.exe")
+    run_step([exe, str(candidate / "scripts" / "installed_upgrade_smoke.py")],
+             trial, clean_environment(trial))
+    check_db(trial / "data" / "idm.sqlite3")
+    if checked_receipt(app) != receipt or sha256(state / ".env") != before:
+        raise LifecycleError("Installation changed during validation")
+    sqlite_source(state, runtime)
+    # Sole commit point. The live database and configuration are untouched.
+    atomic_json(app.parents[1] / "installation.json", new_receipt)
+    return backup
+
+
+def perform(app: Path, state: Path, runtime: Path, action: str,
+            archive: Path | None = None, commit: str | None = None) -> Path:
+    # Hold both gates throughout: installed backend and ordinary maintenance
+    # use different locks, and both must be excluded.
+    with exclusive(runtime / "installed-backend.lock"):
+        with exclusive(runtime / "storage-maintenance.lock"):
+            with bind_listener():
+                if action == "backup":
+                    return make_backup(app, state, runtime)
+                if action == "update" and archive is not None and commit is not None:
+                    return upgrade(app, state, runtime, archive.resolve(strict=True), commit)
+                raise LifecycleError("Update requires archive and expected full commit")

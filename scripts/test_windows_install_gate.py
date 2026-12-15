@@ -19,7 +19,9 @@ class WindowsInstallTests(unittest.TestCase):
             "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
             "scripts/installed_shortcuts.py", "scripts/installed_profiles.py",
             "backend/app/storage/installed_attach.py", "scripts/installed_permissions.py",
-            "backend/idm_launch_ticket.py", "backend/app/local_launch.py"
+            "backend/idm_launch_ticket.py", "backend/app/local_launch.py",
+            "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
+            "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py"
         }, b"fixture")
         manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
                     "files": {k: release.digest(v) for k, v in files.items()}}
@@ -47,7 +49,9 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertRegex(config, r"API_TOKEN=[a-f0-9]{64}")
             self.assertTrue((version / "manifest.json").is_file())
             self.assertTrue((state / "data").is_dir())
-            self.assertIn("installed_manager.py", (target / "start.cmd").read_text())
+            self.assertIn("installed_dispatch.py", (target / "start.cmd").read_text())
+            self.assertIn(" update", (target / "update.cmd").read_text())
+            self.assertIn(" backup", (target / "backup.cmd").read_text())
             self.assertIn(" desktop", (target / "start_desktop.cmd").read_text())
             self.assertIn(" stop", (target / "stop.cmd").read_text())
             self.assertIn(" both", (target / "start_both.cmd").read_text())

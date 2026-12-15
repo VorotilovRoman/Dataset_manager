@@ -72,9 +72,9 @@ def launchers(root: Path, version: str) -> None:
     commands = {"start.cmd": "web", "start_web.cmd": "web",
                 "start_desktop.cmd": "desktop", "start_both.cmd": "both",
                 "start_backend.cmd": "server", "stop.cmd": "stop", "status.cmd": "status",
-                "shortcuts.cmd": "shortcuts"}
+                "shortcuts.cmd": "shortcuts", "backup.cmd": "backup", "update.cmd": "update"}
     for name, action in commands.items():
-        text = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\scripts\\installed_manager.py" {action}\nexit /b %errorlevel%\n'
+        text = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\scripts\\installed_dispatch.py" {action} %*\nexit /b %errorlevel%\n'
         with (root / name).open("x", encoding="ascii", newline="\r\n") as stream:
             stream.write(text)
 
@@ -121,7 +121,9 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
                  "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
                  "scripts/installed_shortcuts.py", "scripts/installed_profiles.py",
                  "backend/app/storage/installed_attach.py", "scripts/installed_permissions.py",
-                 "backend/idm_launch_ticket.py", "backend/app/local_launch.py"):
+                 "backend/idm_launch_ticket.py", "backend/app/local_launch.py",
+                 "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
+                 "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py"):
         if not (app / name).is_file():
             raise ValueError("Package does not support permanent installation")
     create_state(state, profile)
@@ -151,7 +153,7 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     launchers(root, version)
     with (root / "installation.json").open("x", encoding="utf-8") as stream:
         json.dump({"format": 1, "version": version, "commit": commit,
-                   "storage": mode, "state": "state",
+                   "storage": mode, "state": "state", "launcher_version": version,
                    "runtime": "bundled" if bundled_runtime else "system"}, stream, indent=2)
     print(f"[INSTALL PASS] {root}", flush=True)
     print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
