@@ -26,3 +26,13 @@ GitHub Actions остаются отключёнными; результаты �
 Не использовать ранний кандидат для рабочих данных. Обновление, удаление, автоматическая настройка внешних хранилищ и Setup.exe пока не реализованы. Исторический ZIP без новых скриптов не является этим дистрибутивом.
 
 TARGET — после MVP; S3 multi-writer вне MVP; никакого неподтверждённого rollback. Временные каталоги автоматической приёмки сохраняются.
+
+
+## Профильные проверки (Linux, Python 3.13.5)
+
+На fc532c454638a7ca818454d69ebd212b724164db выполнены две группы:
+
+- pytest: test_production_web.py, test_distribution_state_root.py — 5 PASS, 0 FAIL.
+- unittest: test_windows_install_gate.py — 5 PASS, 0 FAIL. Проверка платформы и запуск venv/pip/installed_smoke заменены mock; реальны проверка ZIP, распаковка, структура каталогов и отказ перезаписывать данные.
+
+Все 8 используемых Python-файлов сверены побайтно по Git blob SHA с указанным коммитом. Среда Linux: FastAPI 0.128.2, Starlette 0.50.0, pydantic-settings 2.14.1; не утверждается соответствие всей pinned-среде Windows. Предупреждение Python 3.13: PurePath.is_reserved() устаревает; Windows runtime проекта пока закреплён на 3.12. Полный checkout недоступен из-за DNS github.com. Ruff, сборка нового ZIP, реальный backend с SQLite, Qt, запуск на Windows и полная регрессия NOT RUN. GitHub Actions не запущены.

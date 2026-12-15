@@ -37,3 +37,20 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 ```
 
 Эти сценарии не заменяют установку нового ZIP на чистой Windows. Для сборки кандидата нужен отдельный чистый checkout, зависимости сборки и npm build; см. release_idm.py и существующий workflow. Actions не включать.
+
+
+## Как собрать новый кандидат локально (без GitHub Actions)
+
+Использовать отдельный чистый checkout ветки stage6.5-distribution. Для сборки, в отличие от эксплуатации, нужны Git, Python 3.12 и Node.js/npm подходящих версий. В Git Bash из корня нового checkout:
+
+```bash
+py -3.12 -m venv .venv
+./.venv/Scripts/python.exe -m pip install "pip==26.3.1"
+./.venv/Scripts/python.exe -m pip install -r backend/requirements-dev.txt -r frontend_2/requirements.txt
+./.venv/Scripts/python.exe -m pip check
+npm --prefix frontend ci --no-audit --no-fund
+npm --prefix frontend run build
+./.venv/Scripts/python.exe scripts/release_idm.py build ../idm-distribution-out
+```
+
+Архив будет иметь имя Dataset_manager-candidate-<short SHA>.zip; рядом появятся .zip.sha256 и RELEASE.md. Не перезаписывайте прежний артефакт. Из доверенного checkout запускайте install.sh с --archive, указывающим на новый архив. Перед запуском любого установочного кода из скачанного архива следует проверить его происхождение и SHA-256. Историческая сборка CI до этапа F.2 не поддерживает новый механизм. Эта инструкция пока не подтверждена реальным запуском Windows.
