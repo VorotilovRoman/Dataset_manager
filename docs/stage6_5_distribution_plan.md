@@ -48,8 +48,8 @@ P0 — первоочередные блокеры автономной пост
 
 | ID | Приоритет | Пакет | Зависимости | Статус |
 |---|---|---|---|---|
-| CD-01 | P0 | Toolchain и постоянные пути | — | PORTABLE PASS / RELEASE GATE OPEN |
-| CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | IN PROGRESS |
+| CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
+| CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | SETUP BUILD + SMOKE PASS / OPEN |
 | CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | TODO |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | TODO |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
@@ -68,7 +68,7 @@ P0 — первоочередные блокеры автономной пост
 #### CD-02 — Интерфейс и автономный Setup.exe (F.2.6, F.2.10)
 
 - [ ] Завершить wizard: каталог программы, каталог данных, выбор компонентов, профиля хранилища и ярлыков; согласовать обязательные компоненты и зависимости Web/Qt.
-- [ ] Собрать реальный EXE через Inno Setup из проверенного ZIP, доверенного CPython 3.12 x64 и полного wheelhouse.
+- [x] Собран реальный EXE через Inno Setup из проверенного ZIP, CPython 3.12.16 x64 и полного wheelhouse: setup-build PASS (bf056c36, 16.12.2026).
 - [ ] Проверить состав payload, хеши, лицензии, отсутствие рабочих данных и секретов.
 - [ ] Испытать именно полученный EXE на чистой Windows 10/11 x64 без системных Python/Node/Git и сети: установка, запуск, сохранение состояния, удаление, recovery.
 - Gate: W01–W03, W07–W08; Setup.exe, SHA-256, инвентарь компонентов, лог независимой установки. Подпись EXE — отдельный договор выпуска в CD-07.
@@ -338,3 +338,7 @@ CD-02.1 local verification: extracted setup_workspace function on Linux — 4 PA
 ### CD-02.1 — Windows portable gate PASS
 
 Пользовательский терминал, SHA a64db65809cfe7834045b4e4abc65e711340d585: test_setup_bundle_gate.py дважды 8/8 PASS (0.162 s и 0.145 s). Ошибок нет; проверены пути, hash/integrity, tar/links, уникальность коротких рабочих каталогов. Фактический ISCC и установка не запускались. Следующий шаг: CD-02.2 реальный экспериментальный EXE из нового SHA; для первой сборки выбран CPython 3.12.16 x86_64 install_only, Astral python-build-standalone release 20261211, asset ID 866114150, SHA-256 f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82 из официальной GitHub API metadata (проверка содержимого, не цифровая подпись). Файл ещё не загружен и локально не проверен. Инструкция PowerShell добавлена в installation_setup_windows.md. Политика лицензирования/подписи и полностью offline clean machine gate остаются открыты. CD-02 IN PROGRESS, CD-01 PORTABLE PASS / RELEASE GATE OPEN. Actions/master не изменялись.
+
+### CD-02.2 — первая реальная сборка и Windows smoke PASS, 16.12.2026
+
+Вывод терминала владельца: исходник bf056c36e24126cfab399f2b9a533fac48c07d8a, свежий запуск IDM-QA/20261216-010632-643262. CPython 3.12.16 archive SHA-256 verified; ISCC.exe найден. 34/34 PASS, 0 FAIL/BLOCKED; все portable/all-script/backend/Qt/Node/ZIP/provider gates, windows-zip-lifecycle, windows-client-e2e, setup-build и windows-setup-lifecycle PASS. Setup lifecycle по контракту включает отдельный state, permanent bundled Python, HTTP/auth/catalog, backup, uninstall и восстановление. Full Windows acceptance NOT_RUN. Strict historical Node gate остаётся открытым (allow-newer-node), clean offline Windows без system runtime, reboot/manual GUI, выбор компонентов, installed external providers, лицензии/подпись остаются открытыми. Не считать текущий HEAD или будущий релиз принятым автоматически. Добавлен read-only scripts/verify_local_setup_evidence.py для сверки именно сохранённого fresh run: обязательные 34 этапа, sidecars, ZIP manifests, build identity, license inventory, три smoke summary; не проверяет подпись и не удостоверяет подлинность локальных отчётов. Не требует новой установки или сборки. Результат сверки и сами хеши ещё не предоставлены. Actions/master не изменялись.

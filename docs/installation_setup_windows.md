@@ -110,3 +110,13 @@ Get-FileHash -LiteralPath $runtime -Algorithm SHA256
 ```
 
 Это **новый** прогон нового source SHA, не resume старых ZIP. Диагностический allow-newer-node относится к исторической версии; строгий двухверсионный gate требует точного historical toolchain. Должны появиться setup-build и windows-setup-lifecycle; build-report.json находится в setup-build, итоговый EXE + checksum + license inventory в setup-build/dist. При FAIL сохранить лог соответствующего этапа и build-report.json; не стирать рабочую область. Успех smoke на машине разработчика не доказывает автономную установку на чистой отключённой от сети Windows.
+
+### Сверка сохранённого результата первой сборки
+
+По выводу терминала 16.12.2026 setup-build и windows-setup-lifecycle PASS (bf056c36). Не пересобирать уже испытанный EXE для получения доказательств. В PowerShell после обновления checkout:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/verify_local_setup_evidence.py --qa "$env:LOCALAPPDATA\IDM-QA\20261216-010632-643262" --commit bf056c36e24126cfab399f2b9a533fac48c07d8a
+```
+
+Проверка читает существующие summary, sidecars и файлы, не меняет их. Вывод PASS означает согласованность локальных доказательств, а не чистую offline-приёмку, независимую аттестацию или право публикации. Не передавать wheelhouse, state или сырые секреты. Следующие этапы CD-02: выбор компонентов и приёмка на отдельной чистой Windows без сети/системного Python; review лицензий и подпись до публичной поставки.

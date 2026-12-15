@@ -64,3 +64,5 @@ CD-01 targeted Windows 8265bf98: local-runner 13/13, runner 6/6, security 10/10 
 CD-01 Windows console 76c1f0a: security 14/14 PASS, portable 12/12 PASS, all-script-gates 117 PASS / 1 SKIP / 0 FAIL / 0 ERROR (118 total). Skip is Linux-only publication shell. Latest real ZIP/client E2E evidence remains 94a48e8; rebuild/retest exact new SHA required for final release. CD-02 begins; full Windows acceptance NOT_RUN.
 
 CD-02.1 on a64db658: Windows setup-payload unit gate twice 8/8 PASS (0.162 s, 0.145 s). ISCC, wheelhouse build and actual Setup lifecycle remain NOT_RUN. Pinned runtime and PowerShell build instructions documented; no full Windows acceptance claim.
+
+CD-02.2 user console bf056c36: 34/34 fresh requested steps PASS, including Setup build and actual Windows Setup lifecycle, ZIP/client E2E and providers. Runtime archive hash PASS; Node diagnostic mode. Full Windows acceptance NOT_RUN. Exact artifact evidence review pending; local evidence verifier added, no publication approval.
