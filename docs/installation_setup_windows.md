@@ -43,7 +43,7 @@ SHA="$(git rev-parse HEAD)"
 ./DatasetManager-candidate-EXAMPLE-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /IDMDIR="D:/IDM Acceptance" /IDMSHORTCUTS=0
 ```
 
-Пример имени EXE заменить реальным. В текущей версии мастер устанавливает оба клиента; выбор отдельных компонентов и отдельного data-dir пока отсутствует. Встроенные страницы мастера могут быть на русском, пользовательские страницы пока на английском. Регистрация удаления теперь выполняется общим ядром через HKCU, а не встроенным Inno uninstaller. См. [безопасное удаление и повторную установку](uninstall_and_reinstall.md). Запуск — start.cmd, start_both.cmd, start_desktop.cmd. Остановка — stop.cmd.
+Пример имени EXE заменить реальным. В текущей версии мастер устанавливает оба клиента; отдельный data-dir поддерживается. Выбор отдельных компонентов остаётся в CD-02. Встроенные страницы мастера могут быть на русском, пользовательские страницы пока на английском. Регистрация удаления теперь выполняется общим ядром через HKCU, а не встроенным Inno uninstaller. См. [безопасное удаление и повторную установку](uninstall_and_reinstall.md). Запуск — start.cmd, start_both.cmd, start_desktop.cmd. Остановка — stop.cmd.
 
 ## Приёмка
 
@@ -68,3 +68,7 @@ SHA="$(git rev-parse HEAD)"
 ### Выбор отдельного state
 
 Новый wizard имеет optional Data directory (пусто = root/state), silent параметр `/IDMDATA=D:\IDM-data`. Общий installer проверяет новый локальный абсолютный путь, его отсутствие и непересечение с каталогом кода, защищает state ACL и связывает receipt format 2 с marker владельца. Сборка Inno Setup и фактическая автономная приёмка ещё NOT_RUN.
+
+### CD-02: рабочая область и доказательства сборки
+
+`--out` остаётся новым каталогом результатов. Вложенные runtime, wheelhouse, payload и тестовый venv теперь формируются в отдельной короткой уникальной рабочей области (по умолчанию LOCALAPPDATA/IQ/s<random>; переопределяется `--work-root`). Лимит 55 UTF-16 units для work directory защищает от ошибки PySide6 в длинном TEMP/QA пути, но не гарантирует совместимость всех будущих wheel. Рабочая область сохраняется для диагностики; следите за свободным местом. `build-report.json` в --out содержит этап, статус, исходный commit, SHA-256 ZIP, runtime, ISCC, bundle manifest, EXE и license inventory. PASS означает успешную сборку, не подпись, не разрешение распространения и не чистую Windows-приёмку. Новый builder ещё не испытан с реальными ISCC/runtime. В локальном комплексном runner передайте `--setup-runtime`, `--runtime-sha256`, `--iscc` и при необходимости `--windows-test-root` (также используется для рабочей области сборки).

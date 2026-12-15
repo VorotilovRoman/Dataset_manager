@@ -3,9 +3,10 @@ import io
 import tempfile
 import tarfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from build_windows_setup import extract_runtime
+from build_windows_setup import extract_runtime, setup_workspace
 from setup_bundle import BOOTSTRAP_FILES, digest, safe_name, verify_bundle, write_manifest
 
 
@@ -69,6 +70,22 @@ class SetupBundleTests(unittest.TestCase):
                     data = b"fixture"
                     info.size = len(data)
                     tar.addfile(info, io.BytesIO(data))
+
+    def test_setup_workspace_short_and_unique(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            base = root / "IQ"
+            budget = len(str(base / "s12345678").encode("utf-16-le")) // 2
+            with patch("build_windows_setup.MAX_BUILD_WORK_UNITS", budget):
+                first = setup_workspace(base)
+                second = setup_workspace(base)
+                self.assertTrue(first.is_dir())
+                self.assertEqual(first.parent, base)
+                self.assertNotEqual(first, second)
+                long_base = base / ("x" * 80)
+                with self.assertRaisesRegex(ValueError, "too long"):
+                    setup_workspace(long_base)
+                self.assertFalse(long_base.exists())
 
     def test_runtime_sha_checked_before_extraction(self):
         with tempfile.TemporaryDirectory() as folder:

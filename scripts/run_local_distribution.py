@@ -389,7 +389,7 @@ def run(args) -> int:
         setupdir = out / "setup-build"
         gate.step("setup-build", [py, "scripts/build_windows_setup.py", "--archive", current_zip,
                   "--runtime", args.setup_runtime.resolve(), "--runtime-sha256", args.runtime_sha256,
-                  "--commit", commit, "--out", setupdir, "--iscc", args.iscc.resolve()],
+                  "--commit", commit, "--out", setupdir, "--iscc", args.iscc.resolve(), "--work-root", short_base],
                   src, requires=("zip-verify",), timeout=7200, env=env)
         setup = setupdir / "dist" / ("DatasetManager-candidate-" + commit[:12] + "-Setup.exe")
         setup_sha = digest(setup) if setup.is_file() else ""

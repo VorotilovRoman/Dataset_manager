@@ -8,16 +8,35 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from zipfile import ZipFile
 
 from install_windows import archive_identity, check_platform, clean_environment
+from installed_sqlite_backup import atomic_json
 from release_idm import verify
-from setup_bundle import BOOTSTRAP_FILES, digest, safe_name, write_manifest, verify_bundle
+from setup_bundle import BOOTSTRAP_FILES, MANIFEST, digest, safe_name, write_manifest, verify_bundle
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_BUILD_WORK_UNITS = 55
+
+
+def setup_workspace(base: Path) -> Path:
+    """Keep the runtime, verified ZIP and trial venv out of long report paths."""
+    base = base.resolve()
+    if base == ROOT or base.is_relative_to(ROOT) or ROOT.is_relative_to(base):
+        raise ValueError("Setup work root must be outside the source repository")
+    if any(char in str(base) for char in '%!&|<>^'):
+        raise ValueError("Unsafe Setup work root")
+    if len(str(base / 's12345678').encode('utf-16-le')) // 2 > MAX_BUILD_WORK_UNITS:
+        raise ValueError("Setup work root too long; use --work-root with a short local directory")
+    base.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix='s', dir=base))
 
 def extract_runtime(archive: Path, target: Path, expected: str) -> None:
     if not re.fullmatch(r"[a-f0-9]{64}", expected) or digest(archive) != expected:
@@ -73,7 +92,7 @@ def run(args: list[str], cwd: Path) -> None:
 
 
 def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
-          iscc: Path, expected_commit: str) -> None:
+          iscc: Path, expected_commit: str, *, work_root: Path | None = None) -> None:
     check_platform()
     archive = archive.resolve(strict=True)
     runtime = runtime.resolve(strict=True)
@@ -81,14 +100,45 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
     version, commit = archive_identity(archive)
     if commit != expected_commit:
         raise ValueError("Release commit mismatch")
+    if not re.fullmatch(r"[a-f0-9]{64}", runtime_sha) or digest(runtime) != runtime_sha:
+        raise ValueError("Python runtime SHA-256 mismatch")
     out = out.resolve()
+    if out.exists():
+        raise ValueError("Choose a new Setup output directory")
+    work = setup_workspace(work_root or Path(os.environ["LOCALAPPDATA"]) / "IQ")
     out.mkdir(parents=True, exist_ok=False)
-    staging = out / "staging"
+    report_path = out / "build-report.json"
+    report = {
+        "format": 1, "status": "RUNNING", "commit": commit, "version": version,
+        "zip_sha256": digest(archive), "runtime_archive_sha256": runtime_sha,
+        "iscc_sha256": digest(iscc), "work_directory": str(work),
+        "license_review": "NOT_REVIEWED", "windows_acceptance": "NOT_RUN",
+    }
+
+    def stage(name: str) -> None:
+        report["stage"] = name
+        atomic_json(report_path, report)
+        print("[SETUP BUILD] " + name, flush=True)
+
+    try:
+        stage("verify-release")
+        build_payload(archive, runtime, runtime_sha, out, work, iscc, commit, version, report, stage)
+    except (Exception, KeyboardInterrupt) as exc:
+        report.update(status="FAIL", error_type=type(exc).__name__)
+        atomic_json(report_path, report)
+        raise
+    report["status"] = "PASS"
+    stage("complete")
+
+
+def build_payload(archive: Path, runtime: Path, runtime_sha: str, out: Path, work: Path,
+                  iscc: Path, commit: str, version: str, report: dict, stage) -> None:
+    staging = work / "staging"
     staging.mkdir()
     app = staging / "verified"
     verify(archive, commit, app, require_notes=False)
     # Bootstrap source comes from the verified release, not a dirty checkout.
-    bundle = out / "payload"
+    bundle = work / "payload"
     bundle.mkdir()
     release = bundle / "release"
     release.mkdir()
@@ -98,18 +148,21 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
     bootstrap.mkdir()
     for name in BOOTSTRAP_FILES:
         shutil.copyfile(app / "scripts" / name, bootstrap / name)
+    stage("extract-runtime")
     extract_runtime(runtime, staging / "python-unpack", runtime_sha)
     shutil.move(str(staging / "python-unpack" / "python"), str(bundle / "runtime"))
     python = str(bundle / "runtime" / "python.exe")
     run([python, "-I", "-B", "-c",
          "import sys, struct, ssl, sqlite3, venv; "
          "assert sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8"], staging)
+    stage("download-wheels")
     wheels = bundle / "wheels"
     wheels.mkdir()
     run([python, "-I", "-B", "-m", "pip", "--isolated", "download", "--only-binary=:all:",
          "--dest", str(wheels), "-r", str(app / "backend" / "requirements.txt"),
          "-r", str(app / "frontend_2" / "requirements.txt"), "pip==26.3.1"], app)
     # Validate offline resolution with a fresh venv outside the final payload.
+    stage("offline-dependency-check")
     test_venv = staging / "test-venv"
     run([python, "-I", "-B", "-m", "venv", str(test_venv)], staging)
     test_python = str(test_venv / "Scripts" / "python.exe")
@@ -118,9 +171,15 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
          "-r", str(app / "backend" / "requirements.txt"),
          "-r", str(app / "frontend_2" / "requirements.txt")], app)
     run([test_python, "-m", "pip", "check"], staging)
+    stage("inventory-and-verify-payload")
     license_inventory(bundle, runtime_sha)
     write_manifest(bundle, archive.name, commit)
     verify_bundle(bundle)
+    # The embedded archive must be the same verified input, not a rebuilt ZIP.
+    if digest(release / archive.name) != report["zip_sha256"]:
+        raise ValueError("Embedded release ZIP identity mismatch")
+    report["bundle_manifest_sha256"] = digest(bundle / MANIFEST)
+    stage("compile-setup")
     dist = out / "dist"
     dist.mkdir()
     script = app / "installer" / "DatasetManager.iss"
@@ -130,7 +189,10 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
     if not setup.is_file():
         raise RuntimeError("Compiler did not produce expected Setup.exe")
     shutil.copyfile(bundle / "license-inventory.json", dist / "license-inventory.json")
-    setup.with_suffix(".exe.sha256").write_text(digest(setup) + "  " + setup.name + "\n", encoding="ascii")
+    setup_sha = digest(setup)
+    setup.with_suffix(".exe.sha256").write_text(setup_sha + "  " + setup.name + "\n", encoding="ascii")
+    report.update(setup=setup.name, setup_sha256=setup_sha,
+                  license_inventory_sha256=digest(dist / "license-inventory.json"))
     print("[SETUP BUILD PASS] " + str(setup))
 
 
@@ -142,9 +204,10 @@ def main(argv=None) -> int:
     parser.add_argument("--commit", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--iscc", type=Path, required=True)
+    parser.add_argument("--work-root", type=Path, help="Short parent for temporary payload and trial venv (default LOCALAPPDATA/IQ)")
     args = parser.parse_args(argv)
     try:
-        build(args.archive, args.runtime, args.runtime_sha256, args.out, args.iscc, args.commit)
+        build(args.archive, args.runtime, args.runtime_sha256, args.out, args.iscc, args.commit, work_root=args.work_root)
         return 0
     except (Exception, KeyboardInterrupt) as exc:
         print(f"[SETUP BUILD FAILED] {type(exc).__name__}; inspect build output")
