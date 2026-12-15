@@ -103,3 +103,13 @@ TARGET — после MVP; S3 multi-writer вне MVP; никакого непо
 ## F.2.13 — общий portable distribution runner
 
 Добавлены scripts/run_distribution_full.py, test_distribution_full.sh/.cmd и test_distribution_runner_gate.py. Отдельные группы с timeout, logs и summary.json, повтор только неуспешных по идентичному чистому checkout/interpreter. Реальная Windows acceptance всегда отдельно NOT_RUN: runner не запускает GitHub Actions, ISCC, внешние провайдеры или полный backend regression. Это первый объединённый runner, а не окончательная полная приёмка. Сам runner и весь набор ещё не пройдены на актуальном HEAD.
+
+### Повторная проверка F.2.12–13
+
+На 9f5057a9009152a325d20c0132c08aa8af0830ff подтверждены Git blob SHA всех 14 Python-файлов, задействованных в трёх локальных группах. Linux Python 3.13.5:
+
+- test_installed_uninstall_gate.py: 6 PASS / 0 FAIL (0.010 s).
+- test_windows_install_gate.py: 9 PASS / 0 FAIL (0.070 s), в том числе два новых сценария recovery: копирование реальной SQLite с неизменным SHA, новый токен, повреждённый backup отклоняется до создания root. Проверка Windows и вызовы venv/pip/smoke имитированы; HKCU registration в Linux не выполняется.
+- test_distribution_runner_gate.py: 5 PASS / 0 FAIL (2.908 s). Реальные subprocess, тайм-аут, лог, отказ пустого unittest discovery (Python 3.13 exit 5 и смоделированный legacy exit 0), повтор только неуспешных и отчёт. Сам полный runner использован с mock группами; полный portable run NOT RUN. Сначала тест пустого discovery ошибочно ожидал код 0 в Python 3.13; исправлен в 9f5057a9 и повторно пройден.
+
+Итого 20/20 профильных тестов текущего пакета; не путать с полным регрессионным прогоном. Реальные Windows cleanup, HKCU, ISCC, полный reinstall/CRUD и перезагрузка NOT RUN. Полный Ruff и CI/CD интеграция ещё не завершены. Actions не запускались. Повторная установка только в новый каталог из verified backup; старый state не удаляется. При update код пытается обновить DisplayVersion в HKCU (Windows NOT RUN).
