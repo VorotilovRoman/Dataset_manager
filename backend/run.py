@@ -17,15 +17,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--preflight-only", action="store_true", help="Check selected storage then exit")
     parser.add_argument("--no-docker", action="store_true", help="Never start local Docker containers")
     parser.add_argument("--allow-create", action="store_true", help="Permit creation of a missing project container")
+    parser.add_argument("--production", action="store_true", help="Serve compiled React without reload")
+    parser.add_argument("--state-root", type=Path, help="Persistent state directory (production only)")
     args = parser.parse_args(argv)
 
-    os.chdir(ROOT)  # SQLite relative paths and Alembic are resolved from the project root
+    if args.production != (args.state_root is not None):
+        parser.error("--production and --state-root must be supplied together")
+    state_root = ROOT
+    if args.production:
+        state_root = args.state_root.resolve()
+        if not state_root.is_dir() or state_root == ROOT or state_root.is_relative_to(ROOT):
+            parser.error("Production state must be an existing directory outside the application tree")
+        if not (state_root / ".env").is_file():
+            parser.error("Production state is missing .env")
+        dist = ROOT / "frontend" / "dist"
+        if not (dist / "index.html").is_file() or not (dist / "assets").is_dir():
+            parser.error("Compiled React distribution is missing")
+        os.environ["IDM_STATE_ROOT"] = str(state_root)
+    elif "IDM_STATE_ROOT" in os.environ:
+        parser.error("IDM_STATE_ROOT requires explicit production launch")
+
+    os.chdir(state_root)  # Relative SQLite paths and maintenance state share one stable root.
     try:
         from app.core.config import get_settings
         from app.core.preflight import PreflightError, run_preflight
         settings = get_settings()
+        if args.production and settings.api_token.get_secret_value() in {
+            "change-this-local-api-token", "change-this-api-token-at-least-12-chars"
+        }:
+            raise PreflightError("Replace the template API token before production startup.")
         print("[Preflight] " + run_preflight(
-            settings, root=ROOT, allow_docker=False if args.no_docker else None,
+            settings, root=state_root, allow_docker=False if args.no_docker else None,
             allow_create=True if args.allow_create else None,
         ), flush=True)
     except Exception as exc:
@@ -41,8 +63,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.preflight_only:
         return 0
     import uvicorn
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True,
-                reload_dirs=[str(ROOT / "backend")])
+    if args.production:
+        from app.main import app
+        from app.production_web import mount_production_web
+
+        mount_production_web(app, ROOT / "frontend" / "dist")
+        uvicorn.run(app, host="127.0.0.1", port=8000, reload=False, workers=1)
+    else:
+        uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True,
+                    reload_dirs=[str(ROOT / "backend")])
     return 0
 
 
