@@ -46,3 +46,7 @@ No prior result can be inherited after source changes. GitHub Actions remain dis
 ## Windows QA evidence — 2026-12-15
 
 User console: tested source 11c8ae2c, previous 0b4f46af, runner deae607f. 32 requested steps PASS (30 reused, 2 executed); 0 FAIL/BLOCKED; Setup NOT_REQUESTED. W01: ZIP build/verify/reproducibility PASS, ISCC pending. W02: network ZIP install PASS, offline Setup pending. W03: React/Qt local auth smoke PASS, reboot and full installed GUI CRUD/import/export pending. W04: Compose and upstream MinIO PASS, installed PG/SILO attach pending. W05: registry smoke PASS, actual ACL/shortcut/foreign ownership acceptance pending. W06: same-schema SQLite two-version success PASS, real interruption scenarios pending. W07: CMD uninstall PASS, Apps UI and busy-file retry pending. W08: recovery with domain fixture PASS, full asset/annotation/dataset graph pending. W09: Ruff and regression for tested source PASS in diagnostic Node mode, exact final release SHA and strict toolchain pending. Full acceptance NOT_RUN. Full raw JSON/JUnit reports have not yet been independently inspected.
+
+## Связь оставшихся проверок с рабочими пакетами CD
+
+Актуальный [план CD-01–CD-08](stage6_5_distribution_plan.md) от 15.12.2026 устанавливает порядок закрытия W01–W09. CD-01: W01/W02/W05/W06; CD-02: W01–W03/W07/W08; CD-03: W04; CD-04: W06–W08; CD-05: W03/W05/W07; CD-06: полный W01–W09; CD-07: exact-artifact release gate; CD-08: итоговая приёмка. Успешный ZIP smoke не означает закрытие всего W-gate. Приёмка на новом исходном SHA требует свежего подтверждения.
