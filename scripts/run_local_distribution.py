@@ -57,11 +57,23 @@ def checked_sha(value: str) -> str:
     return value
 
 
-def npm_command() -> str:
-    path = shutil.which("npm.cmd")
-    if not path:
-        raise ValueError("Node.js and npm.cmd must be installed")
-    return path
+def node_tools(directory: Path | None = None) -> tuple[str, str]:
+    if directory is None:
+        path = shutil.which("node.exe")
+        if not path:
+            raise ValueError("Node.js must be installed")
+        directory = Path(path).resolve().parent
+    directory = directory.resolve(strict=True)
+    node, npm = directory / "node.exe", directory / "npm.cmd"
+    if not node.is_file() or not npm.is_file():
+        raise ValueError("Choose a Node.js directory containing node.exe and npm.cmd")
+    return str(node), str(npm)
+
+
+def node_environment(env: dict[str, str], node: str) -> dict[str, str]:
+    result = dict(env)
+    result["PATH"] = str(Path(node).parent) + os.pathsep + result.get("PATH", "")
+    return result
 
 
 def short_test_directory(base: Path) -> Path:
@@ -237,10 +249,8 @@ def run(args) -> int:
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", previous, commit],
                       check=False, timeout=60).returncode:
         raise ValueError("Previous commit must be an ancestor of HEAD")
-    npm = npm_command()
-    node = shutil.which("node.exe")
-    if not node:
-        raise ValueError("Node.js must be installed")
+    node, npm = node_tools()
+    old_node, old_npm = node_tools(args.previous_node_dir) if args.previous_node_dir else (node, npm)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         listener.bind(("127.0.0.1", 8000))
@@ -262,12 +272,18 @@ def run(args) -> int:
     (workspace / "empty.npmrc").touch(exist_ok=True)
     hooks = workspace / "empty-hooks"
     hooks.mkdir(exist_ok=True)
-    toolchain = {
-        "node": subprocess.check_output([node, "--version"], text=True, timeout=30).strip(),
-        "npm": subprocess.check_output([npm, "--version"], text=True, timeout=30).strip(),
-        "node_path": str(Path(node).resolve()), "npm_path": str(Path(npm).resolve()),
-        "policy": "allow-newer-same-major" if args.allow_newer_node else "exact",
-    }
+    def versions(node_path, npm_path):
+        tool_env = node_environment(clean_env(workspace), node_path)
+        return {
+            "node": subprocess.check_output([node_path, "--version"], env=tool_env, text=True, timeout=30).strip(),
+            "npm": subprocess.check_output([npm_path, "--version"], env=tool_env, text=True, timeout=30).strip(),
+            "node_path": str(Path(node_path).resolve()), "npm_path": str(Path(npm_path).resolve()),
+        }
+
+    toolchain = versions(node, npm)
+    toolchain["policy"] = "allow-newer-same-major" if args.allow_newer_node else "exact"
+    if args.previous_node_dir:
+        toolchain["previous"] = versions(old_node, old_npm)
     gate = Gate(out, commit, previous, workspace=workspace, prior=prior, prior_path=prior_path,
                 toolchain=toolchain, setup_requested=bool(args.setup_runtime))
     src, old = workspace / "src", workspace / "old"
@@ -275,6 +291,8 @@ def run(args) -> int:
     env = dict(gate.env)
     env["PATH"] = str(py.parent) + os.pathsep + env.get("PATH", "")
     env["PLAYWRIGHT_BROWSERS_PATH"] = str(workspace / "browsers")
+    env = node_environment(env, node)
+    old_env = node_environment(env, old_node)
     worktree = ["git", "-c", "core.hooksPath=" + str(hooks), "-C", ROOT, "worktree", "add", "--detach"]
     gate.step("checkout-current", [*worktree, src, commit], ROOT)
     gate.step("checkout-previous", [*worktree, old, previous], ROOT)
@@ -307,14 +325,17 @@ def run(args) -> int:
     gate.step("qt-regression", [py, "-m", "unittest", "discover", "-s", "frontend_2/tests", "-p", "test_*.py", "-v"],
               src, requires=("dependency-check",), timeout=3600, env=env)
     zips = {}
-    for name, root, dep in (("current", src, "checkout-current"), ("previous", old, "checkout-previous")):
+    for name, root, dep, node_path, npm_path, build_env in (
+        ("current", src, "checkout-current", node, npm, env),
+        ("previous", old, "checkout-previous", old_node, old_npm, old_env),
+    ):
         gate.step("node-version-" + name, [sys.executable, ROOT / "scripts/local_distribution_resume.py",
-                  node, root / "frontend/.nvmrc", "1" if args.allow_newer_node else "0"],
-                  root, requires=(dep,))
-        gate.step("npm-" + name, [npm, "--prefix", "frontend", "ci", "--no-audit", "--no-fund"],
-                  root, requires=("node-version-" + name,), timeout=1800)
-        gate.step("react-" + name, [npm, "--prefix", "frontend", "run", "build"],
-                  root, requires=("npm-" + name,), timeout=600)
+                  node_path, root / "frontend/.nvmrc", "1" if args.allow_newer_node else "0"],
+                  root, requires=(dep,), env=build_env)
+        gate.step("npm-" + name, [npm_path, "--prefix", "frontend", "ci", "--no-audit", "--no-fund"],
+                  root, requires=("node-version-" + name,), timeout=1800, env=build_env)
+        gate.step("react-" + name, [npm_path, "--prefix", "frontend", "run", "build"],
+                  root, requires=("npm-" + name,), timeout=600, env=build_env)
         zips[name] = gate.artifact("zip-" + name, "zip-" + name, requires=("react-" + name, "dependency-check"))
         gate.step("zip-" + name, [py, "scripts/release_idm.py", "build", zips[name]],
                   root, requires=("react-" + name, "dependency-check"), timeout=600, env=env)
@@ -381,6 +402,8 @@ def main(argv=None) -> int:
     parser.add_argument("--windows-test-root", type=Path,
                         help="Short parent for real fixture installations (default LOCALAPPDATA/IQ)")
     parser.add_argument("--previous-commit")
+    parser.add_argument("--previous-node-dir", type=Path,
+                        help="Optional Node directory for the historical checkout's exact .nvmrc")
     parser.add_argument("--resume", type=Path, help="Continue a completed QA report using its original commit")
     parser.add_argument("--allow-newer-node", action="store_true",
                         help="Diagnostic only: allow a newer stable Node in the same major version")

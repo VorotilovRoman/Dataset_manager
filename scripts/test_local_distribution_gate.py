@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from run_local_distribution import Gate, checked_sha, clean_env, short_test_directory
+from run_local_distribution import Gate, checked_sha, clean_env, short_test_directory, node_tools, node_environment
 from local_distribution_resume import PREPARATION, load_resume, node_allowed, reusable, workspace_lock
 
 
@@ -170,6 +170,20 @@ class LocalDistributionTests(unittest.TestCase):
             self.assertFalse(gate.windows_step("missing", [sys.executable, "-c", "pass"],
                                               root, "missing", root / "IQ"))
             self.assertEqual(gate.report["results"]["missing"]["status"], "ERROR")
+
+    def test_historical_node_uses_paired_executables_and_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "node.exe").touch()
+            with self.assertRaisesRegex(ValueError, "node.exe and npm.cmd"):
+                node_tools(root)
+            (root / "npm.cmd").touch()
+            node, npm = node_tools(root)
+            self.assertEqual(Path(node).parent, Path(npm).parent)
+            env = node_environment({"PATH": "current"}, node)
+            self.assertEqual(env["PATH"], str(root) + os.pathsep + "current")
+            self.assertTrue(node_allowed("24.19.0", "24.19.0", False))
+            self.assertFalse(node_allowed("24.19.0", "24.15.0", False))
 
     def test_full_sha_required(self):
         self.assertEqual(checked_sha("a" * 40), "a" * 40)
