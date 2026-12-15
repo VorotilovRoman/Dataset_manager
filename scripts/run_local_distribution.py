@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -67,7 +68,7 @@ class Gate:
                        "complete": False, "results": {},
                        "full_windows_acceptance": "NOT_RUN",
                        "uncovered": ["Windows reboot", "offline clean machine without system Python",
-                                     "interactive React and Qt", "real PostgreSQL/SILO",
+                                     "manual visual GUI acceptance", "installed PostgreSQL/SILO attachment",
                                      "Windows ACL/shortcut ownership", "full external-provider regression"]}
         self.publish()
 
@@ -131,6 +132,12 @@ def run(args) -> int:
                       check=False, timeout=60).returncode:
         raise ValueError("Previous commit must be an ancestor of HEAD")
     npm = npm_command()
+    node = shutil.which("node.exe")
+    if not node:
+        raise ValueError("Node.js must be installed")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        listener.bind(("127.0.0.1", 8000))
     out = args.out.resolve() if args.out else (
         Path(os.environ["LOCALAPPDATA"]) / "IDM-QA" / datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
     if out == ROOT or out.is_relative_to(ROOT) or ROOT.is_relative_to(out):
@@ -148,6 +155,7 @@ def run(args) -> int:
     py = out / "venv" / "Scripts" / "python.exe"
     env = dict(gate.env)
     env["PATH"] = str(py.parent) + os.pathsep + env.get("PATH", "")
+    env["PLAYWRIGHT_BROWSERS_PATH"] = str(out / "browsers")
     worktree = ["git", "-c", "core.hooksPath=" + str(hooks), "-C", ROOT, "worktree", "add", "--detach"]
     gate.step("checkout-current", [*worktree, src, commit], ROOT)
     gate.step("checkout-previous", [*worktree, old, previous], ROOT)
@@ -175,8 +183,11 @@ def run(args) -> int:
     gate.step("qt-regression", [py, "-m", "unittest", "discover", "-s", "frontend_2/tests", "-p", "test_*.py", "-v"],
               src, requires=("dependency-check",), timeout=3600, env=env)
     for name, root, dep in (("current", src, "checkout-current"), ("previous", old, "checkout-previous")):
+        gate.step("node-version-" + name, [node, "-e",
+                  "const fs=require('fs'); if(process.versions.node!==fs.readFileSync('frontend/.nvmrc','utf8').trim()) process.exit(1)"],
+                  root, requires=(dep,))
         gate.step("npm-" + name, [npm, "--prefix", "frontend", "ci", "--no-audit", "--no-fund"],
-                  root, requires=(dep,), timeout=1800)
+                  root, requires=("node-version-" + name,), timeout=1800)
         gate.step("react-" + name, [npm, "--prefix", "frontend", "run", "build"],
                   root, requires=("npm-" + name,), timeout=600)
         gate.step("zip-" + name, [py, "scripts/release_idm.py", "build", out / ("zip-" + name)],
@@ -196,6 +207,25 @@ def run(args) -> int:
               "--archive", current_zip, "--commit", commit, "--previous-archive", old_zip,
               "--previous-commit", previous, "--out", out / "zip-lifecycle", "--confirm-disposable"],
               src, requires=("zip-verify", "zip-previous"), timeout=7200, env=env)
+    gate.step("chromium", [node, src / "frontend/node_modules/@playwright/test/cli.js", "install", "chromium"],
+              src, requires=("npm-current",), timeout=1800, env=env)
+    gate.step("windows-client-e2e", [py, "scripts/test_windows_clients.py",
+              "--archive", current_zip, "--commit", commit, "--node", node,
+              "--out", out / "client-e2e", "--confirm-disposable"],
+              src, requires=("zip-verify", "chromium"), timeout=3600, env=env)
+    if args.with_providers:
+        provider_env = dict(env, IDM_MASTER_CLEAN_BUILD="1", IDM_STAGE65_INSTALL="1")
+        for profile in ("sqlite", "postgres", "s3"):
+            gate.step("compose-" + profile, [py, "scripts/test_stage1_matrix.py",
+                      "--profile", profile, "--skip-unit", "--with-seed"],
+                      src, requires=("dependency-check", "react-current", "chromium"),
+                      timeout=7200, env=provider_env)
+        gate.step("upstream-minio", [py, "scripts/run_stage3_minio_acceptance.py", "--upstream"],
+                  src, requires=("dependency-check",), timeout=7200, env=env)
+    else:
+        for profile in ("sqlite", "postgres", "s3"):
+            gate.skip("compose-" + profile, "Run with --with-providers on disposable Docker Linux Engine")
+        gate.skip("upstream-minio", "Run with --with-providers")
     if args.setup_runtime:
         setupdir = out / "setup-build"
         gate.step("setup-build", [py, "scripts/build_windows_setup.py", "--archive", current_zip,
@@ -219,6 +249,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--previous-commit", default=BASELINE)
+    parser.add_argument("--with-providers", action="store_true", help="Run isolated existing Compose and MinIO gates")
     parser.add_argument("--setup-runtime", type=Path)
     parser.add_argument("--runtime-sha256")
     parser.add_argument("--iscc", type=Path)
