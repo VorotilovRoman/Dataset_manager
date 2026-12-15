@@ -34,3 +34,7 @@ Previously passing groups are carried forward with their report reference; inter
 | W09 | Full existing project regression and Ruff; release artifact identity |
 
 No prior result can be inherited after source changes. GitHub Actions remain disabled until explicitly authorized.
+
+## Автоматизированный Windows smoke
+
+После отдельного разрешения владельца: windows_setup и windows_install в stage1.yml.disabled, точный SHA + digest ZIP/EXE. Windows script scripts/test_windows_distribution.py проверяет шесть этапов чистой установки/SQLite/удаления/recovery. Он требует --confirm-disposable и свободный порт 8000. Сценарий не заменяет W02 (без сети и системного Python), W03 GUI/reboot, W04/05/06/09. W07/08 частично покрыты; реальный запуск ещё NOT RUN. Portable runner дополнен группой ci-contract.

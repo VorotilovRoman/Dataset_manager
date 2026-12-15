@@ -72,11 +72,16 @@ def manager(root: Path, action: str):
              app / "scripts" / "installed_manager.py", action], cwd=app)
 
 
-def request(method: str, path: str, token: str | None = None) -> tuple[int, bytes]:
+def request(method: str, path: str, token: str | None = None,
+            payload: dict | None = None) -> tuple[int, bytes]:
     connection = HTTPConnection("127.0.0.1", 8000, timeout=10)
     try:
         headers = {"Authorization": "Bearer " + token} if token else {}
-        connection.request(method, path, headers=headers)
+        body = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(payload).encode("utf-8")
+        connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()
         return response.status, response.read(1024 * 1024)
     finally:
@@ -95,7 +100,7 @@ def token(root: Path) -> str:
     return match.group(1)
 
 
-def check_http(root: Path):
+def check_http(root: Path, domain_id: str | None = None) -> str:
     manager(root, "server")
     try:
         status, body = request("GET", "/api/v1/health/ready")
@@ -107,6 +112,16 @@ def check_http(root: Path):
             raise RuntimeError("Authenticated storage status failed")
         if request("POST", "/api/v1/storage/self-test", token(root))[0] != 200:
             raise RuntimeError("Storage self-test failed")
+        if domain_id is None:
+            code, body = request("POST", "/api/v1/domains", token(root),
+                                 {"name": "Distribution acceptance fixture", "slug": "distribution-acceptance"})
+            if code != 201:
+                raise RuntimeError("Catalog fixture creation failed")
+            domain_id = json.loads(body)["id"]
+        code, body = request("GET", "/api/v1/domains/" + domain_id, token(root))
+        if code != 200 or json.loads(body).get("slug") != "distribution-acceptance":
+            raise RuntimeError("Persisted catalog fixture unavailable")
+        return domain_id
     finally:
         manager(root, "stop")
 
@@ -154,8 +169,8 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
     try:
         install(setup, first, commit)
         record("permanent-bundled-install")
-        check_http(first)
-        record("http-readiness-auth-storage")
+        domain_id = check_http(first)
+        record("http-readiness-auth-storage-catalog")
         manager(first, "backup")
         copies = list((first / "state" / "backups").glob("snapshot-*"))
         if len(copies) != 1:
@@ -176,7 +191,7 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
         if graph(database(second)) != before or token(second) == old_token:
             raise RuntimeError("Recovery mismatch")
         record("reinstall-verified-copy")
-        check_http(second)
+        check_http(second, domain_id)
         remove(second)
         if graph(database(first)) != before:
             raise RuntimeError("Original database changed")

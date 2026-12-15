@@ -1,5 +1,10 @@
 """Portable checks for exact artifact handoff and disabled release workflow."""
 import hashlib
+import json
+import os
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
 import tempfile
 import unittest
@@ -54,6 +59,41 @@ class DistributionCITests(unittest.TestCase):
         self.assertIn(artifact, install)
         self.assertIn('expected = "success" if os.environ["WINDOWS"] == "true" else "skipped"', required)
         self.assertLess(release.index("run: exit 1"), release.index("gh release create"))
+        self.assertIn("-Encoding utf8 -Append", build)
+
+    def test_required_gate_actual_python_block(self):
+        workflow = ROOT / ".github" / "workflows" / "stage1.yml.disabled"
+        if not workflow.parent.is_dir() and (ROOT / "manifest.json").is_file():
+            self.skipTest("Distribution excludes workflows")
+        if not workflow.exists():
+            workflow = workflow.with_suffix("")
+        source = workflow.read_text(encoding="utf-8").split("\n  required:\n", 1)[1]
+        block = textwrap.dedent(source.split("          python3 - <<'PY'\n", 1)[1].split("          PY\n", 1)[0])
+        for windows, fast in ((False, True), (False, False), (True, False)):
+            baseline = {name: {"result": "success"} for name in
+                        ("quality", "test", "postgres", "compose", "upstream", "package",
+                         "install", "windows_setup", "windows_install")}
+            if fast:
+                for name in ("compose", "upstream"):
+                    baseline[name]["result"] = "skipped"
+            if not windows:
+                for name in ("windows_setup", "windows_install"):
+                    baseline[name]["result"] = "skipped"
+            cases = [(baseline, True)]
+            for name in baseline:
+                invalid = json.loads(json.dumps(baseline))
+                invalid[name]["result"] = "failure"
+                cases.append((invalid, False))
+            if windows:
+                invalid = json.loads(json.dumps(baseline))
+                invalid["windows_install"]["result"] = "skipped"
+                cases.append((invalid, False))
+            for results, expected in cases:
+                env = os.environ | {"RESULTS": json.dumps(results),
+                                    "WINDOWS": str(windows).lower(), "FAST": str(fast).lower()}
+                process = subprocess.run([sys.executable, "-c", block], env=env, timeout=10,
+                                         capture_output=True, text=True, check=False)
+                self.assertEqual(process.returncode == 0, expected, process.stderr)
 
 
 if __name__ == "__main__":

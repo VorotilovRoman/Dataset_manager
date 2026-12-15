@@ -269,7 +269,7 @@ jobs:
           $setups = @(Get-ChildItem -LiteralPath $dist -Filter '*-Setup.exe' -File)
           if ($setups.Count -ne 1) { throw "Expected one Setup.exe" }
           $digest = (Get-FileHash -LiteralPath $setups[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "digest=$digest" >> $env:GITHUB_OUTPUT
+          "digest=$digest" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@v4
         with:
           name: idm-setup-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}

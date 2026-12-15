@@ -113,3 +113,9 @@ TARGET — после MVP; S3 multi-writer вне MVP; никакого непо
 - test_distribution_runner_gate.py: 5 PASS / 0 FAIL (2.908 s). Реальные subprocess, тайм-аут, лог, отказ пустого unittest discovery (Python 3.13 exit 5 и смоделированный legacy exit 0), повтор только неуспешных и отчёт. Сам полный runner использован с mock группами; полный portable run NOT RUN. Сначала тест пустого discovery ошибочно ожидал код 0 в Python 3.13; исправлен в 9f5057a9 и повторно пройден.
 
 Итого 20/20 профильных тестов текущего пакета; не путать с полным регрессионным прогоном. Реальные Windows cleanup, HKCU, ISCC, полный reinstall/CRUD и перезагрузка NOT RUN. Полный Ruff и CI/CD интеграция ещё не завершены. Actions не запускались. Повторная установка только в новый каталог из verified backup; старый state не удаляется. При update код пытается обновить DisplayVersion в HKCU (Windows NOT RUN).
+
+## F.2.14 — интеграция CI/CD (CODE; Actions NOT RUN)
+
+- 470d8aaa: расширение отключённого stage1.yml.disabled, opt-in Windows build/install, обязательность запрошенных jobs, полный состав Windows ZIP в REQUIRED, запрет публикации до F.2.16.
+- 8fccdac3: сценарий установки точного EXE на disposable Windows, проверка permanent runtime, HTTP, backup, uninstall/recovery и сохранение данных; portable gate контроля артефакта и workflow.
+- Дополнены проверка сохранённого домена, корректная запись GITHUB_OUTPUT PowerShell UTF-8, выполнение настоящего required Python блока в тестах, portable runner теперь 10 групп. См. github_actions.md и distribution_test_matrix.md. Полная Windows приёмка, безопасная публикация точного EXE и запуск workflow остаются NOT RUN.
