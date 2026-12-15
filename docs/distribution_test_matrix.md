@@ -54,3 +54,5 @@ User console: tested source 11c8ae2c, previous 0b4f46af, runner deae607f. 32 req
 ## CD-01 — новый source gate
 
 Portable runner расширен до 12 групп (separate-state). Добавлены проверка длины/компонентов пути и отказ до writes, журнал без raw exception/secrets, format-2 owner/receipt, внешнее состояние для recovery и GUI-клиентов, проверка сохранности после uninstall. Строгий исторический Node может выбираться отдельным каталогом. Локально 6/6 standalone state gate PASS, 3/3 extracted path/journal checks PASS; полный Windows gate нового SHA NOT_RUN. W01/W02/W05/W06 остаются открытыми. Проверка actual external same-schema update требует двух совместимых format-2 релизов.
+
+CD-01 Windows user console, tested SHA `94a48e8e77a88cbbd029462fc673bbe75486602f`: portable 10/12 PASS, security/local-runner FAIL; local requested 30/32 PASS, portable-regression/all-script-gates FAIL, no BLOCKED. Real ZIP lifecycle, installed clients including separate state, builds, backend/Qt, Compose providers and MinIO PASS. Setup NOT_REQUESTED; full acceptance NOT_RUN. Detailed failing test logs pending; do not mark CD-01 accepted.
