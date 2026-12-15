@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 import re
 import shutil
 import socket
@@ -76,6 +76,14 @@ def node_environment(env: dict[str, str], node: str) -> dict[str, str]:
     return result
 
 
+MAX_SMOKE_ROOT_UNITS = 55
+
+
+def check_smoke_path_budget(base: PurePath) -> None:
+    if len(str(base / "q12345678" / "i").encode("utf-16-le")) // 2 > MAX_SMOKE_ROOT_UNITS:
+        raise ValueError("Windows test root is too long; specify --windows-test-root with a short path")
+
+
 def short_test_directory(base: Path) -> Path:
     """Use a separate, fresh permanent-install path, not the report hierarchy.
 
@@ -89,8 +97,7 @@ def short_test_directory(base: Path) -> Path:
         raise ValueError("Windows test root must be outside the source repository")
     if any(char in str(base) for char in "%!&|<>^"):
         raise ValueError("Windows test root contains CMD metacharacters")
-    if len(str(base / "q12345678" / "i").encode("utf-16-le")) // 2 > 55:
-        raise ValueError("Windows test root is too long; specify --windows-test-root with a short path")
+    check_smoke_path_budget(base)
     base.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix="q", dir=base)) / "i"
 

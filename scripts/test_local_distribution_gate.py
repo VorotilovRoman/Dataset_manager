@@ -1,13 +1,16 @@
 """Portable runner tests without Windows setup, Git worktrees or package downloads."""
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from run_local_distribution import Gate, checked_sha, clean_env, short_test_directory, node_tools, node_environment
+from run_local_distribution import (
+    Gate, checked_sha, clean_env, short_test_directory, node_tools, node_environment,
+    check_smoke_path_budget, MAX_SMOKE_ROOT_UNITS,
+)
 from local_distribution_resume import PREPARATION, load_resume, node_allowed, reusable, workspace_lock
 
 
@@ -137,16 +140,34 @@ class LocalDistributionTests(unittest.TestCase):
             with workspace_lock(root):
                 self.assertTrue((root / "resume.lock").is_file())
 
+    def test_smoke_path_budget_windows_boundary(self):
+        # Test actual release policy independently of the current user's TEMP.
+        self.assertEqual(MAX_SMOKE_ROOT_UNITS, 55)
+        base = PureWindowsPath("C:/") / ("a" * 40)
+        self.assertEqual(len(str(base / "q12345678" / "i").encode("utf-16-le")) // 2, 55)
+        check_smoke_path_budget(base)
+        with self.assertRaisesRegex(ValueError, "too long"):
+            check_smoke_path_budget(PureWindowsPath("C:/") / ("a" * 41))
+        # Supplementary characters consume two UTF-16 units.
+        with self.assertRaisesRegex(ValueError, "too long"):
+            check_smoke_path_budget(PureWindowsPath("C:/") / ("a" * 39 + "😀"))
+
     def test_short_windows_install_paths(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder) / "IQ"
-            a, b = short_test_directory(base), short_test_directory(base)
+            # No dependency wheels are installed by this fixture. Exercise
+            # real allocation with an environment-relative test budget;
+            # the production 55-unit boundary is tested separately above.
+            budget = len(str(base.resolve() / "q12345678" / "i").encode("utf-16-le")) // 2
+            with patch("run_local_distribution.MAX_SMOKE_ROOT_UNITS", budget):
+                a, b = short_test_directory(base), short_test_directory(base)
             self.assertNotEqual(a, b)
             self.assertFalse(a.exists())
             self.assertTrue(a.parent.is_dir())
             self.assertEqual(a.parent.parent, base.resolve())
             too_long = base / ("x" * 80)
-            with self.assertRaisesRegex(ValueError, "too long"):
+            with patch("run_local_distribution.MAX_SMOKE_ROOT_UNITS", budget), \
+                    self.assertRaisesRegex(ValueError, "too long"):
                 short_test_directory(too_long)
             self.assertFalse(too_long.exists())
 
@@ -160,15 +181,18 @@ class LocalDistributionTests(unittest.TestCase):
                      "p=Path(sys.argv[-1]); p.mkdir(); "
                      "(p/'summary.json').write_text(json.dumps({'status':'PASS'})); "
                      "(p/'.env').write_text('fixture')")
-            self.assertTrue(gate.windows_step("smoke", [sys.executable, "-c", child],
-                                             root, "smoke", root / "IQ"))
+            budget = len(str(root / "IQ" / "q12345678" / "i").encode("utf-16-le")) // 2
+            with patch("run_local_distribution.MAX_SMOKE_ROOT_UNITS", budget):
+                self.assertTrue(gate.windows_step("smoke", [sys.executable, "-c", child],
+                                                 root, "smoke", root / "IQ"))
             target = Path(gate.report["windows_test_dirs"]["smoke"])
             self.assertFalse(target.is_relative_to(out))
             self.assertEqual(json.loads((out / "smoke" / "summary.json").read_text()), {"status": "PASS"})
             self.assertTrue((target / ".env").exists())
             self.assertFalse((out / "smoke" / ".env").exists())
-            self.assertFalse(gate.windows_step("missing", [sys.executable, "-c", "pass"],
-                                              root, "missing", root / "IQ"))
+            with patch("run_local_distribution.MAX_SMOKE_ROOT_UNITS", budget):
+                self.assertFalse(gate.windows_step("missing", [sys.executable, "-c", "pass"],
+                                                  root, "missing", root / "IQ"))
             self.assertEqual(gate.report["results"]["missing"]["status"], "ERROR")
 
     def test_historical_node_uses_paired_executables_and_path(self):
