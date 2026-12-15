@@ -32,6 +32,14 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
+                                   dotenv_settings, file_secret_settings):
+        if STATE_ROOT != PROJECT_ROOT:
+            # Installed storage identity must not be redirected by inherited developer variables.
+            return init_settings, dotenv_settings, file_secret_settings
+        return init_settings, env_settings, dotenv_settings, file_secret_settings
+
     app_name: str = "Image Dataset Manager"
     app_log_level: str = "INFO"
     app_cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

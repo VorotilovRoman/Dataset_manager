@@ -7,14 +7,14 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from audit_git_history import SIGNATURES, private_path
 
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = ["backend", "frontend", "frontend_2", "infra", "config", "scripts", ".run",
-          ".env.example", ".python-version", "README.md", "docs", ".gitignore"]
+          ".env.example", ".python-version", "README.md", "docs", ".gitignore", "install.sh", "install.cmd"]
 REQUIRED = {"backend/app/main.py", "backend/constraints.txt", "backend/alembic.ini",
             "backend/migrations/versions/0010_history_compat.py", "frontend/dist/index.html",
             "frontend/package-lock.json", "frontend_2/__main__.py", "infra/compose.yml",
@@ -38,6 +38,10 @@ def validate(name, data):
             or set(parts) & {".git", ".venv", "node_modules", "__pycache__", "data", "logs"}
             or name.lower().endswith((".log", ".pyc", ".bak", ".zip"))):
         raise ValueError("Unsafe distribution path: " + name)
+    if any(part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+           or any(ord(char) < 32 or char in '<>"|?*' for char in part)
+           for part in parts):
+        raise ValueError("Unsafe Windows distribution path: " + name)
     for issue, pattern in SIGNATURES.items():
         if pattern.search(data):
             raise ValueError(f"{issue} detected in {name}")
@@ -119,7 +123,7 @@ def build(out, version):
     print(archive.name, sha, len(payload))
 
 
-def verify(archive, sha, dest):
+def verify(archive, sha, dest, *, require_notes=True):
     expected = f"{digest(archive.read_bytes())}  {archive.name}"
     if archive.with_suffix(".zip.sha256").read_text().strip() != expected:
         raise ValueError("Checksum mismatch")
@@ -143,7 +147,8 @@ def verify(archive, sha, dest):
                 raise ValueError("Unexpected entry type")
             if name != MANIFEST and digest(data) != manifest["files"][name]:
                 raise ValueError("File mismatch: " + name)
-        if (archive.parent / "RELEASE.md").read_bytes() != z.read("RELEASE.md"):
+        notes = archive.parent / "RELEASE.md"
+        if (require_notes or notes.exists()) and notes.read_bytes() != z.read("RELEASE.md"):
             raise ValueError("Release notes mismatch")
         dest.mkdir(parents=True, exist_ok=False)
         z.extractall(dest)
