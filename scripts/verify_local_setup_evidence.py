@@ -86,7 +86,9 @@ def verify(root: Path, expected_commit: str) -> dict:
             and main["resumed_from"] is None, "Expected successful fresh run")
     require(main["full_windows_acceptance"] == "NOT_RUN", "Unexpected acceptance status")
     results = main["results"]
-    require(set(results) == STEPS, "Incomplete or unexpected stage set")
+    stages = set(results)
+    provider_stage = "windows-installed-providers"
+    require(stages in (STEPS, STEPS | {provider_stage}), "Incomplete or unexpected stage set")
     for name, result in results.items():
         require(result["status"] == "PASS" and result["returncode"] == 0
                 and not result.get("reused_from"), "Stage not freshly passed: " + name)
@@ -148,16 +150,25 @@ def verify(root: Path, expected_commit: str) -> dict:
             and set(clients["checks"]) == CLIENT_CHECKS
             and all(status == "PASS" for status in clients["checks"].values()),
             "Client smoke identity mismatch")
+    provider_checks = None
+    if provider_stage in stages:
+        providers = read_json(root / "installed-providers" / "summary.json")
+        required = {"initialized", "installed-attach", "catalog-restart", "uninstall-preserves-provider"}
+        require(providers["status"] == "PASS" and providers["commit"] == expected_commit
+                and set(providers["checks"]) == {"postgres", "s3"}
+                and all(set(checks) == required and all(v == "PASS" for v in checks.values())
+                        for checks in providers["checks"].values()), "Installed provider checks incomplete")
+        provider_checks = providers["checks"]
     return {
         "status": "PASS", "scope": "local evidence consistency only",
-        "commit": expected_commit, "previous_commit": previous, "passed_steps": len(STEPS),
+        "commit": expected_commit, "previous_commit": previous, "passed_steps": len(stages),
         "zip_sha256": zip_sha, "previous_zip_sha256": previous_sha, "setup_sha256": setup_sha,
         "setup": setup_name, "runtime_archive_sha256": build["runtime_archive_sha256"],
         "iscc_sha256": build["iscc_sha256"], "bundle_manifest_sha256": build["bundle_manifest_sha256"],
         "license_inventory_sha256": build["license_inventory_sha256"],
         "wheel_count": len(licenses["wheels"]), "node_toolchain": main["node_toolchain"],
         "license_review": build["license_review"], "full_windows_acceptance": "NOT_RUN",
-        "publication_authorized": False, "component_checks": components,
+        "publication_authorized": False, "component_checks": components, "provider_checks": provider_checks,
     }
 
 

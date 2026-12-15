@@ -381,10 +381,15 @@ def run(args) -> int:
                       timeout=7200, env=provider_env)
         gate.step("upstream-minio", [py, "scripts/run_stage3_minio_acceptance.py", "--upstream"],
                   src, requires=("dependency-check",), timeout=7200, env=env)
+        gate.windows_step("windows-installed-providers", [py, "scripts/test_windows_installed_providers.py",
+                          "--archive", current_zip, "--commit", commit, "--confirm-disposable"],
+                          src, "installed-providers", short_base, requires=("zip-verify", "dependency-check"),
+                          timeout=7200, env=env)
     else:
         for profile in ("sqlite", "postgres", "s3"):
             gate.skip("compose-" + profile, "Run with --with-providers on disposable Docker Linux Engine")
         gate.skip("upstream-minio", "Run with --with-providers")
+        gate.skip("windows-installed-providers", "Run with --with-providers")
     if args.setup_runtime:
         setupdir = out / "setup-build"
         gate.step("setup-build", [py, "scripts/build_windows_setup.py", "--archive", current_zip,

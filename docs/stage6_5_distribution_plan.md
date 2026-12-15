@@ -50,7 +50,7 @@ P0 — первоочередные блокеры автономной пост
 |---|---|---|---|---|
 | CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
 | CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | SETUP BUILD + SMOKE PASS / OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | TODO |
+| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | IN PROGRESS |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | TODO |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
 | CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | TODO |
@@ -352,3 +352,7 @@ Evidence verifier 00b04c75: Linux fixture tests 5/5 PASS (0.067 s), accepting co
 ### CD-02.3 / CD-03.1 — крупный пакет wizard, client selection, storage selection (CODE)
 
 Web/backend обязательны, PySide6 опционален; default both сохраняет прежний UX и старые receipts (missing client_mode = both). ZIP/EXE содержат оба варианта исходного кода/колёса, но Web-only не устанавливает Qt, не создаёт desktop/both launchers, проверяет отсутствие PySide6, блокирует desktop/both actions до запуска backend; shortcuts и cleanup согласованы. Same-schema update сохраняет client_mode, подбирает зависимости и trial smoke; несовместимый кандидат для Web-only отвергается. Setup wizard и CLI поддерживают явные clients/storage-mode; профиль обязан соответствовать выбору, старый silent auto-detection совместим. SQLite default; existing PG17/SILO only, без provisioning/миграций чужих серверов. Автономная сборка предыдущего SHA PASS, новый wizard/CLI ещё NOT_RUN. Крупные блоки вместо отдельных запросов тестов: сначала закончить проверки компонентного пакета и сценарии, затем единая регрессия. Остальные CD-03 provisioning/installed attach, CD-04 maintenance, CD-05 lifecycle будут отдельными связанными пакетами. Actions/master не изменялись.
+
+### CD-03.2 — реальный installed provider gate (CODE / NOT_RUN)
+
+Добавлен windows-installed-providers (при --with-providers): собственные disposable PG17/SILO containers на локальном Windows Docker Linux Engine, случайные имена/credentials, loopback dynamic ports, pinned images, anonymous volumes; проверяется ownership, удаление только собственного --rm container. Создание/инициализация исключительно свежих тестовых провайдеров через изолированный state; ZIP Web-only attach с disabled initialization, REST readiness/auth/catalog, restart, uninstall и чтение сохранённого домена напрямую из того же провайдера. Private profile/fixture state защищены ACL и не копируются в evidence. Скрипт не развёртывает persistent production provider, не удаляет чужие тома и не открывает remote Docker. Runner с Setup и providers теперь 35 запрошенных этапов; verifier принимает исторические 34 или новый 35-stage отчёт и сверяет provider summary при наличии новой стадии. Добавлены portable unit tests provider port/spec/ownership. Реальные Docker installed scenarios ещё NOT_RUN; production provisioning, полный import/export/annotation graph и удалённый TLS acceptance остаются CD-03. CD-02 component implementation завершён в коде, реальная проверка нового Setup pending. Один крупный следующий прогон после завершения пакета; Actions/master не изменялись.
