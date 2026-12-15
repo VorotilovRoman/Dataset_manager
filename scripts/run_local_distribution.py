@@ -99,6 +99,11 @@ class Gate:
             status, code = "TIMEOUT", None
         except OSError:
             status, code = "ERROR", None
+        args = [str(x) for x in command]
+        if status == "PASS" and args[1:4] == ["-m", "unittest", "discover"]:
+            match = re.search(r"^Ran ([0-9]+) tests? in ", log.read_text(encoding="utf-8", errors="replace"), re.M)
+            if match is None or int(match.group(1)) == 0:
+                status = "ERROR"
         results[name] = {"status": status, "returncode": code, "log": log.name,
                          "seconds": round(time.monotonic() - started, 3)}
         self.publish()
@@ -142,6 +147,8 @@ def run(args) -> int:
         Path(os.environ["LOCALAPPDATA"]) / "IDM-QA" / datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
     if out == ROOT or out.is_relative_to(ROOT) or ROOT.is_relative_to(out):
         raise ValueError("Choose a new output directory outside the repository")
+    if any(c in str(out) for c in "%!&|<>^"):
+        raise ValueError("Choose a test output path without CMD metacharacters")
     if args.setup_runtime and (not args.runtime_sha256 or not args.iscc):
         raise ValueError("Setup build needs --setup-runtime, --runtime-sha256 and --iscc")
     if not args.setup_runtime and (args.runtime_sha256 or args.iscc):
@@ -180,6 +187,9 @@ def run(args) -> int:
     gate.step("backend-regression", [py, "-m", "pytest", "backend/tests", "-q", "-rs",
                                     "--junitxml=" + str(out / "backend.xml")],
               src, requires=("dependency-check",), timeout=7200, env=env)
+    gate.step("backend-evidence", [py, "scripts/ci_checks.py", "offline", out / "backend.xml",
+                                   "test_stage6_sqlite_export_and_completion", "test_stage6_h22_local"],
+              src, requires=("backend-regression",), env=env)
     gate.step("qt-regression", [py, "-m", "unittest", "discover", "-s", "frontend_2/tests", "-p", "test_*.py", "-v"],
               src, requires=("dependency-check",), timeout=3600, env=env)
     for name, root, dep in (("current", src, "checkout-current"), ("previous", old, "checkout-previous")):

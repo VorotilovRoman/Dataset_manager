@@ -1,0 +1,64 @@
+# Локальное автоматизированное тестирование Stage 6.5-F.2 (Windows / MINGW64)
+
+GitHub Actions не включать. Все команды выполняются из Git Bash. Использовать отдельную тестовую Windows VM или disposable учётную запись, без рабочего IDM и подключённых производственных данных. Порт 8000 должен быть свободен. Runner не останавливает чужой backend.
+
+## 1. Предпосылки
+
+Windows 10/11 x64, Python 3.12 x64 (py -3.12), Git и Node.js из frontend/.nvmrc (24.15.0 на момент создания runner), интернет для pip/npm/Chromium и свободное место для двух checkout, wheel/venv и тестовых установок. Текущая .venv не используется. Сборка EXE и Docker требуют дополнительных условий ниже.
+
+## 2. Одна команда
+
+Из локального репозитория:
+
+```bash
+git fetch origin
+git switch stage6.5-distribution
+git pull --ff-only origin stage6.5-distribution
+git status --short
+bash scripts/test_distribution_local.sh --confirm-disposable
+```
+
+Если ветка ещё не создана локально, git switch автоматически создаст tracking branch при наличии origin/stage6.5-distribution. При локальных изменениях сначала сохраните их; runner тестирует только HEAD (не незакоммиченные файлы). По умолчанию отчёт в LOCALAPPDATA/IDM-QA/<уникальная дата-время>. Можно задать новый короткий путь:
+
+```bash
+bash scripts/test_distribution_local.sh --confirm-disposable --out "D:/IDM-QA/run-01"
+```
+
+Не использовать существующий каталог, рабочий каталог проекта или путь с CMD метасимволами. Runner создаёт два detached Git worktree: текущий HEAD и базовый 0b4f46af3dc6cf98fc2227e92a832a630b7b84ad (до добавления этого runner). В исходном checkout не меняются файлы и ветка; Git регистрирует worktree. Старый SHA должен быть доступен локально и являться предком HEAD. При необходимости явно указать --previous-commit <full SHA> с совместимым форматом и одинаковыми миграциями; старый архив должен содержать предыдущий установленный lifecycle.
+
+Проверки: новые локальные зависимости, Ruff, portability, Git history, все 11 portable-групп, все script gate tests, backend pytest + обязательный JUnit, Qt unit, две сборки React, два побайтно совпадающих текущих ZIP, ZIP verify, реальная установка предыдущего ZIP, REST CRUD (создание/чтение домена), реальное same-schema обновление до текущего ZIP, стабильные CMD launchers, backup, uninstall, recovery и чтение прежнего домена. Отдельно устанавливается текущий ZIP и Chromium проверяет автоматический вход/отказ replay, Qt offscreen проверяет реальное подключение окна, проверяется HKCU registration/uninstall.
+
+Все независимые группы продолжаются после ошибки; зависящие получают BLOCKED. Exit 0 = все запрошенные проверки PASS, 1 = сбой или блокировка, 2 = ошибка запуска/предпосылок. Статус полной Windows-приёмки всегда NOT_RUN. Незапрошенные Setup и Compose явно NOT_REQUESTED.
+
+## 3. Дополнительные автоматизированные испытания
+
+Docker Linux Engine должен быть запущен заранее на disposable VM. Без --with-providers контейнеры не запускаются. С этим флагом запускаются существующие изолированные Compose gates sqlite/postgres/s3 и upstream MinIO с уникальными именами и тестовыми данными. Это не автоматизированная приёмка подключения production installer к реальному удалённому хранилищу.
+
+```bash
+bash scripts/test_distribution_local.sh --confirm-disposable --with-providers
+```
+
+Для Setup.exe подготовить Inno Setup и доверенный standalone CPython 3.12 Windows x64 install_only.tar.gz, проверить источник и SHA-256. Подробнее installation_setup_windows.md. Все три параметра обязательны вместе. Можно объединить с Docker:
+
+```bash
+bash scripts/test_distribution_local.sh --confirm-disposable --with-providers \
+  --setup-runtime "D:/Releases/cpython-3.12-windows-install_only.tar.gz" \
+  --runtime-sha256 "EXPECTED_RUNTIME_SHA256" \
+  --iscc "C:/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+  --out "D:/IDM-QA/full-01"
+```
+
+Подставить реальные путь и 64-символьную сумму. EXE строится из точного текущего ZIP, затем проверяется на том же disposable ПК. Это не тест на машине без установленного Python/Node и не проверка отключённой сети.
+
+## 4. Что отправить для анализа
+
+- summary.json из корня каталога отчёта.
+- backend.xml и portable/summary.json, если созданы.
+- zip-lifecycle/summary.json, client-e2e/summary.json, setup-lifecycle/summary.json, если созданы.
+- *.log только для FAIL/TIMEOUT/ERROR и только после проверки отсутствия секретов.
+
+Отчёт указывает конкретные журналы и пропуски. Не отправлять весь каталог QA: внутри временные тестовые .env, БД, backups и другие файлы. При падении сохраняются все материалы, допускается штатная остановка только backend этой установки. Не удалять весь каталог, пока не завершены процессы и не сняты зарегистрированные worktree (git worktree list; git worktree remove для каждого конкретного QA/src и QA/old после проверки отсутствия нужных данных). На ошибке тайм-аута дочерние процессы могут потребовать ручной проверки. Не выполнять глобальную очистку Docker или реестра.
+
+Для повторной диагностики отдельных portable-групп см. distribution_test_matrix.md; --failed-only работает для прежнего summary.json, того же checkout и интерпретатора. Полный локальный runner повторно запускается в новом каталоге.
+
+Обязательные дополнительные проверки вне этого runner: перезагрузка, чистый offline ПК без системного Python/Node/Git, ручная визуальная приёмка, реальные ACL/ярлыки и подключение установленных PG/SILO, миграции изменённой схемы, подпись и лицензии EXE. Запуск полного local runner на Windows на момент создания не выполнен.

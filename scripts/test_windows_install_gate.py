@@ -13,6 +13,12 @@ import release_idm as release
 
 
 class WindowsInstallTests(unittest.TestCase):
+    def setUp(self):
+        # Unit fixture installations must not leave real HKCU entries behind.
+        registration = patch("installed_registration.register")
+        registration.start()
+        self.addCleanup(registration.stop)
+
     def make_package(self, root):
         archive = root / "Dataset_manager-v1.2.3.zip"
         sha = "a" * 40

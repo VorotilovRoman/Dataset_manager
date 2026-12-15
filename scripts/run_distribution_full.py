@@ -28,6 +28,7 @@ GROUPS = {
     "uninstall": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_installed_uninstall_gate.py", "-v"),
     "runner": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_distribution_runner_gate.py", "-v"),
     "ci-contract": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_distribution_ci_gate.py", "-v"),
+    "local-runner": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_local_distribution_gate.py", "-v"),
 }
 WINDOWS_PENDING = (
     "ISCC compilation", "offline Windows clean install and reboot",

@@ -38,3 +38,7 @@ No prior result can be inherited after source changes. GitHub Actions remain dis
 ## Автоматизированный Windows smoke
 
 После отдельного разрешения владельца: windows_setup и windows_install в stage1.yml.disabled, точный SHA + digest ZIP/EXE. Windows script scripts/test_windows_distribution.py проверяет шесть этапов чистой установки/SQLite/удаления/recovery. Он требует --confirm-disposable и свободный порт 8000. Сценарий не заменяет W02 (без сети и системного Python), W03 GUI/reboot, W04/05/06/09. W07/08 частично покрыты; реальный запуск ещё NOT RUN. Portable runner дополнен группой ci-contract.
+
+## Единый локальный запуск
+
+См. [distribution_local_acceptance.md](distribution_local_acceptance.md): подготовка окружения, полный portable runner (11 групп), Ruff, backend/Qt, ZIP, реальное обновление и E2E клиентов, опциональные Setup и Compose. Все Windows проверки требуют отдельного фактического запуска.
