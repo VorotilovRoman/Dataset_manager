@@ -71,6 +71,11 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertEqual(step.call_count, 5)
             self.assertEqual(step.call_args.args[1], state)
             self.assertEqual(step.call_args.args[2]["IDM_STATE_ROOT"], str(state))
+            report = json.loads((target / "install-report.json").read_text())
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(report["commit"], sha)
+            self.assertTrue(all(item["status"] == "PASS" for item in report["stages"]))
+            self.assertNotIn("API_TOKEN", json.dumps(report))
             self.assertNotIn("npm", " ".join(str(call.args[0]) for call in step.call_args_list))
 
     def test_bundled_runtime_is_permanent_and_pip_is_offline(self):
@@ -192,12 +197,18 @@ class WindowsInstallTests(unittest.TestCase):
             archive, sha = self.make_package(root)
             target = root / "installed"
             with patch.object(installer, "check_platform"), patch.object(
-                installer, "run_step", side_effect=RuntimeError("fixture failure")
+                installer, "run_step", side_effect=RuntimeError("fixture-private-secret")
             ):
                 with self.assertRaises(RuntimeError):
                     installer.install(archive, target, sha)
             self.assertFalse((target / "installation.json").exists())
             self.assertTrue((target / "state" / ".env").exists())
+            report = json.loads((target / "install-report.json").read_text())
+            self.assertEqual(report["status"], "FAIL")
+            self.assertEqual(report["stages"][-1]["name"], "create-venv")
+            self.assertEqual(report["stages"][-1]["status"], "FAIL")
+            self.assertEqual(report["error_type"], "RuntimeError")
+            self.assertNotIn("fixture-private-secret", json.dumps(report))
 
     def test_overlong_root_rejected_before_writes(self):
         with tempfile.TemporaryDirectory() as folder:

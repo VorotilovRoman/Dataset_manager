@@ -11,7 +11,7 @@ import secrets
 import shutil
 import sys
 
-from install_windows import archive_identity, check_install_path, clean_environment, run_step
+from install_windows import InstallPathError, archive_identity, check_install_path, clean_environment, run_step
 from release_idm import verify, version_name
 from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot, verify_snapshot
 from installed_permissions import protect_state
@@ -118,7 +118,10 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
     version, commit = archive_identity(archive)
     if commit != expected_commit or commit == receipt["commit"] or version == app.name:
         raise LifecycleError("Candidate must have a new version and the expected commit")
-    candidate = check_install_path(app.parents[1], version, archive)
+    try:
+        candidate = check_install_path(app.parents[1], version, archive)
+    except InstallPathError as exc:
+        raise LifecycleError(str(exc)) from None
     if candidate.exists():
         raise LifecycleError("Candidate directory already exists; use a new version or inspect the retained candidate")
     verify(archive, commit, candidate, require_notes=False)

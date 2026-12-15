@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from setup_bundle import verify_bundle
-from install_windows import install
+from install_windows import InstallPathError, install
 
 
 def main(argv=None) -> int:
@@ -26,6 +26,9 @@ def main(argv=None) -> int:
                 storage_profile=args.storage_profile,
                 confirm_exclusive_storage=args.confirm_exclusive_storage,
                 bundled_runtime=bundle / "runtime", wheelhouse=bundle / "wheels", recover_from=args.recover_from)
+    except InstallPathError as exc:
+        print("[SETUP FAILED] " + str(exc), file=sys.stderr)
+        return 3
     except (Exception, KeyboardInterrupt) as exc:
         print(f"[SETUP FAILED] {type(exc).__name__}; existing data not deleted", file=sys.stderr)
         return 1

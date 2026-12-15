@@ -6,6 +6,7 @@ Python 3.12 x64 and internet access for PyPI are prerequisites.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ from zipfile import ZipFile
 from release_idm import verify, version_name
 from installed_profiles import load_profile, dotenv_line
 from installed_permissions import protect_state
+from installed_sqlite_backup import atomic_json
 
 
 def archive_identity(archive: Path) -> tuple[str, str]:
@@ -45,6 +47,10 @@ MAX_FILE_PATH = 259
 MAX_DIRECTORY_PATH = 247
 
 
+class InstallPathError(ValueError):
+    """Safe operator-facing diagnosis; never includes a profile or credential."""
+
+
 def path_units(path: Path) -> int:
     return len(str(path).encode("utf-16-le")) // 2
 
@@ -57,17 +63,17 @@ def check_install_path(root: Path, version: str, archive: Path | None = None) ->
     """
     version_name(version)
     if root.is_symlink() or root.absolute() != root.resolve():
-        raise ValueError("Redirected installation path is not supported")
+        raise InstallPathError("Redirected installation path is not supported")
     root = root.resolve()
     if os.name == "nt" and (not root.drive or root.drive.startswith("\\\\")):
-        raise ValueError("Choose a local drive for installation")
+        raise InstallPathError("Choose a local drive for installation")
     for part in root.parts[1:]:
         if (part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
                 or any(ord(c) < 32 or c in '%!&|<>^"?:*' for c in part)):
-            raise ValueError("Unsafe installation path component")
+            raise InstallPathError("Unsafe installation path component")
     app = root / "versions" / version
     if path_units(app) > MAX_APP_PATH:
-        raise ValueError(
+        raise InstallPathError(
             f"Installation path too long ({path_units(app)} UTF-16 units, maximum {MAX_APP_PATH} "
             "for the version directory). Choose a short installation root, for example D:/IDM."
         )
@@ -77,7 +83,7 @@ def check_install_path(root: Path, version: str, archive: Path | None = None) ->
                 # Archive member validity is also checked by release_idm.verify.
                 dest = app / name
                 if path_units(dest) > MAX_FILE_PATH or path_units(dest.parent) > MAX_DIRECTORY_PATH:
-                    raise ValueError("Archive member exceeds Windows path budget; choose a shorter installation root")
+                    raise InstallPathError("Archive member exceeds Windows path budget; choose a shorter installation root")
     return app
 
 
@@ -139,6 +145,48 @@ def check_platform() -> None:
         raise ValueError("Windows x64 with Python 3.12 x64 is required")
 
 
+class InstallJournal:
+    """Structured, credential-free stages. Receipt remains the commit point."""
+
+    def __init__(self, root: Path, version: str, commit: str, mode: str):
+        self.path = root / "install-report.json"
+        self.doc = {"format": 1, "commit": commit, "version": version,
+                    "storage": mode, "status": "RUNNING", "stages": [], "warnings": []}
+
+    @staticmethod
+    def now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def __enter__(self):
+        self.doc["started_at"] = self.now()
+        atomic_json(self.path, self.doc)
+        return self
+
+    def stage(self, name: str) -> None:
+        stages = self.doc["stages"]
+        if stages:
+            stages[-1].update(status="PASS", finished_at=self.now())
+        stages.append({"name": name, "status": "RUNNING", "started_at": self.now()})
+        atomic_json(self.path, self.doc)
+
+    def __exit__(self, exc_type, exc, traceback):
+        status = "PASS" if exc is None else "FAIL"
+        if self.doc["stages"]:
+            self.doc["stages"][-1].update(status=status, finished_at=self.now())
+        self.doc.update(status=status, finished_at=self.now())
+        if exc is not None:
+            self.doc["error_type"] = type(exc).__name__
+            if isinstance(exc, subprocess.CalledProcessError):
+                self.doc["returncode"] = exc.returncode
+        # Do not turn a committed receipt into a failed installation, or mask
+        # the original error, if the final report write encounters an I/O error.
+        try:
+            atomic_json(self.path, self.doc)
+        except (OSError, ValueError):
+            print("[INSTALL WARNING] Could not finalize install-report.json", file=sys.stderr)
+        return False
+
+
 def install(archive: Path, root: Path, expected_commit: str | None = None, *,
             storage_profile: Path | None = None, confirm_exclusive_storage: bool = False,
             bundled_runtime: Path | None = None, wheelhouse: Path | None = None,
@@ -172,67 +220,82 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     app = check_install_path(root, version, archive)
     # Verify and extract only into a newly created version directory.
     root.mkdir(parents=True, exist_ok=False)
-    state = root / "state"
-    print("[Install] Verifying distribution", flush=True)
-    verify(archive, commit, app, require_notes=False)
-    for name in ("backend/app/production_web.py", "scripts/installed_smoke.py",
-                 "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
-                 "scripts/installed_shortcuts.py", "scripts/installed_profiles.py",
-                 "backend/app/storage/installed_attach.py", "scripts/installed_permissions.py",
-                 "backend/idm_launch_ticket.py", "backend/app/local_launch.py",
-                 "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
-                 "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py",
-                 "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1"):
-        if not (app / name).is_file():
-            raise ValueError("Package does not support permanent installation")
-    create_state(state, profile)
-    if recover_from is not None:
-        from installed_sqlite_backup import sha256, check_db
-        dest = state / "data" / "idm.sqlite3"
-        with dest.open("xb") as out, (recover_from / "idm.sqlite3").open("rb") as source:
-            shutil.copyfileobj(source, out)
-        if sha256(dest) != recovery["files"]["idm.sqlite3"]:
-            raise ValueError("Recovery source changed")
-        check_db(dest)
-        # New API token, no inherited secret or external storage selection.
-    env = clean_environment()
-    print("[Install] Installing runtime dependencies", flush=True)
-    base_python = sys.executable
-    pip_options = []
-    if bundled_runtime is not None:
-        # venv must reference the permanent base interpreter, never Setup's TEMP.
-        permanent = app / "python"
-        shutil.copytree(bundled_runtime, permanent)
-        base_python = str(permanent / "python.exe")
-        pip_options = ["--no-index", "--find-links", str(wheelhouse), "--only-binary=:all:"]
-        run_step([base_python, "-I", "-B", "-c",
-                  "import sys, struct, ssl, sqlite3, venv; "
-                  "assert sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8"], app, env)
-    run_step([base_python, "-m", "venv", str(app / ".venv")], app, env)
-    python = str(app / ".venv" / "Scripts" / "python.exe")
-    run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "pip==26.3.1"], app, env)
-    run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "-r",
-              str(app / "backend" / "requirements.txt"), "-r",
-              str(app / "frontend_2" / "requirements.txt")], app, env)
-    run_step([python, "-m", "pip", "check"], app, env)
-    print("[Install] Checking selected storage and application", flush=True)
-    smoke = [python, str(app / "scripts" / "installed_smoke.py"), "--storage", mode]
-    if recover_from is not None:
-        smoke.append("--recover-sqlite")
-    run_step(smoke, state, clean_environment(state))
-    launchers(root, version)
-    with (root / "installation.json").open("x", encoding="utf-8") as stream:
-        json.dump({"format": 1, "version": version, "commit": commit,
-                   "storage": mode, "state": "state", "launcher_version": version,
-                   "runtime": "bundled" if bundled_runtime else "system"}, stream, indent=2)
-    # Registration is optional; the installation remains usable if HKCU is blocked.
-    try:
-        from installed_registration import register
-        register(root, version)
-    except (OSError, ValueError, KeyError):
-        print("[INSTALL WARNING] Windows Apps registration failed; use uninstall.cmd", file=sys.stderr)
-    print(f"[INSTALL PASS] {root}", flush=True)
-    print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
+    with InstallJournal(root, version, commit, mode) as journal:
+        state = root / "state"
+        journal.stage("verify-distribution")
+        print("[Install] Verifying distribution", flush=True)
+        verify(archive, commit, app, require_notes=False)
+        for name in ("backend/app/production_web.py", "scripts/installed_smoke.py",
+                     "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
+                     "scripts/installed_shortcuts.py", "scripts/installed_profiles.py",
+                     "backend/app/storage/installed_attach.py", "scripts/installed_permissions.py",
+                     "backend/idm_launch_ticket.py", "backend/app/local_launch.py",
+                     "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
+                     "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py",
+                     "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1"):
+            if not (app / name).is_file():
+                raise ValueError("Package does not support permanent installation")
+        journal.stage("create-protected-state")
+        create_state(state, profile)
+        if recover_from is not None:
+            journal.stage("restore-verified-snapshot")
+            from installed_sqlite_backup import sha256, check_db
+            dest = state / "data" / "idm.sqlite3"
+            with dest.open("xb") as out, (recover_from / "idm.sqlite3").open("rb") as source:
+                shutil.copyfileobj(source, out)
+            if sha256(dest) != recovery["files"]["idm.sqlite3"]:
+                raise ValueError("Recovery source changed")
+            check_db(dest)
+            # New API token, no inherited secret or external storage selection.
+        env = clean_environment()
+        print("[Install] Installing runtime dependencies", flush=True)
+        base_python = sys.executable
+        pip_options = []
+        if bundled_runtime is not None:
+            journal.stage("copy-bundled-runtime")
+            # venv must reference the permanent base interpreter, never Setup's TEMP.
+            permanent = app / "python"
+            shutil.copytree(bundled_runtime, permanent)
+            base_python = str(permanent / "python.exe")
+            pip_options = ["--no-index", "--find-links", str(wheelhouse), "--only-binary=:all:"]
+            run_step([base_python, "-I", "-B", "-c",
+                      "import sys, struct, ssl, sqlite3, venv; "
+                      "assert sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8"], app, env)
+        journal.stage("create-venv")
+        run_step([base_python, "-m", "venv", str(app / ".venv")], app, env)
+        python = str(app / ".venv" / "Scripts" / "python.exe")
+        journal.stage("bootstrap-pip")
+        run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "pip==26.3.1"], app, env)
+        journal.stage("install-dependencies")
+        run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "-r",
+                  str(app / "backend" / "requirements.txt"), "-r",
+                  str(app / "frontend_2" / "requirements.txt")], app, env)
+        journal.stage("check-dependencies")
+        run_step([python, "-m", "pip", "check"], app, env)
+        journal.stage("installed-smoke")
+        print("[Install] Checking selected storage and application", flush=True)
+        smoke = [python, str(app / "scripts" / "installed_smoke.py"), "--storage", mode]
+        if recover_from is not None:
+            smoke.append("--recover-sqlite")
+        run_step(smoke, state, clean_environment(state))
+        journal.stage("create-launchers")
+        launchers(root, version)
+        journal.stage("publish-receipt")
+        receipt = root / "installation.json"
+        if receipt.exists() or receipt.is_symlink():
+            raise ValueError("Unexpected installation receipt")
+        atomic_json(receipt, {"format": 1, "version": version, "commit": commit,
+                             "storage": mode, "state": "state", "launcher_version": version,
+                             "runtime": "bundled" if bundled_runtime else "system"})
+        # Registration is optional; the installation remains usable if HKCU is blocked.
+        try:
+            from installed_registration import register
+            register(root, version)
+        except (OSError, ValueError, KeyError):
+            journal.doc["warnings"].append("windows-registration-failed")
+            print("[INSTALL WARNING] Windows Apps registration failed; use uninstall.cmd", file=sys.stderr)
+        print(f"[INSTALL PASS] {root}", flush=True)
+        print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
 
 
 def main(argv=None) -> int:
@@ -253,6 +316,9 @@ def main(argv=None) -> int:
         install(args.archive, args.install_dir, args.commit, storage_profile=args.storage_profile,
                 confirm_exclusive_storage=args.confirm_exclusive_storage, recover_from=args.recover_from)
         return 0
+    except InstallPathError as exc:
+        print('[INSTALL FAILED] ' + str(exc), file=sys.stderr)
+        return 1
     except (Exception, KeyboardInterrupt) as exc:
         # Never delete an existing or partially installed directory automatically.
         print(f"[INSTALL FAILED] {type(exc).__name__}; no data deleted. "

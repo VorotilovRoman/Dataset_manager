@@ -143,9 +143,9 @@ class UpgradeTests(unittest.TestCase):
 
     def test_candidate_path_preflight_before_extraction(self):
         with patch.object(maintenance, "archive_identity", return_value=("v1.0.2", "b" * 40)), \
-                patch.object(maintenance, "check_install_path", side_effect=ValueError("Installation path too long")), \
+                patch.object(maintenance, "check_install_path", side_effect=maintenance.InstallPathError("Installation path too long")), \
                 patch.object(maintenance, "verify") as verify:
-            with self.assertRaisesRegex(ValueError, "Installation path too long"):
+            with self.assertRaisesRegex(RuntimeError, "Installation path too long"):
                 maintenance.prepare_candidate(self.app, self.root / "candidate.zip", "b" * 40, self.receipt)
             verify.assert_not_called()
 

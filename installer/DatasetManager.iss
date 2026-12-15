@@ -90,6 +90,12 @@ begin
     Result := 'Choose a new installation directory. Existing data is not modified.';
     exit;
   end;
+  { 110 UTF-16 units for version directory; the Python core also checks archive members. }
+  if Length(Target + '\versions\{#IDMVersion}') > 110 then
+  begin
+    Result := 'Installation path too long. Choose a short local path, for example D:\IDM.';
+    exit;
+  end;
   if (Profile <> '') and (not FileExists(Profile) or not OptionsPage.Values[0]) then
   begin
     Result := 'Existing storage requires a private profile and exclusive-writer confirmation.';
@@ -113,8 +119,10 @@ begin
     if not Exec(Payload + '\runtime\python.exe', Params, Payload,
       SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
       Result := 'Could not start the bundled Python installer.'
+    else if ResultCode = 3 then
+      Result := 'Unsafe or overlong installation path. Choose a short, ordinary local directory.'
     else if ResultCode <> 0 then
-      Result := 'Installation failed. Existing data was not deleted. Inspect the installer output.'
+      Result := 'Installation failed. Existing data was not deleted. Inspect install-report.json if created.'
     else if not FileExists(Target + '\installation.json') then
       Result := 'Installation receipt is missing.'
     else
