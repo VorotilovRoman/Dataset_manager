@@ -1,0 +1,151 @@
+"""Real SQLite backup/receipt tests; candidate dependency and startup steps mocked."""
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from installed_sqlite_backup import SCHEMA, check_db, snapshot, sha256
+from installed_dispatch import active_app
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+from idm_lifecycle import runtime_dir  # noqa: E402
+import installed_maintenance as maintenance  # noqa: E402
+
+
+class UpgradeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.app = self.root / "versions" / "v1.0.0"
+        self.candidate = self.root / "versions" / "v1.0.1"
+        for app, commit in ((self.app, "a" * 40), (self.candidate, "b" * 40)):
+            (app / "scripts").mkdir(parents=True)
+            (app / "scripts" / "installed_dispatch.py").touch()
+            migration = app / "backend" / "alembic.ini"
+            migration.parent.mkdir()
+            migration.write_text("fixture")
+            (app / "manifest.json").write_text(json.dumps({
+                "version": app.name, "commit": commit, "schema": SCHEMA,
+                "files": {"backend/alembic.ini": sha256(migration)},
+            }))
+        self.receipt = {"format": 1, "state": "state", "storage": "sqlite",
+                        "version": self.app.name, "commit": "a" * 40,
+                        "launcher_version": self.app.name, "runtime": "system"}
+        self.receipt_path = self.root / "installation.json"
+        self.receipt_path.write_text(json.dumps(self.receipt))
+        self.state = self.root / "state"
+        self.runtime = runtime_dir(self.state)
+        (self.state / ".env").write_text("STORAGE_MODE=sql\nDATABASE_URL=sqlite:///./data/idm.sqlite3\n")
+        self.db = self.state / "data" / "idm.sqlite3"
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("CREATE TABLE schema_migrations(version_num TEXT);"
+                             "CREATE TABLE images(id INTEGER PRIMARY KEY, payload BLOB);")
+            db.execute("INSERT INTO schema_migrations VALUES (?)", (SCHEMA,))
+            db.execute("INSERT INTO images VALUES (1, ?)", (b"image bytes",))
+            db.commit()
+
+    def rows(self, path):
+        with closing(sqlite3.connect(path)) as db:
+            return db.execute("SELECT * FROM images ORDER BY id").fetchall()
+
+    def test_snapshot_includes_committed_wal(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            db.execute("INSERT INTO images VALUES (2, ?)", (b"wal bytes",))
+            db.commit()
+            self.assertTrue(Path(str(self.db) + "-wal").exists())
+            dest = self.root / "copy.sqlite3"
+            snapshot(self.db, dest)
+            self.assertEqual(self.rows(dest), [(1, b"image bytes"), (2, b"wal bytes")])
+            with self.assertRaises(ValueError):
+                snapshot(self.db, dest)
+
+    def test_backup_contains_hashes_and_config(self):
+        before = sha256(self.db)
+        result = maintenance.make_backup(self.app, self.state, self.runtime)
+        metadata = json.loads((result / "backup.json").read_text())
+        self.assertEqual(metadata["files"]["idm.sqlite3"], sha256(result / "idm.sqlite3"))
+        self.assertEqual(metadata["files"]["configuration.env"], sha256(result / "configuration.env"))
+        self.assertEqual(self.rows(result / "idm.sqlite3"), self.rows(self.db))
+        self.assertEqual(sha256(self.db), before)
+
+    def test_invalid_revision_refused(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE schema_migrations SET version_num='old'")
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "revision"):
+            check_db(self.db)
+
+    def test_external_or_cutover_refused(self):
+        (self.runtime / "storage-cutover.json").write_text("{}")
+        with self.assertRaisesRegex(RuntimeError, "cutover"):
+            maintenance.make_backup(self.app, self.state, self.runtime)
+        self.assertFalse((self.state / "backups").exists())
+
+    def test_migration_inventory_change_refused(self):
+        maintenance.same_migrations(self.app, self.candidate)
+        (self.candidate / "backend" / "alembic.ini").write_text("different")
+        with self.assertRaisesRegex(RuntimeError, "manifest"):
+            maintenance.same_migrations(self.app, self.candidate)
+
+    def candidate_result(self):
+        return self.candidate, dict(self.receipt, version=self.candidate.name, commit="b" * 40)
+
+    def test_failed_trial_leaves_old_receipt_and_live_db(self):
+        before = sha256(self.db)
+        with patch.object(maintenance, "prepare_candidate", return_value=self.candidate_result()), \
+                patch.object(maintenance, "run_step", side_effect=RuntimeError("trial failed")):
+            with self.assertRaisesRegex(RuntimeError, "trial failed"):
+                maintenance.upgrade(self.app, self.state, self.runtime, self.root / "candidate.zip", "b" * 40)
+        self.assertEqual(active_app(self.root), self.app)
+        self.assertEqual(sha256(self.db), before)
+        self.assertEqual(len(list((self.state / "backups").glob("*/backup.json"))), 1)
+
+    def test_successful_trial_switches_only_receipt(self):
+        before = sha256(self.db)
+        before_env = sha256(self.state / ".env")
+
+        def trial(args, cwd, env):
+            self.assertEqual(cwd.name, "trial-state")
+            self.assertEqual(env["IDM_STATE_ROOT"], str(cwd))
+            self.assertEqual(self.rows(cwd / "data" / "idm.sqlite3"), self.rows(self.db))
+            with closing(sqlite3.connect(cwd / "data" / "idm.sqlite3")) as db:
+                db.execute("INSERT INTO images VALUES (2, ?)", (b"trial only",))
+                db.commit()
+
+        with patch.object(maintenance, "prepare_candidate", return_value=self.candidate_result()), \
+                patch.object(maintenance, "run_step", side_effect=trial):
+            result = maintenance.upgrade(self.app, self.state, self.runtime, self.root / "candidate.zip", "b" * 40)
+        self.assertEqual(active_app(self.root), self.candidate)
+        self.assertEqual(sha256(self.db), before)
+        self.assertEqual(sha256(self.state / ".env"), before_env)
+        self.assertEqual(self.rows(result / "idm.sqlite3"), [(1, b"image bytes")])
+        self.assertEqual(json.loads(self.receipt_path.read_text())["launcher_version"], self.app.name)
+
+    def test_receipt_publish_failure_preserves_previous_version(self):
+        before = sha256(self.db)
+        original = maintenance.atomic_json
+
+        def fail_publish(path, doc):
+            if path == self.receipt_path:
+                raise OSError("receipt publish failed")
+            original(path, doc)
+
+        with patch.object(maintenance, "prepare_candidate", return_value=self.candidate_result()), \
+                patch.object(maintenance, "run_step"), \
+                patch.object(maintenance, "atomic_json", side_effect=fail_publish):
+            with self.assertRaisesRegex(OSError, "publish"):
+                maintenance.upgrade(self.app, self.state, self.runtime, self.root / "candidate.zip", "b" * 40)
+        self.assertEqual(active_app(self.root), self.app)
+        self.assertEqual(sha256(self.db), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

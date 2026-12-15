@@ -38,7 +38,7 @@ def sqlite_source(state: Path, runtime: Path) -> Path:
     from dotenv import dotenv_values
 
     env = state / ".env"
-    if env.is_symlink() or not env.is_file() or (runtime / "storage-cutover.json").exists():
+    if env.is_symlink() or not env.is_file() or (runtime / "storage-cutover.json").exists() or (runtime / "storage-cutover.json").is_symlink():
         raise LifecycleError("Storage cutover or redirected configuration requires manual maintenance")
     values = dotenv_values(env, interpolate=False)
     if (values.get("STORAGE_MODE") != "sql"
@@ -60,6 +60,8 @@ def make_backup(app: Path, state: Path, runtime: Path) -> Path:
     dest.mkdir(mode=0o700)
     snapshot(database, dest / "idm.sqlite3")
     shutil.copyfile(state / ".env", dest / "configuration.env")
+    if sha256(dest / "configuration.env") != sha256(state / ".env"):
+        raise LifecycleError("Configuration changed during backup")
     atomic_json(dest / "backup.json", {
         "format": 1, "schema": SCHEMA, "version": receipt["version"], "commit": receipt["commit"],
         "files": {name: sha256(dest / name) for name in ("idm.sqlite3", "configuration.env")},
@@ -136,6 +138,8 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -
     if checked_receipt(app) != receipt or sha256(state / ".env") != before:
         raise LifecycleError("Installation changed during validation")
     sqlite_source(state, runtime)
+    if sha256(backup / "idm.sqlite3") != json.loads((backup / "backup.json").read_text())["files"]["idm.sqlite3"]:
+        raise LifecycleError("Backup changed during trial")
     # Sole commit point. The live database and configuration are untouched.
     atomic_json(app.parents[1] / "installation.json", new_receipt)
     return backup
