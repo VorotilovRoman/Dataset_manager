@@ -18,7 +18,7 @@ GitHub Actions остаются отключёнными; результаты �
 | F.2.4–6 | Установщик, оболочки, runtime | Чистый SQLite ZIP; bootstrap Python, offline wheels, журнал и отдельный каталог данных ещё нужны |
 | F.2.7 | Диспетчер жизненного цикла | Один backend, readiness, Web/Qt/both, безопасная остановка, ярлыки, перезагрузка |
 | F.2.8–9 | Локальные и внешние PG17/S3, безопасность | Контроль идентичности, явное одобрение миграций, ACL, безопасная локальная авторизация |
-| F.2.10 | Setup.exe | Общий установочный модуль, Windows x64, лицензии, решение о подписи |
+| F.2.10 | Setup.exe | Код Inno Setup, offline payload и wheelhouse; Windows build/acceptance NOT RUN |
 | F.2.11–12 | Update, backup, uninstall | Две версии, проверка копии, сохранение пользовательских данных, fail-closed rollback |
 | F.2.13–14 | Полный distribution gate, CI/CD | Чистая Windows, reboot, fault injection, 3 провайдера, неизменные артефакты |
 | F.2.15–16 | Документация и заключительная приёмка | Полная регрессия master после согласования |
@@ -62,3 +62,11 @@ TARGET — после MVP; S3 multi-writer вне MVP; никакого непо
 ### Проверки F.2.8–9 (Linux, Python 3.13.5)
 
 На 1f7a139bf976ec8f873553f01948a4c3173a780b выполнен локальный `python -m unittest discover -s scripts -p test_installed_security_gate.py -v`: **10 PASS, 0 FAIL**, 0.090 s. Четыре файла (installed_profiles.py, idm_launch_ticket.py, app/local_launch.py, test_installed_security_gate.py) сверены по Git blob SHA; вспомогательный idm_lifecycle.py воспроизведён локально из опубликованного текста, но его blob SHA не совпал, поэтому это частичная проверка, не полный checkout. Испытаны JSON и TLS-ограничения профилей, корректное декодирование DSN и dotenv, реальная файловая атомарность погашения, конкурентные запросы, истечение срока, привязка к экземпляру, отклонение чужих Host/Origin/peer и некорректных тел ASGI. Провайдерные проверки подключения, ACL, браузерная сборка/E2E, PySide6, обновлённые тесты установщика, полная регрессия и Ruff NOT RUN. PostgreSQL и S3 не подключались, рабочие данные не затрагивались. GitHub Actions не запускались.
+
+## F.2.10 — Setup.exe
+
+- a0d1332b: сборщик автономного payload, проверка SHA-256 переносимого CPython и ZIP, копирование base interpreter в постоянную версию до venv; offline pip с --no-index. Общий установочный core для CMD/MINGW64 и Setup.
+- 9392f9f3: Inno Setup с выбором каталога, JSON профиля, подтверждением исключительного доступа и опциональными ярлыками. Общий core запускается на Preparing to Install, ошибка не считается успешной установкой. Инвентаризация лицензий, checksum EXE, 7 offline payload-тестов.
+- На 9392f9f32526e38f1b2d9aabbc2171478837fbde выполнено `python -m unittest discover -s scripts -p test_setup_bundle_gate.py -v`: 7 PASS, 0 FAIL (Linux Python 3.13.5, 0.023 s). Три новых файла setup_bundle.py, build_windows_setup.py, test_setup_bundle_gate.py побайтно совпали по Git blob SHA; audit_git_history.py также совпал. Импортировались прежние локальные версии install_windows.py и release_idm.py (не совпадают с текущими); их функции сборки/установки не вызывались тестом. Испытана фактическая проверка хешей, имитация payload, безопасная распаковка tar и отказ при повреждении. Предупреждение PurePath.is_reserved() на Python 3.13 остаётся. Ни Windows, ни компиляция Inno, ни реальные wheel/CPython, ни полный backend не проверены.
+- Добавлены два теста offline-ветки install_windows.py; результаты отдельно. Сборка и инструкции: [installation_setup_windows.md](installation_setup_windows.md).
+- Не реализованы отдельный выбор компонентов и data-dir, регистрация в Windows/безопасное удаление, подпись EXE, создание новых PostgreSQL/SILO. Готовый Setup.exe ещё не выпущен.

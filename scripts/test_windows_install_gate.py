@@ -58,6 +58,42 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertEqual(step.call_args.args[2]["IDM_STATE_ROOT"], str(state))
             self.assertNotIn("npm", " ".join(str(call.args[0]) for call in step.call_args_list))
 
+    def test_bundled_runtime_is_permanent_and_pip_is_offline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            runtime = root / "setup-temp" / "runtime"
+            runtime.mkdir(parents=True)
+            (runtime / "python.exe").write_bytes(b"runtime fixture")
+            wheels = root / "setup-temp" / "wheels"
+            wheels.mkdir()
+            target = root / "installed"
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                installer.install(archive, target, sha, bundled_runtime=runtime, wheelhouse=wheels)
+            app = target / "versions" / "v1.2.3"
+            python = str(app / "python" / "python.exe")
+            self.assertEqual((app / "python" / "python.exe").read_bytes(), b"runtime fixture")
+            calls = [call.args[0] for call in step.call_args_list]
+            self.assertEqual(len(calls), 6)
+            self.assertEqual(calls[0][0], python)
+            self.assertEqual(calls[1], [python, "-m", "venv", str(app / ".venv")])
+            for command in calls[2:4]:
+                self.assertIn("--no-index", command)
+                self.assertIn("--only-binary=:all:", command)
+                self.assertEqual(command[command.index("--find-links") + 1], str(wheels))
+            receipt = json.loads((target / "installation.json").read_text())
+            self.assertEqual(receipt["runtime"], "bundled")
+
+    def test_incomplete_offline_runtime_refused_before_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            target = root / "installed"
+            with patch.object(installer, "check_platform"):
+                with self.assertRaisesRegex(ValueError, "supplied together"):
+                    installer.install(archive, target, sha, bundled_runtime=root)
+            self.assertFalse(target.exists())
+
     def test_existing_target_preserved(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
