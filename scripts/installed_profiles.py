@@ -53,6 +53,8 @@ def load_profile(path: Path | None) -> tuple[str, dict[str, str]]:
         if sslmode not in {"verify-full", "disable"} or (sslmode == "disable" and host.lower() not in LOCAL):
             raise ValueError("Remote PostgreSQL requires verify-full TLS")
         database = text(doc["database"], "database")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", database):
+            raise ValueError("Use a simple PostgreSQL database name")
         user = text(doc["username"], "username")
         password = text(doc["password"], "password")
         address = "[" + host + "]" if host == "::1" else host
@@ -88,5 +90,6 @@ def load_profile(path: Path | None) -> tuple[str, dict[str, str]]:
 
 def dotenv_line(key: str, value: str) -> str:
     # python-dotenv interpolates even quoted values; reject interpolation syntax.
-    text(value, key) if value else None
+    if value:
+        text(value, key)
     return key + "='" + value.replace("\\", "\\\\").replace("'", "\\'") + "'\n"

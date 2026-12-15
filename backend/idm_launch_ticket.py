@@ -27,8 +27,12 @@ def issue(runtime: Path, instance: str) -> str:
     now = time.time()
     for path in runtime.glob("launch-*.json"):
         if FILE.fullmatch(path.name) and not path.is_symlink() and path.is_file():
-            if now - path.stat().st_mtime > TTL:
-                path.unlink(missing_ok=True)
+            try:
+                if now - path.stat().st_mtime > TTL:
+                    path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                # A concurrent exchange already consumed this ticket.
+                continue
     ticket = secrets.token_hex(32)
     fd = os.open(ticket_path(runtime, ticket), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="ascii") as stream:
