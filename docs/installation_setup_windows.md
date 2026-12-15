@@ -72,3 +72,41 @@ SHA="$(git rev-parse HEAD)"
 ### CD-02: рабочая область и доказательства сборки
 
 `--out` остаётся новым каталогом результатов. Вложенные runtime, wheelhouse, payload и тестовый venv теперь формируются в отдельной короткой уникальной рабочей области (по умолчанию LOCALAPPDATA/IQ/s<random>; переопределяется `--work-root`). Лимит 55 UTF-16 units для work directory защищает от ошибки PySide6 в длинном TEMP/QA пути, но не гарантирует совместимость всех будущих wheel. Рабочая область сохраняется для диагностики; следите за свободным местом. `build-report.json` в --out содержит этап, статус, исходный commit, SHA-256 ZIP, runtime, ISCC, bundle manifest, EXE и license inventory. PASS означает успешную сборку, не подпись, не разрешение распространения и не чистую Windows-приёмку. Новый builder ещё не испытан с реальными ISCC/runtime. В локальном комплексном runner передайте `--setup-runtime`, `--runtime-sha256`, `--iscc` и при необходимости `--windows-test-root` (также используется для рабочей области сборки).
+
+## Первая реальная сборка CD-02.2 из PowerShell (PyCharm)
+
+На 16.12.2026 выбран фиксированный runtime для пробной сборки: [Astral Python Build Standalone release 20261211](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211), asset ID 866114150, файл `cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz`, ожидаемый SHA-256 `f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82` (опубликованный digest в GitHub REST API, не вычисленный из только что скачанного файла). Не заменять архив без отдельного изменения версии и проверенной суммы. Эта проверка контролирует целостность, не заменяет проверку издателя и лицензий.
+
+Установите Inno Setup 6.3+ из [официального источника](https://jrsoftware.org/inno-setup/downloads) с учётом условий лицензии. Для первого прогона предпочтителен Inno Setup 6.x, на котором рассчитан существующий скрипт. При другом каталоге установки укажите путь к ISCC.exe вручную. В корне checkout выполните:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$tools = Join-Path $env:LOCALAPPDATA 'IDM-Tools'
+New-Item -ItemType Directory -Path $tools -Force | Out-Null
+$runtime = Join-Path $tools 'cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz'
+$runtimeSha = 'f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82'
+$url = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-x86_64-pc-windows-msvc-install_only.tar.gz'
+if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$runtime.part"
+    if ((Get-FileHash -LiteralPath "$runtime.part" -Algorithm SHA256).Hash -ne $runtimeSha) { throw 'Runtime SHA-256 mismatch' }
+    Move-Item -LiteralPath "$runtime.part" -Destination $runtime
+}
+if ((Get-FileHash -LiteralPath $runtime -Algorithm SHA256).Hash -ne $runtimeSha) { throw 'Runtime SHA-256 mismatch' }
+$iscc = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+    (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if (-not $iscc) { throw 'ISCC.exe not found. Install Inno Setup or specify its path manually.' }
+Get-Item -LiteralPath $runtime, $iscc | Select-Object FullName, Length
+Get-FileHash -LiteralPath $runtime -Algorithm SHA256
+```
+
+После проверки инструментов, в том же терминале (из чистой ветки, только disposable Windows, порт 8000 свободен, Docker Linux Engine доступен):
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_local_distribution.py --confirm-disposable --with-providers --allow-newer-node --setup-runtime "$runtime" --runtime-sha256 "$runtimeSha" --iscc "$iscc"
+```
+
+Это **новый** прогон нового source SHA, не resume старых ZIP. Диагностический allow-newer-node относится к исторической версии; строгий двухверсионный gate требует точного historical toolchain. Должны появиться setup-build и windows-setup-lifecycle; build-report.json находится в setup-build, итоговый EXE + checksum + license inventory в setup-build/dist. При FAIL сохранить лог соответствующего этапа и build-report.json; не стирать рабочую область. Успех smoke на машине разработчика не доказывает автономную установку на чистой отключённой от сети Windows.
