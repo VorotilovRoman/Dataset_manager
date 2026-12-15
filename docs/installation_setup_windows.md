@@ -2,6 +2,8 @@
 
 Stage 6.5-F.2.10. Установщик основан на Inno Setup и общем ядре scripts/install_windows.py. Реальная компиляция и чистая Windows-приёмка пока NOT RUN. Не публиковать как стабильную версию.
 
+**До сборки и перед каждым испытанием Setup.exe:** [проверить версию](testing_guide.md#обязательная-проверка-версии-перед-тестированием), сверить source SHA в ZIP manifest и build-report, SHA-256 конкретного EXE с доверенной суммой; после установки проверить version/commit в installation.json. Не тестировать другой файл под тем же именем.
+
 ## Что входит в поставку
 
 - Проверенный release ZIP с React dist, backend и PySide6.

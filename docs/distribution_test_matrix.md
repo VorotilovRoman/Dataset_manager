@@ -1,5 +1,7 @@
 # Distribution regression and Windows acceptance
 
+**Mandatory version preflight:** every test invocation (including focused reruns and resume) must identify the expected and actual full source commit, runner commit where applicable, branch and clean checkout; verify version/source SHA and SHA-256 of ZIP/Setup artifacts. Stop on mismatch. See [PowerShell / Git Bash preflight](testing_guide.md#обязательная-проверка-версии-перед-тестированием). Results lacking identity are not acceptance evidence.
+
 ## Portable regression
 
 From a clean checkout with the project development dependencies installed, in Git Bash:

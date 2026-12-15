@@ -13,6 +13,8 @@
 | Планы | [Stage6 план](stage6_implementation_plan.md), [Stage6 матрица](stage6_test_matrix.md), [Stage6 handoff](stage6_handoff.md), [Roadmap](roadmap.md), [Stage 4 технический план](stage4_implementation_plan.md), [матрица](stage4_test_matrix.md), [предварительная история](stage4_preliminary_plan.md), [Stage 6 migration](migration.md), [Stage 6.5](mvp_pre_release_plan.md), [Рабочий план CD-01–CD-08](stage6_5_distribution_plan.md), [Матрица CD](distribution_test_matrix.md), [TARGET](stage3_i_host_resources.md), [CI/CD](github_actions.md) |
 | Архив | [Все прежние документы](history.md), [README](../README.md), [ТЗ 1.0](../TZ_Image_Dataset_Manager_v1.0.md) |
 
+**Перед любым тестированием — [обязательная проверка версии сборки](testing_guide.md#обязательная-проверка-версии-перед-тестированием).** Все новые консольные инструкции должны начинаться с этой проверки.
+
 Требования — ТЗ; статус — roadmap/acceptance; точный API — OpenAPI; история — immutable Git snapshot. Не копировать протоколы в README и планы. Обновлять документы по затронутым функциям и проверенному SHA.
 
 Stage4 и Stage5 приняты: [Stage4](stage4_acceptance.md), [Stage5](stage5_acceptance.md). [Stage6 план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md).
