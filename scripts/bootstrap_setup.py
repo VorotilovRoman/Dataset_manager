@@ -15,6 +15,7 @@ def main(argv=None) -> int:
     parser.add_argument("--storage-profile", type=Path)
     parser.add_argument("--confirm-exclusive-storage", action="store_true")
     parser.add_argument("--shortcuts", action="store_true")
+    parser.add_argument("--recover-from", type=Path)
     args = parser.parse_args(argv)
     try:
         bundle = args.bundle.resolve(strict=True)
@@ -24,7 +25,7 @@ def main(argv=None) -> int:
         install(bundle / "release" / doc["archive"], args.install_dir, doc["commit"],
                 storage_profile=args.storage_profile,
                 confirm_exclusive_storage=args.confirm_exclusive_storage,
-                bundled_runtime=bundle / "runtime", wheelhouse=bundle / "wheels")
+                bundled_runtime=bundle / "runtime", wheelhouse=bundle / "wheels", recover_from=args.recover_from)
     except (Exception, KeyboardInterrupt) as exc:
         print(f"[SETUP FAILED] {type(exc).__name__}; existing data not deleted", file=sys.stderr)
         return 1

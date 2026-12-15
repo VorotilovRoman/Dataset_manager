@@ -9,7 +9,7 @@ BASE = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 
 
 def key_name(root: Path) -> str:
-    identity = hashlib.sha256(str(root.resolve()).casefold().encode("utf-8")).hexdigest()[:24]
+    identity = hashlib.sha256(str(root.resolve()).lower().encode("utf-8")).hexdigest()[:24]
     return "ImageDatasetManager-" + identity
 
 
@@ -39,7 +39,8 @@ def register(root: Path, version: str) -> None:
             raise ValueError("Foreign registration")
         values = {"DisplayName": "Image Dataset Manager", "DisplayVersion": version,
                   "Publisher": "Image Dataset Manager", "InstallLocation": str(root),
-                  "UninstallString": '"' + str(command) + '"'}
+                  "UninstallString": '"' + str(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe")
+                  + '" /d /c ""' + str(command) + '""'}
         for name, value in values.items():
             winreg.SetValueEx(handle, name, 0, winreg.REG_SZ, value)
         for name in ("NoModify", "NoRepair"):

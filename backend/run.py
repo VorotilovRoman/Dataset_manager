@@ -76,6 +76,16 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
     if args.production:
         def production_app():
+            # Recheck installed identity under the lifecycle lock, after preflight.
+            if ROOT.parent.name == "versions":
+                import json
+
+                if not args.managed_instance or state_root != ROOT.parents[1] / "state":
+                    raise RuntimeError("Installed versions require the managed launcher")
+                receipt = json.loads((ROOT.parents[1] / "installation.json").read_text(encoding="utf-8"))
+                manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+                if receipt.get("version") != ROOT.name or receipt.get("commit") != manifest.get("commit"):
+                    raise RuntimeError("Installed version is no longer active")
             from app.main import app
             from app.production_web import mount_production_web
 

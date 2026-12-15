@@ -98,7 +98,8 @@ def check_platform() -> None:
 
 def install(archive: Path, root: Path, expected_commit: str | None = None, *,
             storage_profile: Path | None = None, confirm_exclusive_storage: bool = False,
-            bundled_runtime: Path | None = None, wheelhouse: Path | None = None) -> None:
+            bundled_runtime: Path | None = None, wheelhouse: Path | None = None,
+            recover_from: Path | None = None) -> None:
     check_platform()
     if (bundled_runtime is None) != (wheelhouse is None):
         raise ValueError("Offline runtime and wheelhouse must be supplied together")
@@ -108,6 +109,12 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         if not (bundled_runtime / "python.exe").is_file() or not wheelhouse.is_dir():
             raise ValueError("Incomplete offline runtime")
     mode, profile = load_profile(storage_profile)
+    if recover_from is not None:
+        if storage_profile is not None or recover_from.is_symlink():
+            raise ValueError("Recovery requires a verified SQLite backup and no storage profile")
+        from installed_sqlite_backup import verify_snapshot
+        recover_from = recover_from.resolve(strict=True)
+        recovery = verify_snapshot(recover_from)
     if mode != "sqlite" and not confirm_exclusive_storage:
         raise ValueError("Existing storage requires explicit exclusive-writer confirmation")
     archive = archive.resolve(strict=True)
@@ -136,6 +143,15 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         if not (app / name).is_file():
             raise ValueError("Package does not support permanent installation")
     create_state(state, profile)
+    if recover_from is not None:
+        from installed_sqlite_backup import sha256, check_db
+        dest = state / "data" / "idm.sqlite3"
+        with dest.open("xb") as out, (recover_from / "idm.sqlite3").open("rb") as source:
+            shutil.copyfileobj(source, out)
+        if sha256(dest) != recovery["files"]["idm.sqlite3"]:
+            raise ValueError("Recovery source changed")
+        check_db(dest)
+        # New API token, no inherited secret or external storage selection.
     env = clean_environment()
     print("[Install] Installing runtime dependencies", flush=True)
     base_python = sys.executable
@@ -157,8 +173,10 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
               str(app / "frontend_2" / "requirements.txt")], app, env)
     run_step([python, "-m", "pip", "check"], app, env)
     print("[Install] Checking selected storage and application", flush=True)
-    run_step([python, str(app / "scripts" / "installed_smoke.py"), "--storage", mode], state,
-             clean_environment(state))
+    smoke = [python, str(app / "scripts" / "installed_smoke.py"), "--storage", mode]
+    if recover_from is not None:
+        smoke.append("--recover-sqlite")
+    run_step(smoke, state, clean_environment(state))
     launchers(root, version)
     with (root / "installation.json").open("x", encoding="utf-8") as stream:
         json.dump({"format": 1, "version": version, "commit": commit,
@@ -184,12 +202,13 @@ def main(argv=None) -> int:
     parser.add_argument("--storage-profile", type=Path, help="Private JSON for initialized PostgreSQL or S3")
     parser.add_argument("--confirm-exclusive-storage", action="store_true",
                         help="Confirm all other writers stopped; normal startup may recover journals")
+    parser.add_argument("--recover-from", type=Path, help="Verified SQLite backup directory for a new installation")
     args = parser.parse_args(argv)
     if args.install_dir is None:
         parser.error("--install-dir is required when LOCALAPPDATA is missing")
     try:
         install(args.archive, args.install_dir, args.commit, storage_profile=args.storage_profile,
-                confirm_exclusive_storage=args.confirm_exclusive_storage)
+                confirm_exclusive_storage=args.confirm_exclusive_storage, recover_from=args.recover_from)
         return 0
     except (Exception, KeyboardInterrupt) as exc:
         # Never delete an existing or partially installed directory automatically.

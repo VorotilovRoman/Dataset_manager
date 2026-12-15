@@ -51,6 +51,9 @@ function Remove-OwnedShortcuts {
 try {
     $null = Assert-Ordinary $root
     $null = Assert-Ordinary $state
+    $runtime = Join-Path $state 'data\runtime'
+    $null = Assert-Ordinary $runtime
+    $cleanupLock = [IO.File]::Open((Join-Path $runtime 'uninstall-cleanup.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     if (Test-Path -LiteralPath $active) {
         $null = Assert-Ordinary $active
         $doc = Get-Content -LiteralPath $active -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -102,4 +105,6 @@ try {
 } catch {
     Write-Error -Message ('[UNINSTALL FAILED] Close application windows and retry. State was not deleted. ' + $_.Exception.Message) -ErrorAction Continue
     exit 2
+} finally {
+    if ($null -ne $cleanupLock) { $cleanupLock.Dispose() }
 }

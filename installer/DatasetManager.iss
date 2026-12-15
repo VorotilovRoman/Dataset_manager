@@ -44,6 +44,7 @@ Source: "{#IDMPayload}\*"; DestDir: "{tmp}\idm-payload"; Flags: dontcopy noencry
 var
   DestinationPage: TInputDirWizardPage;
   StoragePage: TInputFileWizardPage;
+  RecoveryPage: TInputDirWizardPage;
   OptionsPage: TInputOptionWizardPage;
   Completed: Boolean;
 
@@ -60,7 +61,12 @@ begin
     'Leave empty for fresh SQLite. For existing storage choose a private JSON profile.');
   StoragePage.Add('Private profile (optional):', 'JSON files (*.json)|*.json', '.json');
   StoragePage.Values[0] := ExpandConstant('{param:IDMPROFILE|}');
-  OptionsPage := CreateInputOptionPage(StoragePage.ID, 'Options',
+  RecoveryPage := CreateInputDirPage(StoragePage.ID, 'Recovery',
+    'Optional verified SQLite backup', 'Leave empty for a new database. Recovery creates a new installation.',
+    False, '');
+  RecoveryPage.Add('Backup directory (optional):');
+  RecoveryPage.Values[0] := ExpandConstant('{param:IDMRECOVERY|}');
+  OptionsPage := CreateInputOptionPage(RecoveryPage.ID, 'Options',
     'Confirm storage ownership and select shortcuts',
     'For existing storage all other writers must be stopped. Both React and PySide6 are installed.',
     False, False);
@@ -72,13 +78,14 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Target, Profile, Payload, Params: String;
+  Target, Profile, Recovery, Payload, Params: String;
   ResultCode: Integer;
 begin
   Result := '';
   if Completed then exit;
   Target := RemoveBackslashUnlessRoot(Trim(DestinationPage.Values[0]));
   Profile := Trim(StoragePage.Values[0]);
+  Recovery := Trim(RecoveryPage.Values[0]);
   if (Target = '') or DirExists(Target) or FileExists(Target) then
   begin
     Result := 'Choose a new installation directory. Existing data is not modified.';
@@ -89,6 +96,11 @@ begin
     Result := 'Existing storage requires a private profile and exclusive-writer confirmation.';
     exit;
   end;
+  if (Recovery <> '') and ((Profile <> '') or not DirExists(Recovery)) then
+  begin
+    Result := 'Recovery requires a verified SQLite backup directory and no external profile.';
+    exit;
+  end;
   try
     ExtractTemporaryFiles('{tmp}\idm-payload\*');
     Payload := ExpandConstant('{tmp}\idm-payload');
@@ -96,6 +108,7 @@ begin
       ' --bundle ' + AddQuotes(Payload) + ' --install-dir ' + AddQuotes(Target);
     if Profile <> '' then
       Params := Params + ' --storage-profile ' + AddQuotes(Profile) + ' --confirm-exclusive-storage';
+    if Recovery <> '' then Params := Params + ' --recover-from ' + AddQuotes(Recovery);
     if OptionsPage.Values[1] then Params := Params + ' --shortcuts';
     { Core owns all persistent changes; Inno never removes user data. }
     if not Exec(Payload + '\runtime\python.exe', Params, Payload,
