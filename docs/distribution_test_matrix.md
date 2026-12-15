@@ -42,3 +42,7 @@ No prior result can be inherited after source changes. GitHub Actions remain dis
 ## Единый локальный запуск
 
 См. [distribution_local_acceptance.md](distribution_local_acceptance.md): подготовка окружения, полный portable runner (11 групп), Ruff, backend/Qt, ZIP, реальное обновление и E2E клиентов, опциональные Setup и Compose. Все Windows проверки требуют отдельного фактического запуска.
+
+## Windows QA evidence — 2026-12-15
+
+User console: tested source 11c8ae2c, previous 0b4f46af, runner deae607f. 32 requested steps PASS (30 reused, 2 executed); 0 FAIL/BLOCKED; Setup NOT_REQUESTED. W01: ZIP build/verify/reproducibility PASS, ISCC pending. W02: network ZIP install PASS, offline Setup pending. W03: React/Qt local auth smoke PASS, reboot and full installed GUI CRUD/import/export pending. W04: Compose and upstream MinIO PASS, installed PG/SILO attach pending. W05: registry smoke PASS, actual ACL/shortcut/foreign ownership acceptance pending. W06: same-schema SQLite two-version success PASS, real interruption scenarios pending. W07: CMD uninstall PASS, Apps UI and busy-file retry pending. W08: recovery with domain fixture PASS, full asset/annotation/dataset graph pending. W09: Ruff and regression for tested source PASS in diagnostic Node mode, exact final release SHA and strict toolchain pending. Full acceptance NOT_RUN. Full raw JSON/JUnit reports have not yet been independently inspected.
