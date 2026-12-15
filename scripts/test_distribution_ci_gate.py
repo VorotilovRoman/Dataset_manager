@@ -79,7 +79,10 @@ class DistributionCITests(unittest.TestCase):
             if not windows:
                 for name in ("windows_setup", "windows_install"):
                     baseline[name]["result"] = "skipped"
-            cases = [(baseline, True)]
+            missing = json.loads(json.dumps(baseline))
+            del missing["windows_install"]
+            unexpected = dict(baseline, foreign_job={"result": "success"})
+            cases = [(baseline, True), (missing, False), (unexpected, False)]
             for name in baseline:
                 invalid = json.loads(json.dumps(baseline))
                 invalid[name]["result"] = "failure"

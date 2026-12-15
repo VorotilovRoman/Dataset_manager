@@ -329,7 +329,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
-          for job, data in json.loads(os.environ["RESULTS"]).items():
+          results = json.loads(os.environ["RESULTS"])
+          mandatory = {"quality", "test", "postgres", "compose", "upstream", "package",
+                       "install", "windows_setup", "windows_install"}
+          if set(results) != mandatory:
+              raise SystemExit("Missing or unexpected required job")
+          for job, data in results.items():
               expected = "skipped" if job in ("compose","upstream") and os.environ["FAST"]=="true" else "success"
               if job in ("windows_setup", "windows_install"):
                   expected = "success" if os.environ["WINDOWS"] == "true" else "skipped"
