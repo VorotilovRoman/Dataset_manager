@@ -43,6 +43,7 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_windows_install_gate.py' -v
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_installed_lifecycle_gate.py' -v
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_installed_shortcuts_gate.py' -v
+./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_installed_security_gate.py' -v
 ./.venv/Scripts/python.exe -m pytest backend/tests/unit/test_production_web.py backend/tests/unit/test_distribution_state_root.py -q
 ```
 
@@ -80,8 +81,8 @@ npm --prefix frontend run build
 Для удалённого PG нужен verify-full и доверенный корневой сертификат; HTTP допускается только для loopback S3. Серверы должны быть уже запущены, схема PG — 0010_history_compat, S3 — существующий совместимый bucket/prefix. Инсталлятор не создаёт их и не запускает Docker. Подтвердите, что другие писатели остановлены (нормальная работа приложения включает восстановление журналов).
 
 ```bash
-bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \\
-  --install-dir "D:/Applications/DatasetManager" \\
+bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
+  --install-dir "D:/Applications/DatasetManager" \
   --storage-profile "D:/Private/idm-profile.json" --confirm-exclusive-storage
 ```
 
