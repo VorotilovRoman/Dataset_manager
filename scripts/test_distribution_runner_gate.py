@@ -35,6 +35,13 @@ class DistributionRunnerTests(unittest.TestCase):
             self.assertEqual(result["returncode"], 3)
             self.assertIn("fixture", Path(result["log"]).read_text())
 
+    def test_zero_discovered_tests_are_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = runner.run_group("empty", ("-m", "unittest", "discover", "-s", folder),
+                                      Path(folder), 5)
+            self.assertEqual(result["returncode"], 0)
+            self.assertEqual(result["status"], "ERROR")
+
     def test_group_timeout(self):
         with tempfile.TemporaryDirectory() as folder:
             result = runner.run_group("timeout", ("-c", "import time; time.sleep(2)"), Path(folder), 1)

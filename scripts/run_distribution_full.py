@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import importlib.metadata as metadata
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -40,7 +42,8 @@ def identity() -> dict:
     if git("status", "--porcelain", "--untracked-files=normal"):
         raise ValueError("Distribution gate requires a clean checkout")
     return {"commit": git("rev-parse", "HEAD"), "python": sys.version,
-            "executable": str(Path(sys.executable).resolve()), "groups": {k: list(v) for k, v in GROUPS.items()}}
+            "executable": str(Path(sys.executable).resolve()), "groups": {k: list(v) for k, v in GROUPS.items()},
+            "packages": sorted([str(d.metadata.get("Name", "")), d.version] for d in metadata.distributions())}
 
 
 def publish(path: Path, value: dict) -> None:
@@ -74,6 +77,11 @@ def run_group(name: str, args: tuple, output: Path, timeout: int) -> dict:
             status, code = "TIMEOUT", None
         except OSError:
             status, code = "ERROR", None
+    if status == "PASS" and args[:3] == ("-m", "unittest", "discover"):
+        # unittest discovery can exit zero when no tests were collected.
+        match = re.search(r"^Ran ([0-9]+) tests? in ", log.read_text(encoding="utf-8", errors="replace"), re.M)
+        if match is None or int(match.group(1)) == 0:
+            status = "ERROR"
     return {"status": status, "returncode": code, "seconds": round(time.monotonic() - started, 3),
             "log": str(log)}
 

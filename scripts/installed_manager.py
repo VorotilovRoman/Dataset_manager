@@ -192,6 +192,14 @@ def main(argv=None) -> int:
                     raise LifecycleError("Update requires --archive and --commit")
                 stop_backend(APP, runtime)
                 backup = perform(APP, state, runtime, args.action, args.archive, args.commit)
+                if args.action == "update":
+                    try:
+                        from installed_registration import register
+
+                        receipt = json.loads((APP.parents[1] / "installation.json").read_text(encoding="utf-8"))
+                        register(APP.parents[1], receipt["version"])
+                    except (OSError, ValueError, KeyError):
+                        print("[UPDATE WARNING] Windows registration could not be refreshed", file=sys.stderr)
                 print("[MAINTENANCE PASS] " + str(backup))
             elif args.action == "shortcuts":
                 from installed_shortcuts import create_shortcuts
