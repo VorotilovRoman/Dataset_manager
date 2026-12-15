@@ -1,0 +1,106 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+import verify_local_setup_evidence as evidence
+
+
+class LocalSetupEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.commit = "a" * 40
+        self.previous = "b" * 40
+        version = "candidate-" + self.commit[:12]
+        previous_version = "candidate-" + self.previous[:12]
+        current = self.root / "zip-current" / ("Dataset_manager-" + version + ".zip")
+        repeated = self.root / "zip-repeat" / current.name
+        old = self.root / "zip-previous" / ("Dataset_manager-" + previous_version + ".zip")
+        for path, commit, label in ((current, self.commit, version), (old, self.previous, previous_version)):
+            path.parent.mkdir()
+            with ZipFile(path, "w") as package:
+                package.writestr("manifest.json", json.dumps({"commit": commit, "version": label}))
+        repeated.parent.mkdir()
+        repeated.write_bytes(current.read_bytes())
+        for path in (current, repeated, old):
+            self.sidecar(path)
+        self.setup = self.root / "setup-build" / "dist" / ("DatasetManager-" + version + "-Setup.exe")
+        self.setup.parent.mkdir(parents=True)
+        self.setup.write_bytes(b"setup fixture")
+        self.sidecar(self.setup)
+        runtime_sha = "c" * 64
+        licenses = self.setup.parent / "license-inventory.json"
+        self.write(licenses, {"runtime_archive_sha256": runtime_sha, "runtime_license_files": ["LICENSE"],
+                              "wheels": [{"file": "fixture.whl"}]})
+        self.build = self.root / "setup-build" / "build-report.json"
+        self.write(self.build, {"format": 1, "status": "PASS", "stage": "complete", "commit": self.commit,
+                                "version": version, "zip_sha256": evidence.digest(current),
+                                "setup": self.setup.name, "setup_sha256": evidence.digest(self.setup),
+                                "runtime_archive_sha256": runtime_sha, "iscc_sha256": "d" * 64,
+                                "bundle_manifest_sha256": "e" * 64, "license_inventory_sha256": evidence.digest(licenses),
+                                "license_review": "NOT_REVIEWED"})
+        self.main = self.root / "summary.json"
+        self.write(self.main, {"commit": self.commit, "runner_commit": self.commit, "previous_commit": self.previous,
+                               "complete": True, "requested_status": "PASS", "resumed_from": None,
+                               "full_windows_acceptance": "NOT_RUN", "node_toolchain": {"policy": "fixture"},
+                               "results": {name: {"status": "PASS", "returncode": 0, "log": name + ".log"}
+                                           for name in evidence.STEPS}})
+        for name in evidence.STEPS:
+            (self.root / (name + ".log")).write_text("fixture")
+        self.smoke = self.root / "setup-lifecycle" / "summary.json"
+        self.write(self.smoke, {"status": "PASS", "commit": self.commit, "setup_sha256": evidence.digest(self.setup),
+                                "zip_sha256": evidence.digest(current), "full_windows_acceptance": "NOT_RUN",
+                                "checks": sorted(evidence.SETUP_CHECKS)})
+        self.write(self.root / "zip-lifecycle" / "summary.json", {"status": "PASS", "commit": self.commit,
+                   "previous_commit": self.previous, "checks": sorted(evidence.ZIP_CHECKS)})
+        self.write(self.root / "client-e2e" / "summary.json", {"status": "PASS", "commit": self.commit,
+                   "checks": {name: "PASS" for name in evidence.CLIENT_CHECKS}})
+
+    @staticmethod
+    def write(path, doc):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+
+    @staticmethod
+    def sidecar(path):
+        path.with_suffix(path.suffix + ".sha256").write_text(
+            f"{evidence.digest(path)}  {path.name}\n", encoding="ascii")
+
+    def test_consistent_evidence_does_not_authorize_release(self):
+        report = evidence.verify(self.root, self.commit)
+        self.assertEqual(report["passed_steps"], 34)
+        self.assertEqual(report["setup_sha256"], evidence.digest(self.setup))
+        self.assertFalse(report["publication_authorized"])
+        self.assertEqual(report["full_windows_acceptance"], "NOT_RUN")
+
+    def test_modified_setup_even_with_new_sidecar_rejected(self):
+        self.setup.write_bytes(b"modified fixture")
+        self.sidecar(self.setup)
+        with self.assertRaisesRegex(ValueError, "Setup build identity mismatch"):
+            evidence.verify(self.root, self.commit)
+
+    def test_wrong_source_and_incomplete_stage_set(self):
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            evidence.verify(self.root, "f" * 40)
+        doc = evidence.read_json(self.main)
+        del doc["results"]["windows-setup-lifecycle"]
+        self.write(self.main, doc)
+        with self.assertRaisesRegex(ValueError, "stage set"):
+            evidence.verify(self.root, self.commit)
+
+    def test_wrong_smoke_hash_rejected(self):
+        doc = evidence.read_json(self.smoke)
+        doc["setup_sha256"] = "0" * 64
+        self.write(self.smoke, doc)
+        with self.assertRaisesRegex(ValueError, "Setup smoke identity mismatch"):
+            evidence.verify(self.root, self.commit)
+
+    def test_missing_smoke_check_rejected(self):
+        doc = evidence.read_json(self.smoke)
+        doc["checks"].pop()
+        self.write(self.smoke, doc)
+        with self.assertRaisesRegex(ValueError, "lifecycle checks"):
+            evidence.verify(self.root, self.commit)
