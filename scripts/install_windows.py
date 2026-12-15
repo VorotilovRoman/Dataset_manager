@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import struct
 import subprocess
 import sys
@@ -88,8 +89,16 @@ def check_platform() -> None:
 
 
 def install(archive: Path, root: Path, expected_commit: str | None = None, *,
-            storage_profile: Path | None = None, confirm_exclusive_storage: bool = False) -> None:
+            storage_profile: Path | None = None, confirm_exclusive_storage: bool = False,
+            bundled_runtime: Path | None = None, wheelhouse: Path | None = None) -> None:
     check_platform()
+    if (bundled_runtime is None) != (wheelhouse is None):
+        raise ValueError("Offline runtime and wheelhouse must be supplied together")
+    if bundled_runtime is not None:
+        bundled_runtime = bundled_runtime.resolve(strict=True)
+        wheelhouse = wheelhouse.resolve(strict=True)
+        if not (bundled_runtime / "python.exe").is_file() or not wheelhouse.is_dir():
+            raise ValueError("Incomplete offline runtime")
     mode, profile = load_profile(storage_profile)
     if mode != "sqlite" and not confirm_exclusive_storage:
         raise ValueError("Existing storage requires explicit exclusive-writer confirmation")
@@ -118,10 +127,21 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     create_state(state, profile)
     env = clean_environment()
     print("[Install] Installing runtime dependencies", flush=True)
-    run_step([sys.executable, "-m", "venv", str(app / ".venv")], app, env)
+    base_python = sys.executable
+    pip_options = []
+    if bundled_runtime is not None:
+        # venv must reference the permanent base interpreter, never Setup's TEMP.
+        permanent = app / "python"
+        shutil.copytree(bundled_runtime, permanent)
+        base_python = str(permanent / "python.exe")
+        pip_options = ["--no-index", "--find-links", str(wheelhouse), "--only-binary=:all:"]
+        run_step([base_python, "-I", "-B", "-c",
+                  "import sys, struct, ssl, sqlite3, venv; "
+                  "assert sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8"], app, env)
+    run_step([base_python, "-m", "venv", str(app / ".venv")], app, env)
     python = str(app / ".venv" / "Scripts" / "python.exe")
-    run_step([python, "-m", "pip", "--isolated", "install", "pip==26.3.1"], app, env)
-    run_step([python, "-m", "pip", "--isolated", "install", "-r",
+    run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "pip==26.3.1"], app, env)
+    run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "-r",
               str(app / "backend" / "requirements.txt"), "-r",
               str(app / "frontend_2" / "requirements.txt")], app, env)
     run_step([python, "-m", "pip", "check"], app, env)
@@ -131,7 +151,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     launchers(root, version)
     with (root / "installation.json").open("x", encoding="utf-8") as stream:
         json.dump({"format": 1, "version": version, "commit": commit,
-                   "storage": mode, "state": "state"}, stream, indent=2)
+                   "storage": mode, "state": "state",
+                   "runtime": "bundled" if bundled_runtime else "system"}, stream, indent=2)
     print(f"[INSTALL PASS] {root}", flush=True)
     print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
 

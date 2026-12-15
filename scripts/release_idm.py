@@ -13,7 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from audit_git_history import SIGNATURES, private_path
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = ["backend", "frontend", "frontend_2", "infra", "config", "scripts", ".run",
+INPUTS = ["backend", "frontend", "frontend_2", "infra", "config", "scripts", "installer", ".run",
           ".env.example", ".python-version", "README.md", "docs", ".gitignore", "install.sh", "install.cmd"]
 REQUIRED = {"backend/app/main.py", "backend/constraints.txt", "backend/alembic.ini",
             "backend/migrations/versions/0010_history_compat.py", "frontend/dist/index.html",
