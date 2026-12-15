@@ -38,6 +38,7 @@ def setup_workspace(base: Path) -> Path:
     base.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix='s', dir=base))
 
+
 def extract_runtime(archive: Path, target: Path, expected: str) -> None:
     if not re.fullmatch(r"[a-f0-9]{64}", expected) or digest(archive) != expected:
         raise ValueError("Python runtime SHA-256 mismatch")
