@@ -5,11 +5,29 @@ Docker Compose runs Uvicorn directly; Compose handles its own service dependenci
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def verify_installed_state(root: Path, state: Path) -> None:
+    """Validate before preflight and again under the managed lifecycle lock."""
+    scripts = root / "scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    from installed_state import resolve_state
+
+    receipt_path = root.parents[1] / "installation.json"
+    if receipt_path.is_symlink():
+        raise ValueError("Unsafe installation receipt")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if (receipt.get("version") != root.name or receipt.get("commit") != manifest.get("commit")
+            or resolve_state(root.parents[1], receipt) != state):
+        raise ValueError("Installed version or state is no longer active")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,6 +54,13 @@ def main(argv: list[str] | None = None) -> int:
         dist = ROOT / "frontend" / "dist"
         if not (dist / "index.html").is_file() or not (dist / "assets").is_dir():
             parser.error("Compiled React distribution is missing")
+        if ROOT.parent.name == "versions":
+            if not args.managed_instance and not args.preflight_only:
+                parser.error("Installed versions require the managed launcher")
+            try:
+                verify_installed_state(ROOT, state_root)
+            except (OSError, ValueError, KeyError, TypeError):
+                parser.error("Installed version or state identity mismatch")
         os.environ["IDM_STATE_ROOT"] = str(state_root)
     elif "IDM_STATE_ROOT" in os.environ:
         parser.error("IDM_STATE_ROOT requires explicit production launch")
@@ -78,14 +103,9 @@ def main(argv: list[str] | None = None) -> int:
         def production_app():
             # Recheck installed identity under the lifecycle lock, after preflight.
             if ROOT.parent.name == "versions":
-                import json
-
-                if not args.managed_instance or state_root != ROOT.parents[1] / "state":
+                if not args.managed_instance:
                     raise RuntimeError("Installed versions require the managed launcher")
-                receipt = json.loads((ROOT.parents[1] / "installation.json").read_text(encoding="utf-8"))
-                manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
-                if receipt.get("version") != ROOT.name or receipt.get("commit") != manifest.get("commit"):
-                    raise RuntimeError("Installed version is no longer active")
+                verify_installed_state(ROOT, state_root)
             from app.main import app
             from app.production_web import mount_production_web
 

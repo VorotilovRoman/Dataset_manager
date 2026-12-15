@@ -23,6 +23,7 @@ from release_idm import verify, version_name
 from installed_profiles import load_profile, dotenv_line
 from installed_permissions import protect_state
 from installed_sqlite_backup import atomic_json
+from installed_state import OWNER, owner_document, planned_state
 
 
 def archive_identity(archive: Path) -> tuple[str, str]:
@@ -190,7 +191,7 @@ class InstallJournal:
 def install(archive: Path, root: Path, expected_commit: str | None = None, *,
             storage_profile: Path | None = None, confirm_exclusive_storage: bool = False,
             bundled_runtime: Path | None = None, wheelhouse: Path | None = None,
-            recover_from: Path | None = None) -> None:
+            recover_from: Path | None = None, data_dir: Path | None = None) -> None:
     check_platform()
     if (bundled_runtime is None) != (wheelhouse is None):
         raise ValueError("Offline runtime and wheelhouse must be supplied together")
@@ -210,7 +211,7 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         raise ValueError("Existing storage requires explicit exclusive-writer confirmation")
     archive = archive.resolve(strict=True)
     if root.is_symlink() or root.absolute() != root.resolve():
-        raise ValueError("Installation root must not be a redirected path")
+        raise InstallPathError("Installation root must not be a redirected path")
     root = root.resolve()
     if root.exists():
         raise ValueError("Choose a new installation directory; updating is not supported yet")
@@ -218,10 +219,20 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     if expected_commit is not None and expected_commit != commit:
         raise ValueError("Release commit mismatch")
     app = check_install_path(root, version, archive)
+    try:
+        state = planned_state(root, data_dir)
+    except ValueError as exc:
+        raise InstallPathError(str(exc)) from None
+    separate = state != root / "state"
+    if separate:
+        # Old packages have no format-2 dispatcher or uninstall implementation.
+        with ZipFile(archive) as package:
+            if "scripts/installed_state.py" not in package.namelist():
+                raise ValueError("This release does not support a separate data directory")
+    state_id = secrets.token_hex(16) if separate else None
     # Verify and extract only into a newly created version directory.
     root.mkdir(parents=True, exist_ok=False)
     with InstallJournal(root, version, commit, mode) as journal:
-        state = root / "state"
         journal.stage("verify-distribution")
         print("[Install] Verifying distribution", flush=True)
         verify(archive, commit, app, require_notes=False)
@@ -237,6 +248,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
                 raise ValueError("Package does not support permanent installation")
         journal.stage("create-protected-state")
         create_state(state, profile)
+        if separate:
+            atomic_json(state / OWNER, owner_document(root, state_id))
         if recover_from is not None:
             journal.stage("restore-verified-snapshot")
             from installed_sqlite_backup import sha256, check_db
@@ -284,9 +297,12 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         receipt = root / "installation.json"
         if receipt.exists() or receipt.is_symlink():
             raise ValueError("Unexpected installation receipt")
-        atomic_json(receipt, {"format": 1, "version": version, "commit": commit,
-                             "storage": mode, "state": "state", "launcher_version": version,
-                             "runtime": "bundled" if bundled_runtime else "system"})
+        doc = {"format": 2 if separate else 1, "version": version, "commit": commit,
+               "storage": mode, "state": str(state) if separate else "state", "launcher_version": version,
+               "runtime": "bundled" if bundled_runtime else "system"}
+        if separate:
+            doc["state_id"] = state_id
+        atomic_json(receipt, doc)
         # Registration is optional; the installation remains usable if HKCU is blocked.
         try:
             from installed_registration import register
@@ -304,6 +320,7 @@ def main(argv=None) -> int:
     local = os.environ.get("LOCALAPPDATA")
     parser.add_argument("--install-dir", type=Path,
                         default=Path(local) / "DatasetManager" if local else None)
+    parser.add_argument("--data-dir", type=Path, help="Optional new separate directory for persistent state")
     parser.add_argument("--commit", help="Expected full release SHA (optional)")
     parser.add_argument("--storage-profile", type=Path, help="Private JSON for initialized PostgreSQL or S3")
     parser.add_argument("--confirm-exclusive-storage", action="store_true",
@@ -314,7 +331,8 @@ def main(argv=None) -> int:
         parser.error("--install-dir is required when LOCALAPPDATA is missing")
     try:
         install(args.archive, args.install_dir, args.commit, storage_profile=args.storage_profile,
-                confirm_exclusive_storage=args.confirm_exclusive_storage, recover_from=args.recover_from)
+                confirm_exclusive_storage=args.confirm_exclusive_storage, recover_from=args.recover_from,
+                data_dir=args.data_dir)
         return 0
     except InstallPathError as exc:
         print('[INSTALL FAILED] ' + str(exc), file=sys.stderr)

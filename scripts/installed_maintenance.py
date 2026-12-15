@@ -15,6 +15,7 @@ from install_windows import InstallPathError, archive_identity, check_install_pa
 from release_idm import verify, version_name
 from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot, verify_snapshot
 from installed_permissions import protect_state
+from installed_state import resolve_state
 from idm_lifecycle import exclusive, bind_listener, LifecycleError
 
 
@@ -25,10 +26,10 @@ def checked_receipt(app: Path) -> dict:
         raise LifecycleError("Unsafe receipt")
     receipt = json.loads(path.read_text(encoding="utf-8"))
     manifest = json.loads((app / "manifest.json").read_text(encoding="utf-8"))
-    if (receipt.get("format") != 1 or receipt.get("state") != "state"
-            or receipt.get("version") != app.name or receipt.get("commit") != manifest.get("commit")
+    if (receipt.get("version") != app.name or receipt.get("commit") != manifest.get("commit")
             or receipt.get("storage") != "sqlite" or manifest.get("schema") != SCHEMA):
         raise LifecycleError("Only the active SQLite installation at the current schema is supported")
+    resolve_state(root, receipt)
     anchor = version_name(receipt.get("launcher_version", ""))
     if not (root / "versions" / anchor / "scripts" / "installed_dispatch.py").is_file():
         raise LifecycleError("This installation predates the stable launcher")
@@ -57,6 +58,8 @@ def sqlite_source(state: Path, runtime: Path) -> Path:
 
 def make_backup(app: Path, state: Path, runtime: Path) -> Path:
     receipt = checked_receipt(app)
+    if resolve_state(app.parents[1], receipt) != state:
+        raise LifecycleError("Installation state mismatch")
     database = sqlite_source(state, runtime)
     parent = state / "backups"
     parent.mkdir(mode=0o700, exist_ok=True)
@@ -133,6 +136,8 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
                  "scripts/installed_uninstall.py", "scripts/installed_registration.py"):
         if not (candidate / name).is_file():
             raise LifecycleError("Candidate does not support installed upgrades")
+    if receipt.get("format") == 2 and not (candidate / "scripts" / "installed_state.py").is_file():
+        raise LifecycleError("Candidate does not support separate installation state")
     same_migrations(app, candidate)
     env = clean_environment()
     # Bundled installations retain their original permanent base interpreter.
@@ -156,6 +161,8 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
 
 def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -> Path:
     receipt = checked_receipt(app)
+    if resolve_state(app.parents[1], receipt) != state:
+        raise LifecycleError("Installation state mismatch")
     if (state / ".env").is_symlink():
         raise LifecycleError("Unsafe state configuration")
     before = sha256(state / ".env")

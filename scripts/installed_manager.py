@@ -12,6 +12,8 @@ import sys
 import time
 import webbrowser
 
+from installed_state import resolve_state
+
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP / "backend"))
 from idm_lifecycle import (  # noqa: E402
@@ -28,15 +30,14 @@ def installation_state(app: Path) -> Path:
     root = app.parents[1]
     manifest = json.loads((app / "manifest.json").read_text(encoding="utf-8"))
     receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
-    if (receipt.get("format") != 1 or receipt.get("state") != "state"
-            or receipt.get("version") != app.name or manifest.get("version") != app.name
+    if (receipt.get("version") != app.name or manifest.get("version") != app.name
             or receipt.get("commit") != manifest.get("commit")
             or app.parent.name != "versions"):
         raise LifecycleError("Installation identity mismatch")
-    state = root / "state"
-    if state.resolve() != state or not (state / ".env").is_file():
-        raise LifecycleError("Invalid installation state")
-    return state
+    try:
+        return resolve_state(root, receipt)
+    except (OSError, ValueError, TypeError) as exc:
+        raise LifecycleError("Invalid installation state or owner") from exc
 
 
 def child_env(state: Path) -> dict[str, str]:
@@ -171,7 +172,8 @@ def main(argv=None) -> int:
         runtime = runtime_dir(state)
         with exclusive(runtime / "installed-command.lock"):
             # Dispatch may have read the old receipt before an upgrade.
-            installation_state(APP)
+            if installation_state(APP) != state:
+                raise LifecycleError("Installation state changed during lock acquisition")
             if args.action == "deactivate":
                 from installed_uninstall import deactivate
 

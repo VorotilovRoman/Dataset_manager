@@ -43,6 +43,7 @@ Source: "{#IDMPayload}\*"; DestDir: "{tmp}\idm-payload"; Flags: dontcopy noencry
 [Code]
 var
   DestinationPage: TInputDirWizardPage;
+  DataPage: TInputQueryWizardPage;
   StoragePage: TInputFileWizardPage;
   RecoveryPage: TInputQueryWizardPage;
   OptionsPage: TInputOptionWizardPage;
@@ -56,7 +57,11 @@ begin
     False, '');
   DestinationPage.Add('Installation directory:');
   DestinationPage.Values[0] := ExpandConstant('{param:IDMDIR|{localappdata}\DatasetManager}');
-  StoragePage := CreateInputFilePage(DestinationPage.ID,
+  DataPage := CreateInputQueryPage(DestinationPage.ID, 'Data directory',
+    'Optional separate data directory', 'Leave empty for the default state directory. An explicit directory must be new.');
+  DataPage.Add('Data directory (optional):', False);
+  DataPage.Values[0] := ExpandConstant('{param:IDMDATA|}');
+  StoragePage := CreateInputFilePage(DataPage.ID,
     'Storage', 'Choose fresh SQLite or an existing PostgreSQL/S3 profile',
     'Leave empty for fresh SQLite. For existing storage choose a private JSON profile.');
   StoragePage.Add('Private profile (optional):', 'JSON files (*.json)|*.json', '.json');
@@ -77,12 +82,13 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Target, Profile, Recovery, Payload, Params: String;
+  Target, DataDir, Profile, Recovery, Payload, Params: String;
   ResultCode: Integer;
 begin
   Result := '';
   if Completed then exit;
   Target := RemoveBackslashUnlessRoot(Trim(DestinationPage.Values[0]));
+  DataDir := Trim(DataPage.Values[0]);
   Profile := Trim(StoragePage.Values[0]);
   Recovery := Trim(RecoveryPage.Values[0]);
   if (Target = '') or DirExists(Target) or FileExists(Target) then
@@ -111,6 +117,7 @@ begin
     Payload := ExpandConstant('{tmp}\idm-payload');
     Params := '-E -s -B ' + AddQuotes(Payload + '\bootstrap\bootstrap_setup.py') +
       ' --bundle ' + AddQuotes(Payload) + ' --install-dir ' + AddQuotes(Target);
+    if DataDir <> '' then Params := Params + ' --data-dir ' + AddQuotes(DataDir);
     if Profile <> '' then
       Params := Params + ' --storage-profile ' + AddQuotes(Profile) + ' --confirm-exclusive-storage';
     if Recovery <> '' then Params := Params + ' --recover-from ' + AddQuotes(Recovery);
