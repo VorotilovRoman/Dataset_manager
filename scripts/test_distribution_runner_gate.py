@@ -39,7 +39,15 @@ class DistributionRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             result = runner.run_group("empty", ("-m", "unittest", "discover", "-s", folder),
                                       Path(folder), 5)
-            self.assertEqual(result["returncode"], 0)
+            self.assertNotEqual(result["status"], "PASS")
+            # Older Python releases report an empty suite with exit code zero.
+            def empty_suite(*args, **kwargs):
+                kwargs["stdout"].write(b"Ran 0 tests in 0.000s\nOK\n")
+                return type("Result", (), {"returncode": 0})()
+
+            with patch.object(runner.subprocess, "run", side_effect=empty_suite):
+                result = runner.run_group("legacy-empty", ("-m", "unittest", "discover"),
+                                          Path(folder), 5)
             self.assertEqual(result["status"], "ERROR")
 
     def test_group_timeout(self):
