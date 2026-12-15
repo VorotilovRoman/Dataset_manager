@@ -1,0 +1,98 @@
+"""Portable offline payload gates; no Windows compiler or real pip invocation."""
+import io
+import tempfile
+import tarfile
+import unittest
+from pathlib import Path
+
+from build_windows_setup import extract_runtime
+from setup_bundle import BOOTSTRAP_FILES, digest, safe_name, verify_bundle, write_manifest
+
+
+class SetupBundleTests(unittest.TestCase):
+    def fixture(self, root):
+        root.mkdir()
+        names = ["runtime/python.exe", "release/Dataset_manager-v1.2.3.zip",
+                 "release/Dataset_manager-v1.2.3.zip.sha256", "wheels/fixture.whl"]
+        names += ["bootstrap/" + name for name in BOOTSTRAP_FILES]
+        for name in names:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+        write_manifest(root, "Dataset_manager-v1.2.3.zip", "a" * 40)
+
+    def test_verified_payload(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "bundle"
+            self.fixture(root)
+            self.assertEqual(verify_bundle(root)["commit"], "a" * 40)
+
+    def test_tampered_runtime_and_wheel(self):
+        for name in ("runtime/python.exe", "wheels/fixture.whl"):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder) / "bundle"
+                self.fixture(root)
+                (root / name).write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "integrity"):
+                    verify_bundle(root)
+
+    def test_unexpected_file_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "bundle"
+            self.fixture(root)
+            (root / "bootstrap" / "extra.py").touch()
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                verify_bundle(root)
+
+    def test_missing_wheel_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "bundle"
+            self.fixture(root)
+            (root / "wheels" / "fixture.whl").unlink()
+            with self.assertRaises(ValueError):
+                verify_bundle(root)
+
+    def test_invalid_paths(self):
+        for name in ("../x", "a/../x", "/x", "C:/x", "a/NUL.txt", "a/x.", "a/x ", "a\\x"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                safe_name(name)
+
+    def archive(self, path, names):
+        with tarfile.open(path, "w:gz") as tar:
+            for name, kind in names:
+                info = tarfile.TarInfo(name)
+                if kind == "link":
+                    info.type = tarfile.SYMTYPE
+                    info.linkname = "../outside"
+                    tar.addfile(info)
+                else:
+                    data = b"fixture"
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+
+    def test_runtime_sha_checked_before_extraction(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "python.tar.gz"
+            self.archive(archive, [("python/python.exe", "file")])
+            out = root / "out"
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                extract_runtime(archive, out, "0" * 64)
+            self.assertFalse(out.exists())
+            extract_runtime(archive, out, digest(archive))
+            self.assertEqual((out / "python/python.exe").read_bytes(), b"fixture")
+
+    def test_runtime_tar_unsafe_paths_and_links(self):
+        for entries in ([("python/../outside", "file")], [("python/link", "link")],
+                        [("python/python.exe", "file"), ("python/PYTHON.EXE", "file")]):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                archive = root / "python.tar.gz"
+                self.archive(archive, entries)
+                with self.assertRaises(ValueError):
+                    extract_runtime(archive, root / "out", digest(archive))
+                self.assertFalse((root / "out").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

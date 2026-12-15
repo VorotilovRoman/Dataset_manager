@@ -7,11 +7,13 @@ its independently obtained SHA-256. No GitHub Actions are started.
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tarfile
+from zipfile import ZipFile
 
 from install_windows import archive_identity, check_platform, clean_environment
 from release_idm import verify
@@ -37,6 +39,33 @@ def extract_runtime(archive: Path, target: Path, expected: str) -> None:
         tar.extractall(target, members=members, filter="data")
     if not (target / "python" / "python.exe").is_file():
         raise ValueError("Expected python/python.exe in standalone archive")
+
+
+def license_inventory(bundle: Path, runtime_sha: str) -> None:
+    from email.parser import BytesParser
+
+    runtime = bundle / "runtime"
+    licenses = [p.relative_to(bundle).as_posix() for p in runtime.rglob("*")
+                if p.is_file() and p.name.lower().startswith(("license", "copying", "notice"))]
+    if not licenses:
+        raise ValueError("Python distribution is missing license documents")
+    wheels = []
+    for wheel in sorted((bundle / "wheels").glob("*.whl")):
+        with ZipFile(wheel) as package:
+            names = package.namelist()
+            meta = [name for name in names if name.endswith(".dist-info/METADATA")]
+            if len(meta) != 1:
+                raise ValueError("Wheel metadata missing or ambiguous")
+            doc = BytesParser().parsebytes(package.read(meta[0]))
+            wheels.append({"file": wheel.name, "sha256": digest(wheel),
+                           "name": doc.get("Name"), "version": doc.get("Version"),
+                           "license": doc.get("License-Expression") or doc.get("License") or "NOASSERTION",
+                           "license_files": [name for name in names if "/licenses/" in name
+                                             or name.lower().split("/")[-1].startswith(("license", "copying", "notice"))]})
+    (bundle / "license-inventory.json").write_text(json.dumps({
+        "runtime_archive_sha256": runtime_sha, "runtime_license_files": licenses,
+        "wheels": wheels, "review_status": "NOT REVIEWED FOR REDISTRIBUTION",
+    }, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def run(args: list[str], cwd: Path) -> None:
@@ -89,6 +118,7 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
          "-r", str(app / "backend" / "requirements.txt"),
          "-r", str(app / "frontend_2" / "requirements.txt")], app)
     run([test_python, "-m", "pip", "check"], staging)
+    license_inventory(bundle, runtime_sha)
     write_manifest(bundle, archive.name, commit)
     verify_bundle(bundle)
     dist = out / "dist"
@@ -99,6 +129,7 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
     setup = dist / ("DatasetManager-" + version + "-Setup.exe")
     if not setup.is_file():
         raise RuntimeError("Compiler did not produce expected Setup.exe")
+    shutil.copyfile(bundle / "license-inventory.json", dist / "license-inventory.json")
     setup.with_suffix(".exe.sha256").write_text(digest(setup) + "  " + setup.name + "\n", encoding="ascii")
     print("[SETUP BUILD PASS] " + str(setup))
 
