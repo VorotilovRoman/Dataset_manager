@@ -14,25 +14,33 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 
 Замените пути и имя версии. При наличии ожидаемого полного SHA можно добавить --commit SHA. Без --install-dir выбирается LOCALAPPDATA/DatasetManager. Целевой каталог не должен существовать. В случае ошибки он сохраняется для диагностики, автоматического удаления нет.
 
-3. Дождитесь INSTALL PASS. В постоянном каталоге создаются versions/<версия>/.venv, state/.env, state/data/idm.sqlite3, installation.json, start.cmd и start_desktop.cmd.
+3. Дождитесь INSTALL PASS. В постоянном каталоге создаются versions/<версия>/.venv, state/.env, state/data/idm.sqlite3, installation.json, start.cmd, start_desktop.cmd, start_both.cmd, start_backend.cmd, status.cmd и stop.cmd.
 4. Из постоянного каталога в Git Bash запустите:
 
 ```bash
 ./start.cmd
 ```
 
-Оставьте консоль открытой, откройте http://127.0.0.1:8000/ и используйте API_TOKEN из state/.env. В отдельной консоли из того же каталога:
+Менеджер запустит backend, дождётся readiness и откроет браузер. Консоль не нужно оставлять открытой. Используйте API_TOKEN из state/.env.
 
-```bash
-./start_desktop.cmd
-```
+Из того же каталога доступны команды:
 
-В desktop используется штатная кнопка чтения локального токена. Не публикуйте токен. Для остановки backend нажмите Ctrl+C в его консоли. Менеджер запуска, ярлыки, обновление и удаление пока не реализованы. Не копируйте .venv в другое место.
+| Команда | Назначение |
+|---|---|
+| ./start_web.cmd | Backend + React |
+| ./start_desktop.cmd | Backend + PySide6 |
+| ./start_both.cmd | Backend + оба клиента |
+| ./start_backend.cmd | Только backend |
+| ./status.cmd | Состояние управляемого backend |
+| ./stop.cmd | Штатное завершение backend |
+
+Повторный запуск использует существующий готовый backend этой установки; другой процесс на порту 8000 не останавливается. Команда stop закрывает backend, но не окна браузера и Qt. Если фоновые задания не завершились в пределах 90 секунд, остановка остаётся в процессе, принудительное завершение запрещено. Журналы — state/logs/backend-*.log и desktop-*.log. В desktop используется штатная кнопка чтения локального токена. Не публикуйте токен. Ярлыки, автоматическая авторизация, обновление и удаление пока не реализованы. Не копируйте .venv в другое место.
 
 ## Локальная проверка разработчиком
 
 ```bash
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_windows_install_gate.py' -v
+./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_installed_lifecycle_gate.py' -v
 ./.venv/Scripts/python.exe -m pytest backend/tests/unit/test_production_web.py backend/tests/unit/test_distribution_state_root.py -q
 ```
 

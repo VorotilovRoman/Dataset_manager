@@ -1,0 +1,159 @@
+"""Installed lifecycle tests: real socket/OS lock and cooperative ASGI shutdown."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import installed_manager as manager
+from idm_lifecycle import (
+    Busy, LifecycleError, backend_busy, bind_listener, exclusive, read_record,
+    request_stop, runtime_dir, stop_path, write_record,
+)
+
+APP = Path(__file__).resolve().parents[1]
+NONCE = "a" * 32
+OTHER = "b" * 32
+CHILD = r"""
+import sys
+from pathlib import Path
+from fastapi import FastAPI
+from managed_server import serve_managed
+
+app = FastAPI()
+
+@app.get("/api/v1/health/ready")
+def health():
+    return {"status": "ready"}
+
+raise SystemExit(serve_managed(lambda: app, Path(sys.argv[1]), Path(sys.argv[2]),
+                               sys.argv[3], port=int(sys.argv[4])))
+"""
+
+
+class LifecycleTests(unittest.TestCase):
+    def test_exclusive_lock_and_stale_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder).resolve()
+            runtime = runtime_dir(state)
+            with exclusive(runtime / "installed-backend.lock"):
+                write_record(runtime, NONCE, APP)
+                self.assertTrue(backend_busy(runtime))
+                with self.assertRaises(Busy):
+                    with exclusive(runtime / "installed-backend.lock"):
+                        self.fail("second owner acquired lock")
+            self.assertFalse(backend_busy(runtime))
+            self.assertEqual(read_record(runtime)["instance"], NONCE)
+            manager.stop_backend(APP, runtime)
+            self.assertFalse(stop_path(runtime, NONCE).exists())
+
+    def test_foreign_port_is_never_adopted(self):
+        with tempfile.TemporaryDirectory() as folder, bind_listener(0) as listener:
+            state = Path(folder).resolve()
+            runtime = runtime_dir(state)
+            port = listener.getsockname()[1]
+            with patch.object(manager, "bind_listener", side_effect=lambda: bind_listener(port)), \
+                    patch.object(manager, "spawn") as spawn:
+                with self.assertRaisesRegex(LifecycleError, "occupied"):
+                    manager.ensure_backend(APP, state, runtime)
+                spawn.assert_not_called()
+            self.assertEqual(listener.getsockname()[1], port)
+
+    def test_active_other_version_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder).resolve()
+            runtime = runtime_dir(state)
+            with exclusive(runtime / "installed-backend.lock"):
+                write_record(runtime, NONCE, APP / "different")
+                with self.assertRaisesRegex(LifecycleError, "ownership"):
+                    manager.stop_backend(APP, runtime)
+                self.assertFalse(stop_path(runtime, NONCE).exists())
+
+    def test_no_lock_probe_before_child_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = runtime_dir(Path(folder).resolve())
+            with patch.object(manager, "START_TIMEOUT", 0.01), \
+                    patch.object(manager, "backend_busy") as busy:
+                with self.assertRaisesRegex(LifecycleError, "timed out"):
+                    manager.wait_ready(runtime, APP, NONCE)
+                busy.assert_not_called()
+
+    def test_stop_pending_is_not_reported_ready(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = runtime_dir(Path(folder).resolve())
+            with exclusive(runtime / "installed-backend.lock"):
+                write_record(runtime, NONCE, APP)
+                request_stop(runtime, NONCE)
+                with patch.object(manager, "ready", return_value=True) as ready:
+                    with self.assertRaisesRegex(LifecycleError, "shutdown"):
+                        manager.wait_ready(runtime, APP, NONCE)
+                    self.assertEqual(manager.status(APP, runtime), 2)
+                    ready.assert_not_called()
+
+    def test_installation_identity_mismatch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            app = root / "versions" / "v1.0.0"
+            app.mkdir(parents=True)
+            state = root / "state"
+            state.mkdir()
+            (state / ".env").touch()
+            (app / "manifest.json").write_text(json.dumps({"version": "v1.0.0", "commit": NONCE}))
+            receipt = {"format": 1, "state": "state", "version": "v1.0.0", "commit": NONCE}
+            (root / "installation.json").write_text(json.dumps(receipt))
+            self.assertEqual(manager.installation_state(app), state)
+            receipt["commit"] = OTHER
+            (root / "installation.json").write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(LifecycleError, "identity"):
+                manager.installation_state(app)
+
+    def test_real_server_cooperative_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder).resolve()
+            runtime = runtime_dir(state)
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(APP / "backend")
+            with bind_listener(0) as listener:
+                port = listener.getsockname()[1]
+            for nonce in (NONCE, OTHER):
+                with self.subTest(nonce=nonce):
+                    proc = subprocess.Popen(
+                        [sys.executable, "-c", CHILD, str(state), str(APP), nonce, str(port)],
+                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    )
+                    try:
+                        deadline = time.monotonic() + 15
+                        while time.monotonic() < deadline and proc.poll() is None:
+                            if manager.ready(nonce, port):
+                                break
+                            time.sleep(0.1)
+                        else:
+                            self.fail("Fixture server did not become ready")
+                        self.assertTrue(backend_busy(runtime))
+                        self.assertEqual(read_record(runtime)["instance"], nonce)
+                        wrong = "c" * 32
+                        self.assertFalse(manager.ready(wrong, port))
+                        request_stop(runtime, wrong)
+                        time.sleep(0.3)
+                        self.assertIsNone(proc.poll())
+                        with patch.object(manager, "STOP_TIMEOUT", 15):
+                            manager.stop_backend(APP, runtime)
+                        output, _ = proc.communicate(timeout=15)
+                        self.assertEqual(proc.returncode, 0, output.decode(errors="replace"))
+                        self.assertFalse(backend_busy(runtime))
+                        self.assertIsNone(read_record(runtime))
+                        self.assertFalse(stop_path(runtime, nonce).exists())
+                        stop_path(runtime, wrong).unlink()
+                    finally:
+                        # Test fixture only: a hung test child must not leak.
+                        if proc.poll() is None:
+                            proc.kill()
+                        proc.communicate(timeout=10)
+
+
+if __name__ == "__main__":
+    unittest.main()

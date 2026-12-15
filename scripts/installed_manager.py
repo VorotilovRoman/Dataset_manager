@@ -16,7 +16,7 @@ APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP / "backend"))
 from idm_lifecycle import (  # noqa: E402
     HOST, PORT, INSTANCE_HEADER, Busy, LifecycleError, backend_busy, bind_listener,
-    exclusive, read_record, request_stop, runtime_dir,
+    exclusive, read_record, request_stop, runtime_dir, stop_path,
 )
 
 START_TIMEOUT = 90
@@ -81,11 +81,14 @@ def wait_ready(runtime: Path, app: Path, nonce: str, process=None) -> None:
     while time.monotonic() < deadline:
         if process is not None and process.poll() is not None:
             raise LifecycleError("Backend exited before readiness; inspect backend log")
-        if backend_busy(runtime):
-            record = read_record(runtime)
-            if record is not None and record["instance"] == nonce and record["app"] == str(app):
-                if ready(nonce):
-                    return
+        # Do not probe/acquire the backend lock until the child publishes its
+        # own record; otherwise a nonblocking child could lose that lock race.
+        record = read_record(runtime)
+        if record is not None and record["instance"] == nonce and record["app"] == str(app):
+            if stop_path(runtime, nonce).exists():
+                raise LifecycleError("Backend shutdown already requested")
+            if backend_busy(runtime) and ready(nonce):
+                return
         time.sleep(0.2)
     raise LifecycleError("Backend readiness timed out; inspect backend log")
 
@@ -114,9 +117,10 @@ def ensure_backend(app: Path, state: Path, runtime: Path) -> str:
                      "--managed-instance", nonce, "--no-docker"], app, state, log)
     try:
         wait_ready(runtime, app, nonce, process)
-    except (LifecycleError, KeyboardInterrupt):
+    except (LifecycleError, OSError, KeyboardInterrupt):
         # Only this invocation's nonce is signalled. Never kill a PID.
-        request_stop(runtime, nonce)
+        if process.poll() is None:
+            request_stop(runtime, nonce)
         raise
     return nonce
 
@@ -141,7 +145,7 @@ def status(app: Path, runtime: Path) -> int:
         print("[Status] No managed backend running")
         return 0
     nonce = owned_record(runtime, app)["instance"]
-    if ready(nonce):
+    if not stop_path(runtime, nonce).exists() and ready(nonce):
         print("[Status] Backend ready at " + URL)
         return 0
     print("[Status] Backend starting, stopping, or not ready")

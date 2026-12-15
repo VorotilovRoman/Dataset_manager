@@ -20,19 +20,19 @@ class ManagedServer(uvicorn.Server):
         return await super().on_tick(counter)
 
 
-def serve_managed(app_factory, state: Path, app_root: Path, nonce: str) -> int:
+def serve_managed(app_factory, state: Path, app_root: Path, nonce: str, *, port: int = PORT) -> int:
     validate_nonce(nonce)
     runtime = runtime_dir(state)
     stop_file = stop_path(runtime, nonce)
     with exclusive(runtime / "installed-backend.lock"):
         # Bind before importing/initializing storage. Never adopt an unrelated port.
-        with bind_listener() as listener:
+        with bind_listener(port) as listener:
             write_record(runtime, nonce, app_root)
             try:
                 if stop_file.exists():
                     return 2
                 config = uvicorn.Config(
-                    app_factory(), host=HOST, port=PORT, workers=1, reload=False,
+                    app_factory(), host=HOST, port=port, workers=1, reload=False,
                     headers=[(INSTANCE_HEADER, nonce)], proxy_headers=False,
                 )
                 server = ManagedServer(config, stop_file)
