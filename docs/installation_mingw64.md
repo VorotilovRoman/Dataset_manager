@@ -1,0 +1,39 @@
+# Экспериментальная постоянная установка Windows / Git Bash
+
+Ветка stage6.5-distribution. Только новая SQLite и новый каталог установки. Реальная приёмка Windows ещё не выполнена.
+
+Требования: Windows 10/11 x64, Python 3.12 x64, интернет для установки Python-зависимостей. Node.js, Git, PyCharm и Docker не нужны для эксплуатации. Не применять к рабочим данным до приёмки.
+
+1. Получите доверенный новый ZIP, соответствующий .zip.sha256 и, если доступно, RELEASE.md. Проверьте источник. Сумма не доказывает подлинность издателя.
+2. Из распакованного каталога этого нового ZIP или checkout этой ветки выполните из Git Bash:
+
+```bash
+bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
+  --install-dir "D:/Applications/DatasetManager"
+```
+
+Замените пути и имя версии. При наличии ожидаемого полного SHA можно добавить --commit SHA. Без --install-dir выбирается LOCALAPPDATA/DatasetManager. Целевой каталог не должен существовать. В случае ошибки он сохраняется для диагностики, автоматического удаления нет.
+
+3. Дождитесь INSTALL PASS. В постоянном каталоге создаются versions/<версия>/.venv, state/.env, state/data/idm.sqlite3, installation.json, start.cmd и start_desktop.cmd.
+4. Из постоянного каталога в Git Bash запустите:
+
+```bash
+./start.cmd
+```
+
+Оставьте консоль открытой, откройте http://127.0.0.1:8000/ и используйте API_TOKEN из state/.env. В отдельной консоли из того же каталога:
+
+```bash
+./start_desktop.cmd
+```
+
+В desktop используется штатная кнопка чтения локального токена. Не публикуйте токен. Для остановки backend нажмите Ctrl+C в его консоли. Менеджер запуска, ярлыки, обновление и удаление пока не реализованы. Не копируйте .venv в другое место.
+
+## Локальная проверка разработчиком
+
+```bash
+./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_windows_install_gate.py' -v
+./.venv/Scripts/python.exe -m pytest backend/tests/unit/test_production_web.py backend/tests/unit/test_distribution_state_root.py -q
+```
+
+Эти сценарии не заменяют установку нового ZIP на чистой Windows. Для сборки кандидата нужен отдельный чистый checkout, зависимости сборки и npm build; см. release_idm.py и существующий workflow. Actions не включать.

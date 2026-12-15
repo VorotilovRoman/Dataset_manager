@@ -1,0 +1,107 @@
+"""Offline tests of the Windows installation boundary; no real pip or database."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile, ZipInfo
+
+import install_windows as installer
+import release_idm as release
+
+
+class WindowsInstallTests(unittest.TestCase):
+    def make_package(self, root):
+        archive = root / "Dataset_manager-v1.2.3.zip"
+        sha = "a" * 40
+        files = dict.fromkeys(release.REQUIRED | {
+            "backend/app/production_web.py", "scripts/installed_smoke.py"
+        }, b"fixture")
+        manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
+                    "files": {k: release.digest(v) for k, v in files.items()}}
+        with ZipFile(archive, "w") as z:
+            for name, value in {**files, "manifest.json": json.dumps(manifest).encode()}.items():
+                info = ZipInfo(name)
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                z.writestr(info, value)
+        archive.with_suffix(".zip.sha256").write_text(
+            release.digest(archive.read_bytes()) + "  " + archive.name)
+        return archive, sha
+
+    def test_install_layout_and_commands(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            target = root / "Постоянный каталог"
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                installer.install(archive, target, sha)
+            state = target / "state"
+            version = target / "versions" / "v1.2.3"
+            config = (state / ".env").read_text(encoding="utf-8")
+            self.assertIn("DATABASE_URL=sqlite:///./data/idm.sqlite3", config)
+            self.assertRegex(config, r"API_TOKEN=[a-f0-9]{64}")
+            self.assertTrue((version / "manifest.json").is_file())
+            self.assertTrue((state / "data").is_dir())
+            self.assertIn("--production", (target / "start.cmd").read_text())
+            self.assertIn("frontend_2", (target / "start_desktop.cmd").read_text())
+            self.assertEqual(json.loads((target / "installation.json").read_text())["commit"], sha)
+            self.assertEqual(step.call_count, 5)
+            self.assertEqual(step.call_args.args[1], state)
+            self.assertEqual(step.call_args.args[2]["IDM_STATE_ROOT"], str(state))
+            self.assertNotIn("npm", " ".join(str(call.args[0]) for call in step.call_args_list))
+
+    def test_existing_target_preserved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            target = root / "installed"
+            target.mkdir()
+            marker = target / "user-data"
+            marker.write_bytes(b"do not change")
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                with self.assertRaisesRegex(ValueError, "new installation"):
+                    installer.install(archive, target, sha)
+                step.assert_not_called()
+            self.assertEqual(marker.read_bytes(), b"do not change")
+
+    def test_corruption_and_wrong_commit_fail_before_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            target = root / "installed"
+            with patch.object(installer, "check_platform"):
+                with self.assertRaisesRegex(ValueError, "commit mismatch"):
+                    installer.install(archive, target, "b" * 40)
+                self.assertFalse(target.exists())
+                archive.write_bytes(archive.read_bytes() + b"x")
+                with self.assertRaisesRegex(ValueError, "checksum"):
+                    installer.install(archive, target, sha)
+                self.assertFalse(target.exists())
+
+    def test_failed_dependency_step_is_not_reported_as_installed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            target = root / "installed"
+            with patch.object(installer, "check_platform"), patch.object(
+                installer, "run_step", side_effect=RuntimeError("fixture failure")
+            ):
+                with self.assertRaises(RuntimeError):
+                    installer.install(archive, target, sha)
+            self.assertFalse((target / "installation.json").exists())
+            self.assertTrue((target / "state" / ".env").exists())
+
+    def test_unique_tokens_and_windows_path_rejection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            installer.create_state(root / "a")
+            installer.create_state(root / "b")
+            self.assertNotEqual((root / "a" / ".env").read_bytes(), (root / "b" / ".env").read_bytes())
+        for name in ("backend/CON.txt", "backend/NUL", "a/trailing.", "a/trailing ", "a/x?"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.validate(name, b"fixture")
+
+
+if __name__ == "__main__":
+    unittest.main()

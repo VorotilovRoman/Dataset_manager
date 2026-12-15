@@ -60,7 +60,7 @@ def create_state(state: Path) -> None:
 def launchers(root: Path, version: str) -> None:
     # Version is validated before being interpolated into CMD source.
     version_name(version)
-    prefix = f'@echo off\nsetlocal\nset "PYTHONPATH="\nset "PYTHONHOME="\nset "PYTHONNOUSERSITE=1"\nset "IDM_STATE_ROOT=%~dp0state"\n'
+    prefix = '@echo off\nsetlocal\nset "PYTHONPATH="\nset "PYTHONHOME="\nset "PYTHONNOUSERSITE=1"\nset "IDM_STATE_ROOT=%~dp0state"\n'
     app = f'%~dp0versions\\{version}'
     backend = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\backend\\run.py" --production --state-root "%IDM_STATE_ROOT%" --no-docker\nexit /b %errorlevel%\n'
     desktop = prefix + f'pushd "{app}" || exit /b 1\n".venv\\Scripts\\python.exe" -m frontend_2\nset "RC=%errorlevel%"\npopd\nexit /b %RC%\n'
@@ -73,12 +73,18 @@ def run_step(args: list[str], cwd: Path, env: dict[str, str]) -> None:
     subprocess.run(args, cwd=cwd, env=env, check=True)
 
 
-def install(archive: Path, root: Path, expected_commit: str | None = None) -> None:
+def check_platform() -> None:
     if os.name != "nt" or sys.version_info[:2] != (3, 12) or struct.calcsize("P") != 8:
         raise ValueError("Windows x64 with Python 3.12 x64 is required")
+
+
+def install(archive: Path, root: Path, expected_commit: str | None = None) -> None:
+    check_platform()
     archive = archive.resolve(strict=True)
+    if root.is_symlink():
+        raise ValueError("Installation root must not be a symbolic link")
     root = root.resolve()
-    if root.exists() or root.is_symlink():
+    if root.exists():
         raise ValueError("Choose a new installation directory; updating is not supported yet")
     version, commit = archive_identity(archive)
     if expected_commit is not None and expected_commit != commit:

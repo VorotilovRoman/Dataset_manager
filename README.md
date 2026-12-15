@@ -4,7 +4,7 @@
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
-**GitHub Actions приостановлены с 13.12.2026.** Запуск разрешается только по отдельному решению владельца перед MVP. [Порядок паузы и описание CI/CD](docs/github_actions.md) · [Установка из ZIP](docs/distribution.md). Локальная проверка Ruff — `python scripts/ci_checks.py lint`.
+**GitHub Actions приостановлены с 13.12.2026.** Запуск разрешается только по отдельному решению владельца перед MVP. [Порядок паузы и описание CI/CD](docs/github_actions.md) · [Установка из ZIP](docs/distribution.md) · [Stage 6.5-F.2](docs/stage6_5_distribution_plan.md). Локальная проверка Ruff — `python scripts/ci_checks.py lint`.
 
 [Версии зависимостей, конвертация в PNG/JPEG, PostgreSQL и отдельный тест MinIO](docs/master_four_checks.md)
 
