@@ -19,7 +19,19 @@ REQUIRED = {"backend/app/main.py", "backend/constraints.txt", "backend/alembic.i
             "backend/migrations/versions/0010_history_compat.py", "frontend/dist/index.html",
             "frontend/package-lock.json", "frontend_2/__main__.py", "infra/compose.yml",
             "scripts/setup_windows.ps1", ".env.example", "docs/distribution.md",
-            "openapi.json", "components.json", "RELEASE.md"}
+            "openapi.json", "components.json", "RELEASE.md",
+            "install.sh", "install.cmd", "installer/DatasetManager.iss",
+            "scripts/install_windows.py", "scripts/bootstrap_setup.py", "scripts/setup_bundle.py",
+            "scripts/build_windows_setup.py", "scripts/installed_manager.py",
+            "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
+            "scripts/installed_sqlite_backup.py", "scripts/installed_uninstall.py",
+            "scripts/installed_registration.py", "scripts/uninstall_windows.ps1",
+            "scripts/installed_permissions.py", "scripts/installed_profiles.py",
+            "scripts/installed_smoke.py", "scripts/installed_upgrade_smoke.py",
+            "scripts/installed_shortcuts.py", "backend/idm_lifecycle.py",
+            "backend/managed_server.py", "backend/idm_launch_ticket.py",
+            "backend/app/local_launch.py", "backend/app/production_web.py",
+            "backend/app/storage/installed_attach.py"}
 MANIFEST = "manifest.json"
 
 
