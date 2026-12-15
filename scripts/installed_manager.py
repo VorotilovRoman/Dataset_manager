@@ -160,9 +160,11 @@ def status(app: Path, runtime: Path) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update"))
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "restore-copy"))
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--commit")
+    parser.add_argument("--backup", type=Path)
+    parser.add_argument("--restore-dir", type=Path)
     args = parser.parse_args(argv)
     try:
         state = installation_state(APP)
@@ -170,7 +172,14 @@ def main(argv=None) -> int:
         with exclusive(runtime / "installed-command.lock"):
             # Dispatch may have read the old receipt before an upgrade.
             installation_state(APP)
-            if args.action in ("backup", "update"):
+            if args.action == "restore-copy":
+                from installed_maintenance import restore_copy
+
+                if args.backup is None or args.restore_dir is None:
+                    raise LifecycleError("Recovery requires --backup and --restore-dir")
+                result = restore_copy(args.backup, args.restore_dir)
+                print("[RECOVERY COPY PASS] " + str(result))
+            elif args.action in ("backup", "update"):
                 from installed_maintenance import perform
 
                 if args.action == "update" and (args.archive is None or args.commit is None):

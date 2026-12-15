@@ -13,7 +13,8 @@ import sys
 
 from install_windows import archive_identity, clean_environment, run_step
 from release_idm import verify, version_name
-from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot
+from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot, verify_snapshot
+from installed_permissions import protect_state
 from idm_lifecycle import exclusive, bind_listener, LifecycleError
 
 
@@ -38,9 +39,14 @@ def sqlite_source(state: Path, runtime: Path) -> Path:
     from dotenv import dotenv_values
 
     env = state / ".env"
-    if env.is_symlink() or not env.is_file() or (runtime / "storage-cutover.json").exists() or (runtime / "storage-cutover.json").is_symlink():
+    cutover = runtime / "storage-cutover.json"
+    if env.is_symlink() or not env.is_file() or cutover.exists() or cutover.is_symlink():
         raise LifecycleError("Storage cutover or redirected configuration requires manual maintenance")
     values = dotenv_values(env, interpolate=False)
+    # Pydantic reads keys case-insensitively. Refuse ambiguity and interpolation.
+    if len({key.casefold() for key in values}) != len(values) or "${" in env.read_text(encoding="utf-8"):
+        raise LifecycleError("Ambiguous or interpolated configuration")
+    values = {key.upper(): value for key, value in values.items()}
     if (values.get("STORAGE_MODE") != "sql"
             or values.get("DATABASE_URL") != "sqlite:///./data/idm.sqlite3"):
         raise LifecycleError("Only the standard installed SQLite path is supported")
@@ -66,7 +72,30 @@ def make_backup(app: Path, state: Path, runtime: Path) -> Path:
         "format": 1, "schema": SCHEMA, "version": receipt["version"], "commit": receipt["commit"],
         "files": {name: sha256(dest / name) for name in ("idm.sqlite3", "configuration.env")},
     })
+    verify_snapshot(dest)
     return dest
+
+
+def restore_copy(source: Path, destination: Path) -> Path:
+    """Extract a verified recovery copy only; never replace an active installation."""
+    if source.is_symlink() or destination.is_symlink():
+        raise LifecycleError("Redirected recovery path")
+    source = source.resolve(strict=True)
+    destination = destination.resolve()
+    doc = verify_snapshot(source)
+    if destination.exists():
+        raise LifecycleError("Recovery destination must be new")
+    destination.mkdir(mode=0o700, parents=True, exist_ok=False)
+    protect_state(destination)
+    for name, expected in doc["files"].items():
+        target = destination / name
+        with target.open("xb") as out, (source / name).open("rb") as inp:
+            shutil.copyfileobj(inp, out)
+        if sha256(target) != expected:
+            raise LifecycleError("Backup changed during recovery copy")
+    atomic_json(destination / "backup.json", doc)
+    verify_snapshot(destination)
+    return destination
 
 
 def same_migrations(old: Path, new: Path) -> None:
@@ -138,8 +167,7 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -
     if checked_receipt(app) != receipt or sha256(state / ".env") != before:
         raise LifecycleError("Installation changed during validation")
     sqlite_source(state, runtime)
-    if sha256(backup / "idm.sqlite3") != json.loads((backup / "backup.json").read_text())["files"]["idm.sqlite3"]:
-        raise LifecycleError("Backup changed during trial")
+    verify_snapshot(backup)
     # Sole commit point. The live database and configuration are untouched.
     atomic_json(app.parents[1] / "installation.json", new_receipt)
     return backup

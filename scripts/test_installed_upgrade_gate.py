@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from installed_sqlite_backup import SCHEMA, check_db, snapshot, sha256
+from installed_sqlite_backup import SCHEMA, check_db, snapshot, sha256, verify_snapshot
 from installed_dispatch import active_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +75,38 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(metadata["files"]["configuration.env"], sha256(result / "configuration.env"))
         self.assertEqual(self.rows(result / "idm.sqlite3"), self.rows(self.db))
         self.assertEqual(sha256(self.db), before)
+
+    def test_verified_recovery_copy_is_separate(self):
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        before = sha256(self.db)
+        dest = self.root / "recovery"
+        maintenance.restore_copy(backup, dest)
+        self.assertEqual(verify_snapshot(dest), verify_snapshot(backup))
+        self.assertEqual(self.rows(dest / "idm.sqlite3"), self.rows(self.db))
+        self.assertEqual(sha256(self.db), before)
+        with self.assertRaisesRegex(RuntimeError, "must be new"):
+            maintenance.restore_copy(backup, dest)
+
+    def test_corrupted_backup_refused_before_destination(self):
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        (backup / "configuration.env").write_text("changed")
+        dest = self.root / "recovery"
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            maintenance.restore_copy(backup, dest)
+        self.assertFalse(dest.exists())
+
+    def test_backup_sidecar_refused(self):
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        (backup / "idm.sqlite3-wal").touch()
+        with self.assertRaisesRegex(ValueError, "sidecar"):
+            verify_snapshot(backup)
+
+    def test_ambiguous_configuration_refused(self):
+        env = self.state / ".env"
+        env.write_text(env.read_text() + "database_url=sqlite:///other.db\n")
+        with self.assertRaisesRegex(RuntimeError, "Ambiguous"):
+            maintenance.make_backup(self.app, self.state, self.runtime)
+        self.assertFalse((self.state / "backups").exists())
 
     def test_invalid_revision_refused(self):
         with closing(sqlite3.connect(self.db)) as db:

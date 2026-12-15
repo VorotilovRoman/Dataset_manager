@@ -72,7 +72,8 @@ def launchers(root: Path, version: str) -> None:
     commands = {"start.cmd": "web", "start_web.cmd": "web",
                 "start_desktop.cmd": "desktop", "start_both.cmd": "both",
                 "start_backend.cmd": "server", "stop.cmd": "stop", "status.cmd": "status",
-                "shortcuts.cmd": "shortcuts", "backup.cmd": "backup", "update.cmd": "update"}
+                "shortcuts.cmd": "shortcuts", "backup.cmd": "backup", "update.cmd": "update",
+                "restore_copy.cmd": "restore-copy"}
     for name, action in commands.items():
         text = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\scripts\\installed_dispatch.py" {action} %*\nexit /b %errorlevel%\n'
         with (root / name).open("x", encoding="ascii", newline="\r\n") as stream:

@@ -51,6 +51,32 @@ def snapshot(source: Path, target: Path) -> None:
     with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=5)) as src:
         with closing(sqlite3.connect(target, timeout=5)) as dst:
             src.backup(dst)
+            # Produce a standalone snapshot rather than one dependent on WAL/SHM.
+            if dst.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+                raise ValueError("Could not finalize standalone SQLite snapshot")
     check_db(target)
     with target.open("rb+") as stream:
         os.fsync(stream.fileno())
+
+
+def verify_snapshot(folder: Path) -> dict:
+    folder = folder.resolve(strict=True)
+    receipt = folder / "backup.json"
+    if receipt.is_symlink() or receipt.stat().st_size > 65536:
+        raise ValueError("Unsafe backup receipt")
+    doc = json.loads(receipt.read_text(encoding="utf-8"))
+    if (not isinstance(doc, dict) or set(doc) != {"format", "schema", "version", "commit", "files"}
+            or doc["format"] != 1 or doc["schema"] != SCHEMA
+            or not isinstance(doc["files"], dict)
+            or set(doc["files"]) != {"idm.sqlite3", "configuration.env"}):
+        raise ValueError("Invalid backup receipt")
+    for name, expected in doc["files"].items():
+        path = folder / name
+        if not path.is_file() or path.resolve(strict=True) != path or sha256(path) != expected:
+            raise ValueError("Backup file integrity mismatch")
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = folder / ("idm.sqlite3" + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
+            raise ValueError("Unexpected SQLite backup sidecar")
+    check_db(folder / "idm.sqlite3")
+    return doc
