@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 
+from local_distribution_resume import load_resume, previous_artifact, reusable, verify_workspace
+
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "0b4f46af3dc6cf98fc2227e92a832a630b7b84ad"
 SHA = re.compile(r"[a-f0-9]{40}")
@@ -60,12 +62,22 @@ def npm_command() -> str:
 
 
 class Gate:
-    def __init__(self, out: Path, commit: str, previous: str):
+    def __init__(self, out: Path, commit: str, previous: str, *,
+                 workspace: Path | None = None, prior: dict | None = None,
+                 prior_path: Path | None = None, toolchain: dict | None = None,
+                 setup_requested: bool = False):
         self.out = out
-        self.env = clean_env(out)
+        self.workspace = workspace or out
+        self.prior = prior or {}
+        self.prior_path = prior_path
+        self.reuse = reusable(prior, toolchain or {}, setup_requested=setup_requested) if prior else {}
+        self.executed = set()
+        self.env = clean_env(self.workspace)
         self.report = {"commit": commit, "previous_commit": previous,
                        "started": datetime.now(timezone.utc).isoformat(),
-                       "complete": False, "results": {},
+                       "complete": False, "results": {}, "artifacts": {},
+                       "workspace": str(self.workspace), "runner_commit": git(ROOT, "rev-parse", "HEAD") if prior else commit,
+                       "node_toolchain": toolchain, "resumed_from": str(prior_path) if prior_path else None,
                        "full_windows_acceptance": "NOT_RUN",
                        "uncovered": ["Windows reboot", "offline clean machine without system Python",
                                      "manual visual GUI acceptance", "installed PostgreSQL/SILO attachment",
@@ -78,6 +90,16 @@ class Gate:
         tmp.write_text(json.dumps(self.report, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
 
+    def can_reuse(self, name: str, requires=()) -> bool:
+        return (name in self.reuse and not self.executed.intersection(requires)
+                and all(self.report["results"].get(dep, {}).get("status") == "PASS" for dep in requires))
+
+    def artifact(self, name: str, relative: str, *, requires=()) -> Path:
+        path = (previous_artifact(self.workspace, self.prior, name, relative)
+                if self.can_reuse(name, requires) else self.out / relative)
+        self.report["artifacts"][name] = str(path)
+        return path
+
     def step(self, name: str, command: list, cwd: Path, *,
              requires=(), timeout=600, env=None) -> bool:
         results = self.report["results"]
@@ -86,6 +108,12 @@ class Gate:
             self.publish()
             print(name + ": BLOCKED", flush=True)
             return False
+        if self.can_reuse(name, requires):
+            results[name] = dict(self.reuse[name], reused_from=str(self.prior_path))
+            self.publish()
+            print(name + ": PASS (reused)", flush=True)
+            return True
+        self.executed.add(name)
         log = self.out / (name + ".log")
         started = time.monotonic()
         try:
@@ -129,8 +157,29 @@ class Gate:
 def run(args) -> int:
     if os.name != "nt" or sys.version_info[:2] != (3, 12) or struct.calcsize("P") != 8:
         raise ValueError("Requires Windows x64 and Python 3.12 x64")
-    commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
-    previous = checked_sha(args.previous_commit)
+    control_commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
+    prior = prior_path = workspace = None
+    if args.resume:
+        if args.out:
+            raise ValueError("--out cannot be combined with --resume")
+        workspace, prior, prior_path = load_resume(args.resume)
+        commit = checked_sha(prior["commit"])
+        previous = checked_sha(prior["previous_commit"])
+        if args.previous_commit is not None and args.previous_commit != previous:
+            raise ValueError("Resume cannot change the previous source commit")
+        if git(ROOT, "rev-parse", commit + "^{commit}") != commit:
+            raise ValueError("Original QA commit is not available")
+        # A resume is a continuation of the original commit, not evidence for HEAD.
+        print("Resuming source " + commit + " using runner " + control_commit, flush=True)
+        args.with_providers = args.with_providers or any(
+            prior["results"].get(name, {}).get("status") not in (None, "NOT_REQUESTED")
+            for name in ("compose-sqlite", "compose-postgres", "compose-s3", "upstream-minio"))
+        if (prior["results"].get("setup-build", {}).get("status") not in (None, "NOT_REQUESTED")
+                and not args.setup_runtime):
+            raise ValueError("Resume of requested Setup requires the runtime and compiler arguments again")
+    else:
+        commit = control_commit
+        previous = checked_sha(args.previous_commit or BASELINE)
     if previous == commit or git(ROOT, "rev-parse", previous + "^{commit}") != previous:
         raise ValueError("Previous commit must exist locally and differ from HEAD")
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", previous, commit],
@@ -143,8 +192,9 @@ def run(args) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         listener.bind(("127.0.0.1", 8000))
-    out = args.out.resolve() if args.out else (
-        Path(os.environ["LOCALAPPDATA"]) / "IDM-QA" / datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    out = (workspace / ("resume-" + stamp) if workspace is not None else
+           args.out.resolve() if args.out else Path(os.environ["LOCALAPPDATA"]) / "IDM-QA" / stamp)
     if out == ROOT or out.is_relative_to(ROOT) or ROOT.is_relative_to(out):
         raise ValueError("Choose a new output directory outside the repository")
     if any(c in str(out) for c in "%!&|<>^"):
@@ -153,20 +203,30 @@ def run(args) -> int:
         raise ValueError("Setup build needs --setup-runtime, --runtime-sha256 and --iscc")
     if not args.setup_runtime and (args.runtime_sha256 or args.iscc):
         raise ValueError("Specify all three Setup build arguments together")
+    if workspace is not None:
+        verify_workspace(workspace, prior, clean_env(workspace))
     out.mkdir(parents=True, exist_ok=False)
-    (out / "empty.npmrc").touch()
-    hooks = out / "empty-hooks"
-    hooks.mkdir()
-    gate = Gate(out, commit, previous)
-    src, old = out / "src", out / "old"
-    py = out / "venv" / "Scripts" / "python.exe"
+    workspace = workspace or out
+    (workspace / "empty.npmrc").touch(exist_ok=True)
+    hooks = workspace / "empty-hooks"
+    hooks.mkdir(exist_ok=True)
+    toolchain = {
+        "node": subprocess.check_output([node, "--version"], text=True, timeout=30).strip(),
+        "npm": subprocess.check_output([npm, "--version"], text=True, timeout=30).strip(),
+        "node_path": str(Path(node).resolve()), "npm_path": str(Path(npm).resolve()),
+        "policy": "allow-newer-same-major" if args.allow_newer_node else "exact",
+    }
+    gate = Gate(out, commit, previous, workspace=workspace, prior=prior, prior_path=prior_path,
+                toolchain=toolchain, setup_requested=bool(args.setup_runtime))
+    src, old = workspace / "src", workspace / "old"
+    py = workspace / "venv" / "Scripts" / "python.exe"
     env = dict(gate.env)
     env["PATH"] = str(py.parent) + os.pathsep + env.get("PATH", "")
-    env["PLAYWRIGHT_BROWSERS_PATH"] = str(out / "browsers")
+    env["PLAYWRIGHT_BROWSERS_PATH"] = str(workspace / "browsers")
     worktree = ["git", "-c", "core.hooksPath=" + str(hooks), "-C", ROOT, "worktree", "add", "--detach"]
     gate.step("checkout-current", [*worktree, src, commit], ROOT)
     gate.step("checkout-previous", [*worktree, old, previous], ROOT)
-    gate.step("venv", [sys.executable, "-m", "venv", out / "venv"], ROOT, timeout=300)
+    gate.step("venv", [sys.executable, "-m", "venv", workspace / "venv"], ROOT, timeout=300)
     gate.step("pip-bootstrap", [py, "-m", "pip", "--isolated", "install", "pip==26.3.1"],
               ROOT, requires=("venv",), env=env)
     gate.step("dependencies", [py, "-m", "pip", "--isolated", "install", "-r",
@@ -180,48 +240,56 @@ def run(args) -> int:
               requires=("dependencies",), env=env)
     gate.step("history-audit", [py, "scripts/audit_git_history.py"], src,
               requires=("dependencies",), timeout=1800, env=env)
-    gate.step("portable-regression", [py, "scripts/run_distribution_full.py", "--out", out / "portable"],
+    portable = gate.artifact("portable-regression", "portable", requires=("dependency-check",))
+    gate.step("portable-regression", [py, "scripts/run_distribution_full.py", "--out", portable],
               src, requires=("dependency-check",), timeout=3600, env=env)
     gate.step("all-script-gates", [py, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*gate.py", "-v"],
               src, requires=("dependency-check",), timeout=3600, env=env)
+    backend_xml = gate.artifact("backend-regression", "backend.xml", requires=("dependency-check",))
     gate.step("backend-regression", [py, "-m", "pytest", "backend/tests", "-q", "-rs",
-                                    "--junitxml=" + str(out / "backend.xml")],
+                                    "--junitxml=" + str(backend_xml)],
               src, requires=("dependency-check",), timeout=7200, env=env)
-    gate.step("backend-evidence", [py, "scripts/ci_checks.py", "offline", out / "backend.xml",
+    gate.step("backend-evidence", [py, "scripts/ci_checks.py", "offline", backend_xml,
                                    "test_stage6_sqlite_export_and_completion", "test_stage6_h22_local"],
               src, requires=("backend-regression",), env=env)
     gate.step("qt-regression", [py, "-m", "unittest", "discover", "-s", "frontend_2/tests", "-p", "test_*.py", "-v"],
               src, requires=("dependency-check",), timeout=3600, env=env)
+    zips = {}
     for name, root, dep in (("current", src, "checkout-current"), ("previous", old, "checkout-previous")):
-        gate.step("node-version-" + name, [node, "-e",
-                  "const fs=require('fs'); if(process.versions.node!==fs.readFileSync('frontend/.nvmrc','utf8').trim()) process.exit(1)"],
+        gate.step("node-version-" + name, [sys.executable, ROOT / "scripts/local_distribution_resume.py",
+                  node, root / "frontend/.nvmrc", "1" if args.allow_newer_node else "0"],
                   root, requires=(dep,))
         gate.step("npm-" + name, [npm, "--prefix", "frontend", "ci", "--no-audit", "--no-fund"],
                   root, requires=("node-version-" + name,), timeout=1800)
         gate.step("react-" + name, [npm, "--prefix", "frontend", "run", "build"],
                   root, requires=("npm-" + name,), timeout=600)
-        gate.step("zip-" + name, [py, "scripts/release_idm.py", "build", out / ("zip-" + name)],
+        zips[name] = gate.artifact("zip-" + name, "zip-" + name, requires=("react-" + name, "dependency-check"))
+        gate.step("zip-" + name, [py, "scripts/release_idm.py", "build", zips[name]],
                   root, requires=("react-" + name, "dependency-check"), timeout=600, env=env)
-    current_zip = out / "zip-current" / ("Dataset_manager-candidate-" + commit[:12] + ".zip")
-    old_zip = out / "zip-previous" / ("Dataset_manager-candidate-" + previous[:12] + ".zip")
-    gate.step("zip-repeat", [py, "scripts/release_idm.py", "build", out / "zip-repeat"],
+    current_zip = zips["current"] / ("Dataset_manager-candidate-" + commit[:12] + ".zip")
+    old_zip = zips["previous"] / ("Dataset_manager-candidate-" + previous[:12] + ".zip")
+    repeat = gate.artifact("zip-repeat", "zip-repeat", requires=("zip-current",))
+    gate.step("zip-repeat", [py, "scripts/release_idm.py", "build", repeat],
               src, requires=("zip-current",), timeout=600, env=env)
     gate.step("zip-identical", [py, "-c",
               "import hashlib,sys; from pathlib import Path; "
               "a,b=map(Path,sys.argv[1:]); assert hashlib.sha256(a.read_bytes()).digest()==hashlib.sha256(b.read_bytes()).digest()",
-              current_zip, out / "zip-repeat" / current_zip.name], src,
+              current_zip, repeat / current_zip.name], src,
               requires=("zip-repeat",), env=env)
-    gate.step("zip-verify", [py, "scripts/release_idm.py", "verify", current_zip, commit, out / "verified"],
+    verified = gate.artifact("zip-verify", "verified", requires=("zip-current", "zip-identical"))
+    gate.step("zip-verify", [py, "scripts/release_idm.py", "verify", current_zip, commit, verified],
               src, requires=("zip-current", "zip-identical"), timeout=600, env=env)
+    zip_lifecycle = gate.artifact("windows-zip-lifecycle", "zip-lifecycle", requires=("zip-verify", "zip-previous"))
     gate.step("windows-zip-lifecycle", [py, "scripts/test_windows_zip_distribution.py",
               "--archive", current_zip, "--commit", commit, "--previous-archive", old_zip,
-              "--previous-commit", previous, "--out", out / "zip-lifecycle", "--confirm-disposable"],
+              "--previous-commit", previous, "--out", zip_lifecycle, "--confirm-disposable"],
               src, requires=("zip-verify", "zip-previous"), timeout=7200, env=env)
     gate.step("chromium", [node, src / "frontend/node_modules/@playwright/test/cli.js", "install", "chromium"],
               src, requires=("npm-current",), timeout=1800, env=env)
+    client_e2e = gate.artifact("windows-client-e2e", "client-e2e", requires=("zip-verify", "chromium"))
     gate.step("windows-client-e2e", [py, "scripts/test_windows_clients.py",
               "--archive", current_zip, "--commit", commit, "--node", node,
-              "--out", out / "client-e2e", "--confirm-disposable"],
+              "--out", client_e2e, "--confirm-disposable"],
               src, requires=("zip-verify", "chromium"), timeout=3600, env=env)
     if args.with_providers:
         provider_env = dict(env, IDM_MASTER_CLEAN_BUILD="1", IDM_STAGE65_INSTALL="1")
@@ -258,7 +326,10 @@ def run(args) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--previous-commit", default=BASELINE)
+    parser.add_argument("--previous-commit")
+    parser.add_argument("--resume", type=Path, help="Continue a completed QA report using its original commit")
+    parser.add_argument("--allow-newer-node", action="store_true",
+                        help="Diagnostic only: allow a newer stable Node in the same major version")
     parser.add_argument("--with-providers", action="store_true", help="Run isolated existing Compose and MinIO gates")
     parser.add_argument("--setup-runtime", type=Path)
     parser.add_argument("--runtime-sha256")

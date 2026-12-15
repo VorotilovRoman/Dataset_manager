@@ -113,3 +113,13 @@ def reusable(report: dict, toolchain: dict, *, setup_requested: bool) -> dict:
         excluded.update(("setup-build", "windows-setup-lifecycle"))
     return {name: dict(result) for name, result in report["results"].items()
             if result["status"] == "PASS" and name not in excluded}
+
+
+if __name__ == "__main__":
+    import sys
+
+    actual = subprocess.check_output([sys.argv[1], "--version"], text=True, timeout=30).strip().removeprefix("v")
+    required = Path(sys.argv[2]).read_text(encoding="utf-8").strip()
+    allowed = node_allowed(actual, required, sys.argv[3] == "1")
+    print(f"Node actual={actual}; pinned={required}; {'compatible diagnostic' if allowed and actual != required else 'strict'}")
+    raise SystemExit(0 if allowed else 1)
