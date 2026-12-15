@@ -57,6 +57,20 @@ class InstalledStateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "installation state"):
             resolve_state(self.root, self.receipt)
 
+    def test_missing_parent_and_redirected_path_refused(self):
+        with self.assertRaisesRegex(ValueError, "Parent"):
+            planned_state(self.root, self.base / "missing" / "data")
+        self.create_external()
+        redirect = self.base / "redirect"
+        try:
+            redirect.symlink_to(self.state, target_is_directory=True)
+        except OSError:
+            # Windows non-developer accounts may not create symlinks.
+            self.assertFalse(redirect.exists())
+        else:
+            with self.assertRaisesRegex(ValueError, "ordinary absolute path"):
+                resolve_state(self.root, dict(self.receipt, state=str(redirect)))
+
     def test_legacy_receipt_compatible(self):
         state = self.root / "state"
         state.mkdir(parents=True)

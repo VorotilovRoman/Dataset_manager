@@ -41,3 +41,7 @@ bash install.sh --archive "D:/Releases/Dataset_manager-vX.Y.Z.zip" \
 ```
 
 Обязательны испытания Windows: Apps registration/uninstall, закрытие Qt, занятый файл, повтор cleanup, сохранность state, чужие ярлыки, ACL, повторная установка из snapshot, перезагрузка и CRUD. GitHub Actions не включать.
+
+### Format 2: отдельный state
+
+В новых установках с --data-dir рабочий state вне code root. При деактивации receipt атомарно переименовывается в `install-dir/uninstalled.json` (не пересекает границу томов). Внешний state, owner marker, .env, база и backups остаются. Старый format 1 использует прежний `state/uninstalled.json`. Cleanup сверяет владельца, непересечение путей и отсутствие reparse ancestors; никогда не удаляет data-dir. Recovery — только в новый каталог, не присоединение существующего. Реальная проверка Windows новой ветки требуется.

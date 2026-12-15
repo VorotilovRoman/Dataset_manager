@@ -20,6 +20,7 @@ import sys
 
 from installed_sqlite_backup import check_db, verify_snapshot
 from installed_dispatch import active_app
+from installed_state import resolve_state
 
 HEX64 = re.compile(r"[a-f0-9]{64}")
 HEX40 = re.compile(r"[a-f0-9]{40}")
@@ -45,18 +46,22 @@ def execute(args, *, cwd: Path, timeout=180):
         raise RuntimeError("Child returned nonzero")
 
 
-def install(setup: Path, root: Path, commit: str, backup: Path | None = None):
+def install(setup: Path, root: Path, commit: str, backup: Path | None = None, *, data_dir: Path | None = None):
     if root.exists():
         raise ValueError("Test installation root must be new")
     args = [setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
             "/IDMSHORTCUTS=0", "/IDMDIR=" + str(root)]
     if backup is not None:
         args.append("/IDMRECOVERY=" + str(backup))
+    if data_dir is not None:
+        args.append("/IDMDATA=" + str(data_dir))
     execute(args, cwd=root.parent, timeout=1800)
     app = active_app(root)
     receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
     if receipt["commit"] != commit or receipt["runtime"] != "bundled" or receipt["storage"] != "sqlite":
         raise RuntimeError("Unexpected installed identity")
+    if data_dir is not None and (receipt["format"] != 2 or resolve_state(root, receipt) != data_dir):
+        raise RuntimeError("Unexpected separate state identity")
     python = app / ".venv" / "Scripts" / "python.exe"
     expected_base = app / "python"
     result = subprocess.run([str(python), "-I", "-c", "import sys; print(sys.base_prefix)"],
@@ -88,13 +93,22 @@ def request(method: str, path: str, token: str | None = None,
         connection.close()
 
 
+def state_of(root: Path) -> Path:
+    paths = (root / "installation.json", root / "uninstalled.json",
+             root / "state" / "uninstalled.json")
+    matches = [path for path in paths if path.is_file()]
+    if len(matches) != 1:
+        raise RuntimeError("Missing or ambiguous installation receipt")
+    return resolve_state(root, json.loads(matches[0].read_text(encoding="utf-8")))
+
+
 def database(root: Path) -> Path:
-    return root / "state" / "data" / "idm.sqlite3"
+    return state_of(root) / "data" / "idm.sqlite3"
 
 
 def token(root: Path) -> str:
     # The installer creates one simple hexadecimal token for new SQLite.
-    match = re.search(r"^API_TOKEN=([a-f0-9]{64})$", (root / "state" / ".env").read_text(encoding="utf-8"), re.M)
+    match = re.search(r"^API_TOKEN=([a-f0-9]{64})$", (state_of(root) / ".env").read_text(encoding="utf-8"), re.M)
     if match is None:
         raise RuntimeError("Missing generated token")
     return match.group(1)
@@ -139,8 +153,7 @@ def remove(root: Path):
              "-File", root / "uninstall_windows.ps1"], cwd=root)
     if (root / "installation.json").exists() or (root / "versions").exists():
         raise RuntimeError("Uninstall did not remove installed code")
-    if not (root / "state" / "uninstalled.json").is_file():
-        raise RuntimeError("Missing retained receipt")
+    state_of(root)  # The retained receipt and state owner must still be valid.
 
 
 def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
@@ -167,12 +180,12 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
         print(check, flush=True)
 
     try:
-        install(setup, first, commit)
-        record("permanent-bundled-install")
+        install(setup, first, commit, data_dir=out / "separate state")
+        record("permanent-bundled-install-separate-state")
         domain_id = check_http(first)
         record("http-readiness-auth-storage-catalog")
         manager(first, "backup")
-        copies = list((first / "state" / "backups").glob("snapshot-*"))
+        copies = list((state_of(first) / "backups").glob("snapshot-*"))
         if len(copies) != 1:
             raise RuntimeError("Expected one backup")
         backup = copies[0]

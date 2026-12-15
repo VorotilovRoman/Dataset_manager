@@ -13,7 +13,7 @@ from install_windows import install
 from installed_dispatch import active_app
 from installed_registration import BASE, key_name
 from test_windows_zip_distribution import command, assert_removed
-from test_windows_distribution import manager
+from test_windows_distribution import manager, state_of
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -85,12 +85,16 @@ def run(archive: Path, commit: str, out: Path, node: Path) -> None:
         print(name + ": " + status, flush=True)
 
     try:
-        install(archive, root, commit)
+        state = out / "client-state"
+        install(archive, root, commit, data_dir=state)
+        if state_of(root) != state or (root / "state").exists():
+            raise RuntimeError("Separate state identity mismatch")
+        record("separate-state-install", "PASS")
         app = active_app(root)
         registration(root, app.name)
         record("registry-install", "PASS")
         command(root, "start_backend.cmd")
-        runtime = runtime_dir(root / "state")
+        runtime = runtime_dir(state)
         instance = read_record(runtime)
         if not backend_busy(runtime) or not instance or instance["app"] != str(app):
             raise RuntimeError("Backend ownership not confirmed")
@@ -104,7 +108,7 @@ def run(archive: Path, commit: str, out: Path, node: Path) -> None:
         try:
             env = dict(os.environ, IDM_LOCAL_LAUNCH_TICKET=issue(runtime, instance["instance"]),
                        IDM_API_URL="http://127.0.0.1:8000", QT_QPA_PLATFORM="offscreen",
-                       IDM_STATE_ROOT=str(root / "state"))
+                       IDM_STATE_ROOT=str(state))
             qt = subprocess.run([str(app / ".venv/Scripts/python.exe"), "-c", QT_CHECK],
                                 cwd=app, env=env, timeout=60, check=False)
             record("qt-local-launch", "PASS" if qt.returncode == 0 else "FAIL")
@@ -113,6 +117,9 @@ def run(archive: Path, commit: str, out: Path, node: Path) -> None:
         command(root, "stop.cmd")
         command(root, "uninstall.cmd")
         assert_removed(root)
+        if state_of(root) != state or not (state / "data" / "idm.sqlite3").is_file():
+            raise RuntimeError("Separate state was not preserved")
+        record("separate-state-preserved", "PASS")
         registration(root, None)
         record("registry-uninstall", "PASS")
         if any(status != "PASS" for status in report["checks"].values()):

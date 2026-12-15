@@ -88,3 +88,7 @@ bash scripts/test_distribution_local.sh --confirm-disposable --with-providers \
 ### CD-01: точный Node для двух версий
 
 Текущий `frontend/.nvmrc` теперь 24.19.0; CI setup-node читает этот файл. Dockerfile Node 22 и package-lock не меняются в этом пакете: отдельные Compose-профили уже прошли диагностику. Для строгого two-version теста исторический checkout может потребовать 24.15.0. Укажите отдельно каталог переносимого Node 24.15.0 с `node.exe` и `npm.cmd`: `--previous-node-dir "D:/Tools/node-v24.15.0-win-x64"`. Текущий Node 24.19.0 остаётся в PATH. Runner записывает обе версии и пути и подставляет соответствующий PATH на стадиях npm/React. Для диагностики с единственной установленной 24.19.0 допустим прежний `--allow-newer-node`, но не строгая релизная приёмка. Не изменять исторический .nvmrc и не обновлять npm lock вручную ради смены runtime.
+
+### CD-01: расширенный gate
+
+Portable runner теперь 12 групп (добавлена separate-state). Новый ZIP lifecycle оставляет начальную историческую установку format 1 и проверяет recovery текущего ZIP в отдельный state; windows-client-e2e создаёт format 2 и проверяет его после запуска/удаления. Setup smoke передаёт IDMDATA, проверяет отдельный state и backup. Для проверки новых исходников необходим **новый** run (не resume исходного 11c8ae2c). Сохранить старый отчёт 32/32; новые проверки не считаются пройденными до фактического запуска.

@@ -117,8 +117,10 @@ def build(out, version):
                              "## Recent commits\n\n" + notes + "\n").encode()
     images = sorted({m for key, data in payload.items() if key.endswith(("Dockerfile", "compose.yml"))
                      for m in re.findall(r"[^\s]+@sha256:[0-9a-f]{64}", data.decode())})
-    if not images or not REQUIRED <= payload.keys():
-        raise ValueError(f"Incomplete package: {REQUIRED - payload.keys()}")
+    # Build the current contract; verify() still accepts supported historical ZIPs.
+    required = REQUIRED | {"scripts/installed_state.py"}
+    if not images or not required <= payload.keys():
+        raise ValueError(f"Incomplete package: {required - payload.keys()}")
     payload[MANIFEST] = encode({"commit": sha, "version": version, "schema": "0010_history_compat",
                                 "images": images, "files": {k: digest(v) for k, v in payload.items()}})
     out.mkdir(exist_ok=True, parents=True)

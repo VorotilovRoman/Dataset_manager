@@ -12,7 +12,7 @@ import sys
 from install_windows import archive_identity, install
 from installed_dispatch import active_app
 from installed_sqlite_backup import verify_snapshot
-from test_windows_distribution import check_http, database, graph, token, manager
+from test_windows_distribution import check_http, database, graph, token, manager, state_of
 
 
 def command(root: Path, name: str) -> None:
@@ -35,8 +35,7 @@ def dispatch(root: Path, *args: str) -> None:
 def assert_removed(root: Path) -> None:
     if (root / "installation.json").exists() or (root / "versions").exists():
         raise RuntimeError("Application code was not removed")
-    if not (root / "state" / "uninstalled.json").is_file():
-        raise RuntimeError("Retained state receipt missing")
+    state_of(root)  # Validate retained receipt and ownership.
 
 
 def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: Path) -> None:
@@ -83,7 +82,7 @@ def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: P
         command(first, "stop.cmd")
         record("real-two-commit-update-and-stable-launcher")
         command(first, "backup.cmd")
-        backups = list((first / "state" / "backups").glob("snapshot-*"))
+        backups = list((state_of(first) / "backups").glob("snapshot-*"))
         # Upgrade itself creates a backup; choose a snapshot of the active version.
         matches = [p for p in backups if verify_snapshot(p)["commit"] == commit]
         if len(matches) != 1:
@@ -98,7 +97,10 @@ def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: P
         if graph(database(first)) != before or token(first) != original_token:
             raise RuntimeError("Uninstall changed state")
         record("uninstall-preserves-state")
-        install(archive, second, commit, recover_from=backup)
+        separate = out / "recovered-state"
+        install(archive, second, commit, recover_from=backup, data_dir=separate)
+        if state_of(second) != separate or (second / "state").exists():
+            raise RuntimeError("Recovery did not use the selected separate state")
         if graph(database(second)) != before or token(second) == original_token:
             raise RuntimeError("Recovery mismatch")
         command(second, "start_backend.cmd")
@@ -108,7 +110,7 @@ def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: P
         assert_removed(second)
         if graph(database(first)) != before:
             raise RuntimeError("Original state changed")
-        record("recover-current-zip-and-uninstall")
+        record("recover-current-zip-separate-state-and-uninstall")
         report["status"] = "PASS"
     except (Exception, KeyboardInterrupt) as exc:
         report["status"] = "FAIL"
