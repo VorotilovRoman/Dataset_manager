@@ -13,6 +13,7 @@ import time
 import webbrowser
 
 from installed_state import resolve_state
+from installed_components import receipt_client_mode, require_action
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP / "backend"))
@@ -174,6 +175,12 @@ def main(argv=None) -> int:
             # Dispatch may have read the old receipt before an upgrade.
             if installation_state(APP) != state:
                 raise LifecycleError("Installation state changed during lock acquisition")
+            receipt = json.loads((APP.parents[1] / "installation.json").read_text(encoding="utf-8"))
+            clients = receipt_client_mode(receipt)
+            try:
+                require_action(clients, args.action)
+            except ValueError as exc:
+                raise LifecycleError(str(exc)) from None
             if args.action == "deactivate":
                 from installed_uninstall import deactivate
 
@@ -207,7 +214,7 @@ def main(argv=None) -> int:
                 from installed_shortcuts import create_shortcuts
 
                 try:
-                    create_shortcuts(APP.parents[1])
+                    create_shortcuts(APP.parents[1], clients)
                 except (RuntimeError, OSError, subprocess.SubprocessError):
                     raise LifecycleError("Shortcut creation failed; existing foreign links are not replaced") from None
                 print("[SHORTCUTS PASS] Current-user shortcuts created or already present")

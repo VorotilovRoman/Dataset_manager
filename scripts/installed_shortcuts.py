@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import subprocess
 
+from installed_components import client_mode
+
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $root = $env:IDM_SHORTCUT_ROOT
@@ -20,6 +22,13 @@ $entries = @(
     @{ Folder=$programs; Name='Image Dataset Manager - Stop.lnk'; Target='stop.cmd' },
     @{ Folder=$desktop; Name='Image Dataset Manager.lnk'; Target='start_both.cmd' }
 )
+if ($env:IDM_SHORTCUT_CLIENTS -eq 'web') {
+    $entries = @(
+        @{ Folder=$programs; Name='Image Dataset Manager - Web.lnk'; Target='start_web.cmd' },
+        @{ Folder=$programs; Name='Image Dataset Manager - Stop.lnk'; Target='stop.cmd' },
+        @{ Folder=$desktop; Name='Image Dataset Manager - Web.lnk'; Target='start_web.cmd' }
+    )
+}
 # Validate every target and existing link before creating any new shortcuts.
 foreach ($entry in $entries) {
     $target = Join-Path $root $entry.Target
@@ -50,16 +59,20 @@ foreach ($entry in $entries) {
 """
 
 
-def create_shortcuts(root: Path) -> None:
+def create_shortcuts(root: Path, clients: str = "both") -> None:
     if os.name != "nt":
         raise RuntimeError("Windows shortcuts require Windows")
     root = root.resolve(strict=True)
-    for name in ("start_web.cmd", "start_desktop.cmd", "start_both.cmd", "stop.cmd"):
+    names = ("start_web.cmd", "stop.cmd")
+    if client_mode(clients) == "both":
+        names += ("start_desktop.cmd", "start_both.cmd")
+    for name in names:
         path = root / name
         if path.is_symlink() or not path.is_file():
             raise RuntimeError("Installed launcher missing or unsafe")
     env = os.environ.copy()
     env["IDM_SHORTCUT_ROOT"] = str(root)
+    env["IDM_SHORTCUT_CLIENTS"] = clients
     # PowerShell is an internal Windows API bridge; the user invokes a CMD
     # from Explorer or Git Bash. Paths are data, never interpolated commands.
     encoded = base64.b64encode(SCRIPT.encode("utf-16-le")).decode("ascii")

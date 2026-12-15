@@ -15,7 +15,7 @@ SHA256 = re.compile(r"[a-f0-9]{64}")
 BOOTSTRAP_FILES = (
     "install_windows.py", "release_idm.py", "audit_git_history.py",
     "installed_profiles.py", "installed_permissions.py", "installed_registration.py", "installed_sqlite_backup.py", "setup_bundle.py",
-    "bootstrap_setup.py", "installed_state.py",
+    "bootstrap_setup.py", "installed_state.py", "installed_components.py",
 )
 
 

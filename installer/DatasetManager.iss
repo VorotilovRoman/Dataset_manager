@@ -44,12 +44,17 @@ Source: "{#IDMPayload}\*"; DestDir: "{tmp}\idm-payload"; Flags: dontcopy noencry
 var
   DestinationPage: TInputDirWizardPage;
   DataPage: TInputQueryWizardPage;
+  ClientsPage: TInputOptionWizardPage;
+  StorageModePage: TInputOptionWizardPage;
   StoragePage: TInputFileWizardPage;
+  InvalidSelection: Boolean;
   RecoveryPage: TInputQueryWizardPage;
   OptionsPage: TInputOptionWizardPage;
   Completed: Boolean;
 
 procedure InitializeWizard;
+var
+  ClientChoice, StorageChoice: String;
 begin
   DestinationPage := CreateInputDirPage(wpWelcome,
     'Installation directory', 'Choose a permanent installation directory',
@@ -61,9 +66,36 @@ begin
     'Optional separate data directory', 'Leave empty for the default state directory. An explicit directory must be new.');
   DataPage.Add('Data directory (optional):', False);
   DataPage.Values[0] := ExpandConstant('{param:IDMDATA|}');
-  StoragePage := CreateInputFilePage(DataPage.ID,
+  ClientsPage := CreateInputOptionPage(DataPage.ID, 'Client components',
+    'Choose installed clients', 'Backend and Web are required. Desktop adds PySide6 dependencies and shortcuts.',
+    True, False);
+  ClientsPage.Add('Web + desktop (recommended)');
+  ClientsPage.Add('Web only (without Qt)');
+  ClientChoice := ExpandConstant('{param:IDMCLIENTS|both}');
+  if ClientChoice = 'both' then ClientsPage.SelectedValueIndex := 0
+  else if ClientChoice = 'web' then ClientsPage.SelectedValueIndex := 1
+  else InvalidSelection := True;
+
+  StorageModePage := CreateInputOptionPage(ClientsPage.ID, 'Storage type',
+    'Choose the storage provider', 'PostgreSQL and SILO must already be initialized; this wizard does not create external servers.',
+    True, False);
+  StorageModePage.Add('Local SQLite (default)');
+  StorageModePage.Add('Existing PostgreSQL 17');
+  StorageModePage.Add('Existing SILO / S3');
+  StorageModePage.Add('Existing JSON profile (detect type)');
+  StorageChoice := ExpandConstant('{param:IDMSTORAGE|auto}');
+  if StorageChoice = 'auto' then
+  begin
+    if ExpandConstant('{param:IDMPROFILE|}') = '' then StorageModePage.SelectedValueIndex := 0
+    else StorageModePage.SelectedValueIndex := 3;
+  end
+  else if StorageChoice = 'sqlite' then StorageModePage.SelectedValueIndex := 0
+  else if StorageChoice = 'postgres' then StorageModePage.SelectedValueIndex := 1
+  else if StorageChoice = 's3' then StorageModePage.SelectedValueIndex := 2
+  else InvalidSelection := True;
+  StoragePage := CreateInputFilePage(StorageModePage.ID,
     'Storage', 'Choose fresh SQLite or an existing PostgreSQL/S3 profile',
-    'Leave empty for fresh SQLite. For existing storage choose a private JSON profile.');
+    'Leave empty for SQLite. For an existing provider choose its private JSON profile; selection and profile must match.');
   StoragePage.Add('Private profile (optional):', 'JSON files (*.json)|*.json', '.json');
   StoragePage.Values[0] := ExpandConstant('{param:IDMPROFILE|}');
   RecoveryPage := CreateInputQueryPage(StoragePage.ID, 'Recovery',
@@ -72,7 +104,7 @@ begin
   RecoveryPage.Values[0] := ExpandConstant('{param:IDMRECOVERY|}');
   OptionsPage := CreateInputOptionPage(RecoveryPage.ID, 'Options',
     'Confirm storage ownership and select shortcuts',
-    'For existing storage all other writers must be stopped. Both React and PySide6 are installed.',
+    'For existing storage all other writers must be stopped. Shortcuts follow the selected client components.',
     False, False);
   OptionsPage.Add('I confirm exclusive access to the existing storage');
   OptionsPage.Add('Create shortcuts for the current Windows user');
@@ -82,11 +114,32 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Target, DataDir, Profile, Recovery, Payload, Params: String;
+  Target, DataDir, Profile, Recovery, Payload, Params, Clients, StorageMode: String;
   ResultCode: Integer;
 begin
   Result := '';
   if Completed then exit;
+  if InvalidSelection then
+  begin
+    Result := 'Invalid IDMCLIENTS or IDMSTORAGE parameter.';
+    exit;
+  end;
+  if ClientsPage.SelectedValueIndex = 0 then Clients := 'both'
+  else if ClientsPage.SelectedValueIndex = 1 then Clients := 'web'
+  else
+  begin
+    Result := 'Choose client components.';
+    exit;
+  end;
+  case StorageModePage.SelectedValueIndex of
+    0: StorageMode := 'sqlite';
+    1: StorageMode := 'postgres';
+    2: StorageMode := 's3';
+    3: StorageMode := 'auto';
+  else
+    Result := 'Choose a storage provider.';
+    exit;
+  end;
   Target := RemoveBackslashUnlessRoot(Trim(DestinationPage.Values[0]));
   DataDir := Trim(DataPage.Values[0]);
   Profile := Trim(StoragePage.Values[0]);
@@ -100,6 +153,12 @@ begin
   if Length(Target + '\versions\{#IDMVersion}') > 110 then
   begin
     Result := 'Installation path too long. Choose a short local path, for example D:\IDM.';
+    exit;
+  end;
+  if ((StorageMode = 'sqlite') and (Profile <> '')) or
+     ((StorageMode <> 'sqlite') and (Profile = '')) then
+  begin
+    Result := 'The selected storage provider requires the matching profile (no profile for SQLite).';
     exit;
   end;
   if (Profile <> '') and (not FileExists(Profile) or not OptionsPage.Values[0]) then
@@ -116,7 +175,8 @@ begin
     ExtractTemporaryFiles('{tmp}\idm-payload\*');
     Payload := ExpandConstant('{tmp}\idm-payload');
     Params := '-E -s -B ' + AddQuotes(Payload + '\bootstrap\bootstrap_setup.py') +
-      ' --bundle ' + AddQuotes(Payload) + ' --install-dir ' + AddQuotes(Target);
+      ' --bundle ' + AddQuotes(Payload) + ' --install-dir ' + AddQuotes(Target) +
+      ' --clients ' + Clients + ' --storage-mode ' + StorageMode;
     if DataDir <> '' then Params := Params + ' --data-dir ' + AddQuotes(DataDir);
     if Profile <> '' then
       Params := Params + ' --storage-profile ' + AddQuotes(Profile) + ' --confirm-exclusive-storage';

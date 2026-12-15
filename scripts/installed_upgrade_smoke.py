@@ -1,4 +1,5 @@
 """Validate a candidate on a disposable SQLite copy, never the live database."""
+import argparse
 import os
 from pathlib import Path
 import sys
@@ -7,6 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--web-only", action="store_true")
+    args = parser.parse_args()
     state = Path(os.environ["IDM_STATE_ROOT"]).resolve(strict=True)
     if state.name != "trial-state" or Path.cwd().resolve() != state:
         raise RuntimeError("Candidate smoke requires isolated trial-state")
@@ -15,7 +19,6 @@ def main():
     from app.main import create_app
     from app.production_web import mount_production_web
     from fastapi.testclient import TestClient
-    from PySide6.QtWidgets import QApplication
 
     settings = get_settings()
     if settings.storage_mode != "sql" or settings.database_url != "sqlite:///./data/idm.sqlite3":
@@ -32,9 +35,15 @@ def main():
                               headers={"Authorization": "Bearer " + settings.api_token.get_secret_value()})
         if response.status_code != 200:
             raise RuntimeError("Candidate authenticated storage status failed")
-    os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    qt = QApplication([])
-    qt.processEvents()
+    if not args.web_only:
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from PySide6.QtWidgets import QApplication
+        qt = QApplication([])
+        qt.processEvents()
+    else:
+        from importlib.util import find_spec
+        if find_spec("PySide6") is not None:
+            raise RuntimeError("Web-only candidate unexpectedly contains Qt")
     print("[UPGRADE TRIAL PASS]", flush=True)
 
 

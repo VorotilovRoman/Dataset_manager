@@ -11,6 +11,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--storage", choices=("sqlite", "postgres", "s3"), default="sqlite")
     parser.add_argument("--recover-sqlite", action="store_true")
+    parser.add_argument("--web-only", action="store_true")
     args = parser.parse_args()
     if args.recover_sqlite and args.storage != "sqlite":
         parser.error("Recovery is SQLite only")
@@ -21,7 +22,6 @@ def main() -> None:
     from app.core.config import get_settings
     from app.production_web import mount_production_web
     from fastapi.testclient import TestClient
-    from PySide6.QtWidgets import QApplication
 
     settings = get_settings()
     if args.storage == "sqlite":
@@ -67,10 +67,17 @@ def main() -> None:
                 raise RuntimeError("Compiled React index is unavailable")
     if args.recover_sqlite:
         check_db(database)
-    os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    qt = QApplication([])
-    qt.processEvents()
-    print("[Installed smoke PASS] " + args.storage + ", React index and Qt", flush=True)
+    if not args.web_only:
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from PySide6.QtWidgets import QApplication
+        qt = QApplication([])
+        qt.processEvents()
+    else:
+        from importlib.util import find_spec
+        if find_spec("PySide6") is not None:
+            raise RuntimeError("Web-only installation unexpectedly contains Qt")
+    print("[Installed smoke PASS] " + args.storage + ", React index"
+          + ("" if args.web_only else " and Qt"), flush=True)
 
 
 if __name__ == "__main__":

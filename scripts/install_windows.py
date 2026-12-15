@@ -24,6 +24,7 @@ from installed_profiles import load_profile, dotenv_line
 from installed_permissions import protect_state
 from installed_sqlite_backup import atomic_json
 from installed_state import OWNER, owner_document, planned_state
+from installed_components import CLIENT_MODES, client_mode, requirement_args
 
 
 def archive_identity(archive: Path) -> tuple[str, str]:
@@ -114,7 +115,7 @@ def create_state(state: Path, profile: dict[str, str] | None = None) -> None:
                 stream.write(dotenv_line(key, value))
 
 
-def launchers(root: Path, version: str) -> None:
+def launchers(root: Path, version: str, mode: str = "both") -> None:
     # Version is validated before being interpolated into CMD source.
     version_name(version)
     prefix = '@echo off\nsetlocal\nset "PYTHONPATH="\nset "PYTHONHOME="\nset "PYTHONNOUSERSITE=1"\n'
@@ -124,6 +125,9 @@ def launchers(root: Path, version: str) -> None:
                 "start_backend.cmd": "server", "stop.cmd": "stop", "status.cmd": "status",
                 "shortcuts.cmd": "shortcuts", "backup.cmd": "backup", "update.cmd": "update",
                 "restore_copy.cmd": "restore-copy"}
+    if client_mode(mode) == "web":
+        del commands["start_desktop.cmd"]
+        del commands["start_both.cmd"]
     for name, action in commands.items():
         text = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\scripts\\installed_dispatch.py" {action} %*\nexit /b %errorlevel%\n'
         with (root / name).open("x", encoding="ascii", newline="\r\n") as stream:
@@ -191,8 +195,12 @@ class InstallJournal:
 def install(archive: Path, root: Path, expected_commit: str | None = None, *,
             storage_profile: Path | None = None, confirm_exclusive_storage: bool = False,
             bundled_runtime: Path | None = None, wheelhouse: Path | None = None,
-            recover_from: Path | None = None, data_dir: Path | None = None) -> None:
+            recover_from: Path | None = None, data_dir: Path | None = None,
+            clients: str = "both", expected_storage: str = "auto") -> None:
     check_platform()
+    clients = client_mode(clients)
+    if expected_storage not in ("auto", "sqlite", "postgres", "s3"):
+        raise ValueError("Unsupported storage selection")
     if (bundled_runtime is None) != (wheelhouse is None):
         raise ValueError("Offline runtime and wheelhouse must be supplied together")
     if bundled_runtime is not None:
@@ -201,6 +209,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         if not (bundled_runtime / "python.exe").is_file() or not wheelhouse.is_dir():
             raise ValueError("Incomplete offline runtime")
     mode, profile = load_profile(storage_profile)
+    if expected_storage != "auto" and expected_storage != mode:
+        raise ValueError("Selected storage does not match the private profile")
     if recover_from is not None:
         if storage_profile is not None or recover_from.is_symlink():
             raise ValueError("Recovery requires a verified SQLite backup and no storage profile")
@@ -229,10 +239,15 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         with ZipFile(archive) as package:
             if "scripts/installed_state.py" not in package.namelist():
                 raise ValueError("This release does not support a separate data directory")
+    if clients == "web":
+        with ZipFile(archive) as package:
+            if "scripts/installed_components.py" not in package.namelist():
+                raise ValueError("This release does not support Web-only installation")
     state_id = secrets.token_hex(16) if separate else None
     # Verify and extract only into a newly created version directory.
     root.mkdir(parents=True, exist_ok=False)
     with InstallJournal(root, version, commit, mode) as journal:
+        journal.doc["client_mode"] = clients
         journal.stage("verify-distribution")
         print("[Install] Verifying distribution", flush=True)
         verify(archive, commit, app, require_notes=False)
@@ -280,26 +295,27 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         journal.stage("bootstrap-pip")
         run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "pip==26.3.1"], app, env)
         journal.stage("install-dependencies")
-        run_step([python, "-m", "pip", "--isolated", "install", *pip_options, "-r",
-                  str(app / "backend" / "requirements.txt"), "-r",
-                  str(app / "frontend_2" / "requirements.txt")], app, env)
+        run_step([python, "-m", "pip", "--isolated", "install", *pip_options,
+                  *requirement_args(app, clients)], app, env)
         journal.stage("check-dependencies")
         run_step([python, "-m", "pip", "check"], app, env)
         journal.stage("installed-smoke")
         print("[Install] Checking selected storage and application", flush=True)
         smoke = [python, str(app / "scripts" / "installed_smoke.py"), "--storage", mode]
+        if clients == "web":
+            smoke.append("--web-only")
         if recover_from is not None:
             smoke.append("--recover-sqlite")
         run_step(smoke, state, clean_environment(state))
         journal.stage("create-launchers")
-        launchers(root, version)
+        launchers(root, version, clients)
         journal.stage("publish-receipt")
         receipt = root / "installation.json"
         if receipt.exists() or receipt.is_symlink():
             raise ValueError("Unexpected installation receipt")
         doc = {"format": 2 if separate else 1, "version": version, "commit": commit,
                "storage": mode, "state": str(state) if separate else "state", "launcher_version": version,
-               "runtime": "bundled" if bundled_runtime else "system"}
+               "runtime": "bundled" if bundled_runtime else "system", "client_mode": clients}
         if separate:
             doc["state_id"] = state_id
         atomic_json(receipt, doc)
@@ -323,6 +339,8 @@ def main(argv=None) -> int:
     parser.add_argument("--data-dir", type=Path, help="Optional new separate directory for persistent state")
     parser.add_argument("--commit", help="Expected full release SHA (optional)")
     parser.add_argument("--storage-profile", type=Path, help="Private JSON for initialized PostgreSQL or S3")
+    parser.add_argument("--storage-mode", choices=("auto", "sqlite", "postgres", "s3"), default="auto")
+    parser.add_argument("--clients", choices=CLIENT_MODES, default="both")
     parser.add_argument("--confirm-exclusive-storage", action="store_true",
                         help="Confirm all other writers stopped; normal startup may recover journals")
     parser.add_argument("--recover-from", type=Path, help="Verified SQLite backup directory for a new installation")
@@ -332,7 +350,7 @@ def main(argv=None) -> int:
     try:
         install(args.archive, args.install_dir, args.commit, storage_profile=args.storage_profile,
                 confirm_exclusive_storage=args.confirm_exclusive_storage, recover_from=args.recover_from,
-                data_dir=args.data_dir)
+                data_dir=args.data_dir, clients=args.clients, expected_storage=args.storage_mode)
         return 0
     except InstallPathError as exc:
         print('[INSTALL FAILED] ' + str(exc), file=sys.stderr)

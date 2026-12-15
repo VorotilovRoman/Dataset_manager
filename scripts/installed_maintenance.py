@@ -16,6 +16,7 @@ from release_idm import verify, version_name
 from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot, verify_snapshot
 from installed_permissions import protect_state
 from installed_state import resolve_state
+from installed_components import receipt_client_mode, requirement_args
 from idm_lifecycle import exclusive, bind_listener, LifecycleError
 
 
@@ -30,6 +31,7 @@ def checked_receipt(app: Path) -> dict:
             or receipt.get("storage") != "sqlite" or manifest.get("schema") != SCHEMA):
         raise LifecycleError("Only the active SQLite installation at the current schema is supported")
     resolve_state(root, receipt)
+    receipt_client_mode(receipt)
     anchor = version_name(receipt.get("launcher_version", ""))
     if not (root / "versions" / anchor / "scripts" / "installed_dispatch.py").is_file():
         raise LifecycleError("This installation predates the stable launcher")
@@ -138,6 +140,9 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
             raise LifecycleError("Candidate does not support installed upgrades")
     if receipt.get("format") == 2 and not (candidate / "scripts" / "installed_state.py").is_file():
         raise LifecycleError("Candidate does not support separate installation state")
+    clients = receipt_client_mode(receipt)
+    if clients == "web" and not (candidate / "scripts" / "installed_components.py").is_file():
+        raise LifecycleError("Candidate does not support Web-only installation")
     same_migrations(app, candidate)
     env = clean_environment()
     # Bundled installations retain their original permanent base interpreter.
@@ -152,9 +157,8 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
     run_step([python, "-m", "venv", str(candidate / ".venv")], candidate, env)
     exe = str(candidate / ".venv" / "Scripts" / "python.exe")
     run_step([exe, "-m", "pip", "--isolated", "install", "pip==26.3.1"], candidate, env)
-    run_step([exe, "-m", "pip", "--isolated", "install", "-r",
-              str(candidate / "backend" / "requirements.txt"), "-r",
-              str(candidate / "frontend_2" / "requirements.txt")], candidate, env)
+    run_step([exe, "-m", "pip", "--isolated", "install",
+              *requirement_args(candidate, clients)], candidate, env)
     run_step([exe, "-m", "pip", "check"], candidate, env)
     return candidate, dict(receipt, version=version, commit=commit)
 
@@ -178,8 +182,10 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -
     shutil.copyfile(backup / "configuration.env", trial / ".env")
     snapshot(backup / "idm.sqlite3", trial / "data" / "idm.sqlite3")
     exe = str(candidate / ".venv" / "Scripts" / "python.exe")
-    run_step([exe, str(candidate / "scripts" / "installed_upgrade_smoke.py")],
-             trial, clean_environment(trial))
+    smoke = [exe, str(candidate / "scripts" / "installed_upgrade_smoke.py")]
+    if receipt_client_mode(receipt) == "web":
+        smoke.append("--web-only")
+    run_step(smoke, trial, clean_environment(trial))
     check_db(trial / "data" / "idm.sqlite3")
     if checked_receipt(app) != receipt or sha256(state / ".env") != before:
         raise LifecycleError("Installation changed during validation")
