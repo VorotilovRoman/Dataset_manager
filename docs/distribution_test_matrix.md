@@ -66,3 +66,5 @@ CD-01 Windows console 76c1f0a: security 14/14 PASS, portable 12/12 PASS, all-scr
 CD-02.1 on a64db658: Windows setup-payload unit gate twice 8/8 PASS (0.162 s, 0.145 s). ISCC, wheelhouse build and actual Setup lifecycle remain NOT_RUN. Pinned runtime and PowerShell build instructions documented; no full Windows acceptance claim.
 
 CD-02.2 user console bf056c36: 34/34 fresh requested steps PASS, including Setup build and actual Windows Setup lifecycle, ZIP/client E2E and providers. Runtime archive hash PASS; Node diagnostic mode. Full Windows acceptance NOT_RUN. Exact artifact evidence review pending; local evidence verifier added, no publication approval.
+
+CD-02/03 consolidated code: Web-only/both selector, receipt and lifecycle parity, storage mode mismatch preflight, Setup and ZIP recovery without Qt, installed PG17/SILO attach/restart/uninstall-preservation. Portable 15 groups, expanded local 35 stages; verifier --require-expanded checks both component modes and both providers. New SHA Windows NOT_RUN. Historical bf056c36 34-stage artifact evidence PASS (user JSON), not inherited.

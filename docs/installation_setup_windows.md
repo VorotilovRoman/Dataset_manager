@@ -43,7 +43,7 @@ SHA="$(git rev-parse HEAD)"
 ./DatasetManager-candidate-EXAMPLE-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /IDMDIR="D:/IDM Acceptance" /IDMSHORTCUTS=0
 ```
 
-Пример имени EXE заменить реальным. В текущей версии мастер устанавливает оба клиента; отдельный data-dir поддерживается. Выбор отдельных компонентов остаётся в CD-02. Встроенные страницы мастера могут быть на русском, пользовательские страницы пока на английском. Регистрация удаления теперь выполняется общим ядром через HKCU, а не встроенным Inno uninstaller. См. [безопасное удаление и повторную установку](uninstall_and_reinstall.md). Запуск — start.cmd, start_both.cmd, start_desktop.cmd. Остановка — stop.cmd.
+Пример имени EXE заменить реальным. Мастер поддерживает выбор Web-only или Web + Desktop, отдельный data-dir и тип хранилища (новый wizard ещё требует Windows smoke). Встроенные страницы мастера могут быть на русском, пользовательские страницы пока на английском. Регистрация удаления теперь выполняется общим ядром через HKCU, а не встроенным Inno uninstaller. См. [безопасное удаление и повторную установку](uninstall_and_reinstall.md). Запуск — start.cmd, start_both.cmd, start_desktop.cmd. Остановка — stop.cmd.
 
 ## Приёмка
 
@@ -120,3 +120,9 @@ Get-FileHash -LiteralPath $runtime -Algorithm SHA256
 ```
 
 Проверка читает существующие summary, sidecars и файлы, не меняет их. Вывод PASS означает согласованность локальных доказательств, а не чистую offline-приёмку, независимую аттестацию или право публикации. Не передавать wheelhouse, state или сырые секреты. Следующие этапы CD-02: выбор компонентов и приёмка на отдельной чистой Windows без сети/системного Python; review лицензий и подпись до публичной поставки.
+
+## CD-02.3: варианты комплектации
+
+Backend и React обязательны. Web + Desktop (по умолчанию) дополнительно устанавливает PySide6; Web-only не устанавливает Qt и не создаёт desktop/both CMD и ярлыки. Исходный ZIP и offline EXE общие (оба варианта находятся в payload); выбор уменьшает установленный объём, а не размер EXE. Silent: `/IDMCLIENTS=web` или `/IDMCLIENTS=both`, `/IDMSTORAGE=sqlite|postgres|s3`. Для существующего PG17/SILO указать /IDMPROFILE и /IDMEXCLUSIVE=1; тип должен совпадать. Старый /IDMPROFILE без storage mode сохраняет автоопределение. Отдельный data-dir и recovery поддерживаются. Провайдеры должны быть уже подготовлены; мастер ещё не развёртывает persistent PG/SILO.
+
+Чистая Windows-приёмка: на отдельной VM snapshot проверить отсутствие системных Python/Node/Git, отключить сетевой адаптер (не отключать на рабочей машине), перенести именно испытанный EXE и .sha256, сравнить Get-FileHash, выполнить обе комплектации в новых коротких каталогах, проверить GUI/REST, restart после перезагрузки, сохранность SQLite, backup/uninstall/recovery. Записать SHA EXE, ОС, конфигурацию, результат каждой проверки; не считать dev-PC smoke доказательством offline clean acceptance. Ревизия лицензий и подпись остаются обязательными до публичного релиза.

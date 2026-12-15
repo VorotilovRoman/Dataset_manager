@@ -101,3 +101,7 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 ### Отдельный каталог данных (CD-01)
 
 Для нового релиза с поддержкой format 2 можно использовать `--data-dir "D:/IDM-data"` вместе с `--install-dir "C:/IDM"`. Оба каталога новые; родитель data-dir уже существует. Путь не должен пересекаться с программой или быть ссылкой/перенаправлением. При отсутствии параметра остаётся совместимый `install-dir/state`. В отдельном state находятся .env, data/idm.sqlite3, runtime locks, config, logs и backups. Данные защищаются ACL перед записью секретов; receipt содержит абсолютный путь и state_id, ownership marker связывает его с code root. Не переносить каталог вручную; повторная установка — новый data-dir из verified backup. Для format 2 деактивация сохраняет root/uninstalled.json и полностью внешний state. Реальный новый Windows gate ещё не выполнен.
+
+### Выбор клиентов и storage mode
+
+Новые ZIP installer flags: `--clients web|both` (default both), `--storage-mode sqlite|postgres|s3|auto` (default auto), `--storage-profile`, `--confirm-exclusive-storage`, `--data-dir`. Web-only не устанавливает PySide6. Existing PG17/SILO должны быть инициализированы и доступны; тип профиля сверяется до записи state. Существующие установки без client_mode считаются both. Не менять client_mode вручную.

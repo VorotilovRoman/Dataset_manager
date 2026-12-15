@@ -67,7 +67,7 @@ P0 — первоочередные блокеры автономной пост
 
 #### CD-02 — Интерфейс и автономный Setup.exe (F.2.6, F.2.10)
 
-- [ ] Завершить wizard: каталог программы, каталог данных, выбор компонентов, профиля хранилища и ярлыков; согласовать обязательные компоненты и зависимости Web/Qt.
+- [x] Реализован wizard выбора каталогов, Web-only или Web+Qt, SQLite/PG17/SILO и ярлыков; backend/Web обязательны. Реализация и тесты CODE; новый EXE/визуальная приёмка NOT_RUN.
 - [x] Собран реальный EXE через Inno Setup из проверенного ZIP, CPython 3.12.16 x64 и полного wheelhouse: setup-build PASS (bf056c36, 16.12.2026).
 - [ ] Проверить состав payload, хеши, лицензии, отсутствие рабочих данных и секретов.
 - [ ] Испытать именно полученный EXE на чистой Windows 10/11 x64 без системных Python/Node/Git и сети: установка, запуск, сохранение состояния, удаление, recovery.
@@ -77,7 +77,7 @@ P0 — первоочередные блокеры автономной пост
 
 - [ ] Сохранить простой SQLite как профиль по умолчанию.
 - [ ] Реализовать настройку/развёртывание новых локальных PostgreSQL 17 и SILO, с явными предпосылками и изолированными ресурсами; способ provisioning согласовать с владельцем.
-- [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: проверка схемы/идентичности, TLS, исключительного writer, отсутствие нежелательных миграций.
+- [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: добавлен disposable installed-provider gate (локальные PG17/SILO; CODE/NOT_RUN), remote TLS и полный CRUD/import/export ещё открыты.
 - [ ] Добавить проверки неверных credentials, недоступного сервера, несовместимой схемы и опасного профиля. Не создавать и не удалять чужие ресурсы.
 - Gate: W04 — реальные installed API/GUI и representative CRUD/import/export на всех трёх профилях, доказательства сохранности внешнего state при отказе/удалении. Compose PASS не заменяет этот gate.
 
@@ -356,3 +356,7 @@ Web/backend обязательны, PySide6 опционален; default both �
 ### CD-03.2 — реальный installed provider gate (CODE / NOT_RUN)
 
 Добавлен windows-installed-providers (при --with-providers): собственные disposable PG17/SILO containers на локальном Windows Docker Linux Engine, случайные имена/credentials, loopback dynamic ports, pinned images, anonymous volumes; проверяется ownership, удаление только собственного --rm container. Создание/инициализация исключительно свежих тестовых провайдеров через изолированный state; ZIP Web-only attach с disabled initialization, REST readiness/auth/catalog, restart, uninstall и чтение сохранённого домена напрямую из того же провайдера. Private profile/fixture state защищены ACL и не копируются в evidence. Скрипт не развёртывает persistent production provider, не удаляет чужие тома и не открывает remote Docker. Runner с Setup и providers теперь 35 запрошенных этапов; verifier принимает исторические 34 или новый 35-stage отчёт и сверяет provider summary при наличии новой стадии. Добавлены portable unit tests provider port/spec/ownership. Реальные Docker installed scenarios ещё NOT_RUN; production provisioning, полный import/export/annotation graph и удалённый TLS acceptance остаются CD-03. CD-02 component implementation завершён в коде, реальная проверка нового Setup pending. Один крупный следующий прогон после завершения пакета; Actions/master не изменялись.
+
+### CD-02.3 / CD-03.2 — consolidated handoff
+
+Вместо мелких повторных прогонов формируем один интеграционный пакет: component-aware ZIP/Setup/wizard/launchers/upgrade/shortcuts + explicit storage selection + реальный installed PG17/SILO gate. Профильный runner расширен до 15 групп (components, setup-evidence, installed-providers); all-script discovery включает новые тесты. Проверены побайтно два Git blob: installed_components.py 80996d90a0ec4bfbae7463515727b650653a9617, test_installed_components_gate.py 4d6cc0440f42b27415bf0d3c403291bc111fb2f4; Linux 4/4 PASS. Полный checkout недоступен по DNS; новый ISCC, Windows, Docker, полный portable/Ruff на новом SHA не выполнялись. Следующая проверка единым свежим run: 35 этапов с Setup и providers, затем verify_local_setup_evidence.py --require-expanded для нового SHA (исторические 34-stage evidence совместимы без флага). CD-03 persistent provisioning не входит в тестовый gate: рекомендуемая архитектура — отдельные управляемые local Docker containers/volumes, без автоустановки Docker и без удаления данных uninstall; окончательную реализацию выполнить отдельным крупным блоком. Полная автономная проверка чистой Windows, лицензии и подпись остаются открытыми. Не запускать Actions, не изменять master.

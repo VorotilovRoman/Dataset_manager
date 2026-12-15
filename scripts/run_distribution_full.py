@@ -32,6 +32,7 @@ GROUPS = {
     "separate-state": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_installed_state_gate.py", "-v"),
     "components": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_installed_components_gate.py", "-v"),
     "setup-evidence": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_local_setup_evidence_gate.py", "-v"),
+    "installed-providers": ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_installed_provider_gate.py", "-v"),
 }
 WINDOWS_PENDING = (
     "ISCC compilation", "offline Windows clean install and reboot",

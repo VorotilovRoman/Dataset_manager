@@ -107,7 +107,7 @@ def provider(docker: list[str], mode: str):
         port = published_port(docker_call(docker, "port", cid, container_port))
         if mode == "postgres":
             profile["port"] = port
-            ready_args = ("pg_isready", "-U", "idm_ci", "-d", "idm_stage1_ci")
+            ready_args = ("pg_isready", "-h", "127.0.0.1", "-U", "idm_ci", "-d", "idm_stage1_ci")
         else:
             profile["endpoint"] = f"http://127.0.0.1:{port}"
             ready_args = ("silo", "healthcheck", "ready")
@@ -115,8 +115,10 @@ def provider(docker: list[str], mode: str):
         while True:
             try:
                 docker_call(docker, "exec", cid, *ready_args, timeout=10)
+                with socket.create_connection(("127.0.0.1", port), timeout=3):
+                    pass
                 break
-            except RuntimeError:
+            except (RuntimeError, OSError):
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(1)
@@ -182,6 +184,8 @@ def run(archive: Path, commit: str, out: Path) -> None:
 
     try:
         for mode in ("postgres", "s3"):
+            report["active_mode"] = mode
+            atomic_json(summary, report)
             root = out / mode
             private = out / (mode + "-private")
             private.mkdir(mode=0o700)
@@ -220,6 +224,7 @@ def run(archive: Path, commit: str, out: Path) -> None:
         raise
     else:
         report["status"] = "PASS"
+        report.pop("active_mode", None)
     finally:
         atomic_json(summary, report)
 

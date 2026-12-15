@@ -104,3 +104,33 @@ class LocalSetupEvidenceTests(unittest.TestCase):
         self.write(self.smoke, doc)
         with self.assertRaisesRegex(ValueError, "lifecycle checks"):
             evidence.verify(self.root, self.commit)
+
+    def test_expanded_gate_refuses_historical_evidence(self):
+        with self.assertRaisesRegex(ValueError, "Expanded provider stage"):
+            evidence.verify(self.root, self.commit, require_expanded=True)
+
+    def test_expanded_gate_requires_both_modes_and_provider_checks(self):
+        doc = evidence.read_json(self.main)
+        name = "windows-installed-providers"
+        doc["results"][name] = {"status": "PASS", "returncode": 0, "log": name + ".log"}
+        self.write(self.main, doc)
+        (self.root / (name + ".log")).write_text("fixture")
+        smoke = evidence.read_json(self.smoke)
+        smoke["component_checks"] = {"both": "PASS", "web": "PASS"}
+        self.write(self.smoke, smoke)
+        lifecycle_path = self.root / "zip-lifecycle" / "summary.json"
+        lifecycle = evidence.read_json(lifecycle_path)
+        lifecycle["web_only_recovery"] = "PASS"
+        self.write(lifecycle_path, lifecycle)
+        provider_path = self.root / "installed-providers" / "summary.json"
+        checks = {mode: {check: "PASS" for check in
+                         ("initialized", "installed-attach", "catalog-restart", "uninstall-preserves-provider")}
+                  for mode in ("postgres", "s3")}
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks})
+        report = evidence.verify(self.root, self.commit, require_expanded=True)
+        self.assertEqual(report["passed_steps"], 35)
+        self.assertEqual(report["provider_checks"], checks)
+        del checks["s3"]["catalog-restart"]
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks})
+        with self.assertRaisesRegex(ValueError, "provider checks incomplete"):
+            evidence.verify(self.root, self.commit, require_expanded=True)

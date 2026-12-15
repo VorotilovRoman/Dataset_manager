@@ -76,7 +76,7 @@ def check_list(doc: dict, expected: frozenset) -> None:
             and set(checks) == expected, "Incomplete or duplicate lifecycle checks")
 
 
-def verify(root: Path, expected_commit: str) -> dict:
+def verify(root: Path, expected_commit: str, *, require_expanded: bool = False) -> dict:
     require(re.fullmatch(r"[a-f0-9]{40}", expected_commit), "Expected full commit SHA")
     root = root.resolve(strict=True)
     main = read_json(root / "summary.json")
@@ -89,6 +89,8 @@ def verify(root: Path, expected_commit: str) -> dict:
     stages = set(results)
     provider_stage = "windows-installed-providers"
     require(stages in (STEPS, STEPS | {provider_stage}), "Incomplete or unexpected stage set")
+    if require_expanded:
+        require(provider_stage in stages, "Expanded provider stage is missing")
     for name, result in results.items():
         require(result["status"] == "PASS" and result["returncode"] == 0
                 and not result.get("reused_from"), "Stage not freshly passed: " + name)
@@ -136,7 +138,7 @@ def verify(root: Path, expected_commit: str) -> dict:
             and smoke["full_windows_acceptance"] == "NOT_RUN", "Setup smoke identity mismatch")
     check_list(smoke, SETUP_CHECKS)
     components = smoke.get("component_checks")
-    if components is not None:
+    if components is not None or require_expanded:
         require(components == {"both": "PASS", "web": "PASS"}, "Component selection smoke incomplete")
 
     lifecycle = read_json(root / "zip-lifecycle" / "summary.json")
@@ -176,9 +178,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qa", type=Path, required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--require-expanded", action="store_true",
+                        help="Require new component and installed-provider scenarios")
     args = parser.parse_args(argv)
     try:
-        report = verify(args.qa, args.commit)
+        report = verify(args.qa, args.commit, require_expanded=args.require_expanded)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print("[EVIDENCE FAIL] " + type(exc).__name__ + ": " + str(exc))
         return 1
