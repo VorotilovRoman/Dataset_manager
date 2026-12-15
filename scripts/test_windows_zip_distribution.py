@@ -12,7 +12,7 @@ import sys
 from install_windows import archive_identity, install
 from installed_dispatch import active_app
 from installed_sqlite_backup import verify_snapshot
-from test_windows_distribution import check_http, database, graph, token, manager, state_of
+from test_windows_distribution import check_client_mode, check_http, database, graph, token, manager, state_of
 
 
 def command(root: Path, name: str) -> None:
@@ -98,7 +98,9 @@ def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: P
             raise RuntimeError("Uninstall changed state")
         record("uninstall-preserves-state")
         separate = out / "recovered-state"
-        install(archive, second, commit, recover_from=backup, data_dir=separate)
+        install(archive, second, commit, recover_from=backup, data_dir=separate, clients="web")
+        check_client_mode(second, "web")
+        report["web_only_recovery"] = "PASS"
         if state_of(second) != separate or (second / "state").exists():
             raise RuntimeError("Recovery did not use the selected separate state")
         if graph(database(second)) != before or token(second) == original_token:

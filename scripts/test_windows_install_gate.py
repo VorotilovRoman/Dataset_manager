@@ -31,7 +31,7 @@ class WindowsInstallTests(unittest.TestCase):
             "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
             "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py",
             "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1",
-            "scripts/installed_state.py"
+            "scripts/installed_state.py", "scripts/installed_components.py"
         }, b"fixture")
         manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
                     "files": {k: release.digest(v) for k, v in files.items()}}
@@ -78,6 +78,44 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertTrue(all(item["status"] == "PASS" for item in report["stages"]))
             self.assertNotIn("API_TOKEN", json.dumps(report))
             self.assertNotIn("npm", " ".join(str(call.args[0]) for call in step.call_args_list))
+
+    def test_web_only_omits_qt_and_desktop_launchers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target = root / "web"
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                installer.install(archive, target, sha, clients="web", expected_storage="sqlite")
+            calls = [call.args[0] for call in step.call_args_list]
+            self.assertIn("--web-only", calls[-1])
+            self.assertNotIn("frontend_2", " ".join(calls[2]))
+            self.assertTrue((target / "start_web.cmd").is_file())
+            for name in ("start_desktop.cmd", "start_both.cmd"):
+                self.assertFalse((target / name).exists())
+            for name in ("installation.json", "install-report.json"):
+                self.assertEqual(json.loads((target / name).read_text())["client_mode"], "web")
+
+    def test_storage_selection_and_invalid_clients_fail_before_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target = root / "installed"
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                for kwargs in ({"expected_storage": "postgres"}, {"expected_storage": "s3"},
+                               {"expected_storage": "unknown"}, {"clients": "desktop"}):
+                    with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                        installer.install(archive, target, sha, **kwargs)
+                profile = root / "private.json"
+                profile.write_text(json.dumps({
+                    "storage": "postgres", "host": "127.0.0.1", "port": 5432,
+                    "database": "fixture", "username": "fixture", "password": "fixture",
+                    "sslmode": "disable",
+                }))
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    installer.install(archive, target, sha, storage_profile=profile,
+                                      expected_storage="s3", confirm_exclusive_storage=True)
+                step.assert_not_called()
+            self.assertFalse(target.exists())
 
     def test_bundled_runtime_is_permanent_and_pip_is_offline(self):
         with tempfile.TemporaryDirectory() as folder:

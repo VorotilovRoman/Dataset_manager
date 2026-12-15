@@ -327,7 +327,10 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
             journal.doc["warnings"].append("windows-registration-failed")
             print("[INSTALL WARNING] Windows Apps registration failed; use uninstall.cmd", file=sys.stderr)
         print(f"[INSTALL PASS] {root}", flush=True)
-        print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
+        if clients == "both":
+            print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
+        else:
+            print("Run start.cmd (Web) or stop.cmd.")
 
 
 def main(argv=None) -> int:

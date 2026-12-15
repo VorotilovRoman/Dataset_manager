@@ -133,11 +133,16 @@ def verify(root: Path, expected_commit: str) -> dict:
             and smoke["setup_sha256"] == setup_sha and smoke["zip_sha256"] == zip_sha
             and smoke["full_windows_acceptance"] == "NOT_RUN", "Setup smoke identity mismatch")
     check_list(smoke, SETUP_CHECKS)
+    components = smoke.get("component_checks")
+    if components is not None:
+        require(components == {"both": "PASS", "web": "PASS"}, "Component selection smoke incomplete")
 
     lifecycle = read_json(root / "zip-lifecycle" / "summary.json")
     require(lifecycle["status"] == "PASS" and lifecycle["commit"] == expected_commit
             and lifecycle["previous_commit"] == previous, "ZIP lifecycle identity mismatch")
     check_list(lifecycle, ZIP_CHECKS)
+    if components is not None:
+        require(lifecycle.get("web_only_recovery") == "PASS", "Web-only ZIP recovery not passed")
     clients = read_json(root / "client-e2e" / "summary.json")
     require(clients["status"] == "PASS" and clients["commit"] == expected_commit
             and set(clients["checks"]) == CLIENT_CHECKS
@@ -152,7 +157,7 @@ def verify(root: Path, expected_commit: str) -> dict:
         "license_inventory_sha256": build["license_inventory_sha256"],
         "wheel_count": len(licenses["wheels"]), "node_toolchain": main["node_toolchain"],
         "license_review": build["license_review"], "full_windows_acceptance": "NOT_RUN",
-        "publication_authorized": False,
+        "publication_authorized": False, "component_checks": components,
     }
 
 

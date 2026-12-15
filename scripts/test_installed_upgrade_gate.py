@@ -183,6 +183,15 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(sha256(self.db), before)
         self.assertEqual(len(list((self.state / "backups").glob("*/backup.json"))), 1)
 
+    def test_web_only_upgrade_preserves_mode_and_trials_without_qt(self):
+        self.receipt["client_mode"] = "web"
+        self.receipt_path.write_text(json.dumps(self.receipt))
+        with patch.object(maintenance, "prepare_candidate", return_value=self.candidate_result()), \
+                patch.object(maintenance, "run_step") as step:
+            maintenance.upgrade(self.app, self.state, self.runtime, self.root / "candidate.zip", "b" * 40)
+        self.assertIn("--web-only", step.call_args.args[0])
+        self.assertEqual(json.loads(self.receipt_path.read_text())["client_mode"], "web")
+
     def test_successful_trial_switches_only_receipt(self):
         before = sha256(self.db)
         before_env = sha256(self.state / ".env")

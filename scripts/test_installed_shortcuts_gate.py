@@ -18,6 +18,17 @@ class ShortcutTests(unittest.TestCase):
                     shortcuts.create_shortcuts(root)
                 run.assert_not_called()
 
+    def test_web_only_shortcuts_do_not_require_desktop_launcher(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            for name in ("start_web.cmd", "stop.cmd"):
+                (root / name).touch()
+            with patch.object(shortcuts.os, "name", "nt"), patch.object(shortcuts.subprocess, "run") as run:
+                shortcuts.create_shortcuts(root, "web")
+                self.assertEqual(run.call_args.kwargs["env"]["IDM_SHORTCUT_CLIENTS"], "web")
+                with self.assertRaisesRegex(RuntimeError, "launcher"):
+                    shortcuts.create_shortcuts(root, "both")
+
     def test_paths_passed_as_data_not_script(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve() / "data with spaces & symbols"

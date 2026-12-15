@@ -21,6 +21,7 @@ import sys
 from installed_sqlite_backup import check_db, verify_snapshot
 from installed_dispatch import active_app
 from installed_state import resolve_state
+from installed_components import receipt_client_mode
 
 HEX64 = re.compile(r"[a-f0-9]{64}")
 HEX40 = re.compile(r"[a-f0-9]{40}")
@@ -46,11 +47,12 @@ def execute(args, *, cwd: Path, timeout=180):
         raise RuntimeError("Child returned nonzero")
 
 
-def install(setup: Path, root: Path, commit: str, backup: Path | None = None, *, data_dir: Path | None = None):
+def install(setup: Path, root: Path, commit: str, backup: Path | None = None, *,
+            data_dir: Path | None = None, clients: str = "both"):
     if root.exists():
         raise ValueError("Test installation root must be new")
     args = [setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-            "/IDMSHORTCUTS=0", "/IDMDIR=" + str(root)]
+            "/IDMSHORTCUTS=0", "/IDMDIR=" + str(root), "/IDMCLIENTS=" + clients, "/IDMSTORAGE=sqlite"]
     if backup is not None:
         args.append("/IDMRECOVERY=" + str(backup))
     if data_dir is not None:
@@ -62,13 +64,38 @@ def install(setup: Path, root: Path, commit: str, backup: Path | None = None, *,
         raise RuntimeError("Unexpected installed identity")
     if data_dir is not None and (receipt["format"] != 2 or resolve_state(root, receipt) != data_dir):
         raise RuntimeError("Unexpected separate state identity")
+    if receipt_client_mode(receipt) != clients:
+        raise RuntimeError("Unexpected installed client selection")
     python = app / ".venv" / "Scripts" / "python.exe"
     expected_base = app / "python"
     result = subprocess.run([str(python), "-I", "-c", "import sys; print(sys.base_prefix)"],
                             cwd=app, capture_output=True, text=True, check=True, timeout=30)
     if Path(result.stdout.strip()).resolve() != expected_base.resolve():
         raise RuntimeError("Installed venv is not based on permanent bundled Python")
+    check_client_mode(root, clients)
     return app, python
+
+
+def check_client_mode(root: Path, clients: str) -> None:
+    app = active_app(root)
+    receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+    if receipt_client_mode(receipt) != clients:
+        raise RuntimeError("Client mode receipt mismatch")
+    python = app / ".venv" / "Scripts" / "python.exe"
+    result = subprocess.run([str(python), "-I", "-c",
+                             "import importlib.util; print(int(importlib.util.find_spec('PySide6') is not None))"],
+                            cwd=app, capture_output=True, text=True, check=True, timeout=30)
+    if result.stdout.strip() != ("1" if clients == "both" else "0"):
+        raise RuntimeError("Unexpected Qt dependency installation")
+    for name in ("start_desktop.cmd", "start_both.cmd"):
+        if (root / name).is_file() != (clients == "both"):
+            raise RuntimeError("Client launcher mismatch")
+    if clients == "web":
+        for action in ("desktop", "both"):
+            result = subprocess.run([str(python), str(app / "scripts" / "installed_manager.py"), action],
+                                    cwd=app, capture_output=True, text=True, timeout=30, check=False)
+            if result.returncode != 2 or "Desktop client is not installed" not in result.stderr:
+                raise RuntimeError("Unavailable client was not explicitly refused")
 
 
 def manager(root: Path, action: str):
@@ -171,7 +198,7 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
     first = out / "Установка с пробелами"
     second = out / "Recovered installation"
     report = {"commit": commit, "zip_sha256": zip_sha, "setup_sha256": expected,
-              "status": "RUNNING", "checks": [], "full_windows_acceptance": "NOT_RUN"}
+              "status": "RUNNING", "checks": [], "component_checks": {}, "full_windows_acceptance": "NOT_RUN"}
     path = out / "summary.json"
 
     def record(check):
@@ -181,6 +208,7 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
 
     try:
         install(setup, first, commit, data_dir=out / "separate state")
+        report["component_checks"]["both"] = "PASS"
         record("permanent-bundled-install-separate-state")
         domain_id = check_http(first)
         record("http-readiness-auth-storage-catalog")
@@ -200,7 +228,8 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
             raise RuntimeError("Uninstall changed retained state")
         verify_snapshot(backup)
         record("uninstall-retains-state")
-        install(setup, second, commit, backup)
+        install(setup, second, commit, backup, clients="web")
+        report["component_checks"]["web"] = "PASS"
         if graph(database(second)) != before or token(second) == old_token:
             raise RuntimeError("Recovery mismatch")
         record("reinstall-verified-copy")
