@@ -19,6 +19,8 @@ def register(root: Path, version: str) -> None:
     import winreg
 
     root = root.resolve(strict=True)
+    if "%" in str(root):
+        raise ValueError("Unsupported registry launcher path")
     command = root / "uninstall.cmd"
     if not command.is_file() or command.is_symlink():
         raise ValueError("Missing safe uninstall launcher")

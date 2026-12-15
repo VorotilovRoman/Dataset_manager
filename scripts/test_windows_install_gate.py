@@ -1,5 +1,7 @@
 """Offline tests of the Windows installation boundary; no real pip or database."""
 import json
+import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,6 +101,55 @@ class WindowsInstallTests(unittest.TestCase):
             with patch.object(installer, "check_platform"):
                 with self.assertRaisesRegex(ValueError, "supplied together"):
                     installer.install(archive, target, sha, bundled_runtime=root)
+            self.assertFalse(target.exists())
+
+    def make_backup(self, root):
+        from installed_sqlite_backup import SCHEMA, atomic_json, sha256
+
+        backup = root / "verified-backup"
+        backup.mkdir()
+        db = backup / "idm.sqlite3"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.executescript("CREATE TABLE schema_migrations(version_num TEXT);"
+                               "CREATE TABLE images(id INTEGER PRIMARY KEY, payload BLOB);")
+            conn.execute("INSERT INTO schema_migrations VALUES (?)", (SCHEMA,))
+            conn.execute("INSERT INTO images VALUES (1, ?)", (b"fixture-image",))
+            conn.commit()
+        (backup / "configuration.env").write_text("API_TOKEN=old-fixture-token\n")
+        atomic_json(backup / "backup.json", {"format": 1, "schema": SCHEMA,
+                    "version": "v1.0.0", "commit": "b" * 40,
+                    "files": {name: sha256(backup / name)
+                              for name in ("idm.sqlite3", "configuration.env")}})
+        return backup
+
+    def test_reinstall_from_verified_backup_into_new_root(self):
+        from installed_sqlite_backup import sha256
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            backup = self.make_backup(root)
+            before = sha256(backup / "idm.sqlite3")
+            target = root / "new install"
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                installer.install(archive, target, sha, recover_from=backup)
+            db = target / "state" / "data" / "idm.sqlite3"
+            self.assertEqual(sha256(db), before)
+            self.assertEqual(sha256(backup / "idm.sqlite3"), before)
+            self.assertNotIn("old-fixture-token", (target / "state" / ".env").read_text())
+            self.assertIn("--recover-sqlite", step.call_args.args[0])
+            self.assertTrue((target / "installation.json").is_file())
+
+    def test_corrupt_recovery_refused_before_install(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, sha = self.make_package(root)
+            backup = self.make_backup(root)
+            (backup / "configuration.env").write_text("changed")
+            target = root / "new install"
+            with patch.object(installer, "check_platform"):
+                with self.assertRaisesRegex(ValueError, "integrity"):
+                    installer.install(archive, target, sha, recover_from=backup)
             self.assertFalse(target.exists())
 
     def test_existing_target_preserved(self):

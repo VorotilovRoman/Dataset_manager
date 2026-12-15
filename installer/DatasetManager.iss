@@ -44,7 +44,7 @@ Source: "{#IDMPayload}\*"; DestDir: "{tmp}\idm-payload"; Flags: dontcopy noencry
 var
   DestinationPage: TInputDirWizardPage;
   StoragePage: TInputFileWizardPage;
-  RecoveryPage: TInputDirWizardPage;
+  RecoveryPage: TInputQueryWizardPage;
   OptionsPage: TInputOptionWizardPage;
   Completed: Boolean;
 
@@ -61,10 +61,9 @@ begin
     'Leave empty for fresh SQLite. For existing storage choose a private JSON profile.');
   StoragePage.Add('Private profile (optional):', 'JSON files (*.json)|*.json', '.json');
   StoragePage.Values[0] := ExpandConstant('{param:IDMPROFILE|}');
-  RecoveryPage := CreateInputDirPage(StoragePage.ID, 'Recovery',
-    'Optional verified SQLite backup', 'Leave empty for a new database. Recovery creates a new installation.',
-    False, '');
-  RecoveryPage.Add('Backup directory (optional):');
+  RecoveryPage := CreateInputQueryPage(StoragePage.ID, 'Recovery',
+    'Optional verified SQLite backup', 'Leave empty for a new database. Recovery creates a new installation.');
+  RecoveryPage.Add('Backup directory (optional):', False);
   RecoveryPage.Values[0] := ExpandConstant('{param:IDMRECOVERY|}');
   OptionsPage := CreateInputOptionPage(RecoveryPage.ID, 'Options',
     'Confirm storage ownership and select shortcuts',

@@ -1,0 +1,99 @@
+"""Actual filesystem and OS lock tests for safe installed deactivation."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from installed_dispatch import active_app
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+from idm_lifecycle import Busy, LifecycleError, bind_listener, exclusive, runtime_dir  # noqa: E402
+import installed_uninstall as uninstall  # noqa: E402
+
+
+class UninstallTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.app = self.root / "versions" / "v1.2.3"
+        self.app.mkdir(parents=True)
+        self.state = self.root / "state"
+        self.runtime = runtime_dir(self.state)
+        self.receipt = self.root / "installation.json"
+        self.doc = {"format": 1, "version": self.app.name, "commit": "a" * 40,
+                    "state": "state", "storage": "sqlite", "launcher_version": self.app.name}
+        self.receipt.write_text(json.dumps(self.doc))
+        (self.app / "manifest.json").write_text(json.dumps(self.doc))
+        self.marker = self.state / "uninstalled.json"
+        self.files = {self.state / ".env": b"secret fixture", self.state / "data" / "idm.sqlite3": b"data fixture",
+                      self.state / "backup.zip": b"backup fixture", self.root / "user.txt": b"unknown fixture"}
+        for path, data in self.files.items():
+            path.write_bytes(data)
+
+    def assert_preserved(self):
+        for path, data in self.files.items():
+            self.assertEqual(path.read_bytes(), data)
+
+    def deactivate(self):
+        with patch.object(uninstall, "bind_listener", side_effect=lambda: bind_listener(0)):
+            uninstall.deactivate(self.app, self.state, self.runtime)
+
+    def test_deactivation_retains_state_and_disables_dispatch(self):
+        self.assertEqual(active_app(self.root), self.app)
+        self.deactivate()
+        self.assertFalse(self.receipt.exists())
+        self.assertEqual(json.loads(self.marker.read_text()), self.doc)
+        with self.assertRaises(FileNotFoundError):
+            active_app(self.root)
+        self.assert_preserved()
+
+    def test_busy_backend_or_maintenance_refuses(self):
+        for name in ("installed-backend.lock", "storage-maintenance.lock"):
+            with exclusive(self.runtime / name):
+                with self.assertRaises(Busy):
+                    self.deactivate()
+            self.assertTrue(self.receipt.exists())
+            self.assertFalse(self.marker.exists())
+            self.assert_preserved()
+
+    def test_foreign_port_refuses(self):
+        with bind_listener(0) as listener:
+            port = listener.getsockname()[1]
+            with patch.object(uninstall, "bind_listener", side_effect=lambda: bind_listener(port)):
+                with self.assertRaises(OSError):
+                    uninstall.deactivate(self.app, self.state, self.runtime)
+            self.assertEqual(listener.getsockname()[1], port)
+        self.assertEqual(active_app(self.root), self.app)
+        self.assert_preserved()
+
+    def test_foreign_identity_refuses(self):
+        (self.app / "manifest.json").write_text(json.dumps(dict(self.doc, commit="b" * 40)))
+        with self.assertRaisesRegex(LifecycleError, "identity"):
+            self.deactivate()
+        self.assertTrue(self.receipt.exists())
+        self.assertFalse(self.marker.exists())
+        self.assert_preserved()
+
+    def test_existing_marker_refuses(self):
+        self.marker.write_bytes(b"previous")
+        with self.assertRaisesRegex(LifecycleError, "deactivation"):
+            self.deactivate()
+        self.assertEqual(self.marker.read_bytes(), b"previous")
+        self.assertTrue(self.receipt.exists())
+        self.assert_preserved()
+
+    def test_atomic_move_failure_keeps_active(self):
+        with patch.object(uninstall.os, "replace", side_effect=OSError("fixture")):
+            with self.assertRaises(OSError):
+                self.deactivate()
+        self.assertEqual(active_app(self.root), self.app)
+        self.assertFalse(self.marker.exists())
+        self.assert_preserved()
+
+
+if __name__ == "__main__":
+    unittest.main()

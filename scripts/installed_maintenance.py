@@ -124,7 +124,8 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
     if manifest["schema"] != SCHEMA:
         raise LifecycleError("Live schema migrations are not supported")
     for name in ("scripts/installed_manager.py", "scripts/installed_dispatch.py",
-                 "scripts/installed_maintenance.py", "scripts/installed_upgrade_smoke.py"):
+                 "scripts/installed_maintenance.py", "scripts/installed_upgrade_smoke.py",
+                 "scripts/installed_uninstall.py", "scripts/installed_registration.py"):
         if not (candidate / name).is_file():
             raise LifecycleError("Candidate does not support installed upgrades")
     same_migrations(app, candidate)

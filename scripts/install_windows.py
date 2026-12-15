@@ -50,7 +50,7 @@ def clean_environment(state: Path | None = None) -> dict[str, str]:
 def create_state(state: Path, profile: dict[str, str] | None = None) -> None:
     state.mkdir(mode=0o700)
     protect_state(state)
-    (state / "data").mkdir()
+    (state / "data" / "runtime").mkdir(parents=True)
     (state / "config").mkdir()
     values = dict(profile if profile is not None else load_profile(None)[1])
     values.update(LOCAL_DOCKER_AUTOSTART="false", LOCAL_DOCKER_AUTOCREATE="false",
@@ -83,7 +83,7 @@ def launchers(root: Path, version: str) -> None:
                     root / "uninstall_windows.ps1")
     with (root / "uninstall.cmd").open("x", encoding="ascii", newline="\r\n") as stream:
         stream.write('@echo off\nsetlocal\nset "PYTHONPATH="\nset "PYTHONHOME="\n'
-                     'powershell.exe -NoLogo -NoProfile -File "%~dp0uninstall_windows.ps1"\n'
+                     'powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0uninstall_windows.ps1"\n'
                      'exit /b %errorlevel%\n')
 
 
@@ -186,7 +186,7 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     try:
         from installed_registration import register
         register(root, version)
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError):
         print("[INSTALL WARNING] Windows Apps registration failed; use uninstall.cmd", file=sys.stderr)
     print(f"[INSTALL PASS] {root}", flush=True)
     print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")

@@ -53,7 +53,9 @@ try {
     $null = Assert-Ordinary $state
     $runtime = Join-Path $state 'data\runtime'
     $null = Assert-Ordinary $runtime
-    $cleanupLock = [IO.File]::Open((Join-Path $runtime 'uninstall-cleanup.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $lockPath = Join-Path $runtime 'uninstall-cleanup.lock'
+    if (Test-Path -LiteralPath $lockPath) { $null = Assert-Ordinary $lockPath }
+    $cleanupLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     if (Test-Path -LiteralPath $active) {
         $null = Assert-Ordinary $active
         $doc = Get-Content -LiteralPath $active -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -66,6 +68,11 @@ try {
         $null = Assert-Ordinary $app
         $python = Join-Path $app '.venv\Scripts\python.exe'
         $dispatcher = Join-Path $app 'scripts\installed_dispatch.py'
+        $null = Assert-Ordinary (Join-Path $app '.venv')
+        $null = Assert-Ordinary (Join-Path $app '.venv\Scripts')
+        $null = Assert-Ordinary (Join-Path $app 'scripts')
+        $null = Assert-Ordinary $python
+        $null = Assert-Ordinary $dispatcher
         & $python $dispatcher deactivate
         if ($LASTEXITCODE -ne 0) { throw 'Backend or maintenance is busy; no code removed.' }
     }
@@ -90,14 +97,17 @@ try {
         Remove-Item -LiteralPath $versions -Recurse -Force
     }
     Remove-OwnedShortcuts
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        $hex = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))).Replace('-', '').ToLowerInvariant()
-    } finally { $sha.Dispose() }
-    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ImageDatasetManager-' + $hex.Substring(0,24)
-    if (Test-Path -LiteralPath $key) {
-        $value = Get-ItemProperty -LiteralPath $key -Name InstallLocation
-        if ($value.InstallLocation -eq $root) { Remove-Item -LiteralPath $key -Force }
+    $base = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (Test-Path -LiteralPath $base) {
+        foreach ($key in Get-ChildItem -LiteralPath $base) {
+            if ($key.PSChildName -cnotmatch '^ImageDatasetManager-[a-f0-9]{24}$') { continue }
+            $value = Get-ItemProperty -LiteralPath $key.PSPath
+            if ($value.InstallLocation -eq $root -and
+                $value.DisplayName -eq 'Image Dataset Manager' -and
+                $value.UninstallString -like '*uninstall.cmd""') {
+                Remove-Item -LiteralPath $key.PSPath -Force
+            }
+        }
     }
     Write-Host '[UNINSTALL PASS] Application versions removed. State and backups preserved.'
     Write-Host "Retained state: $state"
