@@ -49,6 +49,14 @@ def main(argv: list[str] | None = None) -> int:
             "change-this-local-api-token", "change-this-api-token-at-least-12-chars"
         }:
             raise PreflightError("Replace the template API token before production startup.")
+        if args.production and (settings.storage_mode == "s3" or
+                                (settings.database_url or "").startswith("postgresql")):
+            from app.storage.installed_attach import check_existing
+
+            try:
+                check_existing(settings)
+            except Exception:
+                raise PreflightError("Existing storage validation failed; no migration was attempted.") from None
         print("[Preflight] " + run_preflight(
             settings, root=state_root, allow_docker=False if args.no_docker else None,
             allow_create=True if args.allow_create else None,

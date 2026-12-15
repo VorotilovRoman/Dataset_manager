@@ -17,7 +17,8 @@ class WindowsInstallTests(unittest.TestCase):
         files = dict.fromkeys(release.REQUIRED | {
             "backend/app/production_web.py", "scripts/installed_smoke.py",
             "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
-            "scripts/installed_shortcuts.py"
+            "scripts/installed_shortcuts.py", "scripts/installed_profiles.py",
+            "backend/app/storage/installed_attach.py"
         }, b"fixture")
         manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
                     "files": {k: release.digest(v) for k, v in files.items()}}

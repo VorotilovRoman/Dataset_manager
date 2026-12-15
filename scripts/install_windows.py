@@ -18,6 +18,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from release_idm import verify, version_name
+from installed_profiles import load_profile, dotenv_line
 
 
 def archive_identity(archive: Path) -> tuple[str, str]:
@@ -44,17 +45,20 @@ def clean_environment(state: Path | None = None) -> dict[str, str]:
     return env
 
 
-def create_state(state: Path) -> None:
+def create_state(state: Path, profile: dict[str, str] | None = None) -> None:
     state.mkdir()
     (state / "data").mkdir()
     (state / "config").mkdir()
-    # Fresh SQLite only. No inherited or template storage credentials.
-    content = ("STORAGE_MODE=sql\nDATABASE_URL=sqlite:///./data/idm.sqlite3\n"
-               "AUTO_MIGRATE=true\nLOCAL_DOCKER_AUTOSTART=false\n"
-               "LOCAL_DOCKER_AUTOCREATE=false\nAPP_CORS_ORIGINS=http://127.0.0.1:8000\n"
-               "API_TOKEN=" + secrets.token_hex(32) + "\n")
+    values = dict(profile if profile is not None else load_profile(None)[1])
+    values.update(LOCAL_DOCKER_AUTOSTART="false", LOCAL_DOCKER_AUTOCREATE="false",
+                  APP_CORS_ORIGINS="http://127.0.0.1:8000", API_TOKEN=secrets.token_hex(32))
     with (state / ".env").open("x", encoding="utf-8") as stream:
-        stream.write(content)
+        for key, value in values.items():
+            # Keep ordinary values readable; quote only values requiring dotenv escaping.
+            if re.fullmatch(r"[A-Za-z0-9_./:@%?&=+-]+", value):
+                stream.write(key + "=" + value + "\n")
+            else:
+                stream.write(dotenv_line(key, value))
 
 
 def launchers(root: Path, version: str) -> None:
@@ -81,8 +85,12 @@ def check_platform() -> None:
         raise ValueError("Windows x64 with Python 3.12 x64 is required")
 
 
-def install(archive: Path, root: Path, expected_commit: str | None = None) -> None:
+def install(archive: Path, root: Path, expected_commit: str | None = None, *,
+            storage_profile: Path | None = None, confirm_exclusive_storage: bool = False) -> None:
     check_platform()
+    mode, profile = load_profile(storage_profile)
+    if mode != "sqlite" and not confirm_exclusive_storage:
+        raise ValueError("Existing storage requires explicit exclusive-writer confirmation")
     archive = archive.resolve(strict=True)
     if root.is_symlink():
         raise ValueError("Installation root must not be a symbolic link")
@@ -100,10 +108,11 @@ def install(archive: Path, root: Path, expected_commit: str | None = None) -> No
     verify(archive, commit, app, require_notes=False)
     for name in ("backend/app/production_web.py", "scripts/installed_smoke.py",
                  "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
-                 "scripts/installed_shortcuts.py"):
+                 "scripts/installed_shortcuts.py", "scripts/installed_profiles.py",
+                 "backend/app/storage/installed_attach.py"):
         if not (app / name).is_file():
             raise ValueError("Package does not support permanent installation")
-    create_state(state)
+    create_state(state, profile)
     env = clean_environment()
     print("[Install] Installing runtime dependencies", flush=True)
     run_step([sys.executable, "-m", "venv", str(app / ".venv")], app, env)
@@ -113,13 +122,13 @@ def install(archive: Path, root: Path, expected_commit: str | None = None) -> No
               str(app / "backend" / "requirements.txt"), "-r",
               str(app / "frontend_2" / "requirements.txt")], app, env)
     run_step([python, "-m", "pip", "check"], app, env)
-    print("[Install] Initializing new SQLite and checking application", flush=True)
-    run_step([python, str(app / "scripts" / "installed_smoke.py")], state,
+    print("[Install] Checking selected storage and application", flush=True)
+    run_step([python, str(app / "scripts" / "installed_smoke.py"), "--storage", mode], state,
              clean_environment(state))
     launchers(root, version)
     with (root / "installation.json").open("x", encoding="utf-8") as stream:
         json.dump({"format": 1, "version": version, "commit": commit,
-                   "storage": "sqlite", "state": "state"}, stream, indent=2)
+                   "storage": mode, "state": "state"}, stream, indent=2)
     print(f"[INSTALL PASS] {root}", flush=True)
     print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
 
@@ -131,11 +140,15 @@ def main(argv=None) -> int:
     parser.add_argument("--install-dir", type=Path,
                         default=Path(local) / "DatasetManager" if local else None)
     parser.add_argument("--commit", help="Expected full release SHA (optional)")
+    parser.add_argument("--storage-profile", type=Path, help="Private JSON for initialized PostgreSQL or S3")
+    parser.add_argument("--confirm-exclusive-storage", action="store_true",
+                        help="Confirm all other writers stopped; normal startup may recover journals")
     args = parser.parse_args(argv)
     if args.install_dir is None:
         parser.error("--install-dir is required when LOCALAPPDATA is missing")
     try:
-        install(args.archive, args.install_dir, args.commit)
+        install(args.archive, args.install_dir, args.commit, storage_profile=args.storage_profile,
+                confirm_exclusive_storage=args.confirm_exclusive_storage)
         return 0
     except (Exception, KeyboardInterrupt) as exc:
         # Never delete an existing or partially installed directory automatically.

@@ -19,6 +19,7 @@ from app.storage.contracts.base import ProbeObject, StorageBackend, StorageStatu
 
 class S3Backend(StorageBackend):
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
+        self.allow_initialize = settings.s3_allow_initialize
         self.bucket = settings.s3_bucket
         self.prefix = settings.s3_prefix.strip("/")
         self.region = settings.s3_region
@@ -40,6 +41,10 @@ class S3Backend(StorageBackend):
         return str(exc.response.get("Error", {}).get("Code", "")) in {"404", "NoSuchBucket", "NoSuchKey", "NotFound"}
 
     def initialize(self) -> None:
+        if not self.allow_initialize:
+            # Attaching existing storage never creates a bucket or schema.
+            self.check_ready()
+            return
         # Docker may start the API before MinIO begins accepting requests.
         for attempt in range(12):
             try:

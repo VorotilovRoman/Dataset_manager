@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     local_docker_autostart: bool = True
     local_docker_autocreate: bool = False
     startup_wait_seconds: int = Field(default=30, ge=1, le=180)
+    s3_allow_initialize: bool = True
     s3_endpoint_url: str | None = None
     s3_bucket: str = "image-dataset-manager"
     s3_region: str = "us-east-1"
