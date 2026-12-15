@@ -95,3 +95,11 @@ TARGET — после MVP; S3 multi-writer вне MVP; никакого непо
 - ae3462a9: атомарная деактивация, внешний Windows cleanup версии после завершения Python, регистрация HKCU и сохранение state. Удаление кода не удаляет внешнее хранилище. Старые launchers и неизвестные root-файлы остаются, удаление данных не предлагается.
 - ebec56f4: восстановление проверенной SQLite-копии в новый каталог через --recover-from (CMD/MINGW64/Setup), новый API_TOKEN, запрет замены существующего state, проверка активной версии при managed backend startup.
 - Добавлен gate из 6 сценариев деактивации и 2 сценариев recovery installer, усилены проверки cleanup/registry, создана [инструкция](uninstall_and_reinstall.md). Реальная Windows/COM/HKCU/PowerShell очистка и полная повторная установка NOT RUN. Регистрация экспериментальная и не должна быть основанием считать Windows-приёмку завершённой.
+
+### Деактивация: локальная проверка
+
+6/6 PASS, Linux Python 3.13.5, 0.010 s. Проверены атомарное отключение dispatcher и сохранение state/неизвестных root-файлов, занятые lifecycle/maintenance lock, занятый реальный сокет, чужая identity, существующий marker, отказ os.replace (mock). Четыре задействованных файла совпали по Git blob SHA: installed_uninstall.py, test_installed_uninstall_gate.py, installed_dispatch.py, idm_lifecycle.py. Тесты Windows cleanup и registry не выполнены; два новых installer recovery сценария добавлены, но пока NOT RUN.
+
+## F.2.13 — общий portable distribution runner
+
+Добавлены scripts/run_distribution_full.py, test_distribution_full.sh/.cmd и test_distribution_runner_gate.py. Отдельные группы с timeout, logs и summary.json, повтор только неуспешных по идентичному чистому checkout/interpreter. Реальная Windows acceptance всегда отдельно NOT_RUN: runner не запускает GitHub Actions, ISCC, внешние провайдеры или полный backend regression. Это первый объединённый runner, а не окончательная полная приёмка. Сам runner и весь набор ещё не пройдены на актуальном HEAD.
