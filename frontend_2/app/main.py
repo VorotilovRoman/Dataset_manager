@@ -14,7 +14,12 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(["Image Dataset Manager"])
     app.setApplicationName("Image Dataset Manager · PySide6")
     app.setStyleSheet(STYLE)
-    window = MainWindow(show_connect_dialog=not smoke)
+    from frontend_2.app.local_launch import take_local_ticket, URL
+
+    local_token = take_local_ticket() if not smoke else None
+    window = MainWindow(show_connect_dialog=not smoke and local_token is None)
+    if local_token is not None:
+        QTimer.singleShot(100, lambda: window.connect_api(URL, local_token))
     if smoke:
         QTimer.singleShot(0, app.quit)
     else:

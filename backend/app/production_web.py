@@ -15,7 +15,7 @@ def mount_production_web(app: FastAPI, dist: Path) -> None:
         raise ValueError("Incomplete compiled React distribution")
 
     async def web_index() -> FileResponse:
-        return FileResponse(index, headers={"Cache-Control": "no-store"})
+        return FileResponse(index, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     app.add_api_route("/", web_index, methods=["GET", "HEAD"], include_in_schema=False)
     app.mount("/assets", StaticFiles(directory=assets, follow_symlink=False), name="web-assets")

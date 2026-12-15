@@ -19,6 +19,7 @@ from zipfile import ZipFile
 
 from release_idm import verify, version_name
 from installed_profiles import load_profile, dotenv_line
+from installed_permissions import protect_state
 
 
 def archive_identity(archive: Path) -> tuple[str, str]:
@@ -46,7 +47,8 @@ def clean_environment(state: Path | None = None) -> dict[str, str]:
 
 
 def create_state(state: Path, profile: dict[str, str] | None = None) -> None:
-    state.mkdir()
+    state.mkdir(mode=0o700)
+    protect_state(state)
     (state / "data").mkdir()
     (state / "config").mkdir()
     values = dict(profile if profile is not None else load_profile(None)[1])
@@ -109,7 +111,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     for name in ("backend/app/production_web.py", "scripts/installed_smoke.py",
                  "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py",
                  "scripts/installed_shortcuts.py", "scripts/installed_profiles.py",
-                 "backend/app/storage/installed_attach.py"):
+                 "backend/app/storage/installed_attach.py", "scripts/installed_permissions.py",
+                 "backend/idm_launch_ticket.py", "backend/app/local_launch.py"):
         if not (app / name).is_file():
             raise ValueError("Package does not support permanent installation")
     create_state(state, profile)

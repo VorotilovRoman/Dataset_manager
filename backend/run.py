@@ -80,6 +80,10 @@ def main(argv: list[str] | None = None) -> int:
             from app.production_web import mount_production_web
 
             mount_production_web(app, ROOT / "frontend" / "dist")
+            if args.managed_instance:
+                from app.local_launch import install_local_launch
+
+                install_local_launch(app, state_root, args.managed_instance)
             return app
 
         if args.managed_instance:

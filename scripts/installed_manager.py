@@ -41,8 +41,10 @@ def installation_state(app: Path) -> Path:
 
 def child_env(state: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
-           if k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "IDM_API_URL"}}
-    env.update(PYTHONNOUSERSITE="1", IDM_STATE_ROOT=str(state), IDM_API_URL=URL.rstrip("/"))
+           if k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "IDM_API_URL",
+                                "IDM_LOCAL_LAUNCH_TICKET", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}}
+    env.update(PYTHONNOUSERSITE="1", IDM_STATE_ROOT=str(state), IDM_API_URL=URL.rstrip("/"),
+               NO_PROXY="127.0.0.1,localhost")
     return env
 
 
@@ -60,11 +62,15 @@ def ready(nonce: str, port: int = PORT) -> bool:
         connection.close()
 
 
-def spawn(args: list[str], cwd: Path, state: Path, log: Path):
+def spawn(args: list[str], cwd: Path, state: Path, log: Path, *, ticket: str | None = None):
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} \
         if os.name == "nt" else {"start_new_session": True}
+    env = child_env(state)
+    env.pop("IDM_LOCAL_LAUNCH_TICKET", None)
+    if ticket is not None:
+        env["IDM_LOCAL_LAUNCH_TICKET"] = ticket
     with log.open("ab") as stream:
-        return subprocess.Popen(args, cwd=cwd, env=child_env(state),
+        return subprocess.Popen(args, cwd=cwd, env=env,
                                 stdin=subprocess.DEVNULL, stdout=stream,
                                 stderr=subprocess.STDOUT, close_fds=True, **flags)
 
@@ -173,12 +179,17 @@ def main(argv=None) -> int:
             elif args.action == "status":
                 return status(APP, runtime)
             else:
-                ensure_backend(APP, state, runtime)
+                from idm_launch_ticket import issue
+
+                instance = ensure_backend(APP, state, runtime)
                 if args.action in ("desktop", "both"):
                     spawn([sys.executable, "-m", "frontend_2"], APP, state,
-                          state / "logs" / ("desktop-" + secrets.token_hex(16) + ".log"))
+                          state / "logs" / ("desktop-" + secrets.token_hex(16) + ".log"),
+                          ticket=issue(runtime, instance))
                 if args.action in ("web", "both"):
-                    if not webbrowser.open(URL):
+                    # Fragment is not sent in the HTTP request or recorded by
+                    # the server. It holds only an expiring one-use ticket.
+                    if not webbrowser.open(URL + "#idm-launch=" + issue(runtime, instance)):
                         print("Open manually: " + URL)
                 print("[START PASS] Backend ready at " + URL)
         return 0
