@@ -60,3 +60,5 @@ CD-01 Windows user console, tested SHA `94a48e8e77a88cbbd029462fc673bbe75486602f
 CD-01 detailed logs: complex security 10/10 PASS; local-runner two fixture path errors; all-script-gates 108 PASS/3 ERROR/1 SKIP, additional timeout.log WinError 32 during fixture cleanup. Test fixes keep real 55-unit limit; bounded sharing violation retry only in timeout test. Earlier standalone security FAIL requires its own log. New SHA targeted verification pending.
 
 CD-01 targeted Windows 8265bf98: local-runner 13/13, runner 6/6, security 10/10 PASS. Original security log from 94a48e8 showed 2 consumers of one ticket. Corrective exclusive .used claim and 4 additional security cases added; targeted regression on new SHA pending. Do not promote prior PASS across this security code change.
+
+CD-01 Windows console 76c1f0a: security 14/14 PASS, portable 12/12 PASS, all-script-gates 117 PASS / 1 SKIP / 0 FAIL / 0 ERROR (118 total). Skip is Linux-only publication shell. Latest real ZIP/client E2E evidence remains 94a48e8; rebuild/retest exact new SHA required for final release. CD-02 begins; full Windows acceptance NOT_RUN.

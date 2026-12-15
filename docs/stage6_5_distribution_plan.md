@@ -48,8 +48,8 @@ P0 — первоочередные блокеры автономной пост
 
 | ID | Приоритет | Пакет | Зависимости | Статус |
 |---|---|---|---|---|
-| CD-01 | P0 | Toolchain и постоянные пути | — | CODE COMPLETE / GATE OPEN |
-| CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | TODO |
+| CD-01 | P0 | Toolchain и постоянные пути | — | PORTABLE PASS / RELEASE GATE OPEN |
+| CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | IN PROGRESS |
 | CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | TODO |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | TODO |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
@@ -324,3 +324,7 @@ CD-01: реальные Windows scenarios расширены: legacy ZIP update 
 Владелец предоставил результаты 8265bf98: local-runner 13/13, runner 6/6, security 10/10 PASS. Однако исходный security.log 94a48e8 доказал недетерминированный дефект: test_hash_only_and_single_use, 2 successful consumptions вместо 1. Повторный PASS не закрывает дефект. Предыдущий код читал билет до unlink и полагался на успешность удаления как на единственный арбитр; отложенное удаление Windows является возможным объяснением, конкретный системный механизм не измерялся. Исправление: O_CREAT|O_EXCL на пустом .used файле с хешем билета до чтения; только один победитель, маркер сохраняется даже при ошибке чтения/удаления, удаляется по TTL только после подтверждённого отсутствия JSON. Не сохраняет токен/сырой билет, не меняет origin/Host/instance/TTL. Добавлены 32×8 потоков, 8 процессов, deterministic deferred unlink replay и отказ при ошибке чтения. Windows acceptance нового SHA NOT_RUN; CD-01 GATE OPEN. Новый production backend требует новой полной приёмки перед выпуском. Actions не запускались.
 
 Локальное подтверждение fb29d1d: четыре новых сценария PASS (2.362 s, Linux): 32×8 конкурирующих потоков, 8 процессов, deferred unlink replay + сохранение/очистка claim, ошибка чтения. backend/idm_launch_ticket.py восстановлен целиком, Git blob SHA 7a6558e93fccb928ab6752974841786f94501ddf совпал. Запущены извлечённые методы новых тестов с восстановленным validate_nonce; это не полный security gate и не Windows. Полный checkout недоступен по DNS. Следующая проверка: 14 security tests на Windows, затем свежий portable gate 12 групп и all-script-gates на новом SHA. Старый --resume не подтверждает новый backend. Полный release gate после исправления остаётся открытым; не менять статус CD-01 на ACCEPTED до доказательств.
+
+### CD-01 — Windows targeted acceptance, 16.12.2026
+
+Пользовательский терминал: source 76c1f0a3875d5ea8b0dc874b0b0c7c4844958ba1. Security 14/14 PASS (0.535 s), включая все четыре новых сценария; portable 12/12 PASS; all-script-gates 118 tests, 117 PASS, 0 FAIL, 0 ERROR, 1 SKIP (Linux publication shell), 9.063 s. Вложенные fixture FAIL/BLOCKED/TIMEOUT являются ожидаемыми проверками runner. Предыдущий реальный Windows ZIP/GUI PASS относится к 94a48e8, а не 76c1f0a. CD-01 PORTABLE PASS / RELEASE GATE OPEN: новый backend после исправления ticket race ещё не прошёл свежую интеграционную сборку и installed smoke; строгий two-version Node gate и полный release gate открыты. Переходим к CD-02 IN PROGRESS; не переносить PASS на новый source, не закрывать W01–W09, не публиковать релиз. Полные JSON и хеши ещё не сверены. Actions/master не изменялись.
