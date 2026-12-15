@@ -1,5 +1,6 @@
 """Application configuration. Only the selected storage mode is required."""
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -9,9 +10,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
+def resolve_state_root() -> Path:
+    """Use a stable state directory only when explicitly selected."""
+    value = os.environ.get("IDM_STATE_ROOT")
+    if value is None:
+        return PROJECT_ROOT
+    path = Path(value)
+    if not path.is_absolute() or not path.is_dir():
+        raise ValueError("IDM_STATE_ROOT must name an existing absolute directory")
+    return path.resolve()
+
+
+STATE_ROOT = resolve_state_root()
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=PROJECT_ROOT / ".env",
+        env_file=STATE_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -62,7 +77,7 @@ class Settings(BaseSettings):
         return [item.strip() for item in self.app_cors_origins.split(",") if item.strip()]
 
 
-def load_settings(root=PROJECT_ROOT, base=None) -> Settings:
+def load_settings(root=STATE_ROOT, base=None) -> Settings:
     from app.storage.cutover import select_settings
     return select_settings(root, base if base is not None else Settings(_env_file=Path(root)/".env"))
 

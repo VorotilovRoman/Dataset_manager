@@ -1,6 +1,7 @@
 """Maintenance CLI. Never initializes, migrates, or replays source data."""
 import argparse
 import json
+import os
 from pathlib import Path
 from contextlib import ExitStack
 
@@ -71,17 +72,24 @@ def main(argv=None):
     source=None
     guard=ExitStack()
     try:
-        from app.core.config import PROJECT_ROOT
+        from app.core.config import PROJECT_ROOT, STATE_ROOT
         from app.storage.maintenance_lock import exclusive
+        if STATE_ROOT != PROJECT_ROOT:
+            # Preserve caller-relative input/output arguments before changing cwd.
+            for key in ("input", "output", "target_profile", "source_profile"):
+                value = getattr(args, key, None)
+                if value is not None:
+                    setattr(args, key, value.resolve())
+            os.chdir(STATE_ROOT)
         if args.command not in ("verify","cutover","rollback-cutover"):
-            guard.enter_context(exclusive(PROJECT_ROOT))
+            guard.enter_context(exclusive(STATE_ROOT))
         if args.command=="cutover":
             from app.storage.cutover import cutover
-            result=cutover(PROJECT_ROOT,args.input,args.source_profile,args.target_profile,
+            result=cutover(STATE_ROOT,args.input,args.source_profile,args.target_profile,
                            offline_confirmed=args.offline_confirmed)
         elif args.command=="rollback-cutover":
             from app.storage.cutover import rollback
-            result=rollback(PROJECT_ROOT,args.input,offline_confirmed=args.offline_confirmed)
+            result=rollback(STATE_ROOT,args.input,offline_confirmed=args.offline_confirmed)
         elif args.command=="verify":
             doc=verify_backup(args.input)
             result={"status":"pass","graph_sha256":doc["graph_sha256"],"counts":doc["counts"]}
