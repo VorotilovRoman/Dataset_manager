@@ -4,9 +4,13 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+from threading import Barrier
+import time
 import unittest
 from unittest.mock import patch
 
@@ -21,7 +25,7 @@ import installed_profiles as profiles
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from idm_lifecycle import runtime_dir  # noqa: E402
-from idm_launch_ticket import consume, issue, ticket_path  # noqa: E402
+from idm_launch_ticket import TTL, consume, issue, prune, ticket_path  # noqa: E402
 from app.local_launch import install_local_launch, ORIGIN  # noqa: E402
 
 NONCE = "a" * 32
@@ -108,6 +112,78 @@ class TicketTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as pool:
             outcomes = list(pool.map(lambda _: consume(self.runtime, NONCE, ticket), range(8)))
         self.assertEqual(sum(outcomes), 1)
+
+    def test_concurrent_ticket_claim_stress(self):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for _ in range(32):
+                ticket = issue(self.runtime, NONCE)
+                barrier = Barrier(8, timeout=10)
+
+                def redeem(_worker):
+                    barrier.wait()
+                    return consume(self.runtime, NONCE, ticket)
+
+                self.assertEqual(sum(pool.map(redeem, range(8))), 1)
+                self.assertFalse(consume(self.runtime, NONCE, ticket))
+
+    def test_deferred_unlink_cannot_replay(self):
+        ticket = issue(self.runtime, NONCE)
+        path = ticket_path(self.runtime, ticket)
+        # Model a successful Windows unlink whose name remains visible.
+        with patch.object(Path, "unlink", return_value=None):
+            self.assertTrue(consume(self.runtime, NONCE, ticket))
+            self.assertTrue(path.is_file())
+            self.assertFalse(consume(self.runtime, NONCE, ticket))
+        marker = path.with_suffix(".used")
+        self.assertEqual(marker.read_bytes(), b"")
+        old = time.time() - TTL - 10
+        os.utime(marker, (old, old))
+        prune(self.runtime, time.time())
+        self.assertTrue(marker.is_file(), "Claim must survive while ticket exists")
+        self.assertFalse(consume(self.runtime, NONCE, ticket))
+        path.unlink()
+        prune(self.runtime, time.time())
+        self.assertFalse(marker.exists())
+        self.assertFalse(consume(self.runtime, NONCE, ticket))
+
+    def test_failed_read_retains_claim(self):
+        ticket = issue(self.runtime, NONCE)
+        path = ticket_path(self.runtime, ticket)
+        with patch.object(Path, "read_text", side_effect=PermissionError("fixture")):
+            self.assertFalse(consume(self.runtime, NONCE, ticket))
+        self.assertTrue(path.is_file())
+        self.assertTrue(path.with_suffix(".used").is_file())
+        self.assertFalse(consume(self.runtime, NONCE, ticket))
+
+    def test_claim_is_exclusive_across_processes(self):
+        ticket = issue(self.runtime, NONCE)
+        start = self.runtime / "start-fixture"
+        code = (
+            "import sys,time; from pathlib import Path; "
+            "sys.path.insert(0,sys.argv[1]); from idm_launch_ticket import consume; "
+            "start=Path(sys.argv[5]); deadline=time.monotonic()+15; "
+            "exec('while not start.exists():\\n if time.monotonic()>deadline: raise TimeoutError()\\n time.sleep(0.01)'); "
+            "print(int(consume(Path(sys.argv[2]),sys.argv[3],sys.argv[4])))"
+        )
+        children = []
+        try:
+            for _ in range(8):
+                children.append(subprocess.Popen(
+                    [sys.executable, "-I", "-c", code, str(ROOT / "backend"),
+                     str(self.runtime), NONCE, ticket, str(start)],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+            start.touch()
+            outcomes = []
+            for child in children:
+                stdout, stderr = child.communicate(timeout=20)
+                self.assertEqual(child.returncode, 0, stderr)
+                outcomes.append(int(stdout.strip()))
+            self.assertEqual(sum(outcomes), 1)
+        finally:
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+                child.communicate(timeout=10)
 
     def test_expired_and_wrong_instance(self):
         with patch("idm_launch_ticket.time.time", return_value=100):
