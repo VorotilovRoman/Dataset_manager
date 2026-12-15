@@ -5,7 +5,9 @@ never delete an installation or overwrite an earlier log.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -103,6 +105,34 @@ def verify_workspace(workspace: Path, report: dict, env: dict[str, str]) -> None
     actual = json.loads(actual)
     if any(actual[key] != identity[key] for key in ("python", "executable", "packages")):
         raise ValueError("QA Python environment changed; start a fresh run")
+
+
+@contextmanager
+def workspace_lock(workspace: Path):
+    path = workspace / "resume.lock"
+    if path.is_symlink():
+        raise ValueError("Redirected QA lock")
+    with path.open("a+b") as stream:
+        stream.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("Another resume is using this QA workspace") from exc
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def reusable(report: dict, toolchain: dict, *, setup_requested: bool) -> dict:

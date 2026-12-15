@@ -129,3 +129,8 @@ TARGET — после MVP; S3 multi-writer вне MVP; никакого непо
 - 008e6594: scripts/test_distribution_local.sh/.cmd, изолированные worktree текущего и предыдущего коммитов, новая venv, Ruff и регрессия, два ZIP, реальный SQLite lifecycle/update/recovery.
 - 58dfef13: production Chromium ticket/replay и Qt offscreen, реальная регистрация HKCU, опциональные Compose и Setup.exe. Новый runner не изменяет рабочую базу и не запускает Actions.
 - Добавлены тесты самого runner, обязательная проверка JUnit и изоляция HKCU в fixture unit-тестах. Portable runner теперь 11 групп. Инструкция: [distribution_local_acceptance.md](distribution_local_acceptance.md). Реальные Windows/Node/ISCC/Docker проверки ещё NOT RUN. Незапрошенные шаги не засчитываются как полная приёмка.
+
+### Продолжение локального QA и Node toolchain
+
+- Добавлен --resume для завершённого отчёта с подготовленным окружением и PASS portable regression, в том числе прежнего формата. Сохраняется точный tested commit и отдельно runner_commit. Проверка worktree, Python executable/version/packages, исходных логов, exclusive workspace lock. Новый отчёт и retry artifacts отдельно, без удаления старых данных. При смене Node/npm инвалидируются зависимые стадии; Setup при запросе повторяется.
+- Добавлен --allow-newer-node (диагностический, стабильный Node той же major и не ниже pinned). .nvmrc и npm lock не изменены. Для официальной поставки по-прежнему точный Node pin. Windows resume реального прогона ещё NOT RUN. Добавлены тесты политики Node, старого формата отчёта, reuse, зависимостей и блокировки.

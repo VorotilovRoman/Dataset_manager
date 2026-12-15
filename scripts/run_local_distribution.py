@@ -15,7 +15,9 @@ import subprocess
 import sys
 import time
 
-from local_distribution_resume import load_resume, previous_artifact, reusable, verify_workspace
+from local_distribution_resume import (
+    load_resume, previous_artifact, reusable, verify_workspace, workspace_lock,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "0b4f46af3dc6cf98fc2227e92a832a630b7b84ad"
@@ -338,8 +340,12 @@ def main(argv=None) -> int:
                         help="Use only a disposable Windows account/machine and free port 8000")
     args = parser.parse_args(argv)
     try:
+        if args.resume:
+            workspace, _, _ = load_resume(args.resume)
+            with workspace_lock(workspace):
+                return run(args)
         return run(args)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
         print("[LOCAL DISTRIBUTION ERROR] " + str(exc), file=sys.stderr)
         return 2
 

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from run_local_distribution import Gate, checked_sha, clean_env
+from local_distribution_resume import PREPARATION, load_resume, node_allowed, reusable, workspace_lock
 
 
 class LocalDistributionTests(unittest.TestCase):
@@ -59,6 +60,82 @@ class LocalDistributionTests(unittest.TestCase):
             with patch("run_local_distribution.subprocess.run", side_effect=empty):
                 self.assertFalse(gate.step("empty", [sys.executable, "-m", "unittest", "discover"], out))
             self.assertEqual(gate.report["results"]["empty"]["status"], "ERROR")
+
+    def test_node_policy_exact_or_newer_same_major(self):
+        self.assertTrue(node_allowed("24.15.0", "24.15.0", False))
+        self.assertFalse(node_allowed("24.19.0", "24.15.0", False))
+        self.assertTrue(node_allowed("24.19.0", "24.15.0", True))
+        self.assertFalse(node_allowed("25.0.0", "24.15.0", True))
+        self.assertFalse(node_allowed("24.14.0", "24.15.0", True))
+        with self.assertRaises(ValueError):
+            node_allowed("24.19.0-rc.1", "24.15.0", True)
+
+    def test_legacy_resume_keeps_python_pass_and_invalidates_node(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            results = {}
+            for name in (*PREPARATION, "ruff", "upstream-minio", "node-version-current"):
+                log = root / (name + ".log")
+                log.write_text("fixture")
+                results[name] = {"status": "PASS", "returncode": 0, "log": log.name}
+            results["npm-current"] = {"status": "BLOCKED"}
+            report = {"complete": True, "commit": "a" * 40, "previous_commit": "b" * 40,
+                      "results": results}
+            summary = root / "summary.json"
+            summary.write_text(json.dumps(report))
+            workspace, prior, previous_path = load_resume(root)
+            self.assertEqual(workspace, root)
+            self.assertEqual(previous_path, summary)
+            passes = reusable(prior, {"node": "v24.19.0"}, setup_requested=False)
+            self.assertIn("ruff", passes)
+            self.assertIn("upstream-minio", passes)
+            self.assertNotIn("node-version-current", passes)
+            self.assertNotIn("npm-current", passes)
+            self.assertEqual(passes["ruff"]["log"], str(root / "ruff.log"))
+            self.assertEqual(json.loads(summary.read_text()), report)
+            (root / "ruff.log").unlink()
+            with self.assertRaises((OSError, ValueError)):
+                load_resume(root)
+
+    def test_reuse_and_dependency_invalidation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            attempt = root / "retry"
+            attempt.mkdir()
+            original = root / "old.log"
+            original.write_text("original")
+            previous_summary = root / "summary.json"
+            previous_summary.write_text("old evidence")
+            toolchain = {"node": "v24.19.0"}
+            prior = {"node_toolchain": toolchain, "results": {
+                name: {"status": "PASS", "returncode": 0, "log": str(original)}
+                for name in ("python", "dependent", "cached")}}
+            with patch("run_local_distribution.git", return_value="c" * 40):
+                gate = Gate(attempt, "a" * 40, "b" * 40, workspace=root, prior=prior,
+                            prior_path=previous_summary, toolchain=toolchain)
+            with patch("run_local_distribution.subprocess.run") as child:
+                self.assertTrue(gate.step("python", [], root))
+                child.assert_not_called()
+            self.assertEqual(gate.report["results"]["python"]["reused_from"], str(previous_summary))
+            self.assertTrue(gate.step("new-input", [sys.executable, "-c", "pass"], root))
+            self.assertFalse(gate.can_reuse("dependent", ("new-input",)))
+            self.assertTrue(gate.step("dependent", [sys.executable, "-c", "print('new')"],
+                                      root, requires=("new-input",)))
+            (root / "cached").mkdir()
+            self.assertEqual(gate.artifact("cached", "cached"), root / "cached")
+            self.assertEqual(gate.artifact("new-output", "new-output"), attempt / "new-output")
+            self.assertEqual(original.read_text(), "original")
+            self.assertEqual(previous_summary.read_text(), "old evidence")
+
+    def test_resume_workspace_lock(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with workspace_lock(root):
+                with self.assertRaises(ValueError):
+                    with workspace_lock(root):
+                        pass
+            with workspace_lock(root):
+                self.assertTrue((root / "resume.lock").is_file())
 
     def test_full_sha_required(self):
         self.assertEqual(checked_sha("a" * 40), "a" * 40)
