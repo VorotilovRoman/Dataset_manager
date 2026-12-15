@@ -13,6 +13,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 from local_distribution_resume import (
@@ -61,6 +62,24 @@ def npm_command() -> str:
     if not path:
         raise ValueError("Node.js and npm.cmd must be installed")
     return path
+
+
+def short_test_directory(base: Path) -> Path:
+    """Use a separate, fresh permanent-install path, not the report hierarchy.
+
+    Reserve space for versions/<candidate>/.venv and nested wheel filenames.
+    The 70-unit budget is deliberately conservative, not a guarantee for every
+    possible third-party wheel. Never modify the OS LongPathsEnabled setting.
+    """
+    base = base.resolve()
+    if base == ROOT or base.is_relative_to(ROOT) or ROOT.is_relative_to(base):
+        raise ValueError("Windows test root must be outside the source repository")
+    if any(char in str(base) for char in "%!&|<>^"):
+        raise ValueError("Windows test root contains CMD metacharacters")
+    if len(str(base / "q12345678" / "i").encode("utf-16-le")) // 2 > 70:
+        raise ValueError("Windows test root is too long; specify --windows-test-root with a short path")
+    base.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="q", dir=base)) / "i"
 
 
 class Gate:
@@ -139,6 +158,37 @@ class Gate:
         self.publish()
         print(name + ": " + status, flush=True)
         return status == "PASS"
+
+    def windows_step(self, name: str, command: list, cwd: Path, relative: str, base: Path, *,
+                     requires=(), timeout=7200, env=None) -> bool:
+        # Keep report artifacts in the original workspace so resume can validate
+        # them, but run actual installations at a much shorter absolute path.
+        evidence = self.artifact(name, relative, requires=requires)
+        if self.can_reuse(name, requires):
+            prior_dirs = self.prior.get("windows_test_dirs", {})
+            if name in prior_dirs:
+                self.report.setdefault("windows_test_dirs", {})[name] = prior_dirs[name]
+            return self.step(name, command, cwd, requires=requires, timeout=timeout, env=env)
+        if any(self.report["results"].get(dep, {}).get("status") != "PASS" for dep in requires):
+            return self.step(name, command, cwd, requires=requires, timeout=timeout, env=env)
+        target = short_test_directory(base)
+        self.report.setdefault("windows_test_dirs", {})[name] = str(target)
+        self.publish()
+        print("Windows test directory: " + str(target), flush=True)
+        passed = self.step(name, [*command, "--out", target], cwd,
+                           requires=requires, timeout=timeout, env=env)
+        # Copy only the JSON evidence, never a database, backup or .env.
+        summary = target / "summary.json"
+        if summary.is_file() and not summary.is_symlink():
+            evidence.mkdir(exist_ok=False)
+            shutil.copyfile(summary, evidence / "summary.json")
+            self.publish()
+        elif passed:
+            self.report["results"][name]["status"] = "ERROR"
+            self.publish()
+            print(name + ": ERROR (missing Windows summary)", flush=True)
+            return False
+        return passed
 
     def skip(self, name: str, reason: str):
         self.report["results"][name] = {"status": "NOT_REQUESTED", "reason": reason}
@@ -281,18 +331,18 @@ def run(args) -> int:
     verified = gate.artifact("zip-verify", "verified", requires=("zip-current", "zip-identical"))
     gate.step("zip-verify", [py, "scripts/release_idm.py", "verify", current_zip, commit, verified],
               src, requires=("zip-current", "zip-identical"), timeout=600, env=env)
-    zip_lifecycle = gate.artifact("windows-zip-lifecycle", "zip-lifecycle", requires=("zip-verify", "zip-previous"))
-    gate.step("windows-zip-lifecycle", [py, "scripts/test_windows_zip_distribution.py",
-              "--archive", current_zip, "--commit", commit, "--previous-archive", old_zip,
-              "--previous-commit", previous, "--out", zip_lifecycle, "--confirm-disposable"],
-              src, requires=("zip-verify", "zip-previous"), timeout=7200, env=env)
+    short_base = args.windows_test_root or Path(os.environ["LOCALAPPDATA"]) / "IQ"
+    gate.windows_step("windows-zip-lifecycle", [py, "scripts/test_windows_zip_distribution.py",
+                      "--archive", current_zip, "--commit", commit, "--previous-archive", old_zip,
+                      "--previous-commit", previous, "--confirm-disposable"],
+                      src, "zip-lifecycle", short_base, requires=("zip-verify", "zip-previous"),
+                      timeout=7200, env=env)
     gate.step("chromium", [node, src / "frontend/node_modules/@playwright/test/cli.js", "install", "chromium"],
               src, requires=("npm-current",), timeout=1800, env=env)
-    client_e2e = gate.artifact("windows-client-e2e", "client-e2e", requires=("zip-verify", "chromium"))
-    gate.step("windows-client-e2e", [py, "scripts/test_windows_clients.py",
-              "--archive", current_zip, "--commit", commit, "--node", node,
-              "--out", client_e2e, "--confirm-disposable"],
-              src, requires=("zip-verify", "chromium"), timeout=3600, env=env)
+    gate.windows_step("windows-client-e2e", [py, "scripts/test_windows_clients.py",
+                      "--archive", current_zip, "--commit", commit, "--node", node,
+                      "--confirm-disposable"], src, "client-e2e", short_base,
+                      requires=("zip-verify", "chromium"), timeout=3600, env=env)
     if args.with_providers:
         provider_env = dict(env, IDM_MASTER_CLEAN_BUILD="1", IDM_STAGE65_INSTALL="1")
         for profile in ("sqlite", "postgres", "s3"):
@@ -315,10 +365,10 @@ def run(args) -> int:
         setup = setupdir / "dist" / ("DatasetManager-candidate-" + commit[:12] + "-Setup.exe")
         setup_sha = digest(setup) if setup.is_file() else ""
         zip_sha = digest(current_zip) if current_zip.is_file() else ""
-        gate.step("windows-setup-lifecycle", [py, "scripts/test_windows_distribution.py",
-                  "--setup", setup, "--sha256", setup_sha, "--zip-sha256", zip_sha,
-                  "--commit", commit, "--out", out / "setup-lifecycle", "--confirm-disposable"],
-                  src, requires=("setup-build",), timeout=7200, env=env)
+        gate.windows_step("windows-setup-lifecycle", [py, "scripts/test_windows_distribution.py",
+                          "--setup", setup, "--sha256", setup_sha, "--zip-sha256", zip_sha,
+                          "--commit", commit, "--confirm-disposable"], src, "setup-lifecycle", short_base,
+                          requires=("setup-build",), timeout=7200, env=env)
     else:
         gate.skip("setup-build", "Provide trusted runtime archive, digest and ISCC")
         gate.skip("windows-setup-lifecycle", "Setup build not requested")
@@ -328,6 +378,8 @@ def run(args) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--windows-test-root", type=Path,
+                        help="Short parent for real fixture installations (default LOCALAPPDATA/IQ)")
     parser.add_argument("--previous-commit")
     parser.add_argument("--resume", type=Path, help="Continue a completed QA report using its original commit")
     parser.add_argument("--allow-newer-node", action="store_true",

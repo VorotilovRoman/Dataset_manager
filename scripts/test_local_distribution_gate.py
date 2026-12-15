@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from run_local_distribution import Gate, checked_sha, clean_env
+from run_local_distribution import Gate, checked_sha, clean_env, short_test_directory
 from local_distribution_resume import PREPARATION, load_resume, node_allowed, reusable, workspace_lock
 
 
@@ -136,6 +136,40 @@ class LocalDistributionTests(unittest.TestCase):
                         pass
             with workspace_lock(root):
                 self.assertTrue((root / "resume.lock").is_file())
+
+    def test_short_windows_install_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder) / "IQ"
+            a, b = short_test_directory(base), short_test_directory(base)
+            self.assertNotEqual(a, b)
+            self.assertFalse(a.exists())
+            self.assertTrue(a.parent.is_dir())
+            self.assertEqual(a.parent.parent, base.resolve())
+            too_long = base / ("x" * 80)
+            with self.assertRaisesRegex(ValueError, "too long"):
+                short_test_directory(too_long)
+            self.assertFalse(too_long.exists())
+
+    def test_windows_step_mirrors_summary_and_preserves_installation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            out = root / "reports" / "nested" / "attempt"
+            out.mkdir(parents=True)
+            gate = Gate(out, "a" * 40, "b" * 40)
+            child = ("import json,sys; from pathlib import Path; "
+                     "p=Path(sys.argv[-1]); p.mkdir(); "
+                     "(p/'summary.json').write_text(json.dumps({'status':'PASS'})); "
+                     "(p/'.env').write_text('fixture')")
+            self.assertTrue(gate.windows_step("smoke", [sys.executable, "-c", child],
+                                             root, "smoke", root / "IQ"))
+            target = Path(gate.report["windows_test_dirs"]["smoke"])
+            self.assertFalse(target.is_relative_to(out))
+            self.assertEqual(json.loads((out / "smoke" / "summary.json").read_text()), {"status": "PASS"})
+            self.assertTrue((target / ".env").exists())
+            self.assertFalse((out / "smoke" / ".env").exists())
+            self.assertFalse(gate.windows_step("missing", [sys.executable, "-c", "pass"],
+                                              root, "missing", root / "IQ"))
+            self.assertEqual(gate.report["results"]["missing"]["status"], "ERROR")
 
     def test_full_sha_required(self):
         self.assertEqual(checked_sha("a" * 40), "a" * 40)
