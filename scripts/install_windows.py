@@ -15,7 +15,7 @@ import shutil
 import struct
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from zipfile import ZipFile
 
 from release_idm import verify, version_name
@@ -36,6 +36,49 @@ def archive_identity(archive: Path) -> tuple[str, str]:
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Invalid commit identity")
     return version, commit
+
+
+# Keep a conservative 149 UTF-16-unit reserve under the legacy 259-character
+# file path budget for .venv/PySide6 and future nested wheel files.
+MAX_APP_PATH = 110
+MAX_FILE_PATH = 259
+MAX_DIRECTORY_PATH = 247
+
+
+def path_units(path: Path) -> int:
+    return len(str(path).encode("utf-16-le")) // 2
+
+
+def check_install_path(root: Path, version: str, archive: Path | None = None) -> Path:
+    """Conservative compatibility check; no registry writes or long-path opt-in.
+
+    This is a bounded policy, not a proof that every possible wheel fits.
+    Apply before creating either installation or candidate directories.
+    """
+    version_name(version)
+    if root.is_symlink() or root.absolute() != root.resolve():
+        raise ValueError("Redirected installation path is not supported")
+    root = root.resolve()
+    if os.name == "nt" and (not root.drive or root.drive.startswith("\\\\")):
+        raise ValueError("Choose a local drive for installation")
+    for part in root.parts[1:]:
+        if (part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+                or any(ord(c) < 32 or c in '%!&|<>^"?:*' for c in part)):
+            raise ValueError("Unsafe installation path component")
+    app = root / "versions" / version
+    if path_units(app) > MAX_APP_PATH:
+        raise ValueError(
+            f"Installation path too long ({path_units(app)} UTF-16 units, maximum {MAX_APP_PATH} "
+            "for the version directory). Choose a short installation root, for example D:/IDM."
+        )
+    if archive is not None:
+        with ZipFile(archive) as package:
+            for name in package.namelist():
+                # Archive member validity is also checked by release_idm.verify.
+                dest = app / name
+                if path_units(dest) > MAX_FILE_PATH or path_units(dest.parent) > MAX_DIRECTORY_PATH:
+                    raise ValueError("Archive member exceeds Windows path budget; choose a shorter installation root")
+    return app
 
 
 def clean_environment(state: Path | None = None) -> dict[str, str]:
@@ -118,17 +161,17 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
     if mode != "sqlite" and not confirm_exclusive_storage:
         raise ValueError("Existing storage requires explicit exclusive-writer confirmation")
     archive = archive.resolve(strict=True)
-    if root.is_symlink():
-        raise ValueError("Installation root must not be a symbolic link")
+    if root.is_symlink() or root.absolute() != root.resolve():
+        raise ValueError("Installation root must not be a redirected path")
     root = root.resolve()
     if root.exists():
         raise ValueError("Choose a new installation directory; updating is not supported yet")
     version, commit = archive_identity(archive)
     if expected_commit is not None and expected_commit != commit:
         raise ValueError("Release commit mismatch")
+    app = check_install_path(root, version, archive)
     # Verify and extract only into a newly created version directory.
     root.mkdir(parents=True, exist_ok=False)
-    app = root / "versions" / version
     state = root / "state"
     print("[Install] Verifying distribution", flush=True)
     verify(archive, commit, app, require_notes=False)

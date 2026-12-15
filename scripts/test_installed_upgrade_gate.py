@@ -130,6 +130,25 @@ class UpgradeTests(unittest.TestCase):
     def candidate_result(self):
         return self.candidate, dict(self.receipt, version=self.candidate.name, commit="b" * 40)
 
+    def test_candidate_preparation_failure_leaves_state_and_no_backup(self):
+        before = sha256(self.db)
+        config = sha256(self.state / ".env")
+        with patch.object(maintenance, "prepare_candidate", side_effect=ValueError("Installation path too long")):
+            with self.assertRaisesRegex(ValueError, "Installation path too long"):
+                maintenance.upgrade(self.app, self.state, self.runtime, self.root / "candidate.zip", "b" * 40)
+        self.assertEqual(active_app(self.root), self.app)
+        self.assertEqual(sha256(self.db), before)
+        self.assertEqual(sha256(self.state / ".env"), config)
+        self.assertFalse((self.state / "backups").exists())
+
+    def test_candidate_path_preflight_before_extraction(self):
+        with patch.object(maintenance, "archive_identity", return_value=("v1.0.2", "b" * 40)), \
+                patch.object(maintenance, "check_install_path", side_effect=ValueError("Installation path too long")), \
+                patch.object(maintenance, "verify") as verify:
+            with self.assertRaisesRegex(ValueError, "Installation path too long"):
+                maintenance.prepare_candidate(self.app, self.root / "candidate.zip", "b" * 40, self.receipt)
+            verify.assert_not_called()
+
     def test_failed_trial_leaves_old_receipt_and_live_db(self):
         before = sha256(self.db)
         with patch.object(maintenance, "prepare_candidate", return_value=self.candidate_result()), \

@@ -11,7 +11,7 @@ import secrets
 import shutil
 import sys
 
-from install_windows import archive_identity, clean_environment, run_step
+from install_windows import archive_identity, check_install_path, clean_environment, run_step
 from release_idm import verify, version_name
 from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot, verify_snapshot
 from installed_permissions import protect_state
@@ -118,7 +118,9 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
     version, commit = archive_identity(archive)
     if commit != expected_commit or commit == receipt["commit"] or version == app.name:
         raise LifecycleError("Candidate must have a new version and the expected commit")
-    candidate = app.parent / version
+    candidate = check_install_path(app.parents[1], version, archive)
+    if candidate.exists():
+        raise LifecycleError("Candidate directory already exists; use a new version or inspect the retained candidate")
     verify(archive, commit, candidate, require_notes=False)
     manifest = json.loads((candidate / "manifest.json").read_text(encoding="utf-8"))
     if manifest["schema"] != SCHEMA:
@@ -154,8 +156,12 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -
     if (state / ".env").is_symlink():
         raise LifecycleError("Unsafe state configuration")
     before = sha256(state / ".env")
-    backup = make_backup(app, state, runtime)
+    # Validate the live database read-only before preparing the candidate.
+    # The backend and maintenance locks remain held throughout. A path or
+    # dependency failure must not create a backup or mutate live state.
+    sqlite_source(state, runtime)
     candidate, new_receipt = prepare_candidate(app, archive, commit, receipt)
+    backup = make_backup(app, state, runtime)
     trial = backup / "trial-state"
     trial.mkdir(mode=0o700)
     (trial / "data").mkdir()

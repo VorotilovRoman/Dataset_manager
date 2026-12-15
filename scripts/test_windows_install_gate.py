@@ -199,6 +199,38 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertFalse((target / "installation.json").exists())
             self.assertTrue((target / "state" / ".env").exists())
 
+    def test_overlong_root_rejected_before_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target = root / ("a" * 100)
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                with self.assertRaisesRegex(ValueError, "Installation path too long"):
+                    installer.install(archive, target, sha)
+                self.assertFalse(target.exists())
+                step.assert_not_called()
+
+    def test_archive_member_path_budget(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive = root / "fixture.zip"
+            with ZipFile(archive, "w") as z:
+                z.writestr("a/" + ("b" * 110) + "/" + ("c" * 110), b"fixture")
+            with self.assertRaisesRegex(ValueError, "Archive member exceeds"):
+                installer.check_install_path(root / "IDM", "v1.2.3", archive)
+            self.assertFalse((root / "IDM").exists())
+
+    def test_unsafe_root_and_utf16_budget(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            with self.assertRaisesRegex(ValueError, "Unsafe installation path"):
+                installer.check_install_path(root / "bad%name", "v1.2.3")
+            self.assertEqual(installer.path_units(Path("тест😀")), 6)
+            target = root / "IDM test"
+            self.assertEqual(installer.check_install_path(target, "v1.2.3"),
+                             target / "versions" / "v1.2.3")
+            self.assertFalse(target.exists())
+
     def test_unique_tokens_and_windows_path_rejection(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
