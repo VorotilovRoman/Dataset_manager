@@ -80,15 +80,16 @@ def short_test_directory(base: Path) -> Path:
     """Use a separate, fresh permanent-install path, not the report hierarchy.
 
     Reserve space for versions/<candidate>/.venv and nested wheel filenames.
-    The 70-unit budget is deliberately conservative, not a guarantee for every
-    possible third-party wheel. Never modify the OS LongPathsEnabled setting.
+    Reserve 55 units for the smoke root, leaving room for the longest fixture
+    subdirectory and versions/candidate-<sha> within the 110-unit app budget.
+    Never modify the OS LongPathsEnabled setting.
     """
     base = base.resolve()
     if base == ROOT or base.is_relative_to(ROOT) or ROOT.is_relative_to(base):
         raise ValueError("Windows test root must be outside the source repository")
     if any(char in str(base) for char in "%!&|<>^"):
         raise ValueError("Windows test root contains CMD metacharacters")
-    if len(str(base / "q12345678" / "i").encode("utf-16-le")) // 2 > 70:
+    if len(str(base / "q12345678" / "i").encode("utf-16-le")) // 2 > 55:
         raise ValueError("Windows test root is too long; specify --windows-test-root with a short path")
     base.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix="q", dir=base)) / "i"

@@ -50,3 +50,7 @@ User console: tested source 11c8ae2c, previous 0b4f46af, runner deae607f. 32 req
 ## Связь оставшихся проверок с рабочими пакетами CD
 
 Актуальный [план CD-01–CD-08](stage6_5_distribution_plan.md) от 15.12.2026 устанавливает порядок закрытия W01–W09. CD-01: W01/W02/W05/W06; CD-02: W01–W03/W07/W08; CD-03: W04; CD-04: W06–W08; CD-05: W03/W05/W07; CD-06: полный W01–W09; CD-07: exact-artifact release gate; CD-08: итоговая приёмка. Успешный ZIP smoke не означает закрытие всего W-gate. Приёмка на новом исходном SHA требует свежего подтверждения.
+
+## CD-01 — новый source gate
+
+Portable runner расширен до 12 групп (separate-state). Добавлены проверка длины/компонентов пути и отказ до writes, журнал без raw exception/secrets, format-2 owner/receipt, внешнее состояние для recovery и GUI-клиентов, проверка сохранности после uninstall. Строгий исторический Node может выбираться отдельным каталогом. Локально 6/6 standalone state gate PASS, 3/3 extracted path/journal checks PASS; полный Windows gate нового SHA NOT_RUN. W01/W02/W05/W06 остаются открытыми. Проверка actual external same-schema update требует двух совместимых format-2 релизов.

@@ -48,7 +48,7 @@ P0 — первоочередные блокеры автономной пост
 
 | ID | Приоритет | Пакет | Зависимости | Статус |
 |---|---|---|---|---|
-| CD-01 | P0 | Toolchain и постоянные пути | — | IN PROGRESS |
+| CD-01 | P0 | Toolchain и постоянные пути | — | CODE COMPLETE / GATE OPEN |
 | CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | TODO |
 | CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | TODO |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | TODO |
@@ -60,8 +60,8 @@ P0 — первоочередные блокеры автономной пост
 #### CD-01 — Toolchain и постоянные пути (F.2.2, F.2.4–6)
 
 - [x] Закрепить Node.js 24.19.0, согласованную с успешной диагностикой 15.12.2026; CI использует .nvmrc. Добавлен отдельный --previous-node-dir для строгой сборки исторического 24.15.0. Lock и Dockerfile не менялись. CODE; строгий двухверсионный Windows gate ещё NOT_RUN.
-- [x] Добавлен ранний preflight длины и допустимости путей в установку и update: консервативный бюджет UTF-16, отказ до распаковки/state, понятная рекомендация короткого пути. CODE; профильные и реальные Windows проверки нового SHA ещё NOT_RUN.
-- [x] Реализован выбор отдельного state root (--data-dir / Setup IDMDATA), format-2 receipt и marker владельца, совместимость format 1, запуск, backup/update, атомарная деактивация. CODE; фактический Windows gate остаётся открытым.
+- [x] Добавлен ранний preflight длины и допустимости путей в установку и update: консервативный бюджет UTF-16, отказ до распаковки/state, понятная рекомендация короткого пути. CODE; три локальные проверки выделенных функций путей/журнала PASS; полные installer/update gates и реальный Windows прогон нового SHA ещё NOT_RUN.
+- [x] Реализован выбор отдельного state root (--data-dir / Setup IDMDATA), format-2 receipt и marker владельца, совместимость format 1, запуск, backup/update, атомарная деактивация. CODE; standalone state gate 6/6 PASS (Linux), фактический Windows gate остаётся открытым.
 - [x] Добавлен install-report.json с атомарными записями этапов, статусами, временем, типом ошибки и кодом subprocess без сырых исключений/секретов. Диагностика path preflight доступна в CLI/Setup/update. CODE; проверки pending.
 - Gate: строгая сборка на согласованном toolchain, тесты коротких/длинных путей, новая установка с отдельно выбранным data-dir; сохранение пользовательских данных при отказе. W01, W02, W05, W06.
 
@@ -124,7 +124,7 @@ P0 — первоочередные блокеры автономной пост
 
 ### 4. Правила ведения работ
 
-Каждый пакет: отдельные коммиты, код + тесты + документация, результат с точным SHA. Не изменять проверенные ZIP задним числом, не очищать пользовательские данные, не ослаблять gates ради PASS. После каждого пакета фиксировать CODE/NOT_RUN, PASS, FAIL или BLOCKED и конкретные оставшиеся проверки. В итоговом отчёте различать автоматизированные, ручные и не запрошенные проверки. Следующая задача — **CD-01**, затем CD-02; первые три пакета P0.
+Каждый пакет: отдельные коммиты, код + тесты + документация, результат с точным SHA. Не изменять проверенные ZIP задним числом, не очищать пользовательские данные, не ослаблять gates ради PASS. После каждого пакета фиксировать CODE/NOT_RUN, PASS, FAIL или BLOCKED и конкретные оставшиеся проверки. В итоговом отчёте различать автоматизированные, ручные и не запрошенные проверки. Следующая проверка — **CD-01 gate на новом SHA**; затем CD-02. Первые три пакета P0.
 
 Связанные документы: [общий план 6.5](stage6_5_implementation_plan.md), [матрица W01–W09](distribution_test_matrix.md), [локальный runner](distribution_local_acceptance.md), [Setup.exe](installation_setup_windows.md), [update/rollback](upgrade_and_rollback.md), [uninstall/reinstall](uninstall_and_reinstall.md), [CI/CD](github_actions.md).
 
@@ -306,3 +306,7 @@ Pin текущего frontend/.nvmrc изменён на 24.19.0; npm lock не 
 CD-01 separate-state tests: добавлены 5 standalone, 2 installer, 1 update и 1 uninstall сценарий; portable runner теперь 12 групп. Исправлен PowerShell helper после проверки текста (исключено дублирование тела скрипта при генерации). Фактические тесты ещё pending.
 
 CD-01: реальные Windows scenarios расширены: legacy ZIP update сохраняется, восстановление текущего ZIP и GUI-клиенты используют отдельный state, Setup smoke передаёт IDMDATA; проверяется owner и сохранность после uninstall. Тесты нового SHA не выполнялись на Windows. Полный same-schema update от двух format-2 релизов остаётся дополнительным gate после появления совместимой базовой версии. Инструкции installer/setup/uninstall актуализированы.
+
+### CD-01 — частичная локальная проверка и handoff
+
+На 4c99c79c: `python -m unittest discover -s scripts -p test_installed_state_gate.py -v` — 6/6 PASS (Linux Python 3.13.5, 0.013 s). Два полных файла проверены по Git blob SHA: installed_state.py ed315179102404a6d951d800e21b9df4a037ca95, test_installed_state_gate.py b6c0b7b687ad746fc9430162b9a21a9f729cc069. Проверены реальная файловая система, ссылки, owner mismatch, legacy receipt, запрещённые/существующие пути. Отдельно 3/3 PASS (0.018 s) для извлечённых check_install_path/InstallJournal/atomic_json: UTF-16 budget, overlong ZIP member, PASS/FAIL journal и отсутствие fixture secret. Это не запуск полного installer/update или всего checkout; полные файлы этих функций не сверялись. Python 3.13 предупреждает о будущей отмене PurePath.is_reserved; целевой runtime 3.12. Полный checkout недоступен по DNS, Windows/PowerShell/ISCC/Node 24.19.0 strict/Ruff на новом SHA не запускались. QA root ограничен 55 UTF-16 units с запасом на fixture и version, чтобы согласоваться с 110-unit budget. Все четыре реализации CD-01 отмечены CODE COMPLETE, но gate остаётся открытым. Новый профильный прогон — scripts/run_distribution_full.py (12 groups); новый комплексный — scripts/run_local_distribution.py (не --resume старого SHA). Для текущего Node 24.19.0 и исторического 24.15.0 использовать --previous-node-dir для строгости или явно --allow-newer-node для диагностики. CD-02 остаётся TODO. Actions не запускались.
