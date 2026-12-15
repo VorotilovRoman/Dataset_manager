@@ -60,11 +60,13 @@ def create_state(state: Path) -> None:
 def launchers(root: Path, version: str) -> None:
     # Version is validated before being interpolated into CMD source.
     version_name(version)
-    prefix = '@echo off\nsetlocal\nset "PYTHONPATH="\nset "PYTHONHOME="\nset "PYTHONNOUSERSITE=1"\nset "IDM_STATE_ROOT=%~dp0state"\n'
+    prefix = '@echo off\nsetlocal\nset "PYTHONPATH="\nset "PYTHONHOME="\nset "PYTHONNOUSERSITE=1"\n'
     app = f'%~dp0versions\\{version}'
-    backend = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\backend\\run.py" --production --state-root "%IDM_STATE_ROOT%" --no-docker\nexit /b %errorlevel%\n'
-    desktop = prefix + f'pushd "{app}" || exit /b 1\n".venv\\Scripts\\python.exe" -m frontend_2\nset "RC=%errorlevel%"\npopd\nexit /b %RC%\n'
-    for name, text in (("start.cmd", backend), ("start_desktop.cmd", desktop)):
+    commands = {"start.cmd": "web", "start_web.cmd": "web",
+                "start_desktop.cmd": "desktop", "start_both.cmd": "both",
+                "start_backend.cmd": "server", "stop.cmd": "stop", "status.cmd": "status"}
+    for name, action in commands.items():
+        text = prefix + f'"{app}\\.venv\\Scripts\\python.exe" "{app}\\scripts\\installed_manager.py" {action}\nexit /b %errorlevel%\n'
         with (root / name).open("x", encoding="ascii", newline="\r\n") as stream:
             stream.write(text)
 
@@ -95,7 +97,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None) -> No
     state = root / "state"
     print("[Install] Verifying distribution", flush=True)
     verify(archive, commit, app, require_notes=False)
-    for name in ("backend/app/production_web.py", "scripts/installed_smoke.py"):
+    for name in ("backend/app/production_web.py", "scripts/installed_smoke.py",
+                 "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py"):
         if not (app / name).is_file():
             raise ValueError("Package does not support permanent installation")
     create_state(state)
@@ -116,7 +119,7 @@ def install(archive: Path, root: Path, expected_commit: str | None = None) -> No
         json.dump({"format": 1, "version": version, "commit": commit,
                    "storage": "sqlite", "state": "state"}, stream, indent=2)
     print(f"[INSTALL PASS] {root}", flush=True)
-    print("Run start.cmd, then open http://127.0.0.1:8000/; start_desktop.cmd opens Qt.")
+    print("Run start.cmd (Web), start_desktop.cmd (Qt), start_both.cmd, or stop.cmd.")
 
 
 def main(argv=None) -> int:

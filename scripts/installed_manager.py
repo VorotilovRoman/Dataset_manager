@@ -1,0 +1,185 @@
+"""Start and stop the owned installed backend; never terminate foreign processes."""
+from __future__ import annotations
+
+import argparse
+from http.client import HTTPConnection, HTTPException
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import time
+import webbrowser
+
+APP = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APP / "backend"))
+from idm_lifecycle import (  # noqa: E402
+    HOST, PORT, INSTANCE_HEADER, Busy, LifecycleError, backend_busy, bind_listener,
+    exclusive, read_record, request_stop, runtime_dir,
+)
+
+START_TIMEOUT = 90
+STOP_TIMEOUT = 90
+URL = f"http://{HOST}:{PORT}/"
+
+
+def installation_state(app: Path) -> Path:
+    root = app.parents[1]
+    manifest = json.loads((app / "manifest.json").read_text(encoding="utf-8"))
+    receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+    if (receipt.get("format") != 1 or receipt.get("state") != "state"
+            or receipt.get("version") != app.name or manifest.get("version") != app.name
+            or receipt.get("commit") != manifest.get("commit")
+            or app.parent.name != "versions"):
+        raise LifecycleError("Installation identity mismatch")
+    state = root / "state"
+    if state.resolve() != state or not (state / ".env").is_file():
+        raise LifecycleError("Invalid installation state")
+    return state
+
+
+def child_env(state: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "IDM_API_URL"}}
+    env.update(PYTHONNOUSERSITE="1", IDM_STATE_ROOT=str(state), IDM_API_URL=URL.rstrip("/"))
+    return env
+
+
+def ready(nonce: str, port: int = PORT) -> bool:
+    connection = HTTPConnection(HOST, port, timeout=1.0)
+    try:
+        connection.request("GET", "/api/v1/health/ready")
+        response = connection.getresponse()
+        if response.status != 200 or response.getheader(INSTANCE_HEADER) != nonce:
+            return False
+        return json.loads(response.read(4097)) == {"status": "ready"}
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        connection.close()
+
+
+def spawn(args: list[str], cwd: Path, state: Path, log: Path):
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} \
+        if os.name == "nt" else {"start_new_session": True}
+    with log.open("ab") as stream:
+        return subprocess.Popen(args, cwd=cwd, env=child_env(state),
+                                stdin=subprocess.DEVNULL, stdout=stream,
+                                stderr=subprocess.STDOUT, close_fds=True, **flags)
+
+
+def owned_record(runtime: Path, app: Path) -> dict:
+    record = read_record(runtime)
+    if record is None or record["app"] != str(app):
+        raise LifecycleError("Active backend ownership is not confirmed for this version")
+    return record
+
+
+def wait_ready(runtime: Path, app: Path, nonce: str, process=None) -> None:
+    deadline = time.monotonic() + START_TIMEOUT
+    while time.monotonic() < deadline:
+        if process is not None and process.poll() is not None:
+            raise LifecycleError("Backend exited before readiness; inspect backend log")
+        if backend_busy(runtime):
+            record = read_record(runtime)
+            if record is not None and record["instance"] == nonce and record["app"] == str(app):
+                if ready(nonce):
+                    return
+        time.sleep(0.2)
+    raise LifecycleError("Backend readiness timed out; inspect backend log")
+
+
+def ensure_backend(app: Path, state: Path, runtime: Path) -> str:
+    if backend_busy(runtime):
+        record = owned_record(runtime, app)
+        nonce = record["instance"]
+        wait_ready(runtime, app, nonce)
+        return nonce
+
+    try:
+        with bind_listener():
+            pass
+    except OSError as exc:
+        raise LifecycleError("Port 8000 is occupied; no foreign process was stopped") from exc
+
+    nonce = secrets.token_hex(16)
+    logs = state / "logs"
+    logs.mkdir(exist_ok=True)
+    if logs.resolve() != logs:
+        raise LifecycleError("Unsafe log directory")
+    log = logs / ("backend-" + nonce + ".log")
+    process = spawn([sys.executable, str(app / "backend" / "run.py"),
+                     "--production", "--state-root", str(state),
+                     "--managed-instance", nonce, "--no-docker"], app, state, log)
+    try:
+        wait_ready(runtime, app, nonce, process)
+    except (LifecycleError, KeyboardInterrupt):
+        # Only this invocation's nonce is signalled. Never kill a PID.
+        request_stop(runtime, nonce)
+        raise
+    return nonce
+
+
+def stop_backend(app: Path, runtime: Path) -> None:
+    if not backend_busy(runtime):
+        print("[Status] No managed backend running")
+        return
+    nonce = owned_record(runtime, app)["instance"]
+    request_stop(runtime, nonce)
+    deadline = time.monotonic() + STOP_TIMEOUT
+    while time.monotonic() < deadline:
+        if not backend_busy(runtime):
+            print("[STOP PASS] Backend released its lifecycle lock")
+            return
+        time.sleep(0.2)
+    raise LifecycleError("Shutdown pending; worker/storage may still be busy; no forced termination")
+
+
+def status(app: Path, runtime: Path) -> int:
+    if not backend_busy(runtime):
+        print("[Status] No managed backend running")
+        return 0
+    nonce = owned_record(runtime, app)["instance"]
+    if ready(nonce):
+        print("[Status] Backend ready at " + URL)
+        return 0
+    print("[Status] Backend starting, stopping, or not ready")
+    return 2
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status"))
+    args = parser.parse_args(argv)
+    try:
+        state = installation_state(APP)
+        runtime = runtime_dir(state)
+        with exclusive(runtime / "installed-command.lock"):
+            if args.action == "stop":
+                stop_backend(APP, runtime)
+            elif args.action == "status":
+                return status(APP, runtime)
+            else:
+                ensure_backend(APP, state, runtime)
+                if args.action in ("desktop", "both"):
+                    spawn([sys.executable, "-m", "frontend_2"], APP, state,
+                          state / "logs" / ("desktop-" + secrets.token_hex(16) + ".log"))
+                if args.action in ("web", "both"):
+                    if not webbrowser.open(URL):
+                        print("Open manually: " + URL)
+                print("[START PASS] Backend ready at " + URL)
+        return 0
+    except Busy:
+        print("[Lifecycle] Another command is running; retry later", file=sys.stderr)
+        return 2
+    except LifecycleError as exc:
+        print("[Lifecycle] " + str(exc), file=sys.stderr)
+        return 2
+    except (OSError, ValueError, KeyError, KeyboardInterrupt):
+        print("[Lifecycle] Operation failed; inspect installation and logs", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -15,7 +15,8 @@ class WindowsInstallTests(unittest.TestCase):
         archive = root / "Dataset_manager-v1.2.3.zip"
         sha = "a" * 40
         files = dict.fromkeys(release.REQUIRED | {
-            "backend/app/production_web.py", "scripts/installed_smoke.py"
+            "backend/app/production_web.py", "scripts/installed_smoke.py",
+            "backend/idm_lifecycle.py", "backend/managed_server.py", "scripts/installed_manager.py"
         }, b"fixture")
         manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
                     "files": {k: release.digest(v) for k, v in files.items()}}
@@ -43,8 +44,10 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertRegex(config, r"API_TOKEN=[a-f0-9]{64}")
             self.assertTrue((version / "manifest.json").is_file())
             self.assertTrue((state / "data").is_dir())
-            self.assertIn("--production", (target / "start.cmd").read_text())
-            self.assertIn("frontend_2", (target / "start_desktop.cmd").read_text())
+            self.assertIn("installed_manager.py", (target / "start.cmd").read_text())
+            self.assertIn(" desktop", (target / "start_desktop.cmd").read_text())
+            self.assertIn(" stop", (target / "stop.cmd").read_text())
+            self.assertIn(" both", (target / "start_both.cmd").read_text())
             self.assertEqual(json.loads((target / "installation.json").read_text())["commit"], sha)
             self.assertEqual(step.call_count, 5)
             self.assertEqual(step.call_args.args[1], state)

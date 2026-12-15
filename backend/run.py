@@ -19,7 +19,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-create", action="store_true", help="Permit creation of a missing project container")
     parser.add_argument("--production", action="store_true", help="Serve compiled React without reload")
     parser.add_argument("--state-root", type=Path, help="Persistent state directory (production only)")
+    parser.add_argument("--managed-instance", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.managed_instance and (not args.production or args.preflight_only):
+        parser.error("Managed instance requires production server mode")
 
     if args.production != (args.state_root is not None):
         parser.error("--production and --state-root must be supplied together")
@@ -64,11 +67,23 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     import uvicorn
     if args.production:
-        from app.main import app
-        from app.production_web import mount_production_web
+        def production_app():
+            from app.main import app
+            from app.production_web import mount_production_web
 
-        mount_production_web(app, ROOT / "frontend" / "dist")
-        uvicorn.run(app, host="127.0.0.1", port=8000, reload=False, workers=1)
+            mount_production_web(app, ROOT / "frontend" / "dist")
+            return app
+
+        if args.managed_instance:
+            from idm_lifecycle import LifecycleError
+            from managed_server import serve_managed
+
+            try:
+                return serve_managed(production_app, state_root, ROOT, args.managed_instance)
+            except (LifecycleError, OSError):
+                print("[Lifecycle] Cannot acquire backend ownership or bind port", file=sys.stderr)
+                return 2
+        uvicorn.run(production_app(), host="127.0.0.1", port=8000, reload=False, workers=1)
     else:
         uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True,
                     reload_dirs=[str(ROOT / "backend")])
