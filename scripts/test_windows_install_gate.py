@@ -30,7 +30,8 @@ class WindowsInstallTests(unittest.TestCase):
             "backend/idm_launch_ticket.py", "backend/app/local_launch.py",
             "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
             "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py",
-            "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1"
+            "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1",
+            "scripts/installed_state.py"
         }, b"fixture")
         manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
                     "files": {k: release.digest(v) for k, v in files.items()}}
@@ -209,6 +210,39 @@ class WindowsInstallTests(unittest.TestCase):
             self.assertEqual(report["stages"][-1]["status"], "FAIL")
             self.assertEqual(report["error_type"], "RuntimeError")
             self.assertNotIn("fixture-private-secret", json.dumps(report))
+
+    def test_separate_state_install_and_owner(self):
+        from installed_state import OWNER, resolve_state
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target, state = root / "Program", root / "Данные IDM"
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                installer.install(archive, target, sha, data_dir=state)
+            receipt = json.loads((target / "installation.json").read_text())
+            self.assertEqual(receipt["format"], 2)
+            self.assertEqual(resolve_state(target, receipt), state)
+            self.assertFalse((target / "state").exists())
+            self.assertTrue((state / OWNER).is_file())
+            self.assertEqual(step.call_args.args[1], state)
+            self.assertEqual(step.call_args.args[2]["IDM_STATE_ROOT"], str(state))
+
+    def test_separate_state_refuses_existing_or_overlapping_before_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target, existing = root / "Program", root / "Data"
+            existing.mkdir()
+            (existing / "keep.txt").write_text("fixture")
+            for state in (existing, target, target / "versions" / "foreign", root):
+                with self.subTest(state=state), patch.object(installer, "check_platform"), \
+                        patch.object(installer, "run_step") as step:
+                    with self.assertRaises(ValueError):
+                        installer.install(archive, target, sha, data_dir=state)
+                    step.assert_not_called()
+                    self.assertFalse(target.exists())
+            self.assertEqual((existing / "keep.txt").read_text(), "fixture")
 
     def test_overlong_root_rejected_before_writes(self):
         with tempfile.TemporaryDirectory() as folder:

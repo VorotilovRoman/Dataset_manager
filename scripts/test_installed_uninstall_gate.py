@@ -51,6 +51,30 @@ class UninstallTests(unittest.TestCase):
             active_app(self.root)
         self.assert_preserved()
 
+    def test_separate_state_retains_owner_and_uses_same_volume_marker(self):
+        from installed_state import OWNER, owner_document
+
+        external = self.root.parent / ("external-" + self.root.name)
+        external.mkdir()
+        import shutil
+        self.addCleanup(shutil.rmtree, external)
+        (external / ".env").write_text("fixture")
+        runtime = runtime_dir(external)
+        owner = owner_document(self.root, "b" * 32)
+        (external / OWNER).write_text(json.dumps(owner))
+        doc = dict(self.doc, format=2, state=str(external), state_id="b" * 32)
+        self.receipt.write_text(json.dumps(doc))
+        (external / "data" / "idm.sqlite3").write_bytes(b"external fixture")
+        self.assertEqual(active_app(self.root), self.app)
+        with patch.object(uninstall, "bind_listener", side_effect=lambda: bind_listener(0)):
+            uninstall.deactivate(self.app, external, runtime)
+        self.assertFalse(self.receipt.exists())
+        self.assertEqual(json.loads((self.root / "uninstalled.json").read_text()), doc)
+        self.assertFalse((external / "uninstalled.json").exists())
+        self.assertEqual(json.loads((external / OWNER).read_text()), owner)
+        self.assertEqual((external / "data" / "idm.sqlite3").read_bytes(), b"external fixture")
+        self.assert_preserved()
+
     def test_busy_backend_or_maintenance_refuses(self):
         for name in ("installed-backend.lock", "storage-maintenance.lock"):
             with exclusive(self.runtime / name):

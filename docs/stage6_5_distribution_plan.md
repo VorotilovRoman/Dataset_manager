@@ -61,7 +61,7 @@ P0 — первоочередные блокеры автономной пост
 
 - [x] Закрепить Node.js 24.19.0, согласованную с успешной диагностикой 15.12.2026; CI использует .nvmrc. Добавлен отдельный --previous-node-dir для строгой сборки исторического 24.15.0. Lock и Dockerfile не менялись. CODE; строгий двухверсионный Windows gate ещё NOT_RUN.
 - [x] Добавлен ранний preflight длины и допустимости путей в установку и update: консервативный бюджет UTF-16, отказ до распаковки/state, понятная рекомендация короткого пути. CODE; профильные и реальные Windows проверки нового SHA ещё NOT_RUN.
-- [ ] Реализовать отдельно выбираемые постоянные каталоги кода и данных: конфигурация, receipt, ACL, backup/recovery, dispatch и update должны согласованно использовать выбранные пути.
+- [x] Реализован выбор отдельного state root (--data-dir / Setup IDMDATA), format-2 receipt и marker владельца, совместимость format 1, запуск, backup/update, атомарная деактивация. CODE; фактический Windows gate остаётся открытым.
 - [x] Добавлен install-report.json с атомарными записями этапов, статусами, временем, типом ошибки и кодом subprocess без сырых исключений/секретов. Диагностика path preflight доступна в CLI/Setup/update. CODE; проверки pending.
 - Gate: строгая сборка на согласованном toolchain, тесты коротких/длинных путей, новая установка с отдельно выбранным data-dir; сохранение пользовательских данных при отказе. W01, W02, W05, W06.
 
@@ -302,3 +302,5 @@ Pin текущего frontend/.nvmrc изменён на 24.19.0; npm lock не 
 ### CD-01 — отдельный state root, первый кодовый пакет (CODE / NOT_RUN)
 
 Введён receipt format 2 для нового отдельного state (--data-dir / Setup IDMDATA); default root/state сохраняет format 1. Отдельное состояние включает .env, SQLite, runtime locks, backups, logs, config; каталог должен быть новым, локальным, коротким и вне дерева программы. ACL до секретов; ownership marker связывает случайный state_id с code root. Dispatch/manager/backend preflight/backup/update/uninstall проверяют identity, старые format 1 остаются совместимы. При деактивации format 2 receipt переносится атомарно в root/uninstalled.json (даже на разных дисках), внешний state не удаляется. Старый кандидат без новой поддержки не принимается в format 2. Поддержка отдельного state пока CODE; нужны профильные и реальные Windows tests. Текущий CD-01 IN PROGRESS. Компоненты wizard остаются CD-02.
+
+CD-01 separate-state tests: добавлены 5 standalone, 2 installer, 1 update и 1 uninstall сценарий; portable runner теперь 12 групп. Исправлен PowerShell helper после проверки текста (исключено дублирование тела скрипта при генерации). Фактические тесты ещё pending.

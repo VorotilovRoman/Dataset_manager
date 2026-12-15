@@ -54,6 +54,30 @@ class UpgradeTests(unittest.TestCase):
         with closing(sqlite3.connect(path)) as db:
             return db.execute("SELECT * FROM images ORDER BY id").fetchall()
 
+    def test_external_state_backup_and_update_preserve_identity(self):
+        from installed_state import OWNER, owner_document
+
+        external = self.root.parent / ("state-" + self.root.name)
+        import shutil
+        shutil.copytree(self.state, external)
+        self.addCleanup(shutil.rmtree, external)
+        self.state = external
+        self.runtime = runtime_dir(external)
+        self.db = external / "data" / "idm.sqlite3"
+        self.receipt.update(format=2, state=str(external), state_id="c" * 32)
+        self.receipt_path.write_text(json.dumps(self.receipt))
+        (external / OWNER).write_text(json.dumps(owner_document(self.root, "c" * 32)))
+        before = sha256(self.db)
+        with patch.object(maintenance, "prepare_candidate", return_value=self.candidate_result()), \
+                patch.object(maintenance, "run_step"):
+            backup = maintenance.upgrade(self.app, self.state, self.runtime, self.root / "candidate.zip", "b" * 40)
+        active = json.loads(self.receipt_path.read_text())
+        self.assertEqual(active["state_id"], "c" * 32)
+        self.assertEqual(active["state"], str(external))
+        self.assertEqual(active_app(self.root), self.candidate)
+        self.assertEqual(backup.parent, external / "backups")
+        self.assertEqual(sha256(self.db), before)
+
     def test_snapshot_includes_committed_wal(self):
         with closing(sqlite3.connect(self.db)) as db:
             db.execute("PRAGMA journal_mode=WAL")
