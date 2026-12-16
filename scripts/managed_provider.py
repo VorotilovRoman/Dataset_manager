@@ -1,0 +1,308 @@
+"""Explicit, non-destructive provisioning of a new local Windows Docker provider."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+
+from install_windows import clean_environment, create_state
+from installed_permissions import protect_state
+from installed_profiles import load_profile
+from installed_sqlite_backup import atomic_json
+
+ROOT = Path(__file__).resolve().parents[1]
+LABEL = "idm.cd.managed-provider"
+PG_IMAGE = "postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67"
+SILO_IMAGE = "pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"
+SPECS = {
+    "postgres": (PG_IMAGE, 5432, "/var/lib/postgresql/data"),
+    "s3": (SILO_IMAGE, 9000, "/data"),
+}
+IDENTITY = re.compile(r"[a-f0-9]{32}")
+CID = re.compile(r"[a-f0-9]{64}")
+RECEIPT = "provider.json"
+
+
+def docker_call(docker, *args, env=None, timeout=30):
+    result = subprocess.run([*docker, *args], cwd=ROOT, env=env, capture_output=True,
+                            text=True, check=False, timeout=timeout)
+    if result.returncode:
+        # Do not include raw Docker output, profile values or subprocess arguments.
+        raise RuntimeError("Docker command failed: " + args[0])
+    return result.stdout.strip()
+
+
+def local_docker():
+    if os.name != "nt":
+        raise RuntimeError("Local provisioning requires Windows Docker Desktop")
+    exe = shutil.which("docker.exe")
+    if not exe:
+        raise RuntimeError("Docker CLI is required")
+    if os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT"):
+        raise RuntimeError("Unset Docker endpoint overrides")
+    context = docker_call([exe], "context", "show")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", context):
+        raise RuntimeError("Invalid Docker context")
+    doc = json.loads(docker_call([exe], "context", "inspect", context))
+    host = doc[0]["Endpoints"]["docker"]["Host"]
+    if not re.fullmatch(r"npipe:////\./pipe/[A-Za-z0-9_.-]+", host, flags=re.I):
+        raise RuntimeError("Only a local Windows Docker named pipe is supported")
+    docker = [exe, "--context", context]
+    if docker_call(docker, "info", "--format", "{{.OSType}}") != "linux":
+        raise RuntimeError("Docker Linux Engine is required")
+    engine = docker_call(docker, "info", "--format", "{{.ID}}")
+    if not engine or len(engine) > 128 or any(c.isspace() for c in engine):
+        raise RuntimeError("Cannot identify Docker Engine")
+    return docker, context, engine
+
+
+def valid_port(port):
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise ValueError("Use an explicit loopback host port between 1024 and 65535")
+    return port
+
+
+def names(mode, identity):
+    if mode not in SPECS or not isinstance(identity, str) or not IDENTITY.fullmatch(identity):
+        raise ValueError("Invalid managed provider identity")
+    name = "idm-managed-" + mode + "-" + identity
+    return name, name + "-data"
+
+
+def provider_spec(mode, identity, port, password):
+    name, volume = names(mode, identity)
+    valid_port(port)
+    image, internal, mount = SPECS[mode]
+    args = ["run", "-d", "--name", name, "--label", LABEL + "=" + identity,
+            "--restart", "unless-stopped", "--publish", f"127.0.0.1:{port}:{internal}",
+            "--mount", f"type=volume,source={volume},target={mount}"]
+    if mode == "postgres":
+        env = {"POSTGRES_USER": "idm", "POSTGRES_DB": "idm", "POSTGRES_PASSWORD": password}
+        profile = {"storage": mode, "host": "127.0.0.1", "port": port, "database": "idm",
+                   "username": "idm", "password": password, "sslmode": "disable"}
+        command = []
+    else:
+        access = "idm_" + identity
+        env = {"MINIO_ROOT_USER": access, "MINIO_ROOT_PASSWORD": password}
+        profile = {"storage": mode, "endpoint": f"http://127.0.0.1:{port}",
+                   "bucket": "idm-" + identity, "prefix": "idm/v1", "region": "us-east-1",
+                   "access_key": access, "secret_key": password}
+        command = ["server", "/data", "--console-address", ":9001"]
+    for key in env:
+        args += ["-e", key]
+    return args + [image] + command, env, profile
+
+
+def safe_root(root, *, new):
+    root = root.absolute()
+    if root.resolve() != root or root.is_symlink() or not root.parent.is_dir():
+        raise ValueError("Choose an ordinary local directory with an existing parent")
+    if os.name == "nt" and (not root.drive or root.drive.startswith("\\\\")):
+        raise ValueError("Choose a local drive")
+    if root == ROOT or root.is_relative_to(ROOT) or ROOT.is_relative_to(root):
+        raise ValueError("Provider registry must be separate from application source")
+    if new and root.exists():
+        raise ValueError("Provider registry already exists; no adoption or overwrite")
+    if not new and not root.is_dir():
+        raise ValueError("Provider registry does not exist")
+    return root
+
+
+def owned_volume(docker, doc):
+    _, volume = names(doc["mode"], doc["identity"])
+    value = json.loads(docker_call(docker, "volume", "inspect", "--format",
+                                   "{{json .}}", volume))
+    if (value.get("Name") != volume or value.get("Driver") != "local" or value.get("Options")
+            or (value.get("Labels") or {}).get(LABEL) != doc["identity"]):
+        raise RuntimeError("Managed volume ownership not confirmed")
+
+
+def owned_container(docker, doc):
+    name, volume = names(doc["mode"], doc["identity"])
+    cid = doc["container_id"]
+    if not isinstance(cid, str) or not CID.fullmatch(cid):
+        raise ValueError("Invalid managed container ID")
+    image, internal, mount = SPECS[doc["mode"]]
+    # Narrow inspect fields only: Config.Env contains secrets.
+    def inspect(template):
+        return docker_call(docker, "inspect", "--type", "container", "--format", template, cid)
+    if (inspect("{{.Id}}") != cid or inspect("{{.Name}}") != "/" + name
+            or inspect('{{index .Config.Labels "' + LABEL + '"}}') != doc["identity"]
+            or inspect("{{.Config.Image}}") != image):
+        raise RuntimeError("Managed container ownership not confirmed")
+    mounts = json.loads(inspect("{{json .Mounts}}"))
+    if (len(mounts) != 1 or mounts[0].get("Type") != "volume"
+            or mounts[0].get("Name") != volume or mounts[0].get("Destination") != mount
+            or mounts[0].get("RW") is not True):
+        raise RuntimeError("Managed container volume mismatch")
+    bindings = json.loads(inspect("{{json .HostConfig.PortBindings}}"))
+    if bindings != {f"{internal}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(doc["port"])}]}:
+        raise RuntimeError("Managed container port binding mismatch")
+    owned_volume(docker, doc)
+    return inspect("{{.State.Status}}")
+
+
+def wait_ready(docker, doc):
+    if owned_container(docker, doc) != "running":
+        raise RuntimeError("Managed container is not running")
+    mode = doc["mode"]
+    args = ("pg_isready", "-h", "127.0.0.1", "-U", "idm", "-d", "idm") if mode == "postgres" else (
+        "silo", "healthcheck", "ready")
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            docker_call(docker, "exec", doc["container_id"], *args, timeout=10)
+            return
+        except (RuntimeError, subprocess.TimeoutExpired):
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Managed provider readiness timeout") from None
+            time.sleep(1)
+
+
+INITIALIZE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from fastapi.testclient import TestClient
+from app.core.config import get_settings
+from app.main import create_app
+from app.storage.installed_attach import check_existing
+settings = get_settings()
+with TestClient(create_app(settings, job_handlers={})) as client:
+    if client.get("/api/v1/health/ready").json() != {"status": "ready"}:
+        raise RuntimeError("Provider not ready")
+check_existing(settings.model_copy(update={"auto_migrate": False, "s3_allow_initialize": False}))
+"""
+
+
+def initialize(root, mode):
+    _, settings = load_profile(root / "pending-profile.json")
+    settings.update(AUTO_MIGRATE="true" if mode == "postgres" else "false",
+                    S3_ALLOW_INITIALIZE="true" if mode == "s3" else "false")
+    state = root / "initialization-state"
+    create_state(state, settings)
+    result = subprocess.run([sys.executable, "-c", INITIALIZE, str(ROOT / "backend")],
+                            cwd=state, env=clean_environment(state), stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, check=False, timeout=180)
+    if result.returncode:
+        raise RuntimeError("New provider initialization/read-only verification failed")
+
+
+def provision(root, mode, port, *, confirm=False):
+    if not confirm:
+        raise ValueError("Explicit --confirm-create is required")
+    valid_port(port)
+    if mode not in SPECS:
+        raise ValueError("Unsupported provider")
+    root = safe_root(root, new=True)
+    docker, context, engine = local_docker()
+    identity = secrets.token_hex(16)
+    name, volume = names(mode, identity)
+    args, env, profile = provider_spec(mode, identity, port, secrets.token_hex(24))
+    root.mkdir(mode=0o700, exist_ok=False)
+    protect_state(root)
+    doc = {"format": 1, "identity": identity, "mode": mode, "port": port,
+           "context": context, "engine": engine, "container_id": None,
+           "phase": "planned", "status": "RUNNING"}
+    receipt = root / RECEIPT
+
+    def phase(value):
+        doc["phase"] = value
+        atomic_json(receipt, doc)
+
+    phase("planned")
+    atomic_json(root / "pending-profile.json", profile)
+    try:
+        # Never adopt a pre-existing name or volume.
+        if (volume in docker_call(docker, "volume", "ls", "--format", "{{.Name}}").splitlines()
+                or name in docker_call(docker, "ps", "-a", "--format", "{{.Names}}").splitlines()):
+            raise RuntimeError("Managed resource name collision")
+        if docker_call(docker, "volume", "create", "--driver", "local", "--label",
+                       LABEL + "=" + identity, volume) != volume:
+            raise RuntimeError("Unexpected managed volume name")
+        owned_volume(docker, doc)
+        phase("volume-created")
+        cid = docker_call(docker, *args, env={**os.environ, **env}, timeout=300)
+        if not CID.fullmatch(cid):
+            raise RuntimeError("Unexpected managed container ID")
+        doc["container_id"] = cid
+        phase("container-created")
+        wait_ready(docker, doc)
+        initialize(root, mode)
+        phase("initialized")
+        (root / "pending-profile.json").replace(root / "profile.json")
+        doc["status"] = "PASS"
+        phase("ready")
+        return doc
+    except (Exception, KeyboardInterrupt):
+        # Deliberately retain registry, container, volume and credentials for recovery.
+        # No rm/prune/volume-delete operations, even on failure.
+        doc["status"] = "FAIL"
+        atomic_json(receipt, doc)
+        raise
+
+
+def manage(root, action, *, confirm_stop=False):
+    if action not in {"status", "start", "stop"}:
+        raise ValueError("Unsupported action")
+    if action == "stop" and not confirm_stop:
+        raise ValueError("Stop IDM first and supply --confirm-stop")
+    root = safe_root(root, new=False)
+    path = root / RECEIPT
+    if not path.is_file() or path.resolve() != path:
+        raise ValueError("Missing or redirected provider receipt")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if doc.get("format") != 1 or doc.get("phase") != "ready" or doc.get("status") != "PASS":
+        raise ValueError("Provider is not fully provisioned; inspect private registry manually")
+    names(doc["mode"], doc["identity"])
+    valid_port(doc["port"])
+    docker, context, engine = local_docker()
+    if (context, engine) != (doc["context"], doc["engine"]):
+        raise RuntimeError("Docker Engine identity mismatch")
+    state = owned_container(docker, doc)
+    if action == "start":
+        if state != "running":
+            docker_call(docker, "start", doc["container_id"], timeout=60)
+        wait_ready(docker, doc)
+    elif action == "stop" and state == "running":
+        docker_call(docker, "stop", "--time", "15", doc["container_id"], timeout=60)
+    return {"mode": doc["mode"], "port": doc["port"], "state": owned_container(docker, doc)}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    create = sub.add_parser("create")
+    create.add_argument("--registry", required=True, type=Path)
+    create.add_argument("--mode", choices=tuple(SPECS), required=True)
+    create.add_argument("--port", type=int, required=True)
+    create.add_argument("--confirm-create", action="store_true")
+    for action in ("status", "start", "stop"):
+        cmd = sub.add_parser(action)
+        cmd.add_argument("--registry", required=True, type=Path)
+        if action == "stop":
+            cmd.add_argument("--confirm-stop", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "create":
+            doc = provision(args.registry, args.mode, args.port, confirm=args.confirm_create)
+            result = {"status": doc["status"], "mode": doc["mode"], "port": doc["port"],
+                      "profile": str(args.registry.absolute() / "profile.json")}
+        else:
+            result = manage(args.registry, args.action, confirm_stop=getattr(args, "confirm_stop", False))
+        print(json.dumps(result, indent=2))
+        return 0
+    except (Exception, KeyboardInterrupt) as exc:
+        print("[MANAGED PROVIDER ERROR] " + type(exc).__name__
+              + "; resources, if created, are retained; inspect the private registry.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

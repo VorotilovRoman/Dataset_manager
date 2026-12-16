@@ -23,3 +23,5 @@ Stage4 и Stage5 приняты: [Stage4](stage4_acceptance.md), [Stage5](stage5
 
 
 [Stage 6-A](stage6_a_architecture_decisions.md) · [Stage 6-K](stage6_k_final_gate.md) · [План 6.5](stage6_5_implementation_plan.md)
+
+[CD-03.3 — постоянные локальные PostgreSQL/SILO (экспериментальный CLI)](managed_local_providers.md).

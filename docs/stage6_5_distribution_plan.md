@@ -76,7 +76,7 @@ P0 — первоочередные блокеры автономной пост
 #### CD-03 — Хранилища (F.2.8–9)
 
 - [ ] Сохранить простой SQLite как профиль по умолчанию.
-- [ ] Реализовать настройку/развёртывание новых локальных PostgreSQL 17 и SILO, с явными предпосылками и изолированными ресурсами; способ provisioning согласовать с владельцем.
+- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership (CODE); Windows lifecycle, limited runtime accounts, wizard integration и recovery после частичной ошибки открыты.
 - [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: disposable installed-provider gate (локальные PG17/SILO) PASS на f79158bd; remote TLS и полный CRUD/import/export ещё открыты.
 - [ ] Добавить проверки неверных credentials, недоступного сервера, несовместимой схемы и опасного профиля. Не создавать и не удалять чужие ресурсы.
 - Gate: W04 — реальные installed API/GUI и representative CRUD/import/export на всех трёх профилях, доказательства сохранности внешнего state при отказе/удалении. Compose PASS не заменяет этот gate.
@@ -376,3 +376,7 @@ Web/backend обязательны, PySide6 опционален; default both �
 ### Сверка локальных доказательств — 16.12.2026
 
 16.12.2026 — evidence verifier --require-expanded PASS, QA 20261216-032100-662037. Source and runner `f79158bda6641e6f5940ef83aa9cc1308a70d30f`, previous `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad`; 35 fresh stages, components both/web PASS, both postgres/s3 initialized/installed-attach/catalog-restart/uninstall-preserves-provider PASS. ZIP SHA-256 9da3b764cc431aa54cf88fad71841ff10be80c0e9dd4daa0c236c0ff9944db8a; previous ZIP a24bbf8e9e1e08812a3d0e99ea22d3e2bc6c4bd39b13af35e6f94241f56d3dbb; Setup.exe 81854695dfcd73dffb582db4fbdff1007e092a0529b7b80c32e91ee48707eebd; runtime f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82; ISCC f02fa0e5f237b47d7ed1edae9b991866ec94fe02af61eb6a73e94f92fe8e0604; bundle manifest cb64c19ec8f6bc855537e9f13f23a07b1d6b24c6e0fa9628384d25c8fc704bce; license inventory b0638bc792fa8bd7842b324aec504228aa976dab720260d2fb901d17af42dd95; 47 wheels. Node v24.19.0/npm 11.17.0, allow-newer-same-major. Scope: local evidence consistency only; licenses NOT_REVIEWED, full Windows acceptance NOT_RUN, publication_authorized false. Raw per-test logs not independently inspected. No PASS transfer to a later SHA.
+
+### CD-03.3a — persistent local provisioning (CODE / NOT_RUN)
+
+[Инструкция и ограничения](managed_local_providers.md). Новый явный CLI create/status/start/stop; отдельный защищённый registry, pinned images, named volumes, loopback fixed port, generated bootstrap credentials, no adoption/deletion, проверка Engine/container/volume/port ownership и инициализация только нового провайдера. Existing installer/remote attach неизменны; готовый profile.json передаётся в обычный installer. При ошибке сохраняются ресурсы; автоматический recovery, least-privilege runtime credentials, TLS, GUI и полный graph остаются открытыми. Portable 16 groups (7 новых unit cases); Windows Docker acceptance NOT_RUN. Actions/master не изменять.
