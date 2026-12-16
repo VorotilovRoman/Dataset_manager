@@ -44,3 +44,5 @@ ATTACH FAIL: коды PG_AUTH_REJECTED, PG_PERMISSION_DENIED, PG_SCHEMA_INCOMPAT
 ## Приёмка
 
 Новый обязательный verifier --require-canonical требует representative installed REST graph и canonical recovery по SQLite/PG/SILO. Это не независимая аттестация и не full Windows acceptance. Реальное тестирование текущего пакета ещё NOT_RUN. Не переносить предыдущие PASS на новый SHA.
+
+Дополнительная проверка: restore в активный исходный SQLite/PG/S3 должен быть отклонён. Локальный Linux check выделенных command/path/evidence helpers — 23/23 PASS до добавления нового alias-сценария; это не приёмка полных модулей или Windows.

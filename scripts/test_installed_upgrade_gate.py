@@ -165,6 +165,19 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(sha256(self.state / ".env"), config)
         self.assertFalse((self.state / "backups").exists())
 
+    def test_perform_forwards_offline_bundle_identity(self):
+        archive = self.root / "candidate.zip"
+        archive.touch()
+        bundle = self.root / "bundle"
+        manifest_sha = "d" * 64
+        with patch.object(maintenance, "exclusive"), patch.object(maintenance, "bind_listener"), \
+                patch.object(maintenance, "upgrade", return_value=self.root) as upgrade:
+            result = maintenance.perform(self.app, self.state, self.runtime, "update", archive, "b" * 40,
+                                         offline_bundle=bundle, offline_bundle_sha256=manifest_sha)
+        self.assertEqual(result, self.root)
+        upgrade.assert_called_once_with(self.app, self.state, self.runtime, archive, "b" * 40,
+                                        offline_bundle=bundle, offline_bundle_sha256=manifest_sha)
+
     def test_offline_bundle_binds_candidate_and_disables_index(self):
         bundle = self.root / "bundle"
         release = bundle / "release"

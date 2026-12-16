@@ -145,8 +145,8 @@ def run(args):
     state = ordinary(Path(os.environ["IDM_STATE_ROOT"]))
     if Path.cwd().resolve() != state:
         raise ValueError("Maintenance requires the installed state working directory")
-    root, doc = source_identity(state)
     with exclusive(state):
+        root, doc = source_identity(state)
         settings = source_settings(state, doc)
         source = make_storage_backend(settings)
         try:

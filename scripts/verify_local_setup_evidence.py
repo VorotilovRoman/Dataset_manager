@@ -81,7 +81,7 @@ MANAGED_CHECKS = frozenset(("provisioned", "installed-attach", "container-restar
 
 
 CANONICAL_CHECKS = frozenset(("rest-graph", "check-export-verify", "sqlite-dry-run-restore-resume",
-                              "source-unchanged", "target-not-empty-refused"))
+                              "source-unchanged", "target-not-empty-refused", "source-target-alias-refused"))
 CANONICAL_NATIVE = frozenset(("native-target-restore", "native-target-resume", "native-source-unchanged",
                               "wrong-credentials-refused", "unavailable-refused", "missing-schema-refused"))
 CANONICAL_COUNTS = ("domains", "projects", "classes", "assets", "annotation_sets", "annotation_revisions",

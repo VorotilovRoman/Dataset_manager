@@ -212,9 +212,11 @@ def main(argv=None) -> int:
                 result = restore_copy(args.backup, args.restore_dir)
                 print("[RECOVERY COPY PASS] " + str(result))
             elif canonical:
-                from installed_canonical import command_args
+                from installed_canonical import command_args, separate_output
 
                 command = command_args(args)
+                if args.action == "storage-export":
+                    separate_output(args.output, APP.parents[1], state)
                 child = [sys.executable, str(APP / "scripts" / "installed_canonical.py"), *command]
                 if args.action == "storage-verify":
                     result = subprocess.run(child, cwd=state, env=child_env(state), check=False)

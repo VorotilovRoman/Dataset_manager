@@ -15,11 +15,11 @@ from PIL import Image
 from install_windows import clean_environment, create_state
 from installed_dispatch import active_app
 from installed_sqlite_backup import atomic_json
-from test_windows_distribution import manager, token
+from test_windows_distribution import database, manager, token
 
 API = "/api/v1"
 CHECKS = ("rest-graph", "check-export-verify", "sqlite-dry-run-restore-resume",
-          "source-unchanged", "target-not-empty-refused")
+          "source-unchanged", "target-not-empty-refused", "source-target-alias-refused")
 NATIVE_CHECKS = ("native-target-restore", "native-target-resume", "native-source-unchanged",
                  "wrong-credentials-refused", "unavailable-refused", "missing-schema-refused")
 
@@ -199,6 +199,17 @@ def run_canonical_graph(root: Path, private: Path, mode: str, *, registry=None):
             or not all(counts.get(k, 0) > 0 for k in required)
             or counts["annotation_revisions"] < 2):
         raise RuntimeError("Incomplete installed canonical graph")
+    # Reject the active source itself before attempting any restoration.
+    if mode == "sqlite":
+        flags, code = ["--target-sqlite", database(root)], "SAME_STORAGE"
+    elif mode == "postgres":
+        flags, code = ["--target-profile", registry / "profile.json"], "SAME_OR_AMBIGUOUS_STORAGE"
+    else:
+        flags, code = ["--target-profile", registry / "profile.json"], "OVERLAPPING_STORAGE"
+    rejected = dispatch_json(root, "storage-restore", "--backup", package, "--offline-confirmed",
+                             *flags, success=False)
+    if rejected.get("code") != code:
+        raise RuntimeError("Active source restore was not refused")
     sqlite = private / "sqlite-target"
     create_state(sqlite)
     fixture_check(sqlite)
