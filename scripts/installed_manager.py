@@ -162,13 +162,27 @@ def status(app: Path, runtime: Path) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "restore-copy", "deactivate"))
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "restore-copy", "deactivate",
+                                           "storage-check", "storage-export", "storage-restore", "storage-verify"))
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--commit")
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--restore-dir", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--target-profile", type=Path)
+    parser.add_argument("--target-sqlite", type=Path)
+    parser.add_argument("--offline-confirmed", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--offline-bundle", type=Path)
     args = parser.parse_args(argv)
     try:
+        canonical = args.action.startswith("storage-")
+        if not canonical and (args.output or args.target_profile or args.target_sqlite
+                              or args.offline_confirmed or args.dry_run or args.resume):
+            raise LifecycleError("Storage flags require a canonical storage action")
+        if args.offline_bundle and args.action != "update":
+            raise LifecycleError("Offline bundle is only supported for update")
         state = installation_state(APP)
         runtime = runtime_dir(state)
         with exclusive(runtime / "installed-command.lock"):
@@ -194,13 +208,30 @@ def main(argv=None) -> int:
                     raise LifecycleError("Recovery requires --backup and --restore-dir")
                 result = restore_copy(args.backup, args.restore_dir)
                 print("[RECOVERY COPY PASS] " + str(result))
+            elif canonical:
+                from installed_canonical import command_args
+
+                command = command_args(args)
+                child = [sys.executable, str(APP / "scripts" / "installed_canonical.py"), *command]
+                if args.action == "storage-verify":
+                    result = subprocess.run(child, cwd=state, env=child_env(state), check=False)
+                else:
+                    stop_backend(APP, runtime)
+                    # Child owns the ordinary maintenance lock; parent excludes
+                    # the installed backend and competing port users.
+                    with exclusive(runtime / "installed-backend.lock"):
+                        with bind_listener():
+                            result = subprocess.run(child, cwd=state, env=child_env(state), check=False)
+                if result.returncode:
+                    raise LifecycleError("Canonical operation failed; inspect safe diagnostic above")
             elif args.action in ("backup", "update"):
                 from installed_maintenance import perform
 
                 if args.action == "update" and (args.archive is None or args.commit is None):
                     raise LifecycleError("Update requires --archive and --commit")
                 stop_backend(APP, runtime)
-                backup = perform(APP, state, runtime, args.action, args.archive, args.commit)
+                backup = perform(APP, state, runtime, args.action, args.archive, args.commit,
+                                 offline_bundle=args.offline_bundle)
                 if args.action == "update":
                     try:
                         from installed_registration import register

@@ -119,8 +119,22 @@ def same_migrations(old: Path, new: Path) -> None:
         raise LifecycleError("Migration change requires explicit migration and recovery plan")
 
 
-def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: dict) -> tuple[Path, dict]:
+def offline_wheel_args(bundle: Path, archive: Path, expected_commit: str) -> list[str]:
+    from setup_bundle import verify_bundle
+
+    if bundle.absolute() != bundle.resolve(strict=True):
+        raise LifecycleError("Unsafe offline bundle path")
+    doc = verify_bundle(bundle)
+    embedded = bundle / "release" / doc["archive"]
+    if doc["commit"] != expected_commit or sha256(embedded) != sha256(archive):
+        raise LifecycleError("Offline bundle does not match candidate archive")
+    return ["--no-index", "--find-links", str(bundle.resolve() / "wheels"), "--only-binary=:all:"]
+
+
+def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: dict,
+                      *, offline_bundle: Path | None = None) -> tuple[Path, dict]:
     version, commit = archive_identity(archive)
+    pip_options = offline_wheel_args(offline_bundle, archive, expected_commit) if offline_bundle else []
     if commit != expected_commit or commit == receipt["commit"] or version == app.name:
         raise LifecycleError("Candidate must have a new version and the expected commit")
     try:
@@ -156,14 +170,15 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
         raise LifecycleError("Unknown runtime type")
     run_step([python, "-m", "venv", str(candidate / ".venv")], candidate, env)
     exe = str(candidate / ".venv" / "Scripts" / "python.exe")
-    run_step([exe, "-m", "pip", "--isolated", "install", "pip==26.3.1"], candidate, env)
-    run_step([exe, "-m", "pip", "--isolated", "install",
+    run_step([exe, "-m", "pip", "--isolated", "install", *pip_options, "pip==26.3.1"], candidate, env)
+    run_step([exe, "-m", "pip", "--isolated", "install", *pip_options,
               *requirement_args(candidate, clients)], candidate, env)
     run_step([exe, "-m", "pip", "check"], candidate, env)
     return candidate, dict(receipt, version=version, commit=commit)
 
 
-def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -> Path:
+def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str,
+            *, offline_bundle: Path | None = None) -> Path:
     receipt = checked_receipt(app)
     if resolve_state(app.parents[1], receipt) != state:
         raise LifecycleError("Installation state mismatch")
@@ -174,7 +189,7 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -
     # The backend and maintenance locks remain held throughout. A path or
     # dependency failure must not create a backup or mutate live state.
     sqlite_source(state, runtime)
-    candidate, new_receipt = prepare_candidate(app, archive, commit, receipt)
+    candidate, new_receipt = prepare_candidate(app, archive, commit, receipt, offline_bundle=offline_bundle)
     backup = make_backup(app, state, runtime)
     trial = backup / "trial-state"
     trial.mkdir(mode=0o700)
@@ -197,7 +212,8 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str) -
 
 
 def perform(app: Path, state: Path, runtime: Path, action: str,
-            archive: Path | None = None, commit: str | None = None) -> Path:
+            archive: Path | None = None, commit: str | None = None,
+            *, offline_bundle: Path | None = None) -> Path:
     # Hold both gates throughout: installed backend and ordinary maintenance
     # use different locks, and both must be excluded.
     with exclusive(runtime / "installed-backend.lock"):
@@ -206,5 +222,6 @@ def perform(app: Path, state: Path, runtime: Path, action: str,
                 if action == "backup":
                     return make_backup(app, state, runtime)
                 if action == "update" and archive is not None and commit is not None:
-                    return upgrade(app, state, runtime, archive.resolve(strict=True), commit)
+                    return upgrade(app, state, runtime, archive.resolve(strict=True), commit,
+                                   offline_bundle=offline_bundle)
                 raise LifecycleError("Update requires archive and expected full commit")
