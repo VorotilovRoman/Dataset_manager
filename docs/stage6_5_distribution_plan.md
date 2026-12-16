@@ -5,22 +5,22 @@ GitHub Actions остаются отключёнными; результаты �
 
 ## Актуальный рабочий план CD — 17.12.2026
 
-**Статус: IN PROGRESS.** CD-03.3a: diagnostic 35/35 + managed evidence PASS на указанном ниже SHA. CD-03.3b (Setup/ZIP provisioning) реализован, новый SHA ещё NOT_RUN. Строгая и финальная приёмка открыты.
+**Статус: IN PROGRESS.** CD-03.3a/b: diagnostic 35/35 + managed Setup evidence PASS на указанном ниже SHA. Следующий объединённый пакет CD-03/04. Строгая и финальная приёмка открыты.
 
 ### 1. Исходная точка
 
 | Показатель | Результат |
 |---|---|
-| Испытанный исходный код | `e096d3e3369d8b19f909958b55acdc9d26707077` |
+| Испытанный исходный код | `26a64bc5a877f308da2dd2dfe2ebf3f65dce171f` |
 | Предыдущая версия для обновления | `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad` (evidence PASS) |
-| Runner | `e096d3e3369d8b19f909958b55acdc9d26707077` (evidence PASS) |
+| Runner | `26a64bc5a877f308da2dd2dfe2ebf3f65dce171f` (evidence PASS) |
 | Локальная Windows QA | 35/35 PASS; 0 FAIL/BLOCKED |
 | Node | Диагностический режим; strict historical gate открыт |
 | Setup.exe | Build + lifecycle + local artifact evidence PASS |
 | Full Windows acceptance | NOT_RUN |
 | Публикация и merge | Не разрешены |
 
-Последняя проверенная сборка: QA `CD03-20261216-233416-770`, 35/35, 16 portable groups, components 2/2, ordinary provider checks 8/8, managed checks 10/10; local evidence PASS. Полные хеши и протоколы сохранены в истории ниже. Новый CD-03.3b требует свежего gate с `--require-managed-setup`. Strict historical Node, clean offline Windows, visual wizard/ACL/reboot, лицензии и подпись, restricted accounts, remote TLS, recovery и полный граф остаются открытыми. Не переносить PASS на новый SHA.
+Последняя проверенная сборка: QA `CD03B-20261217-004302-271`, 35/35, 16 portable groups, components 2/2, ordinary providers 8/8, managed CLI 10/10, managed Setup 2/2; local evidence PASS. Следующий объединённый пакет CD-03/04; строгие gates открыты. Полные хеши сохранены в истории ниже.
 
 ### 2. Состояние исходных этапов F.2
 
@@ -50,7 +50,7 @@ P0 — первоочередные блокеры автономной пост
 |---|---|---|---|---|
 | CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
 | CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | EXPANDED SMOKE + EVIDENCE PASS / OFFLINE OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a DIAGNOSTIC/EVIDENCE PASS / 03.3b CODE / REMOTE OPEN |
+| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / REMOTE + GRAPH OPEN |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | TODO |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
 | CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | TODO |
@@ -392,3 +392,7 @@ The existing windows-installed-providers stage now additionally provisions persi
 ### CD-03.3b — managed provider selection in Setup and ZIP (CODE / NOT_RUN)
 
 New explicit modes `managed-postgres` and `managed-s3` in Setup (silent `/IDMSTORAGE=managed-postgres|managed-s3 /IDMREGISTRY=<new separate path> /IDMPORT=<free loopback port> /IDMCREATE=1`); equivalent ZIP CLI `--storage-mode postgres|s3 --managed-registry <new path> --managed-port <port> --confirm-create-managed`. No automatic Docker installation. Existing profile attachment and SQLite remain unchanged; mixed managed/existing/recovery flags are refused before writes. Registry must be separate from code and state, new with existing parent. Verified application and permanent venv are prepared before invoking the managed provider CLI; state and receipt are published after successful provisioning and smoke. On failure the new resources and registry are retained, no automatic removal. Installed receipt records managed_registry. Docker images must already be cached for offline use; otherwise Docker may fetch pinned images. No guarantee of clean offline installation with Docker absent. The extended Setup lifecycle gate when --with-providers exercises both managed modes with real EXE, Web-only, restart, data retention and disposable cleanup. Evidence flag `--require-managed-setup` implies previous managed and expanded requirements. Portable unit tests cover mixed selection, provisioning order and failure preservation. Full Windows/ISCC/Docker acceptance for this new source NOT_RUN; previous e096d3e PASS is historical. GUI visual checks, restricted accounts, remote TLS, complete graph and partial-provision recovery remain open.
+
+### CD-03.3b — Windows diagnostic and managed Setup evidence PASS
+
+17.12.2026: QA CD03B-20261217-004302-271; source and runner `26a64bc5a877f308da2dd2dfe2ebf3f65dce171f`, previous `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad`. Clean version preflight PASS, 35/35 fresh requested stages PASS, portable 16 groups, all-script and Ruff PASS. Local evidence verifier --require-expanded --require-managed --require-managed-setup PASS; components 2/2, ordinary providers 8/8, managed CLI 10/10 and actual managed Setup PG17/SILO 2/2 PASS. ZIP SHA-256 8581d89483a731672f6dc8b9003ef97ee0a09f81b19619305e5a9ebe178bcdd0; previous ZIP a24bbf8e9e1e08812a3d0e99ea22d3e2bc6c4bd39b13af35e6f94241f56d3dbb; Setup f0e2ce3072c7d220e017f95738d789c9ed6eda7a9bcc2a2fae46119026fbd21c; runtime f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82; ISCC f02fa0e5f237b47d7ed1edae9b991866ec94fe02af61eb6a73e94f92fe8e0604; bundle manifest 71a4e7da95d69d79ee0b5d720deb76bc34ac3ae17ac55cec7ff5d65990a8a5c2; license inventory b0638bc792fa8bd7842b324aec504228aa976dab720260d2fb901d17af42dd95, 47 wheels. Node v24.19.0/npm 11.17.0 diagnostic policy allow-newer-same-major. Local evidence consistency only, raw per-test warnings/skips not audited, licenses NOT_REVIEWED, strict Windows acceptance NOT_RUN, publication_authorized false. CD-03.3a/b diagnostic/evidence PASS for this exact SHA. Do not transfer PASS to later code. Development cadence: consolidate remaining CD-03 security/diagnostic/graph and related CD-04 canonical maintenance/offline update, run one fresh consolidated gate after the package, not after each commit. Remote TLS, least-privilege accounts, changed-schema and strict clean-machine gates remain open.
