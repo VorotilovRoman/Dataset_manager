@@ -31,7 +31,7 @@ class WindowsInstallTests(unittest.TestCase):
             "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
             "scripts/installed_upgrade_smoke.py", "scripts/installed_sqlite_backup.py",
             "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1",
-            "scripts/installed_state.py", "scripts/installed_components.py"
+            "scripts/installed_state.py", "scripts/installed_components.py", "scripts/managed_provider.py"
         }, b"fixture")
         manifest = {"commit": sha, "version": "v1.2.3", "schema": "0010_history_compat",
                     "files": {k: release.digest(v) for k, v in files.items()}}
@@ -116,6 +116,71 @@ class WindowsInstallTests(unittest.TestCase):
                                       expected_storage="s3", confirm_exclusive_storage=True)
                 step.assert_not_called()
             self.assertFalse(target.exists())
+
+    def test_managed_selection_rejects_mixed_or_unconfirmed_before_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target = root / "installed"
+            registry = root / "provider"
+            base = dict(expected_storage="postgres", managed_registry=registry,
+                        managed_port=15432, confirm_create_managed=True)
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step") as step:
+                for extra in ({"confirm_create_managed": False}, {"managed_port": 0},
+                              {"expected_storage": "sqlite"}, {"storage_profile": root / "private.json"},
+                              {"confirm_exclusive_storage": True}, {"recover_from": root / "backup"},
+                              {"managed_registry": target / "provider"}):
+                    with self.subTest(extra=extra), self.assertRaises(ValueError):
+                        installer.install(archive, target, sha, **(base | extra))
+                step.assert_not_called()
+            self.assertFalse(target.exists())
+            self.assertFalse(registry.exists())
+
+    def test_managed_provisions_after_dependencies_before_smoke(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target, registry = root / "installed", root / "provider"
+            calls = []
+
+            def step(args, cwd, env):
+                calls.append(args)
+                if "create" in args and "--registry" in args:
+                    self.assertEqual(calls[-2][1:], ["-m", "pip", "check"])
+                    self.assertFalse((target / "state").exists())
+                    registry.mkdir()
+                    (registry / "profile.json").write_text(json.dumps({
+                        "storage": "postgres", "host": "127.0.0.1", "port": 15432,
+                        "database": "idm", "username": "idm", "password": "fixture",
+                        "sslmode": "disable"}))
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step", side_effect=step):
+                installer.install(archive, target, sha, clients="web", expected_storage="postgres",
+                                  managed_registry=registry, managed_port=15432, confirm_create_managed=True)
+            doc = json.loads((target / "installation.json").read_text())
+            self.assertEqual(doc["managed_registry"], str(registry))
+            self.assertEqual(doc["storage"], "postgres")
+            self.assertIn("AUTO_MIGRATE=false", (target / "state" / ".env").read_text())
+            self.assertIn("--web-only", calls[-1])
+            self.assertIn("postgres", calls[-1])
+
+    def test_managed_failure_preserves_resources_and_no_receipt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            archive, sha = self.make_package(root)
+            target, registry = root / "installed", root / "provider"
+
+            def step(args, cwd, env):
+                if "--registry" in args:
+                    registry.mkdir()
+                    (registry / "fixture").touch()
+                    raise RuntimeError("fixture provision failure")
+            with patch.object(installer, "check_platform"), patch.object(installer, "run_step", side_effect=step):
+                with self.assertRaises(RuntimeError):
+                    installer.install(archive, target, sha, expected_storage="s3",
+                                      managed_registry=registry, managed_port=19000, confirm_create_managed=True)
+            self.assertTrue((registry / "fixture").is_file())
+            self.assertFalse((target / "installation.json").exists())
+            self.assertEqual(json.loads((target / "install-report.json").read_text())["status"], "FAIL")
 
     def test_bundled_runtime_is_permanent_and_pip_is_offline(self):
         with tempfile.TemporaryDirectory() as folder:

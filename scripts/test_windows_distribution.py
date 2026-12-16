@@ -48,11 +48,15 @@ def execute(args, *, cwd: Path, timeout=180):
 
 
 def install(setup: Path, root: Path, commit: str, backup: Path | None = None, *,
-            data_dir: Path | None = None, clients: str = "both"):
+            data_dir: Path | None = None, clients: str = "both",
+            managed_mode: str | None = None, registry: Path | None = None, port: int | None = None):
     if root.exists():
         raise ValueError("Test installation root must be new")
     args = [setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-            "/IDMSHORTCUTS=0", "/IDMDIR=" + str(root), "/IDMCLIENTS=" + clients, "/IDMSTORAGE=sqlite"]
+            "/IDMSHORTCUTS=0", "/IDMDIR=" + str(root), "/IDMCLIENTS=" + clients,
+            "/IDMSTORAGE=" + ("managed-" + managed_mode if managed_mode else "sqlite")]
+    if managed_mode:
+        args.extend(["/IDMREGISTRY=" + str(registry), "/IDMPORT=" + str(port), "/IDMCREATE=1"])
     if backup is not None:
         args.append("/IDMRECOVERY=" + str(backup))
     if data_dir is not None:
@@ -60,8 +64,10 @@ def install(setup: Path, root: Path, commit: str, backup: Path | None = None, *,
     execute(args, cwd=root.parent, timeout=1800)
     app = active_app(root)
     receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
-    if receipt["commit"] != commit or receipt["runtime"] != "bundled" or receipt["storage"] != "sqlite":
+    if receipt["commit"] != commit or receipt["runtime"] != "bundled" or receipt["storage"] != (managed_mode or "sqlite"):
         raise RuntimeError("Unexpected installed identity")
+    if managed_mode and receipt.get("managed_registry") != str(registry):
+        raise RuntimeError("Unexpected managed registry identity")
     if data_dir is not None and (receipt["format"] != 2 or resolve_state(root, receipt) != data_dir):
         raise RuntimeError("Unexpected separate state identity")
     if receipt_client_mode(receipt) != clients:
@@ -183,7 +189,36 @@ def remove(root: Path):
     state_of(root)  # The retained receipt and state owner must still be valid.
 
 
-def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
+def managed_setup_check(setup, commit, out, report, publish):
+    # Imported here to avoid a module cycle; disposable cleanup is shared.
+    import managed_provider as managed
+    from test_windows_installed_providers import free_loopback_port, cleanup_managed_fixture, fixture_check
+    for mode in ("postgres", "s3"):
+        root = out / ("setup-" + mode)
+        registry = out / ("registry-" + mode)
+        try:
+            install(setup, root, commit, clients="web", managed_mode=mode,
+                    registry=registry, port=free_loopback_port())
+            doc = json.loads((registry / managed.RECEIPT).read_text(encoding="utf-8"))
+            if doc["mode"] != mode or managed.manage(registry, "status")["state"] != "running":
+                raise RuntimeError("Managed Setup provider mismatch")
+            domain = check_http(root)
+            managed.manage(registry, "stop", confirm_stop=True)
+            managed.manage(registry, "start")
+            check_http(root, domain)
+            remove(root)
+            if (state_of(root) / "data" / "idm.sqlite3").exists():
+                raise RuntimeError("Unexpected SQLite fallback")
+            fixture_check(registry / "initialization-state", domain)
+            cleanup_managed_fixture(registry, doc)
+            report[mode] = "PASS"
+            publish()
+        finally:
+            if (root / "installation.json").is_file():
+                manager(root, "stop")
+
+
+def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, with_managed=False):
     if os.name != "nt":
         raise RuntimeError("Windows only")
     if not HEX40.fullmatch(commit) or not HEX64.fullmatch(zip_sha):
@@ -238,6 +273,10 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path):
         if graph(database(first)) != before:
             raise RuntimeError("Original database changed")
         record("recovered-start-stop-uninstall")
+        if with_managed:
+            report["managed_setup_checks"] = {}
+            managed_setup_check(setup, commit, out, report["managed_setup_checks"],
+                                lambda: path.write_text(json.dumps(report, indent=2), encoding="utf-8"))
         report["status"] = "PASS"
     except (Exception, KeyboardInterrupt) as exc:
         report["status"] = "FAIL"
@@ -262,9 +301,11 @@ def main(argv=None):
     parser.add_argument("--commit", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--confirm-disposable", action="store_true", required=True)
+    parser.add_argument("--with-managed-providers", action="store_true")
     args = parser.parse_args(argv)
     try:
-        run(args.setup, args.sha256, args.zip_sha256, args.commit, args.out)
+        run(args.setup, args.sha256, args.zip_sha256, args.commit, args.out,
+            with_managed=args.with_managed_providers)
     except (Exception, KeyboardInterrupt) as exc:
         print("[WINDOWS SMOKE FAIL] " + type(exc).__name__, file=sys.stderr)
         return 1

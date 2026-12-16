@@ -136,6 +136,12 @@ class LocalSetupEvidenceTests(unittest.TestCase):
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
                                    "managed_checks": managed})
         self.assertEqual(evidence.verify(self.root, self.commit, require_managed=True)["managed_checks"], managed)
+        with self.assertRaisesRegex(ValueError, "Managed Setup checks incomplete"):
+            evidence.verify(self.root, self.commit, require_managed_setup=True)
+        smoke["managed_setup_checks"] = {"postgres": "PASS", "s3": "PASS"}
+        self.write(self.smoke, smoke)
+        self.assertEqual(evidence.verify(self.root, self.commit, require_managed_setup=True)["managed_setup_checks"],
+                         smoke["managed_setup_checks"])
         managed["s3"]["container-restart-preserves-data"] = "FAIL"
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
                                    "managed_checks": managed})

@@ -81,7 +81,8 @@ MANAGED_CHECKS = frozenset(("provisioned", "installed-attach", "container-restar
 
 
 def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
-           require_managed: bool = False) -> dict:
+           require_managed: bool = False, require_managed_setup: bool = False) -> dict:
+    require_managed = require_managed or require_managed_setup
     require_expanded = require_expanded or require_managed
     require(re.fullmatch(r"[a-f0-9]{40}", expected_commit), "Expected full commit SHA")
     root = root.resolve(strict=True)
@@ -147,6 +148,11 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
     if components is not None or require_expanded:
         require(components == {"both": "PASS", "web": "PASS"}, "Component selection smoke incomplete")
 
+    managed_setup_checks = smoke.get("managed_setup_checks")
+    if managed_setup_checks is not None or require_managed_setup:
+        require(managed_setup_checks == {"postgres": "PASS", "s3": "PASS"},
+                "Managed Setup checks incomplete")
+
     lifecycle = read_json(root / "zip-lifecycle" / "summary.json")
     require(lifecycle["status"] == "PASS" and lifecycle["commit"] == expected_commit
             and lifecycle["previous_commit"] == previous, "ZIP lifecycle identity mismatch")
@@ -184,7 +190,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         "wheel_count": len(licenses["wheels"]), "node_toolchain": main["node_toolchain"],
         "license_review": build["license_review"], "full_windows_acceptance": "NOT_RUN",
         "publication_authorized": False, "component_checks": components, "provider_checks": provider_checks,
-        "managed_checks": managed_checks,
+        "managed_checks": managed_checks, "managed_setup_checks": managed_setup_checks,
     }
 
 
@@ -196,10 +202,12 @@ def main(argv=None) -> int:
                         help="Require new component and installed-provider scenarios")
     parser.add_argument("--require-managed", action="store_true",
                         help="Require expanded and persistent local provider scenarios")
+    parser.add_argument("--require-managed-setup", action="store_true",
+                        help="Require managed provisioning through the actual Setup executable")
     args = parser.parse_args(argv)
     try:
         report = verify(args.qa, args.commit, require_expanded=args.require_expanded,
-                        require_managed=args.require_managed)
+                        require_managed=args.require_managed, require_managed_setup=args.require_managed_setup)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print("[EVIDENCE FAIL] " + type(exc).__name__ + ": " + str(exc))
         return 1

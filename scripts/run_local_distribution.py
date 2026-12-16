@@ -401,7 +401,9 @@ def run(args) -> int:
         zip_sha = digest(current_zip) if current_zip.is_file() else ""
         gate.windows_step("windows-setup-lifecycle", [py, "scripts/test_windows_distribution.py",
                           "--setup", setup, "--sha256", setup_sha, "--zip-sha256", zip_sha,
-                          "--commit", commit, "--confirm-disposable"], src, "setup-lifecycle", short_base,
+                          "--commit", commit, "--confirm-disposable",
+                          *(["--with-managed-providers"] if args.with_providers else [])],
+                          src, "setup-lifecycle", short_base,
                           requires=("setup-build",), timeout=7200, env=env)
     else:
         gate.skip("setup-build", "Provide trusted runtime archive, digest and ISCC")

@@ -16,6 +16,9 @@ def main(argv=None) -> int:
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--storage-profile", type=Path)
     parser.add_argument("--storage-mode", choices=("auto", "sqlite", "postgres", "s3"), default="auto")
+    parser.add_argument("--managed-registry", type=Path)
+    parser.add_argument("--managed-port", type=int)
+    parser.add_argument("--confirm-create-managed", action="store_true")
     parser.add_argument("--clients", choices=CLIENT_MODES, default="both")
     parser.add_argument("--confirm-exclusive-storage", action="store_true")
     parser.add_argument("--shortcuts", action="store_true")
@@ -30,7 +33,9 @@ def main(argv=None) -> int:
                 storage_profile=args.storage_profile,
                 confirm_exclusive_storage=args.confirm_exclusive_storage,
                 bundled_runtime=bundle / "runtime", wheelhouse=bundle / "wheels", recover_from=args.recover_from,
-                data_dir=args.data_dir, clients=args.clients, expected_storage=args.storage_mode)
+                data_dir=args.data_dir, clients=args.clients, expected_storage=args.storage_mode,
+                managed_registry=args.managed_registry, managed_port=args.managed_port,
+                confirm_create_managed=args.confirm_create_managed)
     except InstallPathError as exc:
         print("[SETUP FAILED] " + str(exc), file=sys.stderr)
         return 3

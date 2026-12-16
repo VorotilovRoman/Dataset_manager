@@ -23,7 +23,7 @@ from release_idm import verify, version_name
 from installed_profiles import load_profile, dotenv_line
 from installed_permissions import protect_state
 from installed_sqlite_backup import atomic_json
-from installed_state import OWNER, owner_document, planned_state
+from installed_state import OWNER, external_path, owner_document, planned_state
 from installed_components import CLIENT_MODES, client_mode, requirement_args
 
 
@@ -192,11 +192,35 @@ class InstallJournal:
         return False
 
 
+def managed_selection(mode, registry, port, confirm, profile, recovery, exclusive):
+    """Validate the explicit creation branch before touching files or Docker."""
+    requested = registry is not None or port is not None or confirm
+    if not requested:
+        return False
+    if (mode not in ("postgres", "s3") or registry is None or type(port) is not int
+            or not 1024 <= port <= 65535 or not confirm or profile is not None
+            or recovery is not None or exclusive):
+        raise ValueError("New managed storage requires mode, registry, port and creation confirmation only")
+    return True
+
+
+def managed_registry_path(root, state, registry):
+    # Both code and state can be removed/recovered independently of the registry.
+    registry = registry.absolute()
+    external_path(root, registry)
+    external_path(state, registry)
+    if registry.exists() or registry.is_symlink() or not registry.parent.is_dir():
+        raise ValueError("Choose a new managed registry directory with an existing parent")
+    return registry
+
+
 def install(archive: Path, root: Path, expected_commit: str | None = None, *,
             storage_profile: Path | None = None, confirm_exclusive_storage: bool = False,
             bundled_runtime: Path | None = None, wheelhouse: Path | None = None,
             recover_from: Path | None = None, data_dir: Path | None = None,
-            clients: str = "both", expected_storage: str = "auto") -> None:
+            clients: str = "both", expected_storage: str = "auto",
+            managed_registry: Path | None = None, managed_port: int | None = None,
+            confirm_create_managed: bool = False) -> None:
     check_platform()
     clients = client_mode(clients)
     if expected_storage not in ("auto", "sqlite", "postgres", "s3"):
@@ -208,7 +232,10 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         wheelhouse = wheelhouse.resolve(strict=True)
         if not (bundled_runtime / "python.exe").is_file() or not wheelhouse.is_dir():
             raise ValueError("Incomplete offline runtime")
-    mode, profile = load_profile(storage_profile)
+    create_managed = managed_selection(expected_storage, managed_registry, managed_port,
+                                       confirm_create_managed, storage_profile, recover_from,
+                                       confirm_exclusive_storage)
+    mode, profile = (expected_storage, None) if create_managed else load_profile(storage_profile)
     if expected_storage != "auto" and expected_storage != mode:
         raise ValueError("Selected storage does not match the private profile")
     if recover_from is not None:
@@ -217,7 +244,7 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         from installed_sqlite_backup import verify_snapshot
         recover_from = recover_from.resolve(strict=True)
         recovery = verify_snapshot(recover_from)
-    if mode != "sqlite" and not confirm_exclusive_storage:
+    if mode != "sqlite" and not create_managed and not confirm_exclusive_storage:
         raise ValueError("Existing storage requires explicit exclusive-writer confirmation")
     archive = archive.resolve(strict=True)
     if root.is_symlink() or root.absolute() != root.resolve():
@@ -233,6 +260,11 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
         state = planned_state(root, data_dir)
     except ValueError as exc:
         raise InstallPathError(str(exc)) from None
+    if create_managed:
+        managed_registry = managed_registry_path(root, state, managed_registry)
+        with ZipFile(archive) as package:
+            if "scripts/managed_provider.py" not in package.namelist():
+                raise ValueError("This release does not support managed provisioning")
     separate = state != root / "state"
     if separate:
         # Old packages have no format-2 dispatcher or uninstall implementation.
@@ -261,10 +293,11 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
                      "scripts/installed_uninstall.py", "scripts/installed_registration.py", "scripts/uninstall_windows.ps1"):
             if not (app / name).is_file():
                 raise ValueError("Package does not support permanent installation")
-        journal.stage("create-protected-state")
-        create_state(state, profile)
-        if separate:
-            atomic_json(state / OWNER, owner_document(root, state_id))
+        if not create_managed:
+            journal.stage("create-protected-state")
+            create_state(state, profile)
+            if separate:
+                atomic_json(state / OWNER, owner_document(root, state_id))
         if recover_from is not None:
             journal.stage("restore-verified-snapshot")
             from installed_sqlite_backup import sha256, check_db
@@ -299,6 +332,20 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
                   *requirement_args(app, clients)], app, env)
         journal.stage("check-dependencies")
         run_step([python, "-m", "pip", "check"], app, env)
+        if create_managed:
+            journal.stage("provision-managed-storage")
+            # The verified installed version has its own permanent Python and dependencies.
+            # The bootstrap runtime must not import application dependencies or provision itself.
+            run_step([python, str(app / "scripts" / "managed_provider.py"), "create",
+                      "--registry", str(managed_registry), "--mode", mode, "--port",
+                      str(managed_port), "--confirm-create"], app, env)
+            actual, profile = load_profile(managed_registry / "profile.json")
+            if actual != mode:
+                raise ValueError("New managed profile mode mismatch")
+            journal.stage("create-protected-state")
+            create_state(state, profile)
+            if separate:
+                atomic_json(state / OWNER, owner_document(root, state_id))
         journal.stage("installed-smoke")
         print("[Install] Checking selected storage and application", flush=True)
         smoke = [python, str(app / "scripts" / "installed_smoke.py"), "--storage", mode]
@@ -318,6 +365,8 @@ def install(archive: Path, root: Path, expected_commit: str | None = None, *,
                "runtime": "bundled" if bundled_runtime else "system", "client_mode": clients}
         if separate:
             doc["state_id"] = state_id
+        if create_managed:
+            doc["managed_registry"] = str(managed_registry)
         atomic_json(receipt, doc)
         # Registration is optional; the installation remains usable if HKCU is blocked.
         try:
@@ -343,6 +392,9 @@ def main(argv=None) -> int:
     parser.add_argument("--commit", help="Expected full release SHA (optional)")
     parser.add_argument("--storage-profile", type=Path, help="Private JSON for initialized PostgreSQL or S3")
     parser.add_argument("--storage-mode", choices=("auto", "sqlite", "postgres", "s3"), default="auto")
+    parser.add_argument("--managed-registry", type=Path)
+    parser.add_argument("--managed-port", type=int)
+    parser.add_argument("--confirm-create-managed", action="store_true")
     parser.add_argument("--clients", choices=CLIENT_MODES, default="both")
     parser.add_argument("--confirm-exclusive-storage", action="store_true",
                         help="Confirm all other writers stopped; normal startup may recover journals")
@@ -353,7 +405,9 @@ def main(argv=None) -> int:
     try:
         install(args.archive, args.install_dir, args.commit, storage_profile=args.storage_profile,
                 confirm_exclusive_storage=args.confirm_exclusive_storage, recover_from=args.recover_from,
-                data_dir=args.data_dir, clients=args.clients, expected_storage=args.storage_mode)
+                data_dir=args.data_dir, clients=args.clients, expected_storage=args.storage_mode,
+                managed_registry=args.managed_registry, managed_port=args.managed_port,
+                confirm_create_managed=args.confirm_create_managed)
         return 0
     except InstallPathError as exc:
         print('[INSTALL FAILED] ' + str(exc), file=sys.stderr)
