@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -138,7 +139,7 @@ def owned_container(docker, doc):
             or inspect("{{.Config.Image}}") != image):
         raise RuntimeError("Managed container ownership not confirmed")
     mounts = json.loads(inspect("{{json .Mounts}}"))
-    if (len(mounts) != 1 or mounts[0].get("Type") != "volume"
+    if (not isinstance(mounts, list) or len(mounts) != 1 or mounts[0].get("Type") != "volume"
             or mounts[0].get("Name") != volume or mounts[0].get("Destination") != mount
             or mounts[0].get("RW") is not True):
         raise RuntimeError("Managed container volume mismatch")
@@ -159,8 +160,10 @@ def wait_ready(docker, doc):
     while True:
         try:
             docker_call(docker, "exec", doc["container_id"], *args, timeout=10)
+            with socket.create_connection(("127.0.0.1", doc["port"]), timeout=3):
+                pass
             return
-        except (RuntimeError, subprocess.TimeoutExpired):
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
             if time.monotonic() >= deadline:
                 raise RuntimeError("Managed provider readiness timeout") from None
             time.sleep(1)
@@ -174,6 +177,11 @@ from app.core.config import get_settings
 from app.main import create_app
 from app.storage.installed_attach import check_existing
 settings = get_settings()
+# Initialization permissions exist only for this explicit child process.
+settings = settings.model_copy(update={
+    "auto_migrate": settings.storage_mode == "sql",
+    "s3_allow_initialize": settings.storage_mode == "s3",
+})
 with TestClient(create_app(settings, job_handlers={})) as client:
     if client.get("/api/v1/health/ready").json() != {"status": "ready"}:
         raise RuntimeError("Provider not ready")
@@ -182,9 +190,9 @@ check_existing(settings.model_copy(update={"auto_migrate": False, "s3_allow_init
 
 
 def initialize(root, mode):
-    _, settings = load_profile(root / "pending-profile.json")
-    settings.update(AUTO_MIGRATE="true" if mode == "postgres" else "false",
-                    S3_ALLOW_INITIALIZE="true" if mode == "s3" else "false")
+    actual, settings = load_profile(root / "pending-profile.json")
+    if mode != actual:
+        raise ValueError("Managed provider profile mode mismatch")
     state = root / "initialization-state"
     create_state(state, settings)
     result = subprocess.run([sys.executable, "-c", INITIALIZE, str(ROOT / "backend")],

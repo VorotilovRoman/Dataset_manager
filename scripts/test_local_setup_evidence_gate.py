@@ -130,6 +130,17 @@ class LocalSetupEvidenceTests(unittest.TestCase):
         report = evidence.verify(self.root, self.commit, require_expanded=True)
         self.assertEqual(report["passed_steps"], 35)
         self.assertEqual(report["provider_checks"], checks)
+        with self.assertRaisesRegex(ValueError, "Managed provider checks incomplete"):
+            evidence.verify(self.root, self.commit, require_managed=True)
+        managed = {mode: {check: "PASS" for check in evidence.MANAGED_CHECKS} for mode in ("postgres", "s3")}
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
+                                   "managed_checks": managed})
+        self.assertEqual(evidence.verify(self.root, self.commit, require_managed=True)["managed_checks"], managed)
+        managed["s3"]["container-restart-preserves-data"] = "FAIL"
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
+                                   "managed_checks": managed})
+        with self.assertRaisesRegex(ValueError, "Managed provider checks incomplete"):
+            evidence.verify(self.root, self.commit, require_managed=True)
         del checks["s3"]["catalog-restart"]
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks})
         with self.assertRaisesRegex(ValueError, "provider checks incomplete"):

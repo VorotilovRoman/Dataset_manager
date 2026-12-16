@@ -76,7 +76,13 @@ def check_list(doc: dict, expected: frozenset) -> None:
             and set(checks) == expected, "Incomplete or duplicate lifecycle checks")
 
 
-def verify(root: Path, expected_commit: str, *, require_expanded: bool = False) -> dict:
+MANAGED_CHECKS = frozenset(("provisioned", "installed-attach", "container-restart-preserves-data",
+                            "uninstall-preserves-provider", "disposable-cleanup"))
+
+
+def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
+           require_managed: bool = False) -> dict:
+    require_expanded = require_expanded or require_managed
     require(re.fullmatch(r"[a-f0-9]{40}", expected_commit), "Expected full commit SHA")
     root = root.resolve(strict=True)
     main = read_json(root / "summary.json")
@@ -153,6 +159,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False) 
             and all(status == "PASS" for status in clients["checks"].values()),
             "Client smoke identity mismatch")
     provider_checks = None
+    managed_checks = None
     if provider_stage in stages:
         providers = read_json(root / "installed-providers" / "summary.json")
         required = {"initialized", "installed-attach", "catalog-restart", "uninstall-preserves-provider"}
@@ -161,6 +168,12 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False) 
                 and all(set(checks) == required and all(v == "PASS" for v in checks.values())
                         for checks in providers["checks"].values()), "Installed provider checks incomplete")
         provider_checks = providers["checks"]
+        managed_checks = providers.get("managed_checks")
+        if managed_checks is not None or require_managed:
+            require(isinstance(managed_checks, dict) and set(managed_checks) == {"postgres", "s3"}
+                    and all(isinstance(checks, dict) and set(checks) == MANAGED_CHECKS
+                            and all(v == "PASS" for v in checks.values()) for checks in managed_checks.values()),
+                    "Managed provider checks incomplete")
     return {
         "status": "PASS", "scope": "local evidence consistency only",
         "commit": expected_commit, "previous_commit": previous, "passed_steps": len(stages),
@@ -171,6 +184,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False) 
         "wheel_count": len(licenses["wheels"]), "node_toolchain": main["node_toolchain"],
         "license_review": build["license_review"], "full_windows_acceptance": "NOT_RUN",
         "publication_authorized": False, "component_checks": components, "provider_checks": provider_checks,
+        "managed_checks": managed_checks,
     }
 
 
@@ -180,9 +194,12 @@ def main(argv=None) -> int:
     parser.add_argument("--commit", required=True)
     parser.add_argument("--require-expanded", action="store_true",
                         help="Require new component and installed-provider scenarios")
+    parser.add_argument("--require-managed", action="store_true",
+                        help="Require expanded and persistent local provider scenarios")
     args = parser.parse_args(argv)
     try:
-        report = verify(args.qa, args.commit, require_expanded=args.require_expanded)
+        report = verify(args.qa, args.commit, require_expanded=args.require_expanded,
+                        require_managed=args.require_managed)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print("[EVIDENCE FAIL] " + type(exc).__name__ + ": " + str(exc))
         return 1

@@ -21,6 +21,7 @@ import time
 from install_windows import archive_identity, create_state, install, clean_environment
 from installed_permissions import protect_state
 from installed_profiles import load_profile
+import managed_provider as managed
 from installed_sqlite_backup import atomic_json
 from test_windows_distribution import check_http, manager, remove, state_of
 from run_stage3_minio_acceptance import IMAGE as SILO_IMAGE
@@ -163,6 +164,71 @@ def fixture_check(state: Path, domain: str = "") -> None:
         raise RuntimeError("Provider fixture initialization/readback failed")
 
 
+MANAGED_CHECKS = ("provisioned", "installed-attach", "container-restart-preserves-data",
+                  "uninstall-preserves-provider", "disposable-cleanup")
+
+
+def free_loopback_port() -> int:
+    # Releasing a reservation can race; Docker must reject a conflicting bind.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def cleanup_managed_fixture(registry: Path, doc: dict) -> None:
+    """Only for a fresh, successful --confirm-disposable acceptance fixture."""
+    docker, context, engine = managed.local_docker()
+    if (context, engine) != (doc["context"], doc["engine"]):
+        raise RuntimeError("Managed fixture Docker Engine mismatch")
+    if managed.owned_container(docker, doc) != "running":
+        raise RuntimeError("Managed fixture unexpectedly stopped")
+    managed.manage(registry, "stop", confirm_stop=True)
+    if managed.owned_container(docker, doc) != "exited":
+        raise RuntimeError("Managed fixture did not stop")
+    # Exact immutable ID; no forced removal, no prune, no anonymous/foreign volumes.
+    docker_call(docker, "rm", doc["container_id"], timeout=45)
+    managed.owned_volume(docker, doc)
+    _, volume = managed.names(doc["mode"], doc["identity"])
+    docker_call(docker, "volume", "rm", volume, timeout=45)
+
+
+def run_managed(archive: Path, commit: str, out: Path, record) -> None:
+    for mode in ("postgres", "s3"):
+        registry = out / ("managed-" + mode + "-private")
+        root = out / ("managed-" + mode)
+        doc = managed.provision(registry, mode, free_loopback_port(), confirm=True)
+        record(mode, "provisioned")
+        try:
+            install(archive, root, commit, storage_profile=registry / "profile.json",
+                    confirm_exclusive_storage=True, clients="web", expected_storage=mode)
+            receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+            if receipt["commit"] != commit or receipt["storage"] != mode or receipt["client_mode"] != "web":
+                raise RuntimeError("Managed installed provider identity mismatch")
+            record(mode, "installed-attach")
+            domain = check_http(root)
+            # check_http stops IDM before a provider restart.
+            if managed.manage(registry, "stop", confirm_stop=True)["state"] != "exited":
+                raise RuntimeError("Managed provider stop failed")
+            if managed.manage(registry, "start")["state"] != "running":
+                raise RuntimeError("Managed provider start failed")
+            check_http(root, domain)
+            record(mode, "container-restart-preserves-data")
+            remove(root)
+            if (state_of(root) / "data" / "idm.sqlite3").exists():
+                raise RuntimeError("Unexpected SQLite fallback")
+            if managed.manage(registry, "status")["state"] != "running":
+                raise RuntimeError("Uninstall affected managed provider")
+            fixture_check(registry / "initialization-state", domain)
+            record(mode, "uninstall-preserves-provider")
+            cleanup_managed_fixture(registry, doc)
+            record(mode, "disposable-cleanup")
+        finally:
+            # Failed fixtures deliberately retain Docker resources and private evidence.
+            if (root / "installation.json").is_file():
+                manager(root, "stop")
+
+
 def run(archive: Path, commit: str, out: Path) -> None:
     if os.name != "nt":
         raise RuntimeError("Windows only")
@@ -174,13 +240,18 @@ def run(archive: Path, commit: str, out: Path) -> None:
     docker = local_docker()
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    report = {"commit": commit, "status": "RUNNING", "checks": {}}
+    report = {"commit": commit, "status": "RUNNING", "checks": {}, "managed_checks": {}}
     summary = out / "summary.json"
 
     def record(mode, check):
         report["checks"].setdefault(mode, {})[check] = "PASS"
         atomic_json(summary, report)
         print(mode + ": " + check + " PASS", flush=True)
+
+    def record_managed(mode, check):
+        report["managed_checks"].setdefault(mode, {})[check] = "PASS"
+        atomic_json(summary, report)
+        print("managed " + mode + ": " + check + " PASS", flush=True)
 
     try:
         for mode in ("postgres", "s3"):
@@ -219,6 +290,9 @@ def run(archive: Path, commit: str, out: Path) -> None:
                 finally:
                     if (root / "installation.json").is_file():
                         manager(root, "stop")
+        report["active_mode"] = "managed"
+        atomic_json(summary, report)
+        run_managed(archive, commit, out, record_managed)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status="FAIL", error_type=type(exc).__name__)
         raise

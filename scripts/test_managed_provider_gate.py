@@ -71,6 +71,55 @@ class ManagedProviderTests(unittest.TestCase):
                 self.assertEqual([c.args[1:3] for c in call.call_args_list],
                                  [("volume", "ls"), ("ps", "-a"), ("volume", "create")])
 
+    def test_publish_only_after_initialization(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "new"
+            name, volume = provider.names("postgres", "a" * 32)
+            calls = ["", "", volume, "b" * 64]
+
+            def initialized(registry, mode):
+                self.assertEqual(mode, "postgres")
+                self.assertEqual(registry, root)
+                self.assertTrue((root / "pending-profile.json").is_file())
+                self.assertFalse((root / "profile.json").exists())
+
+            with patch.object(provider, "local_docker", return_value=(["docker"], "local", "engine")), \
+                    patch.object(provider, "protect_state"), \
+                    patch.object(provider.secrets, "token_hex", return_value="a" * 32), \
+                    patch.object(provider, "docker_call", side_effect=calls), \
+                    patch.object(provider, "owned_volume"), \
+                    patch.object(provider, "wait_ready"), \
+                    patch.object(provider, "initialize", side_effect=initialized):
+                result = provider.provision(root, "postgres", 15432, confirm=True)
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["phase"], "ready")
+            self.assertTrue((root / "profile.json").is_file())
+            self.assertFalse((root / "pending-profile.json").exists())
+            self.assertTrue(name.startswith("idm-managed-"))
+
+    def test_wrong_port_binding_refuses_container(self):
+        identity = "a" * 32
+        doc = {"mode": "postgres", "identity": identity, "container_id": "b" * 64, "port": 15432}
+        name, volume = provider.names("postgres", identity)
+        mounts = [{"Type": "volume", "Name": volume, "Destination": "/var/lib/postgresql/data", "RW": True}]
+        results = [doc["container_id"], "/" + name, identity, provider.PG_IMAGE,
+                   json.dumps(mounts), json.dumps({"5432/tcp": [{"HostIp": "0.0.0.0", "HostPort": "15432"}]})]
+        with patch.object(provider, "docker_call", side_effect=results), patch.object(provider, "owned_volume"):
+            with self.assertRaisesRegex(RuntimeError, "port binding"):
+                provider.owned_container(["docker"], doc)
+
+    def test_initialization_uses_non_migrating_private_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _, _, profile = provider.provider_spec("postgres", "a" * 32, 15432, "test-secret")
+            (root / "pending-profile.json").write_text(json.dumps(profile))
+            with patch.object(provider, "create_state") as create, \
+                    patch.object(provider.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                provider.initialize(root, "postgres")
+            self.assertEqual(create.call_args.args[1]["AUTO_MIGRATE"], "false")
+            self.assertEqual(create.call_args.args[1]["S3_ALLOW_INITIALIZE"], "false")
+
     def test_no_cross_engine_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
