@@ -1,6 +1,6 @@
 # Автономный Setup.exe — Windows x64 (экспериментальный кандидат)
 
-Stage 6.5-F.2.10. Установщик основан на Inno Setup и общем ядре scripts/install_windows.py. Реальная компиляция и чистая Windows-приёмка пока NOT RUN. Не публиковать как стабильную версию.
+Stage 6.5-F.2.10. Установщик основан на Inno Setup и общем ядре scripts/install_windows.py. Реальная компиляция и Windows lifecycle PASS на f79158bd (консоль 16.12.2026); сверка нового EXE pending, чистая offline Windows-приёмка NOT_RUN. Не публиковать как стабильную версию.
 
 **До сборки и перед каждым испытанием Setup.exe:** [проверить версию](testing_guide.md#обязательная-проверка-версии-перед-тестированием), сверить source SHA в ZIP manifest и build-report, SHA-256 конкретного EXE с доверенной суммой; после установки проверить version/commit в installation.json. Не тестировать другой файл под тем же именем.
 
@@ -55,7 +55,7 @@ SHA="$(git rev-parse HEAD)"
 4. Проверить повторную установку, пробелы/кириллицу в пути, испорченный ZIP и wheel, отсутствие места, отказ ACL, ошибки профилей, остановку и ярлыки.
 5. Проверить отдельные PostgreSQL 17 и SILO. Миграции существующей схемы, создание нового внешнего хранилища и обновление пока не входят в этот кандидат.
 
-До приёмки статус F.2.10 — CODE / NOT RUN (Windows). GitHub Actions оставлены отключёнными.
+До строгой приёмки статус F.2.10 — диагностический Windows smoke PASS / full gate OPEN (f79158bd). GitHub Actions оставлены отключёнными.
 
 Для новых установок с dispatcher см. [резервное копирование и обновление SQLite](upgrade_and_rollback.md). Это ограниченный same-schema сетевой update; Setup.exe обновление существующей установки не выполняет.
 
@@ -69,7 +69,7 @@ SHA="$(git rev-parse HEAD)"
 
 ### Выбор отдельного state
 
-Новый wizard имеет optional Data directory (пусто = root/state), silent параметр `/IDMDATA=D:\IDM-data`. Общий installer проверяет новый локальный абсолютный путь, его отсутствие и непересечение с каталогом кода, защищает state ACL и связывает receipt format 2 с marker владельца. Сборка Inno Setup и фактическая автономная приёмка ещё NOT_RUN.
+Новый wizard имеет optional Data directory (пусто = root/state), silent параметр `/IDMDATA=D:\IDM-data`. Общий installer проверяет новый локальный абсолютный путь, его отсутствие и непересечение с каталогом кода, защищает state ACL и связывает receipt format 2 с marker владельца. Сборка Inno Setup PASS на f79158bd; чистая автономная приёмка ещё NOT_RUN.
 
 ### CD-02: рабочая область и доказательства сборки
 
@@ -128,3 +128,5 @@ Get-FileHash -LiteralPath $runtime -Algorithm SHA256
 Backend и React обязательны. Web + Desktop (по умолчанию) дополнительно устанавливает PySide6; Web-only не устанавливает Qt и не создаёт desktop/both CMD и ярлыки. Исходный ZIP и offline EXE общие (оба варианта находятся в payload); выбор уменьшает установленный объём, а не размер EXE. Silent: `/IDMCLIENTS=web` или `/IDMCLIENTS=both`, `/IDMSTORAGE=sqlite|postgres|s3`. Для существующего PG17/SILO указать /IDMPROFILE и /IDMEXCLUSIVE=1; тип должен совпадать. Старый /IDMPROFILE без storage mode сохраняет автоопределение. Отдельный data-dir и recovery поддерживаются. Провайдеры должны быть уже подготовлены; мастер ещё не развёртывает persistent PG/SILO.
 
 Чистая Windows-приёмка: на отдельной VM snapshot проверить отсутствие системных Python/Node/Git, отключить сетевой адаптер (не отключать на рабочей машине), перенести именно испытанный EXE и .sha256, сравнить Get-FileHash, выполнить обе комплектации в новых коротких каталогах, проверить GUI/REST, restart после перезагрузки, сохранность SQLite, backup/uninstall/recovery. Записать SHA EXE, ОС, конфигурацию, результат каждой проверки; не считать dev-PC smoke доказательством offline clean acceptance. Ревизия лицензий и подпись остаются обязательными до публичного релиза.
+
+**16.12.2026:** expanded setup-build и windows-setup-lifecycle PASS на `f79158bda6641e6f5940ef83aa9cc1308a70d30f`; хеши нового артефакта и component_checks проверить по сохранённому QA. Не считать это независимой offline-приёмкой.

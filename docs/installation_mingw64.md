@@ -1,8 +1,8 @@
 # Экспериментальная постоянная установка Windows / Git Bash
 
-Графический автономный вариант описан в [Setup.exe — Windows](installation_setup_windows.md); компиляция/приёмка пока не выполнены.
+Графический автономный вариант описан в [Setup.exe — Windows](installation_setup_windows.md); компиляция и автоматический lifecycle PASS на f79158bd; строгая offline-приёмка открыта.
 
-Ветка stage6.5-distribution. Новая SQLite либо подключение уже инициализированных PostgreSQL/S3, всегда новый каталог установки. Реальная приёмка Windows ещё не выполнена.
+Ветка stage6.5-distribution. Новая SQLite либо подключение уже инициализированных PostgreSQL/S3, всегда новый каталог установки. Диагностический Windows ZIP lifecycle PASS на f79158bd; полная приёмка NOT_RUN.
 
 Требования: Windows 10/11 x64, Python 3.12 x64, интернет для установки Python-зависимостей. Node.js, Git, PyCharm и Docker не нужны для эксплуатации. Не применять к рабочим данным до приёмки.
 
@@ -100,7 +100,7 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 
 ### Отдельный каталог данных (CD-01)
 
-Для нового релиза с поддержкой format 2 можно использовать `--data-dir "D:/IDM-data"` вместе с `--install-dir "C:/IDM"`. Оба каталога новые; родитель data-dir уже существует. Путь не должен пересекаться с программой или быть ссылкой/перенаправлением. При отсутствии параметра остаётся совместимый `install-dir/state`. В отдельном state находятся .env, data/idm.sqlite3, runtime locks, config, logs и backups. Данные защищаются ACL перед записью секретов; receipt содержит абсолютный путь и state_id, ownership marker связывает его с code root. Не переносить каталог вручную; повторная установка — новый data-dir из verified backup. Для format 2 деактивация сохраняет root/uninstalled.json и полностью внешний state. Реальный новый Windows gate ещё не выполнен.
+Для нового релиза с поддержкой format 2 можно использовать `--data-dir "D:/IDM-data"` вместе с `--install-dir "C:/IDM"`. Оба каталога новые; родитель data-dir уже существует. Путь не должен пересекаться с программой или быть ссылкой/перенаправлением. При отсутствии параметра остаётся совместимый `install-dir/state`. В отдельном state находятся .env, data/idm.sqlite3, runtime locks, config, logs и backups. Данные защищаются ACL перед записью секретов; receipt содержит абсолютный путь и state_id, ownership marker связывает его с code root. Не переносить каталог вручную; повторная установка — новый data-dir из verified backup. Для format 2 деактивация сохраняет root/uninstalled.json и полностью внешний state. Windows diagnostic gate PASS на f79158bd; подробное evidence и строгий gate открыты.
 
 ### Выбор клиентов и storage mode
 

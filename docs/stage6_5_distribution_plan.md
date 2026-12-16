@@ -3,24 +3,24 @@
 База: master 463c79dae70b0abf1258477fbb0815cc3b79d46d. Ветка stage6.5-distribution.
 GitHub Actions остаются отключёнными; результаты прежних испытаний не переносятся на новые SHA.
 
-## Актуальный рабочий план CD — 15.12.2026
+## Актуальный рабочий план CD — 16.12.2026
 
-**Статус: IN PROGRESS.** Сетевой ZIP-дистрибутив прошёл локальную автоматизированную регрессию; завершение автономной поставки и финальная приёмка остаются открытыми.
+**Статус: IN PROGRESS / DIAGNOSTIC 35/35 PASS.** ZIP и Setup.exe прошли расширенный локальный Windows smoke на указанном ниже SHA; сверка артефактов, строгая и финальная приёмка открыты.
 
 ### 1. Исходная точка
 
 | Показатель | Результат |
 |---|---|
-| Испытанный исходный код | `11c8ae2c88ca7b6fc80eccc7a7089f969c957213` |
-| Предыдущая версия для обновления | `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad` |
-| Runner итогового прогона | `deae607fe099abca7c188a8aa1bcb64c60b64a59` |
-| Локальная Windows QA | 32/32 запрошенных этапа PASS; 0 FAIL, 0 BLOCKED |
-| Node.js / npm | 24.19.0 / 11.17.0, диагностический режим |
-| Setup.exe | NOT_REQUESTED; сборка и автономная приёмка не выполнены |
+| Испытанный исходный код | `f79158bda6641e6f5940ef83aa9cc1308a70d30f` |
+| Предыдущая версия для обновления | Проверить previous_commit в summary |
+| Runner | Fresh run: ожидается тот же SHA; проверить runner_commit |
+| Локальная Windows QA | 35/35 PASS; 0 FAIL/BLOCKED |
+| Node | Диагностический режим; strict historical gate открыт |
+| Setup.exe | Build + lifecycle PASS; artifact evidence pending |
 | Full Windows acceptance | NOT_RUN |
-| Публикация и merge | Не разрешены до заключительной приёмки |
+| Публикация и merge | Не разрешены |
 
-Основание — вывод терминала владельца от 15.12.2026; исходные JSON/JUnit и SHA-256 артефактов ещё предстоит сверить. Из 32 этапов 30 результатов использованы из прежних попыток того же исходного SHA, 2 выполнены в заключительном resume. Это не один новый прогон на HEAD. Доказательства и ограничения приведены ниже в истории. Не переносить PASS на изменённый продукт.
+16.12.2026: свежий локальный Windows diagnostic run, QA `20261216-032100-662037`, source `f79158bda6641e6f5940ef83aa9cc1308a70d30f`; preflight expected = HEAD = origin, checkout clean, runtime SHA-256 verified. Runner source по контракту fresh run совпадает с tested SHA; поле runner_commit, previous_commit и артефакты ещё требуют проверки summary. Все 35 запрошенных этапов PASS, 0 FAIL/BLOCKED на верхнем уровне, включая portable-regression (15 групп по матрице), all-script-gates, ZIP repeat/verify, Windows ZIP/client E2E, Compose/MinIO, installed PG17/SILO, Setup build и Setup lifecycle. Ошибка Pascal Script предыдущего SHA больше не воспроизводится. Node diagnostic mode (--allow-newer-node). Full Windows acceptance NOT_RUN. Источник — консоль владельца, не полный набор JSON/логов; внутренние skips/warnings и хеши нового ZIP/EXE не проверены. Следующее действие — read-only verify_local_setup_evidence.py --require-expanded для этого QA и tested SHA; не повторять полный run без новой причины. Clean offline Windows, strict historical Node, визуальная приёмка, ACL/reboot, лицензии/подпись, persistent provisioning, remote TLS и полный граф остаются открытыми. Не переносить PASS на последующий documentation HEAD.
 
 ### 2. Состояние исходных этапов F.2
 
@@ -34,10 +34,10 @@ GitHub Actions остаются отключёнными; результаты �
 | F.2.7 | Backend lifecycle и клиентский smoke — PASS | Reboot, ярлыки, автозапуск, ротация |
 | F.2.8 | SQLite — PASS; attach PG17/SILO — код; Compose — PASS | Настройка новых локальных и подключение существующих хранилищ |
 | F.2.9 | Одноразовая авторизация — PASS; ACL — код | Реальные ACL, аудит журналов и проверка опасных профилей |
-| F.2.10 | Inno Setup и builder — код | Интерфейс, компоненты, сборка EXE, лицензии и подпись |
+| F.2.10 | Inno Setup, wizard, build/lifecycle — diagnostic PASS | Сверка EXE, чистая offline Windows, лицензии и подпись |
 | F.2.11 | Две версии SQLite, неизменная схема — PASS | Новые миграции, rollback, offline update, PG/SILO |
 | F.2.12 | SQLite backup/uninstall/recovery с domain fixture — PASS | Полный граф, отказоустойчивость, внешние хранилища |
-| F.2.13 | Portable 11 групп; локальный runner 32/32 PASS | Расширение W01–W09, актуальный HEAD |
+| F.2.13 | Portable gate и локальный runner 35/35 PASS на f79158bd | Evidence и расширение W01–W09 |
 | F.2.14 | Отключённые workflow и контракты — код/профильные тесты | Проверка workflow, exact-artifact release gate, публикация по разрешению |
 | F.2.15 | Документация и аудит продолжаются | Сверка доказательств, полные инструкции |
 | F.2.16 | NOT_RUN | Заключительная приёмка, merge и регрессия master |
@@ -49,8 +49,8 @@ P0 — первоочередные блокеры автономной пост
 | ID | Приоритет | Пакет | Зависимости | Статус |
 |---|---|---|---|---|
 | CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
-| CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | SETUP BUILD + SMOKE PASS / OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | IN PROGRESS |
+| CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | EXPANDED WINDOWS SMOKE PASS / EVIDENCE + OFFLINE OPEN |
+| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | LOCAL INSTALLED ATTACH SMOKE PASS / PROVISIONING + REMOTE OPEN |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | TODO |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
 | CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | TODO |
@@ -67,7 +67,7 @@ P0 — первоочередные блокеры автономной пост
 
 #### CD-02 — Интерфейс и автономный Setup.exe (F.2.6, F.2.10)
 
-- [x] Реализован wizard выбора каталогов, Web-only или Web+Qt, SQLite/PG17/SILO и ярлыков; backend/Web обязательны. Реализация и тесты CODE; новый EXE/визуальная приёмка NOT_RUN.
+- [x] Реализован wizard выбора каталогов, Web-only или Web+Qt, SQLite/PG17/SILO и ярлыков; backend/Web обязательны. Windows Setup lifecycle PASS на f79158bd; отдельная visual/offline приёмка NOT_RUN.
 - [x] Собран реальный EXE через Inno Setup из проверенного ZIP, CPython 3.12.16 x64 и полного wheelhouse: setup-build PASS (bf056c36, 16.12.2026).
 - [ ] Проверить состав payload, хеши, лицензии, отсутствие рабочих данных и секретов.
 - [ ] Испытать именно полученный EXE на чистой Windows 10/11 x64 без системных Python/Node/Git и сети: установка, запуск, сохранение состояния, удаление, recovery.
@@ -77,7 +77,7 @@ P0 — первоочередные блокеры автономной пост
 
 - [ ] Сохранить простой SQLite как профиль по умолчанию.
 - [ ] Реализовать настройку/развёртывание новых локальных PostgreSQL 17 и SILO, с явными предпосылками и изолированными ресурсами; способ provisioning согласовать с владельцем.
-- [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: добавлен disposable installed-provider gate (локальные PG17/SILO; CODE/NOT_RUN), remote TLS и полный CRUD/import/export ещё открыты.
+- [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: disposable installed-provider gate (локальные PG17/SILO) PASS на f79158bd; remote TLS и полный CRUD/import/export ещё открыты.
 - [ ] Добавить проверки неверных credentials, недоступного сервера, несовместимой схемы и опасного профиля. Не создавать и не удалять чужие ресурсы.
 - Gate: W04 — реальные installed API/GUI и representative CRUD/import/export на всех трёх профилях, доказательства сохранности внешнего state при отказе/удалении. Compose PASS не заменяет этот gate.
 
@@ -366,3 +366,9 @@ Web/backend обязательны, PySide6 опционален; default both �
 ### CD-02.3 / CD-03.2 — Windows regression 16.12.2026: 33/35 PASS
 
 Фактический source и runner: 51968f3aa3a0e5560123e32ae012f52b8208a176 (не a3d8c12e; последний на момент диагностики содержал только документацию). Previous: 0b4f46af3dc6cf98fc2227e92a832a630b7b84ad. QA 20261216-020925-478831: 33 PASS, setup-build FAIL, windows-setup-lifecycle BLOCKED, включая 15 portable групп, all-script gates, Ruff, ZIP lifecycle/Web-only recovery, GUI, новый windows-installed-providers PASS. ZIP SHA-256 884a62bb8b1cd5ec64a80ab69f7609256e1a64484c8e653ea39ee89f6830760c, bundle manifest 521b2ef1415d7086fd973c963e9f3f84176eead146ff10a38002d101a3003837; ISCC f02fa0e5f237b47d7ed1edae9b991866ec94fe02af61eb6a73e94f92fe8e0604. Причина: compile-setup, DatasetManager.iss line 141 col 5, 'END' expected, Pascal Script case else с несколькими операторами. Исправлена цепочка выбора storage через if/else if/begin/end; builder выполняет раннюю компиляцию точного verified .iss с отдельным минимальным fixture payload до загрузки runtime/wheels; probe не запускается и удаляется, не является поставкой. Добавлены два mock-теста compile preflight. Реальный ISCC исправления ещё NOT_RUN. Предыдущие результаты не переносятся на новый SHA; resume старого run не применяет исправление. Следующий запуск целого нового пакета только после обязательного preflight версии. CD-03 локальный installed attach smoke PASS на 51968f3a; persistent provisioning, remote TLS и full graph остаются открытыми. Actions/master не изменялись.
+
+### CD-02.3 / CD-03.2 — Windows diagnostic regression 16.12.2026: 35/35 PASS
+
+16.12.2026: свежий локальный Windows diagnostic run, QA `20261216-032100-662037`, source `f79158bda6641e6f5940ef83aa9cc1308a70d30f`; preflight expected = HEAD = origin, checkout clean, runtime SHA-256 verified. Runner source по контракту fresh run совпадает с tested SHA; поле runner_commit, previous_commit и артефакты ещё требуют проверки summary. Все 35 запрошенных этапов PASS, 0 FAIL/BLOCKED на верхнем уровне, включая portable-regression (15 групп по матрице), all-script-gates, ZIP repeat/verify, Windows ZIP/client E2E, Compose/MinIO, installed PG17/SILO, Setup build и Setup lifecycle. Ошибка Pascal Script предыдущего SHA больше не воспроизводится. Node diagnostic mode (--allow-newer-node). Full Windows acceptance NOT_RUN. Источник — консоль владельца, не полный набор JSON/логов; внутренние skips/warnings и хеши нового ZIP/EXE не проверены. Следующее действие — read-only verify_local_setup_evidence.py --require-expanded для этого QA и tested SHA; не повторять полный run без новой причины. Clean offline Windows, strict historical Node, визуальная приёмка, ACL/reboot, лицензии/подпись, persistent provisioning, remote TLS и полный граф остаются открытыми. Не переносить PASS на последующий documentation HEAD.
+
+Далее CD-03 persistent provisioning: сначала согласовать способ развёртывания и ownership; отдельные постоянные контейнеры/тома, явное согласие на создание, loopback default, запрет удаления данных при uninstall, безопасные диагностика и credentials. До реализации проверить текущий provider API и migration contract. Actions/master не изменялись.
