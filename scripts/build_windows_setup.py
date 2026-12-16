@@ -92,6 +92,23 @@ def run(args: list[str], cwd: Path) -> None:
     subprocess.run(args, cwd=cwd, env=clean_environment(), check=True)
 
 
+def compile_preflight(iscc: Path, script: Path, work: Path, version: str) -> None:
+    """Compile the exact script against a tiny placeholder, never run or publish it."""
+    probe = work / "compiler-probe"
+    payload = probe / "payload"
+    output = probe / "dist"
+    payload.mkdir(parents=True)
+    output.mkdir()
+    (payload / "COMPILE-ONLY.txt").write_text("Not an installable distribution.\n", encoding="ascii")
+    # /D inputs match the real build. The fixture output is separate from release dist.
+    try:
+        run([str(iscc), "/DIDMPayload=" + str(payload), "/DIDMVersion=" + version,
+             "/DIDMOutput=" + str(output), str(script)], probe)
+    finally:
+        # Remove only the unique probe directory created by this invocation.
+        shutil.rmtree(probe)
+
+
 def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
           iscc: Path, expected_commit: str, *, work_root: Path | None = None) -> None:
     check_platform()
@@ -138,6 +155,9 @@ def build_payload(archive: Path, runtime: Path, runtime_sha: str, out: Path, wor
     staging.mkdir()
     app = staging / "verified"
     verify(archive, commit, app, require_notes=False)
+    stage("compile-preflight")
+    script = app / "installer" / "DatasetManager.iss"
+    compile_preflight(iscc, script, work, version)
     # Bootstrap source comes from the verified release, not a dirty checkout.
     bundle = work / "payload"
     bundle.mkdir()
@@ -183,7 +203,6 @@ def build_payload(archive: Path, runtime: Path, runtime_sha: str, out: Path, wor
     stage("compile-setup")
     dist = out / "dist"
     dist.mkdir()
-    script = app / "installer" / "DatasetManager.iss"
     run([str(iscc), "/DIDMPayload=" + str(bundle), "/DIDMVersion=" + version,
          "/DIDMOutput=" + str(dist), str(script)], staging)
     setup = dist / ("DatasetManager-" + version + "-Setup.exe")

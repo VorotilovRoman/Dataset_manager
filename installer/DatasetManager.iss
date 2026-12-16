@@ -131,12 +131,12 @@ begin
     Result := 'Choose client components.';
     exit;
   end;
-  case StorageModePage.SelectedValueIndex of
-    0: StorageMode := 'sqlite';
-    1: StorageMode := 'postgres';
-    2: StorageMode := 's3';
-    3: StorageMode := 'auto';
+  if StorageModePage.SelectedValueIndex = 0 then StorageMode := 'sqlite'
+  else if StorageModePage.SelectedValueIndex = 1 then StorageMode := 'postgres'
+  else if StorageModePage.SelectedValueIndex = 2 then StorageMode := 's3'
+  else if StorageModePage.SelectedValueIndex = 3 then StorageMode := 'auto'
   else
+  begin
     Result := 'Choose a storage provider.';
     exit;
   end;

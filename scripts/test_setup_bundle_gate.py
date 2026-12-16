@@ -1,12 +1,13 @@
 """Portable offline payload gates; no Windows compiler or real pip invocation."""
 import io
+import subprocess
 import tempfile
 import tarfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from build_windows_setup import extract_runtime, setup_workspace
+from build_windows_setup import compile_preflight, extract_runtime, setup_workspace
 from setup_bundle import BOOTSTRAP_FILES, digest, safe_name, verify_bundle, write_manifest
 
 
@@ -86,6 +87,38 @@ class SetupBundleTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "too long"):
                     setup_workspace(long_base)
                 self.assertFalse(long_base.exists())
+
+    def test_compile_preflight_exact_script_and_disposable_payload(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            script = work / "verified.iss"
+            script.write_text("[Setup]", encoding="ascii")
+            iscc = work / "ISCC.exe"
+
+            def compiler(args, cwd):
+                self.assertEqual(args[0], str(iscc))
+                self.assertEqual(args[-1], str(script))
+                self.assertEqual(args[2], "/DIDMVersion=candidate-test")
+                probe = work / "compiler-probe"
+                self.assertEqual(cwd, probe)
+                self.assertEqual(args[1], "/DIDMPayload=" + str(probe / "payload"))
+                self.assertEqual(args[3], "/DIDMOutput=" + str(probe / "dist"))
+                self.assertTrue((probe / "payload" / "COMPILE-ONLY.txt").is_file())
+                (probe / "dist" / "probe.exe").write_bytes(b"fixture")
+
+            with patch("build_windows_setup.run", side_effect=compiler) as run:
+                compile_preflight(iscc, script, work, "candidate-test")
+                run.assert_called_once()
+            self.assertFalse((work / "compiler-probe").exists())
+            self.assertTrue(script.is_file())
+
+    def test_compile_preflight_failure_stops_and_removes_probe(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            error = subprocess.CalledProcessError(2, ["ISCC.exe"])
+            with patch("build_windows_setup.run", side_effect=error), self.assertRaises(subprocess.CalledProcessError):
+                compile_preflight(work / "ISCC.exe", work / "verified.iss", work, "candidate-test")
+            self.assertFalse((work / "compiler-probe").exists())
 
     def test_runtime_sha_checked_before_extraction(self):
         with tempfile.TemporaryDirectory() as folder:
