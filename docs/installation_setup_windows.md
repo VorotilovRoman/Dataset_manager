@@ -125,7 +125,7 @@ Get-FileHash -LiteralPath $runtime -Algorithm SHA256
 
 ## CD-02.3: варианты комплектации
 
-Backend и React обязательны. Web + Desktop (по умолчанию) дополнительно устанавливает PySide6; Web-only не устанавливает Qt и не создаёт desktop/both CMD и ярлыки. Исходный ZIP и offline EXE общие (оба варианта находятся в payload); выбор уменьшает установленный объём, а не размер EXE. Silent: `/IDMCLIENTS=web` или `/IDMCLIENTS=both`, `/IDMSTORAGE=sqlite|postgres|s3`. Для существующего PG17/SILO указать /IDMPROFILE и /IDMEXCLUSIVE=1; тип должен совпадать. Старый /IDMPROFILE без storage mode сохраняет автоопределение. Отдельный data-dir и recovery поддерживаются. Провайдеры должны быть уже подготовлены; мастер ещё не развёртывает persistent PG/SILO.
+Backend и React обязательны. Web + Desktop (по умолчанию) дополнительно устанавливает PySide6; Web-only не устанавливает Qt и не создаёт desktop/both CMD и ярлыки. Исходный ZIP и offline EXE общие (оба варианта находятся в payload); выбор уменьшает установленный объём, а не размер EXE. Silent: `/IDMCLIENTS=web` или `/IDMCLIENTS=both`, `/IDMSTORAGE=sqlite|postgres|s3`. Для существующего PG17/SILO указать /IDMPROFILE и /IDMEXCLUSIVE=1; тип должен совпадать. Старый /IDMPROFILE без storage mode сохраняет автоопределение. Отдельный data-dir и recovery поддерживаются. Для existing modes провайдеры должны быть подготовлены; отдельные new managed modes описаны ниже (CODE / NOT_RUN).
 
 Чистая Windows-приёмка: на отдельной VM snapshot проверить отсутствие системных Python/Node/Git, отключить сетевой адаптер (не отключать на рабочей машине), перенести именно испытанный EXE и .sha256, сравнить Get-FileHash, выполнить обе комплектации в новых коротких каталогах, проверить GUI/REST, restart после перезагрузки, сохранность SQLite, backup/uninstall/recovery. Записать SHA EXE, ОС, конфигурацию, результат каждой проверки; не считать dev-PC smoke доказательством offline clean acceptance. Ревизия лицензий и подпись остаются обязательными до публичного релиза.
 
@@ -137,7 +137,7 @@ Backend и React обязательны. Web + Desktop (по умолчанию)
 
 ### CD-03.3a: отдельная подготовка локального провайдера
 
-[Экспериментальный managed-provider CLI](managed_local_providers.md) создаёт новый отдельный PostgreSQL/SILO и profile.json, который можно выбрать в текущем мастере. Автоматическое создание внутри Setup ещё не реализовано; Windows acceptance нового кода NOT_RUN.
+[Экспериментальный managed-provider CLI](managed_local_providers.md) создаёт новый отдельный PostgreSQL/SILO и profile.json, который можно выбрать в текущем мастере. Явное создание внутри Setup реализовано в CD-03.3b; Windows acceptance этого кода NOT_RUN.
 
 ### CD-03.3b — managed provider selection in Setup and ZIP (CODE / NOT_RUN)
 

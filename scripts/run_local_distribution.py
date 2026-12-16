@@ -121,7 +121,7 @@ class Gate:
                        "node_toolchain": toolchain, "resumed_from": str(prior_path) if prior_path else None,
                        "full_windows_acceptance": "NOT_RUN",
                        "uncovered": ["Windows reboot", "offline clean machine without system Python",
-                                     "manual visual GUI acceptance", "installed PostgreSQL/SILO attachment",
+                                     "manual visual GUI acceptance", "remote PostgreSQL/SILO TLS acceptance",
                                      "Windows ACL/shortcut ownership", "full external-provider regression"]}
         self.publish()
 

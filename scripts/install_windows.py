@@ -209,6 +209,10 @@ def managed_registry_path(root, state, registry):
     registry = registry.absolute()
     external_path(root, registry)
     external_path(state, registry)
+    # Never store persistent resources in the current source or Setup payload.
+    origin = Path(__file__).resolve().parents[1]
+    if registry == origin or registry.is_relative_to(origin) or origin.is_relative_to(registry):
+        raise ValueError("Managed registry must be outside the source or Setup payload")
     if registry.exists() or registry.is_symlink() or not registry.parent.is_dir():
         raise ValueError("Choose a new managed registry directory with an existing parent")
     return registry

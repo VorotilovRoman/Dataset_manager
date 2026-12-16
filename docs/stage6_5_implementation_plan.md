@@ -87,7 +87,7 @@ GitHub Actions уже работал. [Первый запуск на 9a59e8a5](
 
 ## Stage 6.5-F.2 — постоянная установка
 
-[Актуальный рабочий план CD-01–CD-08](stage6_5_distribution_plan.md). Ветка `stage6.5-distribution`. На 16.12.2026: свежая расширенная диагностика 35/35 PASS на `f79158bda6641e6f5940ef83aa9cc1308a70d30f`, включая ZIP, Setup и installed PG17/SILO; сверка локальных артефактов PASS, Full Windows acceptance NOT_RUN. CD-01 strict toolchain, CD-02 clean offline acceptance, CD-03 persistent provisioning/remote TLS остаются открытыми. Следующий функциональный пакет — CD-03 provisioning после сверки evidence; отдельная явная команда provisioning. CD-04–08 по отдельному плану. До завершения F.2.16 публикация и merge не выполняются. GitHub Actions остаются отключёнными.
+[Актуальный рабочий план CD-01–CD-08](stage6_5_distribution_plan.md). Ветка `stage6.5-distribution`. 17.12.2026: 35/35 fresh diagnostic + managed evidence PASS на `e096d3e3369d8b19f909958b55acdc9d26707077`; CD-03.3b Setup/ZIP provisioning реализован, новый gate NOT_RUN. CD-01 strict toolchain, CD-02 clean offline, CD-03 restricted accounts/remote TLS/graph и CD-04–08 открыты. Full Windows acceptance NOT_RUN. Публикация, merge и GitHub Actions не разрешены.
 
 ### Сверка локальных доказательств — 16.12.2026
 

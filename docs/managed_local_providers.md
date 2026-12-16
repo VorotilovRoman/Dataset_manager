@@ -1,6 +1,6 @@
-# CD-03.3 — подготовка постоянного локального провайдера (экспериментальный CLI)
+# CD-03.3 — постоянные локальные провайдеры (CLI / Setup / ZIP)
 
-Реализован отдельный opt-in CLI `scripts/managed_provider.py`. Он не запускается при установке, не изменяет существующие профили или установки, не устанавливает Docker. SQLite остаётся default. PostgreSQL 17 и SILO используют те же pinned images, что и диагностический gate. Требуется Windows Docker Desktop Linux Engine, локальный named-pipe context, проверенная сборка/checkout, Python 3.12 с зависимостями backend и TestClient (QA venv), доступные локальные images либо сеть для их первого получения. Не использовать с рабочими данными до приёмки. 
+Реализован отдельный opt-in CLI `scripts/managed_provider.py`. Он запускается вручную либо из нового явно выбранного режима Setup/ZIP; не изменяет существующие профили или установки, не устанавливает Docker. SQLite остаётся default. PostgreSQL 17 и SILO используют те же pinned images, что и диагностический gate. Требуется Windows Docker Desktop Linux Engine, локальный named-pipe context, проверенная сборка/checkout, Python 3.12 с зависимостями backend и TestClient (QA venv), доступные локальные images либо сеть для их первого получения. Не использовать с рабочими данными до приёмки. 
 
 Команды ниже — эксплуатационный интерфейс, не протокол приёмки. Перед испытаниями обязательно выполнить [version preflight](testing_guide.md#обязательная-проверка-версии-перед-тестированием). Выберите новый каталог registry вне исходного кода/установки и свободный фиксированный порт. Родитель каталога уже существует. Создавать только при явном согласии.
 
@@ -21,7 +21,7 @@ Start и stop работают только с подтверждённым Engi
 
 Никакого rm, prune, volume rm, автоматической очистки либо adoption. Даже при отказе сохраняется registry, pending-profile.json и всё созданное; provider.json содержит последний пройденный phase. Не повторять create в том же registry, не редактировать receipt для обхода ownership. При частичной ошибке требуется ручная диагностика уполномоченным оператором; автоматическое восстановление незавершённого provisioning пока не реализовано. Удаление IDM не удаляет registry или Docker resources. Не удалять тома вручную без резервной копии. При смене Docker Engine команды отказывают. Existing remote attach остаётся без DDL и с прежней TLS policy.
 
-Статус: CODE, unit tests added; фактический Windows Docker create/stop/start/restart/attach, non-destructive failure и полный CRUD/import/export — NOT_RUN. Графический wizard integration, restricted accounts, TLS trust configuration/remote acceptance и отдельный backup/recovery для постоянных providers остаются открытыми. Не считать 35/35 предыдущего SHA доказательством этого пакета.
+Статус: CD-03.3a CLI Windows diagnostic/evidence PASS на e096d3e; CD-03.3b Setup/ZIP CODE / NOT_RUN. Полный граф, restricted accounts, TLS trust configuration/remote acceptance и backup/recovery открыты. Не переносить PASS на новый SHA.
 
 ### CD-03.3a — expanded integration gate
 

@@ -3,24 +3,24 @@
 База: master 463c79dae70b0abf1258477fbb0815cc3b79d46d. Ветка stage6.5-distribution.
 GitHub Actions остаются отключёнными; результаты прежних испытаний не переносятся на новые SHA.
 
-## Актуальный рабочий план CD — 16.12.2026
+## Актуальный рабочий план CD — 17.12.2026
 
-**Статус: IN PROGRESS / DIAGNOSTIC 35/35 PASS.** ZIP и Setup.exe прошли расширенный локальный Windows smoke на указанном ниже SHA; сверка артефактов, строгая и финальная приёмка открыты.
+**Статус: IN PROGRESS.** CD-03.3a: diagnostic 35/35 + managed evidence PASS на указанном ниже SHA. CD-03.3b (Setup/ZIP provisioning) реализован, новый SHA ещё NOT_RUN. Строгая и финальная приёмка открыты.
 
 ### 1. Исходная точка
 
 | Показатель | Результат |
 |---|---|
-| Испытанный исходный код | `f79158bda6641e6f5940ef83aa9cc1308a70d30f` |
+| Испытанный исходный код | `e096d3e3369d8b19f909958b55acdc9d26707077` |
 | Предыдущая версия для обновления | `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad` (evidence PASS) |
-| Runner | `f79158bda6641e6f5940ef83aa9cc1308a70d30f` (evidence PASS) |
+| Runner | `e096d3e3369d8b19f909958b55acdc9d26707077` (evidence PASS) |
 | Локальная Windows QA | 35/35 PASS; 0 FAIL/BLOCKED |
 | Node | Диагностический режим; strict historical gate открыт |
 | Setup.exe | Build + lifecycle + local artifact evidence PASS |
 | Full Windows acceptance | NOT_RUN |
 | Публикация и merge | Не разрешены |
 
-16.12.2026: свежий локальный Windows diagnostic run, QA `20261216-032100-662037`, source `f79158bda6641e6f5940ef83aa9cc1308a70d30f`; preflight expected = HEAD = origin, checkout clean, runtime SHA-256 verified. Runner source по контракту fresh run совпадает с tested SHA; поле runner_commit, previous_commit и артефакты ещё требуют проверки summary. Все 35 запрошенных этапов PASS, 0 FAIL/BLOCKED на верхнем уровне, включая portable-regression (15 групп по матрице), all-script-gates, ZIP repeat/verify, Windows ZIP/client E2E, Compose/MinIO, installed PG17/SILO, Setup build и Setup lifecycle. Ошибка Pascal Script предыдущего SHA больше не воспроизводится. Node diagnostic mode (--allow-newer-node). Full Windows acceptance NOT_RUN. Источник — консоль владельца, не полный набор JSON/логов; внутренние skips/warnings и хеши нового ZIP/EXE не проверены. Следующее действие — read-only verify_local_setup_evidence.py --require-expanded для этого QA и tested SHA; не повторять полный run без новой причины. Clean offline Windows, strict historical Node, визуальная приёмка, ACL/reboot, лицензии/подпись, persistent provisioning, remote TLS и полный граф остаются открытыми. Не переносить PASS на последующий documentation HEAD.
+Последняя проверенная сборка: QA `CD03-20261216-233416-770`, 35/35, 16 portable groups, components 2/2, ordinary provider checks 8/8, managed checks 10/10; local evidence PASS. Полные хеши и протоколы сохранены в истории ниже. Новый CD-03.3b требует свежего gate с `--require-managed-setup`. Strict historical Node, clean offline Windows, visual wizard/ACL/reboot, лицензии и подпись, restricted accounts, remote TLS, recovery и полный граф остаются открытыми. Не переносить PASS на новый SHA.
 
 ### 2. Состояние исходных этапов F.2
 
@@ -32,12 +32,12 @@ GitHub Actions остаются отключёнными; результаты �
 | F.2.4–5 | Network ZIP, CMD и MINGW64 — PASS | Preflight путей, журнал установки |
 | F.2.6 | Bundled runtime / offline wheelhouse — код | Фактическая автономная установка |
 | F.2.7 | Backend lifecycle и клиентский smoke — PASS | Reboot, ярлыки, автозапуск, ротация |
-| F.2.8 | SQLite — PASS; attach PG17/SILO — код; Compose — PASS | Настройка новых локальных и подключение существующих хранилищ |
+| F.2.8 | SQLite, local attach и managed CLI PG17/SILO — diagnostic PASS | Managed Setup/ZIP provisioning — CODE; remote TLS и полный граф открыты |
 | F.2.9 | Одноразовая авторизация — PASS; ACL — код | Реальные ACL, аудит журналов и проверка опасных профилей |
 | F.2.10 | Inno Setup, wizard, build/lifecycle — diagnostic PASS | Сверка EXE, чистая offline Windows, лицензии и подпись |
 | F.2.11 | Две версии SQLite, неизменная схема — PASS | Новые миграции, rollback, offline update, PG/SILO |
 | F.2.12 | SQLite backup/uninstall/recovery с domain fixture — PASS | Полный граф, отказоустойчивость, внешние хранилища |
-| F.2.13 | Portable gate и локальный runner 35/35 PASS на f79158bd | Evidence и расширение W01–W09 |
+| F.2.13 | Portable 16 групп и локальный runner 35/35 PASS на e096d3e | Новый managed Setup gate и расширение W01–W09 |
 | F.2.14 | Отключённые workflow и контракты — код/профильные тесты | Проверка workflow, exact-artifact release gate, публикация по разрешению |
 | F.2.15 | Документация и аудит продолжаются | Сверка доказательств, полные инструкции |
 | F.2.16 | NOT_RUN | Заключительная приёмка, merge и регрессия master |
@@ -50,7 +50,7 @@ P0 — первоочередные блокеры автономной пост
 |---|---|---|---|---|
 | CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
 | CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | EXPANDED SMOKE + EVIDENCE PASS / OFFLINE OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | LOCAL ATTACH + MANAGED CLI SMOKE/EVIDENCE PASS / WIZARD + REMOTE OPEN |
+| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a DIAGNOSTIC/EVIDENCE PASS / 03.3b CODE / REMOTE OPEN |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | TODO |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
 | CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | TODO |
@@ -75,8 +75,8 @@ P0 — первоочередные блокеры автономной пост
 
 #### CD-03 — Хранилища (F.2.8–9)
 
-- [ ] Сохранить простой SQLite как профиль по умолчанию.
-- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership (CODE); Windows lifecycle, limited runtime accounts, wizard integration и recovery после частичной ошибки открыты.
+- [x] Сохранить простой SQLite как профиль по умолчанию; diagnostic PASS на e096d3e.
+- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership — Windows diagnostic/evidence PASS на e096d3e; Setup/ZIP wizard integration CODE / NOT_RUN, limited runtime accounts и recovery после частичной ошибки открыты.
 - [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: disposable installed-provider gate (локальные PG17/SILO) PASS на f79158bd; remote TLS и полный CRUD/import/export ещё открыты.
 - [ ] Добавить проверки неверных credentials, недоступного сервера, несовместимой схемы и опасного профиля. Не создавать и не удалять чужие ресурсы.
 - Gate: W04 — реальные installed API/GUI и representative CRUD/import/export на всех трёх профилях, доказательства сохранности внешнего state при отказе/удалении. Compose PASS не заменяет этот gate.
