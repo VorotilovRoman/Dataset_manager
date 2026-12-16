@@ -223,7 +223,7 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str,
 
 def perform(app: Path, state: Path, runtime: Path, action: str,
             archive: Path | None = None, commit: str | None = None,
-            *, offline_bundle: Path | None = None) -> Path:
+            *, offline_bundle: Path | None = None, offline_bundle_sha256: str | None = None) -> Path:
     # Hold both gates throughout: installed backend and ordinary maintenance
     # use different locks, and both must be excluded.
     with exclusive(runtime / "installed-backend.lock"):

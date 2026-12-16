@@ -185,7 +185,7 @@ def main(argv=None):
 
     try:
         result = run(args)
-        print(json.dumps(result, ensure_ascii=False, sort_keys=True), flush=True)
+        print(json.dumps(result, ensure_ascii=True, sort_keys=True), flush=True)
         return 0 if result["status"] == "pass" else 1
     except (BackupError, AttachError) as exc:
         print(json.dumps({"status": "fail", "code": exc.code}), flush=True)
