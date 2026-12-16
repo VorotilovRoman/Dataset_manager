@@ -3,8 +3,13 @@ import argparse
 from pathlib import Path
 import tempfile
 import unittest
+import sys
+from unittest.mock import patch
 
 import installed_canonical as canonical
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from app.storage.installed_attach import AttachError, classify_failure, check_existing  # noqa: E402
 
 
 def args(action, **kwargs):
@@ -14,6 +19,30 @@ def args(action, **kwargs):
 
 
 class InstalledCanonicalTests(unittest.TestCase):
+    def test_safe_postgres_classification(self):
+        exc = RuntimeError("password=TOP_SECRET")
+        exc.sqlstate = "28P01"
+        self.assertEqual(classify_failure("postgres", exc), "PG_AUTH_REJECTED")
+        self.assertEqual(classify_failure("postgres", RuntimeError("secret")), "PG_CONNECTION_OR_TLS_FAILED")
+
+    def test_safe_s3_classification(self):
+        from botocore.exceptions import ClientError
+        exc = ClientError({"Error": {"Code": "SignatureDoesNotMatch", "Message": "SECRET"}}, "GetObject")
+        self.assertEqual(classify_failure("s3", exc), "S3_AUTH_REJECTED")
+
+    def test_existing_attach_never_initializes_and_redacts_failure(self):
+        from types import SimpleNamespace
+        settings = SimpleNamespace(auto_migrate=True, s3_allow_initialize=False,
+                                   storage_mode="sql", database_url="postgresql+psycopg://private")
+        with patch("app.storage.installed_attach.check_postgres") as check:
+            with self.assertRaisesRegex(AttachError, "INITIALIZATION_NOT_ALLOWED"):
+                check_existing(settings)
+            check.assert_not_called()
+        settings.auto_migrate = False
+        with patch("app.storage.installed_attach.check_postgres", side_effect=RuntimeError("SECRET")):
+            with self.assertRaisesRegex(AttachError, "^PG_CONNECTION_OR_TLS_FAILED$"):
+                check_existing(settings)
+
     def test_requires_offline_confirmation(self):
         for action in ("storage-check", "storage-export", "storage-restore"):
             with self.assertRaisesRegex(ValueError, "offline-confirmed"):

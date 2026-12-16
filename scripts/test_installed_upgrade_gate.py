@@ -165,6 +165,22 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(sha256(self.state / ".env"), config)
         self.assertFalse((self.state / "backups").exists())
 
+    def test_offline_bundle_binds_candidate_and_disables_index(self):
+        bundle = self.root / "bundle"
+        release = bundle / "release"
+        release.mkdir(parents=True)
+        archive = self.root / "candidate.zip"
+        archive.write_bytes(b"candidate")
+        (release / archive.name).write_bytes(archive.read_bytes())
+        with patch("setup_bundle.verify_bundle", return_value={"archive": archive.name, "commit": "b" * 40}):
+            options = maintenance.offline_wheel_args(bundle, archive, "b" * 40)
+            self.assertEqual(options, ["--no-index", "--find-links", str(bundle / "wheels"), "--only-binary=:all:"])
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                maintenance.offline_wheel_args(bundle, archive, "c" * 40)
+            (release / archive.name).write_bytes(b"tampered")
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                maintenance.offline_wheel_args(bundle, archive, "b" * 40)
+
     def test_candidate_path_preflight_before_extraction(self):
         with patch.object(maintenance, "archive_identity", return_value=("v1.0.2", "b" * 40)), \
                 patch.object(maintenance, "check_install_path", side_effect=maintenance.InstallPathError("Installation path too long")), \

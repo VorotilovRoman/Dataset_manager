@@ -6,6 +6,57 @@ from app.core.config import Settings
 LOCAL = {"localhost", "127.0.0.1", "::1"}
 
 
+class AttachError(RuntimeError):
+    """Stable safe diagnostic; never include DSN, credentials or server output."""
+
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
+def classify_failure(mode: str, exc: Exception) -> str:
+    if isinstance(exc, AttachError):
+        return exc.code
+    if mode == "postgres":
+        state = getattr(exc, "sqlstate", None)
+        if state in {"28P01", "28000"}:
+            return "PG_AUTH_REJECTED"
+        if state == "3D000":
+            return "PG_DATABASE_MISSING"
+        if state == "42501":
+            return "PG_PERMISSION_DENIED"
+        if state in {"42P01", "3F000"}:
+            return "PG_SCHEMA_INCOMPATIBLE"
+        if state == "57014":
+            return "PG_QUERY_TIMEOUT"
+        # libpq connection errors do not reliably carry a SQLSTATE.
+        return "PG_CONNECTION_OR_TLS_FAILED"
+    if mode == "s3":
+        from botocore.exceptions import (ClientError, ConnectTimeoutError, ReadTimeoutError,
+                                         EndpointConnectionError, SSLError)
+
+        if isinstance(exc, SSLError):
+            return "S3_TLS_FAILED"
+        if isinstance(exc, (ConnectTimeoutError, ReadTimeoutError)):
+            return "S3_TIMEOUT"
+        if isinstance(exc, EndpointConnectionError):
+            return "S3_CONNECTION_FAILED"
+        if isinstance(exc, ClientError):
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in {"InvalidAccessKeyId", "SignatureDoesNotMatch", "InvalidToken", "ExpiredToken"}:
+                return "S3_AUTH_REJECTED"
+            if code in {"AccessDenied", "Forbidden", "403"}:
+                return "S3_PERMISSION_OR_AUTH_REJECTED"
+            if code in {"NoSuchBucket", "NoSuchKey", "NotFound", "404"}:
+                return "S3_BUCKET_OR_SCHEMA_MISSING"
+            return "S3_REQUEST_FAILED"
+        if isinstance(exc, RuntimeError):
+            return "S3_SCHEMA_OR_RESTORE_PENDING"
+        return "S3_CONNECTION_OR_SCHEMA_FAILED"
+    return "UNSUPPORTED_STORAGE"
+
+
+
 def check_postgres(settings: Settings) -> None:
     import psycopg
     from sqlalchemy.engine import make_url
@@ -18,7 +69,7 @@ def check_postgres(settings: Settings) -> None:
             or url.query["connect_timeout"] != "5"
             or url.query["sslmode"] not in {"verify-full", "disable"}
             or (url.query["sslmode"] == "disable" and url.host.lower() not in LOCAL)):
-        raise RuntimeError("Unsafe PostgreSQL connection settings")
+        raise AttachError("PG_UNSAFE_PROFILE")
     with psycopg.connect(host=url.host, port=url.port, dbname=url.database,
                          user=url.username, password=url.password, sslmode=url.query["sslmode"],
                          connect_timeout=5,
@@ -27,10 +78,10 @@ def check_postgres(settings: Settings) -> None:
             cursor.execute("SHOW server_version_num")
             version = int(cursor.fetchone()[0])
             if not 170000 <= version < 180000:
-                raise RuntimeError("PostgreSQL 17 is required")
+                raise AttachError("PG_VERSION_INCOMPATIBLE")
             cursor.execute("SELECT version_num FROM schema_migrations")
             if cursor.fetchall() != [("0010_history_compat",)]:
-                raise RuntimeError("Storage schema is not the supported revision")
+                raise AttachError("PG_SCHEMA_INCOMPATIBLE")
 
 
 def check_s3(settings: Settings) -> None:
@@ -44,7 +95,7 @@ def check_s3(settings: Settings) -> None:
             or endpoint.username is not None or endpoint.password is not None
             or endpoint.path not in {"", "/"} or endpoint.query or endpoint.fragment
             or (endpoint.scheme == "http" and endpoint.hostname.lower() not in LOCAL)):
-        raise RuntimeError("Unsafe S3 endpoint")
+        raise AttachError("S3_UNSAFE_PROFILE")
     client = boto3.client(
         "s3", endpoint_url=settings.s3_endpoint_url, region_name=settings.s3_region,
         aws_access_key_id=settings.s3_access_key.get_secret_value(),
@@ -62,10 +113,14 @@ def check_s3(settings: Settings) -> None:
 
 def check_existing(settings: Settings) -> None:
     if settings.auto_migrate or settings.s3_allow_initialize:
-        raise RuntimeError("Existing-storage attachment must disable automatic initialization")
+        raise AttachError("INITIALIZATION_NOT_ALLOWED")
     if settings.storage_mode == "sql" and (settings.database_url or "").startswith("postgresql+psycopg://"):
-        check_postgres(settings)
+        mode, check = "postgres", check_postgres
     elif settings.storage_mode == "s3":
-        check_s3(settings)
+        mode, check = "s3", check_s3
     else:
-        raise RuntimeError("Unsupported existing storage attachment")
+        raise AttachError("UNSUPPORTED_STORAGE")
+    try:
+        check(settings)
+    except Exception as exc:
+        raise AttachError(classify_failure(mode, exc)) from None

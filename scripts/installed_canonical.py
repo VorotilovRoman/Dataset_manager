@@ -82,7 +82,12 @@ def source_identity(state):
 def source_settings(state, doc):
     from app.core.config import get_settings
     from app.storage.installed_attach import check_existing
+    from dotenv import dotenv_values
 
+    env = state / ".env"
+    values = dotenv_values(env, interpolate=False)
+    if len({key.casefold() for key in values}) != len(values) or "${" in env.read_text(encoding="utf-8"):
+        raise ValueError("Ambiguous or interpolated storage configuration")
     settings = get_settings()
     mode = doc["storage"]
     if mode == "sqlite":
@@ -176,12 +181,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     sys.path.insert(0, str(ROOT / "backend"))
     from app.storage.canonical_backup import BackupError
+    from app.storage.installed_attach import AttachError
 
     try:
         result = run(args)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True), flush=True)
         return 0 if result["status"] == "pass" else 1
-    except BackupError as exc:
+    except (BackupError, AttachError) as exc:
         print(json.dumps({"status": "fail", "code": exc.code}), flush=True)
         return 1
     except (Exception, KeyboardInterrupt):

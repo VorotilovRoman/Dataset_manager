@@ -124,9 +124,10 @@ def launchers(root: Path, version: str, mode: str = "both") -> None:
                 "start_desktop.cmd": "desktop", "start_both.cmd": "both",
                 "start_backend.cmd": "server", "stop.cmd": "stop", "status.cmd": "status",
                 "shortcuts.cmd": "shortcuts", "backup.cmd": "backup", "update.cmd": "update",
-                "restore_copy.cmd": "restore-copy",
-                "storage_check.cmd": "storage-check", "storage_export.cmd": "storage-export",
-                "storage_restore.cmd": "storage-restore", "storage_verify.cmd": "storage-verify"}
+                "restore_copy.cmd": "restore-copy"}
+    if (root / "versions" / version / "scripts" / "installed_canonical.py").is_file():
+        commands.update({"storage_check.cmd": "storage-check", "storage_export.cmd": "storage-export",
+                         "storage_restore.cmd": "storage-restore", "storage_verify.cmd": "storage-verify"})
     if client_mode(mode) == "web":
         del commands["start_desktop.cmd"]
         del commands["start_both.cmd"]

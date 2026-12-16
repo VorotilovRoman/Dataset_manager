@@ -50,7 +50,7 @@ def main() -> None:
             if client.get("/api/v1/storage/status").status_code != 401:
                 raise RuntimeError("API authentication is not enforced")
     else:
-        from app.storage.installed_attach import check_existing
+        from app.storage.installed_attach import AttachError, check_existing
         from fastapi import FastAPI
 
         # Do not enter the real lifespan: repositories may replay journals.
@@ -58,8 +58,9 @@ def main() -> None:
             raise RuntimeError("Storage profile mismatch")
         try:
             check_existing(settings)
-        except Exception:
-            raise RuntimeError("Existing storage validation failed; check connection and schema") from None
+        except AttachError as exc:
+            print("[ATTACH FAIL] " + exc.code, file=sys.stderr, flush=True)
+            raise SystemExit(2) from None
         app = FastAPI()
         mount_production_web(app, ROOT / "frontend" / "dist")
         with TestClient(app) as client:
