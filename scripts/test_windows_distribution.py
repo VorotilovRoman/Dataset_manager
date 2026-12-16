@@ -247,6 +247,8 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
         record("permanent-bundled-install-separate-state")
         domain_id = check_http(first)
         record("http-readiness-auth-storage-catalog")
+        from windows_canonical_fixture import run_canonical_graph
+        report["canonical_sqlite"] = run_canonical_graph(first, out / "canonical-private", "sqlite")
         manager(first, "backup")
         copies = list((state_of(first) / "backups").glob("snapshot-*"))
         if len(copies) != 1:

@@ -193,7 +193,7 @@ def cleanup_managed_fixture(registry: Path, doc: dict) -> None:
     docker_call(docker, "volume", "rm", volume, timeout=45)
 
 
-def run_managed(archive: Path, commit: str, out: Path, record) -> None:
+def run_managed(archive: Path, commit: str, out: Path, record, record_canonical) -> None:
     for mode in ("postgres", "s3"):
         registry = out / ("managed-" + mode + "-private")
         root = out / ("managed-" + mode)
@@ -214,6 +214,9 @@ def run_managed(archive: Path, commit: str, out: Path, record) -> None:
                 raise RuntimeError("Managed provider start failed")
             check_http(root, domain)
             record(mode, "container-restart-preserves-data")
+            from windows_canonical_fixture import run_canonical_graph
+            record_canonical(mode, run_canonical_graph(root, out / ("graph-" + mode + "-private"), mode,
+                                                       registry=registry))
             remove(root)
             if (state_of(root) / "data" / "idm.sqlite3").exists():
                 raise RuntimeError("Unexpected SQLite fallback")
@@ -240,7 +243,8 @@ def run(archive: Path, commit: str, out: Path) -> None:
     docker = local_docker()
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    report = {"commit": commit, "status": "RUNNING", "checks": {}, "managed_checks": {}}
+    report = {"commit": commit, "status": "RUNNING", "checks": {}, "managed_checks": {},
+              "canonical_checks": {}}
     summary = out / "summary.json"
 
     def record(mode, check):
@@ -252,6 +256,11 @@ def run(archive: Path, commit: str, out: Path) -> None:
         report["managed_checks"].setdefault(mode, {})[check] = "PASS"
         atomic_json(summary, report)
         print("managed " + mode + ": " + check + " PASS", flush=True)
+
+    def record_canonical(mode, result):
+        report["canonical_checks"][mode] = result
+        atomic_json(summary, report)
+        print("canonical " + mode + ": PASS", flush=True)
 
     try:
         for mode in ("postgres", "s3"):
@@ -292,7 +301,7 @@ def run(archive: Path, commit: str, out: Path) -> None:
                         manager(root, "stop")
         report["active_mode"] = "managed"
         atomic_json(summary, report)
-        run_managed(archive, commit, out, record_managed)
+        run_managed(archive, commit, out, record_managed, record_canonical)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status="FAIL", error_type=type(exc).__name__)
         raise
