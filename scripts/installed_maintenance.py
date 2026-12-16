@@ -6,6 +6,7 @@ or external provider mutation is supported by this increment.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 import secrets
 import shutil
@@ -119,12 +120,18 @@ def same_migrations(old: Path, new: Path) -> None:
         raise LifecycleError("Migration change requires explicit migration and recovery plan")
 
 
-def offline_wheel_args(bundle: Path, archive: Path, expected_commit: str) -> list[str]:
-    from setup_bundle import verify_bundle
+def offline_wheel_args(bundle: Path, archive: Path, expected_commit: str, manifest_sha: str) -> list[str]:
+    from setup_bundle import MANIFEST, verify_bundle
 
     if bundle.absolute() != bundle.resolve(strict=True):
         raise LifecycleError("Unsafe offline bundle path")
+    if not isinstance(manifest_sha, str) or not re.fullmatch(r"[a-f0-9]{64}", manifest_sha):
+        raise LifecycleError("Expected trusted offline bundle manifest SHA-256")
+    if sha256(bundle / MANIFEST) != manifest_sha:
+        raise LifecycleError("Offline bundle manifest digest mismatch")
     doc = verify_bundle(bundle)
+    if sha256(bundle / MANIFEST) != manifest_sha:
+        raise LifecycleError("Offline bundle manifest changed")
     embedded = bundle / "release" / doc["archive"]
     if doc["commit"] != expected_commit or sha256(embedded) != sha256(archive):
         raise LifecycleError("Offline bundle does not match candidate archive")
@@ -132,9 +139,11 @@ def offline_wheel_args(bundle: Path, archive: Path, expected_commit: str) -> lis
 
 
 def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: dict,
-                      *, offline_bundle: Path | None = None) -> tuple[Path, dict]:
+                      *, offline_bundle: Path | None = None, offline_bundle_sha256: str | None = None) -> tuple[Path, dict]:
     version, commit = archive_identity(archive)
-    pip_options = offline_wheel_args(offline_bundle, archive, expected_commit) if offline_bundle else []
+    if (offline_bundle is None) != (offline_bundle_sha256 is None):
+        raise LifecycleError("Offline bundle and trusted manifest SHA-256 must be supplied together")
+    pip_options = offline_wheel_args(offline_bundle, archive, expected_commit, offline_bundle_sha256) if offline_bundle else []
     if commit != expected_commit or commit == receipt["commit"] or version == app.name:
         raise LifecycleError("Candidate must have a new version and the expected commit")
     try:
@@ -178,7 +187,7 @@ def prepare_candidate(app: Path, archive: Path, expected_commit: str, receipt: d
 
 
 def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str,
-            *, offline_bundle: Path | None = None) -> Path:
+            *, offline_bundle: Path | None = None, offline_bundle_sha256: str | None = None) -> Path:
     receipt = checked_receipt(app)
     if resolve_state(app.parents[1], receipt) != state:
         raise LifecycleError("Installation state mismatch")
@@ -189,7 +198,8 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str,
     # The backend and maintenance locks remain held throughout. A path or
     # dependency failure must not create a backup or mutate live state.
     sqlite_source(state, runtime)
-    candidate, new_receipt = prepare_candidate(app, archive, commit, receipt, offline_bundle=offline_bundle)
+    candidate, new_receipt = prepare_candidate(app, archive, commit, receipt, offline_bundle=offline_bundle,
+                                               offline_bundle_sha256=offline_bundle_sha256)
     backup = make_backup(app, state, runtime)
     trial = backup / "trial-state"
     trial.mkdir(mode=0o700)
@@ -223,5 +233,5 @@ def perform(app: Path, state: Path, runtime: Path, action: str,
                     return make_backup(app, state, runtime)
                 if action == "update" and archive is not None and commit is not None:
                     return upgrade(app, state, runtime, archive.resolve(strict=True), commit,
-                                   offline_bundle=offline_bundle)
+                                   offline_bundle=offline_bundle, offline_bundle_sha256=offline_bundle_sha256)
                 raise LifecycleError("Update requires archive and expected full commit")

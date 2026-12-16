@@ -5,13 +5,14 @@ from io import BytesIO
 import json
 from pathlib import Path
 import subprocess
+import socket
 import time
 from uuid import uuid4
 from zipfile import ZipFile
 
 from PIL import Image
 
-from install_windows import create_state
+from install_windows import clean_environment, create_state
 from installed_dispatch import active_app
 from installed_sqlite_backup import atomic_json
 from test_windows_distribution import manager, token
@@ -19,7 +20,8 @@ from test_windows_distribution import manager, token
 API = "/api/v1"
 CHECKS = ("rest-graph", "check-export-verify", "sqlite-dry-run-restore-resume",
           "source-unchanged", "target-not-empty-refused")
-NATIVE_CHECKS = ("native-target-restore", "native-target-resume", "native-source-unchanged")
+NATIVE_CHECKS = ("native-target-restore", "native-target-resume", "native-source-unchanged",
+                 "wrong-credentials-refused", "unavailable-refused", "missing-schema-refused")
 
 
 def request(root, method, route, *, payload=None, body=None, extra=None, expected=200):
@@ -130,6 +132,54 @@ def restore_roundtrip(root, package, flags, digest):
         raise RuntimeError("Canonical resume graph mismatch")
 
 
+def reject_attach(root, private, profile, name, codes):
+    from installed_profiles import load_profile
+
+    path = private / (name + ".json")
+    atomic_json(path, profile)
+    mode, settings = load_profile(path)
+    state = private / (name + "-state")
+    create_state(state, settings)
+    app = active_app(root)
+    result = subprocess.run([str(app / ".venv" / "Scripts" / "python.exe"),
+                             str(app / "scripts" / "installed_smoke.py"),
+                             "--storage", mode, "--web-only"], cwd=state, env=clean_environment(state),
+                            capture_output=True, text=True, errors="replace", check=False, timeout=90)
+    if result.returncode != 2 or not any("[ATTACH FAIL] " + code in result.stderr for code in codes):
+        raise RuntimeError("Unsafe or unexpected attachment diagnosis: " + name)
+    secret = profile.get("password", profile.get("secret_key"))
+    if secret and secret in result.stdout + result.stderr:
+        raise RuntimeError("Attachment diagnostic leaked credential")
+
+
+def negative_provider_checks(root, private, mode, registry):
+    if registry is None:
+        raise RuntimeError("Missing disposable provider registry")
+    profile = json.loads((registry / "profile.json").read_text(encoding="utf-8"))
+    wrong = dict(profile)
+    if mode == "postgres":
+        wrong["password"] = uuid4().hex
+        codes = ("PG_AUTH_REJECTED", "PG_CONNECTION_OR_TLS_FAILED")
+    else:
+        wrong["secret_key"] = uuid4().hex
+        codes = ("S3_AUTH_REJECTED", "S3_PERMISSION_OR_AUTH_REJECTED")
+    reject_attach(root, private, wrong, "wrong-credentials", codes)
+    # Reserve a loopback port without listening so another local service cannot
+    # be contacted by this negative test.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
+        reservation.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+        unavailable = dict(profile)
+        if mode == "postgres":
+            unavailable["port"] = port
+            codes = ("PG_CONNECTION_OR_TLS_FAILED",)
+        else:
+            unavailable["endpoint"] = f"http://127.0.0.1:{port}"
+            codes = ("S3_CONNECTION_FAILED", "S3_TIMEOUT")
+        reject_attach(root, private, unavailable, "unavailable", codes)
+
+
 def run_canonical_graph(root: Path, private: Path, mode: str, *, registry=None):
     from test_windows_installed_providers import (fixture_check, local_docker, provider,
                                                    load_profile, managed)
@@ -154,10 +204,13 @@ def run_canonical_graph(root: Path, private: Path, mode: str, *, registry=None):
     fixture_check(sqlite)
     restore_roundtrip(root, package, ["--target-sqlite", sqlite / "data" / "idm.sqlite3"], before)
     checks = {name: "PASS" for name in CHECKS}
+    if mode in ("postgres", "s3"):
+        negative_provider_checks(root, private, mode, registry)
     if mode == "postgres":
         # Different fresh disposable container/database; never alter the source.
         docker = local_docker()
         with provider(docker, mode) as (profile, _, _):
+            reject_attach(root, private, profile, "missing-schema", ("PG_SCHEMA_INCOMPATIBLE",))
             path = private / "native-target.json"
             atomic_json(path, profile)
             _, settings = load_profile(path)
@@ -173,6 +226,8 @@ def run_canonical_graph(root: Path, private: Path, mode: str, *, registry=None):
             raise RuntimeError("Managed test source ownership unavailable")
         profile = json.loads((registry / "profile.json").read_text(encoding="utf-8"))
         profile["prefix"] = "idm/restore-" + uuid4().hex
+        reject_attach(root, private, profile, "missing-schema", ("S3_BUCKET_OR_SCHEMA_MISSING",
+                                                                  "S3_SCHEMA_OR_RESTORE_PENDING"))
         path = private / "native-target.json"
         atomic_json(path, profile)
         restore_roundtrip(root, package, ["--target-profile", path], before)

@@ -80,8 +80,30 @@ MANAGED_CHECKS = frozenset(("provisioned", "installed-attach", "container-restar
                             "uninstall-preserves-provider", "disposable-cleanup"))
 
 
+CANONICAL_CHECKS = frozenset(("rest-graph", "check-export-verify", "sqlite-dry-run-restore-resume",
+                              "source-unchanged", "target-not-empty-refused"))
+CANONICAL_NATIVE = frozenset(("native-target-restore", "native-target-resume", "native-source-unchanged",
+                              "wrong-credentials-refused", "unavailable-refused", "missing-schema-refused"))
+CANONICAL_COUNTS = ("domains", "projects", "classes", "assets", "annotation_sets", "annotation_revisions",
+                    "datasets", "dataset_versions", "jobs", "original", "preview", "snapshot", "artifact")
+
+
+def verify_canonical(value, *, native=False):
+    expected = CANONICAL_CHECKS | CANONICAL_NATIVE if native else CANONICAL_CHECKS
+    require(isinstance(value, dict) and value.get("status") == "PASS"
+            and isinstance(value.get("graph_sha256"), str)
+            and re.fullmatch(r"[a-f0-9]{64}", value["graph_sha256"])
+            and value.get("checks") == {name: "PASS" for name in expected}
+            and isinstance(value.get("counts"), dict)
+            and all(type(value["counts"].get(k)) is int and value["counts"][k] > 0 for k in CANONICAL_COUNTS)
+            and value["counts"]["annotation_revisions"] >= 2,
+            "Canonical graph checks incomplete")
+
+
 def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
-           require_managed: bool = False, require_managed_setup: bool = False) -> dict:
+           require_managed: bool = False, require_managed_setup: bool = False,
+           require_canonical: bool = False) -> dict:
+    require_managed_setup = require_managed_setup or require_canonical
     require_managed = require_managed or require_managed_setup
     require_expanded = require_expanded or require_managed
     require(re.fullmatch(r"[a-f0-9]{40}", expected_commit), "Expected full commit SHA")
@@ -153,6 +175,10 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         require(managed_setup_checks == {"postgres": "PASS", "s3": "PASS"},
                 "Managed Setup checks incomplete")
 
+    canonical_sqlite = smoke.get("canonical_sqlite")
+    if canonical_sqlite is not None or require_canonical:
+        verify_canonical(canonical_sqlite)
+
     lifecycle = read_json(root / "zip-lifecycle" / "summary.json")
     require(lifecycle["status"] == "PASS" and lifecycle["commit"] == expected_commit
             and lifecycle["previous_commit"] == previous, "ZIP lifecycle identity mismatch")
@@ -166,6 +192,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
             "Client smoke identity mismatch")
     provider_checks = None
     managed_checks = None
+    canonical_checks = None
     if provider_stage in stages:
         providers = read_json(root / "installed-providers" / "summary.json")
         required = {"initialized", "installed-attach", "catalog-restart", "uninstall-preserves-provider"}
@@ -180,6 +207,12 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
                     and all(isinstance(checks, dict) and set(checks) == MANAGED_CHECKS
                             and all(v == "PASS" for v in checks.values()) for checks in managed_checks.values()),
                     "Managed provider checks incomplete")
+        canonical_checks = providers.get("canonical_checks")
+        if canonical_checks is not None or require_canonical:
+            require(isinstance(canonical_checks, dict) and set(canonical_checks) == {"postgres", "s3"},
+                    "Canonical provider checks incomplete")
+            for value in canonical_checks.values():
+                verify_canonical(value, native=True)
     return {
         "status": "PASS", "scope": "local evidence consistency only",
         "commit": expected_commit, "previous_commit": previous, "passed_steps": len(stages),
@@ -191,6 +224,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         "license_review": build["license_review"], "full_windows_acceptance": "NOT_RUN",
         "publication_authorized": False, "component_checks": components, "provider_checks": provider_checks,
         "managed_checks": managed_checks, "managed_setup_checks": managed_setup_checks,
+        "canonical_sqlite": canonical_sqlite, "canonical_checks": canonical_checks,
     }
 
 
@@ -204,10 +238,13 @@ def main(argv=None) -> int:
                         help="Require expanded and persistent local provider scenarios")
     parser.add_argument("--require-managed-setup", action="store_true",
                         help="Require managed provisioning through the actual Setup executable")
+    parser.add_argument("--require-canonical", action="store_true",
+                        help="Require installed graph and canonical restore evidence")
     args = parser.parse_args(argv)
     try:
         report = verify(args.qa, args.commit, require_expanded=args.require_expanded,
-                        require_managed=args.require_managed, require_managed_setup=args.require_managed_setup)
+                        require_managed=args.require_managed, require_managed_setup=args.require_managed_setup,
+                        require_canonical=args.require_canonical)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print("[EVIDENCE FAIL] " + type(exc).__name__ + ": " + str(exc))
         return 1

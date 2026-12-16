@@ -142,6 +142,26 @@ class LocalSetupEvidenceTests(unittest.TestCase):
         self.write(self.smoke, smoke)
         self.assertEqual(evidence.verify(self.root, self.commit, require_managed_setup=True)["managed_setup_checks"],
                          smoke["managed_setup_checks"])
+        with self.assertRaisesRegex(ValueError, "Canonical graph checks incomplete"):
+            evidence.verify(self.root, self.commit, require_canonical=True)
+
+        def canonical_result(native=False):
+            names = evidence.CANONICAL_CHECKS | evidence.CANONICAL_NATIVE if native else evidence.CANONICAL_CHECKS
+            counts = {k: 2 for k in evidence.CANONICAL_COUNTS}
+            return {"status": "PASS", "graph_sha256": "1" * 64, "counts": counts,
+                    "checks": {k: "PASS" for k in names}}
+
+        smoke["canonical_sqlite"] = canonical_result()
+        self.write(self.smoke, smoke)
+        canonical = {mode: canonical_result(True) for mode in ("postgres", "s3")}
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
+                                   "managed_checks": managed, "canonical_checks": canonical})
+        self.assertEqual(evidence.verify(self.root, self.commit, require_canonical=True)["canonical_checks"], canonical)
+        canonical["s3"]["counts"]["annotation_revisions"] = 1
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
+                                   "managed_checks": managed, "canonical_checks": canonical})
+        with self.assertRaisesRegex(ValueError, "Canonical graph checks incomplete"):
+            evidence.verify(self.root, self.commit, require_canonical=True)
         managed["s3"]["container-restart-preserves-data"] = "FAIL"
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
                                    "managed_checks": managed})

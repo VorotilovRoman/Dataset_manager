@@ -172,14 +172,18 @@ class UpgradeTests(unittest.TestCase):
         archive = self.root / "candidate.zip"
         archive.write_bytes(b"candidate")
         (release / archive.name).write_bytes(archive.read_bytes())
+        (bundle / "bundle-manifest.json").write_text("fixture")
+        manifest_sha = sha256(bundle / "bundle-manifest.json")
         with patch("setup_bundle.verify_bundle", return_value={"archive": archive.name, "commit": "b" * 40}):
-            options = maintenance.offline_wheel_args(bundle, archive, "b" * 40)
+            options = maintenance.offline_wheel_args(bundle, archive, "b" * 40, manifest_sha)
+            with self.assertRaisesRegex(RuntimeError, "manifest digest"):
+                maintenance.offline_wheel_args(bundle, archive, "b" * 40, "c" * 64)
             self.assertEqual(options, ["--no-index", "--find-links", str(bundle / "wheels"), "--only-binary=:all:"])
             with self.assertRaisesRegex(RuntimeError, "does not match"):
-                maintenance.offline_wheel_args(bundle, archive, "c" * 40)
+                maintenance.offline_wheel_args(bundle, archive, "c" * 40, manifest_sha)
             (release / archive.name).write_bytes(b"tampered")
             with self.assertRaisesRegex(RuntimeError, "does not match"):
-                maintenance.offline_wheel_args(bundle, archive, "b" * 40)
+                maintenance.offline_wheel_args(bundle, archive, "b" * 40, manifest_sha)
 
     def test_candidate_path_preflight_before_extraction(self):
         with patch.object(maintenance, "archive_identity", return_value=("v1.0.2", "b" * 40)), \

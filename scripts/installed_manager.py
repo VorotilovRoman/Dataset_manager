@@ -175,12 +175,15 @@ def main(argv=None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--offline-bundle", type=Path)
+    parser.add_argument("--offline-bundle-sha256")
     args = parser.parse_args(argv)
     try:
         canonical = args.action.startswith("storage-")
         if not canonical and (args.output or args.target_profile or args.target_sqlite
                               or args.offline_confirmed or args.dry_run or args.resume):
             raise LifecycleError("Storage flags require a canonical storage action")
+        if (args.offline_bundle is None) != (args.offline_bundle_sha256 is None):
+            raise LifecycleError("Offline bundle and trusted manifest SHA-256 must be supplied together")
         if args.offline_bundle and args.action != "update":
             raise LifecycleError("Offline bundle is only supported for update")
         state = installation_state(APP)
@@ -231,7 +234,7 @@ def main(argv=None) -> int:
                     raise LifecycleError("Update requires --archive and --commit")
                 stop_backend(APP, runtime)
                 backup = perform(APP, state, runtime, args.action, args.archive, args.commit,
-                                 offline_bundle=args.offline_bundle)
+                                 offline_bundle=args.offline_bundle, offline_bundle_sha256=args.offline_bundle_sha256)
                 if args.action == "update":
                     try:
                         from installed_registration import register
