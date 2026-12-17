@@ -130,9 +130,9 @@ class ManagedProviderTests(unittest.TestCase):
         with patch.object(provider, "pg_connection") as connect:
             cursor = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
             profile = {"storage": "postgres", "username": "idm_runtime"}
-            cursor.fetchone.return_value = (True,) * 7
+            cursor.fetchone.return_value = (True,) * 8
             self.assertTrue(provider.verify_postgres_runtime(profile))
-            cursor.fetchone.return_value = (False,) + (True,) * 6
+            cursor.fetchone.return_value = (False,) + (True,) * 7
             with self.assertRaisesRegex(RuntimeError, "too broad"):
                 provider.verify_postgres_runtime(profile)
 

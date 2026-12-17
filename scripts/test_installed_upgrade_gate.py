@@ -178,6 +178,19 @@ class UpgradeTests(unittest.TestCase):
         upgrade.assert_called_once_with(self.app, self.state, self.runtime, archive, "b" * 40,
                                         offline_bundle=bundle, offline_bundle_sha256=manifest_sha)
 
+    def test_rollback_snapshot_fingerprint_includes_committed_wal_and_cleans_scratch(self):
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        self.assertEqual(maintenance.snapshot_fingerprint(self.db, self.runtime),
+                         sha256(backup / "idm.sqlite3"))
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA wal_autocheckpoint=0")
+            conn.execute("INSERT INTO images VALUES (2, ?)", (b"new bytes",))
+            conn.commit()
+            self.assertNotEqual(maintenance.snapshot_fingerprint(self.db, self.runtime),
+                                sha256(backup / "idm.sqlite3"))
+        self.assertFalse(list(self.runtime.glob("rollback-check-*")))
+
     def test_rollback_refuses_live_write(self):
         backup = maintenance.make_backup(self.app, self.state, self.runtime)
         self.receipt_path.write_text(json.dumps(self.candidate_result()[1]))

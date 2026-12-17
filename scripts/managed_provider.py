@@ -219,10 +219,11 @@ def verify_postgres_runtime(profile):
                        has_table_privilege(current_user, 'public.schema_migrations', 'SELECT'),
                        NOT has_table_privilege(current_user, 'public.schema_migrations', 'INSERT'),
                        NOT has_table_privilege(current_user, 'public.schema_migrations', 'UPDATE'),
-                       NOT has_table_privilege(current_user, 'public.schema_migrations', 'DELETE')
+                       NOT has_table_privilege(current_user, 'public.schema_migrations', 'DELETE'),
+                       NOT has_table_privilege(current_user, 'public.schema_migrations', 'TRUNCATE')
                 FROM pg_roles WHERE rolname = current_user
             """)
-            if cur.fetchone() != (True,) * 7:
+            if cur.fetchone() != (True,) * 8:
                 raise RuntimeError("Managed PostgreSQL runtime privileges are too broad")
     return True
 
@@ -233,9 +234,16 @@ def create_postgres_runtime(root):
     from psycopg import sql
 
     path = root / "pending-profile.json"
+    doc = json.loads((root / RECEIPT).read_text(encoding="utf-8"))
+    docker, context, engine = local_docker()
+    if (doc.get("mode") != "postgres" or doc.get("phase") != "container-created"
+            or doc.get("status") != "RUNNING" or (doc.get("context"), doc.get("engine")) != (context, engine)
+            or owned_container(docker, doc) != "running"):
+        raise RuntimeError("Managed PostgreSQL ownership not confirmed for role provisioning")
     admin = json.loads(path.read_text(encoding="utf-8"))
     if (admin.get("storage") != "postgres" or admin.get("database") != "idm"
-            or admin.get("username") != "idm" or admin.get("host") != "127.0.0.1"):
+            or admin.get("username") != "idm" or admin.get("host") != "127.0.0.1"
+            or admin.get("port") != doc["port"]):
         raise RuntimeError("Unexpected managed PostgreSQL initialization identity")
     runtime = dict(admin, username="idm_runtime", password=secrets.token_hex(24))
     # All SQL identifiers are fixed for the newly initialized database. No SQL

@@ -6,15 +6,13 @@ external provider mutation is supported by this increment.
 """
 from __future__ import annotations
 
-from contextlib import closing
-import hashlib
 import json
 import re
-import sqlite3
 from pathlib import Path
 import secrets
 import shutil
 import sys
+from tempfile import TemporaryDirectory
 
 from install_windows import InstallPathError, archive_identity, check_install_path, clean_environment, run_step
 from release_idm import validate, verify, version_name
@@ -225,16 +223,18 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str,
     return backup
 
 
-def sqlite_graph(path: Path) -> str:
-    """Conservative logical equality, including SQL schema, audit and all blobs."""
-    check_db(path)
-    digest = hashlib.sha256()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)) as conn:
-        conn.execute("BEGIN")
-        for line in conn.iterdump():
-            digest.update(line.encode("utf-8"))
-            digest.update(b"\n")
-    return digest.hexdigest()
+def snapshot_fingerprint(path: Path, runtime: Path) -> str:
+    """Bounded-memory, conservative standalone SQLite backup identity.
+
+    Even physical differences without logical data loss can refuse rollback.
+    TemporaryDirectory owns only a new private scratch path.
+    """
+    if runtime.resolve(strict=True) != runtime:
+        raise LifecycleError("Unsafe rollback scratch directory")
+    with TemporaryDirectory(prefix="rollback-check-", dir=runtime) as folder:
+        copy = Path(folder) / "check.sqlite3"
+        snapshot(path, copy)
+        return sha256(copy)
 
 
 def retained_version(root: Path, version: str, commit: str) -> Path:
@@ -289,18 +289,20 @@ def rollback(app: Path, state: Path, runtime: Path, backup: Path, commit: str, *
     if clients == "web" and not (previous / "scripts" / "installed_components.py").is_file():
         raise LifecycleError("Retained version cannot use Web-only mode")
     sqlite_source(state, runtime)
-    expected_graph = sqlite_graph(backup / "idm.sqlite3")
+    expected_snapshot = doc["files"]["idm.sqlite3"]
     expected_env = doc["files"]["configuration.env"]
 
     def unchanged():
         if (checked_receipt(app) != receipt or verify_snapshot(backup) != doc
                 or sha256(state / ".env") != expected_env
-                or sqlite_graph(sqlite_source(state, runtime)) != expected_graph):
+                or snapshot_fingerprint(sqlite_source(state, runtime), runtime) != expected_snapshot):
             raise LifecycleError("Live data or configuration changed; rollback refused without rewinding data")
 
     unchanged()
     # Preserve a fresh recovery point and trial the old code on a disposable copy.
     recovery = make_backup(app, state, runtime)
+    if sha256(recovery / "idm.sqlite3") != expected_snapshot:
+        raise LifecycleError("Live snapshot changed; rollback refused without rewinding data")
     trial = recovery / "trial-state"
     trial.mkdir(mode=0o700)
     (trial / "data").mkdir()
