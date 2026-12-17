@@ -169,6 +169,11 @@ class LocalSetupEvidenceTests(unittest.TestCase):
                                         "unconfirmed-rollback-refused", "receipt-only-rollback",
                                         "rollback-start-and-uninstall")}}
         self.write(self.smoke, smoke)
+        with self.assertRaisesRegex(ValueError, "privilege checks incomplete"):
+            evidence.verify(self.root, self.commit, require_offline_upgrade=True)
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
+                                   "managed_checks": managed, "canonical_checks": canonical,
+                                   "privilege_checks": {"managed-postgres-restricted-role": "PASS"}})
         self.assertEqual(evidence.verify(self.root, self.commit, require_offline_upgrade=True)["offline_upgrade"],
                          smoke["offline_upgrade"])
         canonical["s3"]["counts"]["annotation_revisions"] = 1

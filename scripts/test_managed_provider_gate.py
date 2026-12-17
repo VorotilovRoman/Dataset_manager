@@ -120,6 +120,22 @@ class ManagedProviderTests(unittest.TestCase):
             self.assertEqual(create.call_args.args[1]["AUTO_MIGRATE"], "false")
             self.assertEqual(create.call_args.args[1]["S3_ALLOW_INITIALIZE"], "false")
 
+    def test_postgres_runtime_role_rejects_wrong_identity_before_connect(self):
+        with patch.object(provider, "pg_connection") as connect:
+            with self.assertRaisesRegex(RuntimeError, "identity"):
+                provider.verify_postgres_runtime({"storage": "postgres", "username": "idm"})
+            connect.assert_not_called()
+
+    def test_postgres_runtime_role_privileges_must_all_pass(self):
+        with patch.object(provider, "pg_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            profile = {"storage": "postgres", "username": "idm_runtime"}
+            cursor.fetchone.return_value = (True,) * 7
+            self.assertTrue(provider.verify_postgres_runtime(profile))
+            cursor.fetchone.return_value = (False,) + (True,) * 6
+            with self.assertRaisesRegex(RuntimeError, "too broad"):
+                provider.verify_postgres_runtime(profile)
+
     def test_no_cross_engine_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

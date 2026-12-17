@@ -206,6 +206,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
     provider_checks = None
     managed_checks = None
     canonical_checks = None
+    privilege_checks = None
     if provider_stage in stages:
         providers = read_json(root / "installed-providers" / "summary.json")
         required = {"initialized", "installed-attach", "catalog-restart", "uninstall-preserves-provider"}
@@ -226,6 +227,10 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
                     "Canonical provider checks incomplete")
             for value in canonical_checks.values():
                 verify_canonical(value, native=True)
+        privilege_checks = providers.get("privilege_checks")
+        if privilege_checks is not None or require_offline_upgrade:
+            require(privilege_checks == {"managed-postgres-restricted-role": "PASS"},
+                    "Managed PostgreSQL privilege checks incomplete")
     return {
         "status": "PASS", "scope": "local evidence consistency only",
         "commit": expected_commit, "previous_commit": previous, "passed_steps": len(stages),
@@ -238,7 +243,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         "publication_authorized": False, "component_checks": components, "provider_checks": provider_checks,
         "managed_checks": managed_checks, "managed_setup_checks": managed_setup_checks,
         "canonical_sqlite": canonical_sqlite, "canonical_checks": canonical_checks,
-        "offline_upgrade": offline_upgrade,
+        "offline_upgrade": offline_upgrade, "privilege_checks": privilege_checks,
     }
 
 

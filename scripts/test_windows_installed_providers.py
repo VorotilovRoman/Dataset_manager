@@ -193,13 +193,17 @@ def cleanup_managed_fixture(registry: Path, doc: dict) -> None:
     docker_call(docker, "volume", "rm", volume, timeout=45)
 
 
-def run_managed(archive: Path, commit: str, out: Path, record, record_canonical) -> None:
+def run_managed(archive: Path, commit: str, out: Path, record, record_canonical, record_privileges) -> None:
     for mode in ("postgres", "s3"):
         registry = out / ("managed-" + mode + "-private")
         root = out / ("managed-" + mode)
         doc = managed.provision(registry, mode, free_loopback_port(), confirm=True)
         record(mode, "provisioned")
         try:
+            if mode == "postgres":
+                profile = json.loads((registry / "profile.json").read_text(encoding="utf-8"))
+                managed.verify_postgres_runtime(profile)
+                record_privileges("managed-postgres-restricted-role")
             install(archive, root, commit, storage_profile=registry / "profile.json",
                     confirm_exclusive_storage=True, clients="web", expected_storage=mode)
             receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
@@ -244,7 +248,7 @@ def run(archive: Path, commit: str, out: Path) -> None:
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     report = {"commit": commit, "status": "RUNNING", "checks": {}, "managed_checks": {},
-              "canonical_checks": {}}
+              "canonical_checks": {}, "privilege_checks": {}}
     summary = out / "summary.json"
 
     def record(mode, check):
@@ -256,6 +260,11 @@ def run(archive: Path, commit: str, out: Path) -> None:
         report["managed_checks"].setdefault(mode, {})[check] = "PASS"
         atomic_json(summary, report)
         print("managed " + mode + ": " + check + " PASS", flush=True)
+
+    def record_privileges(check):
+        report["privilege_checks"][check] = "PASS"
+        atomic_json(summary, report)
+        print(check + ": PASS", flush=True)
 
     def record_canonical(mode, result):
         report["canonical_checks"][mode] = result
@@ -301,7 +310,7 @@ def run(archive: Path, commit: str, out: Path) -> None:
                         manager(root, "stop")
         report["active_mode"] = "managed"
         atomic_json(summary, report)
-        run_managed(archive, commit, out, record_managed, record_canonical)
+        run_managed(archive, commit, out, record_managed, record_canonical, record_privileges)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status="FAIL", error_type=type(exc).__name__)
         raise

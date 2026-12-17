@@ -202,6 +202,8 @@ def managed_setup_check(setup, commit, out, report, publish):
             doc = json.loads((registry / managed.RECEIPT).read_text(encoding="utf-8"))
             if doc["mode"] != mode or managed.manage(registry, "status")["state"] != "running":
                 raise RuntimeError("Managed Setup provider mismatch")
+            if mode == "postgres":
+                managed.verify_postgres_runtime(json.loads((registry / "profile.json").read_text(encoding="utf-8")))
             domain = check_http(root)
             managed.manage(registry, "stop", confirm_stop=True)
             managed.manage(registry, "start")

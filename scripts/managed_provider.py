@@ -171,6 +171,7 @@ def wait_ready(docker, doc):
 
 INITIALIZE = """
 import sys
+from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from fastapi.testclient import TestClient
 from app.core.config import get_settings
@@ -186,7 +187,75 @@ with TestClient(create_app(settings, job_handlers={})) as client:
     if client.get("/api/v1/health/ready").json() != {"status": "ready"}:
         raise RuntimeError("Provider not ready")
 check_existing(settings.model_copy(update={"auto_migrate": False, "s3_allow_initialize": False}))
+if settings.storage_mode == "sql":
+    # The new container's administrator is retained only in its protected
+    # initialization-state. Publish a separate non-owner login for normal IDM.
+    sys.path.insert(0, str(Path(sys.argv[1]).parent / "scripts"))
+    from managed_provider import create_postgres_runtime
+    create_postgres_runtime(Path(sys.argv[2]))
 """
+
+
+def pg_connection(profile):
+    import psycopg
+
+    return psycopg.connect(host=profile["host"], port=profile["port"],
+                           dbname=profile["database"], user=profile["username"],
+                           password=profile["password"], sslmode=profile["sslmode"],
+                           connect_timeout=5)
+
+
+def verify_postgres_runtime(profile):
+    """Read-only privilege checks for newly managed PostgreSQL runtime logins."""
+    if profile["storage"] != "postgres" or profile["username"] != "idm_runtime":
+        raise RuntimeError("Managed PostgreSQL runtime identity mismatch")
+    with pg_connection(profile) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+                       AND NOT rolreplication AND NOT rolbypassrls,
+                       NOT has_schema_privilege(current_user, 'public', 'CREATE'),
+                       NOT has_database_privilege(current_user, current_database(), 'TEMP'),
+                       has_table_privilege(current_user, 'public.schema_migrations', 'SELECT'),
+                       NOT has_table_privilege(current_user, 'public.schema_migrations', 'INSERT'),
+                       NOT has_table_privilege(current_user, 'public.schema_migrations', 'UPDATE'),
+                       NOT has_table_privilege(current_user, 'public.schema_migrations', 'DELETE')
+                FROM pg_roles WHERE rolname = current_user
+            """)
+            if cur.fetchone() != (True,) * 7:
+                raise RuntimeError("Managed PostgreSQL runtime privileges are too broad")
+    return True
+
+
+def create_postgres_runtime(root):
+    """Called only during explicit provisioning of a brand new owned container."""
+    import psycopg
+    from psycopg import sql
+
+    path = root / "pending-profile.json"
+    admin = json.loads(path.read_text(encoding="utf-8"))
+    if (admin.get("storage") != "postgres" or admin.get("database") != "idm"
+            or admin.get("username") != "idm" or admin.get("host") != "127.0.0.1"):
+        raise RuntimeError("Unexpected managed PostgreSQL initialization identity")
+    runtime = dict(admin, username="idm_runtime", password=secrets.token_hex(24))
+    # All SQL identifiers are fixed for the newly initialized database. No SQL
+    # is run against attached/existing providers. Never log the generated secret.
+    try:
+        with pg_connection(admin) as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql.SQL("CREATE ROLE idm_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                                    "NOREPLICATION NOBYPASSRLS PASSWORD {}").format(sql.Literal(runtime["password"])))
+                cur.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
+                cur.execute("REVOKE CONNECT, TEMPORARY ON DATABASE idm FROM PUBLIC")
+                cur.execute("GRANT CONNECT ON DATABASE idm TO idm_runtime")
+                cur.execute("GRANT USAGE ON SCHEMA public TO idm_runtime")
+                cur.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO idm_runtime")
+                cur.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO idm_runtime")
+                cur.execute("REVOKE INSERT, UPDATE, DELETE ON public.schema_migrations FROM idm_runtime")
+        verify_postgres_runtime(runtime)
+    except psycopg.Error:
+        raise RuntimeError("Managed PostgreSQL runtime role provisioning failed") from None
+    atomic_json(path, runtime)
 
 
 def initialize(root, mode):
@@ -195,7 +264,7 @@ def initialize(root, mode):
         raise ValueError("Managed provider profile mode mismatch")
     state = root / "initialization-state"
     create_state(state, settings)
-    result = subprocess.run([sys.executable, "-c", INITIALIZE, str(ROOT / "backend")],
+    result = subprocess.run([sys.executable, "-c", INITIALIZE, str(ROOT / "backend"), str(root)],
                             cwd=state, env=clean_environment(state), stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, check=False, timeout=180)
     if result.returncode:
