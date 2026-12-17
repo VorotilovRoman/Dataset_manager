@@ -201,6 +201,36 @@ class ManagedProviderTests(unittest.TestCase):
             self.assertEqual((root / provider.RECEIPT).read_bytes(), before)
             self.assertFalse((root / "profile.json").exists())
 
+    def test_inspect_partial_registry_does_not_adopt_or_leak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            doc = self.recovery_fixture(root)
+            _, volume = provider.names(doc["mode"], doc["identity"])
+            before = (root / provider.RECEIPT).read_bytes()
+            with patch.object(provider, "local_docker", return_value=(["docker"], "local", "original")), \
+                    patch.object(provider, "docker_call", return_value=volume) as docker, \
+                    patch.object(provider, "owned_volume"), \
+                    patch.object(provider, "owned_container", return_value="running"), \
+                    patch.object(provider, "verify_recovery") as verify:
+                report = provider.inspect_registry(root)
+            self.assertEqual(report["recovery"], "REQUIRES_READ_ONLY_VALIDATION")
+            self.assertEqual(report["volume"], "OWNED")
+            self.assertNotIn("fixture-secret", json.dumps(report))
+            self.assertEqual((root / provider.RECEIPT).read_bytes(), before)
+            self.assertEqual(docker.call_args.args[1:3], ("volume", "ls"))
+            verify.assert_not_called()
+
+    def test_inspect_foreign_engine_never_contacts_resources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            self.recovery_fixture(root)
+            with patch.object(provider, "local_docker", return_value=(["docker"], "local", "foreign")), \
+                    patch.object(provider, "docker_call") as docker:
+                report = provider.inspect_registry(root)
+            self.assertEqual(report["engine"], "MISMATCH")
+            self.assertEqual(report["recovery"], "MANUAL_REQUIRED")
+            docker.assert_not_called()
+
     def test_no_cross_engine_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

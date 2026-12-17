@@ -212,13 +212,15 @@ def provision_recovered(registry, mode):
             raise RuntimeError("Provisioning interruption was not exercised")
     path = registry / managed.RECEIPT
     doc = json.loads(path.read_text(encoding="utf-8"))
-    # Provision's catch records the in-memory ready phase; normalize that
-    # failure in production code before permitting recovery.
+    # The durable initialized phase must survive the injected interruption.
     if doc["phase"] != "initialized" or doc["status"] != "FAIL":
         raise RuntimeError("Interrupted provisioning did not retain recoverable receipt")
     from installed_permissions import assert_private_acl
     assert_private_acl(registry, path, registry / "profile.json", registry / "initialization-state",
                        registry / "initialization-state" / ".env")
+    inspection = managed.inspect_registry(registry)
+    if inspection["recovery"] != "REQUIRES_READ_ONLY_VALIDATION" or inspection["volume"] != "OWNED":
+        raise RuntimeError("Partial provisioning diagnosis mismatch")
     before = (registry / "profile.json").read_bytes()
     recovered = managed.recover(registry, doc["identity"], confirm=True)
     if (recovered["status"] != "PASS" or recovered["phase"] != "ready"
@@ -227,6 +229,8 @@ def provision_recovered(registry, mode):
         raise RuntimeError("Recovery changed provider or credentials")
     assert_private_acl(registry, path, registry / "profile.json", registry / "initialization-state",
                        registry / "initialization-state" / ".env")
+    if managed.inspect_registry(registry)["recovery"] != "NOT_NEEDED":
+        raise RuntimeError("Recovered registry diagnosis mismatch")
     return recovered
 
 

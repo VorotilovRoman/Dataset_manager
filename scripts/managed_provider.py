@@ -438,6 +438,78 @@ def recover(root, expected_identity, *, confirm=False):
         return doc
 
 
+def inspect_registry(root):
+    """Diagnose partial provisioning without adoption, creation or provider writes."""
+    root = safe_root(root, new=False)
+    with exclusive(root / "provider-operation.lock"):
+        path = root / RECEIPT
+        if not path.is_file() or path.resolve(strict=True) != path or path.stat().st_size > 65536:
+            raise ValueError("Missing or redirected provider receipt")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if (doc.get("format") != 1 or doc.get("phase") not in
+                {"planned", "volume-created", "container-created", "initialized", "ready"}
+                or doc.get("status") not in {"RUNNING", "FAIL", "PASS"}):
+            raise ValueError("Invalid provider receipt")
+        name, volume = names(doc["mode"], doc["identity"])
+        valid_port(doc["port"])
+        profile_files = [p for p in (root / "pending-profile.json", root / "profile.json")
+                         if p.exists() or p.is_symlink()]
+        profile_state = "MISSING"
+        if len(profile_files) > 1:
+            profile_state = "AMBIGUOUS"
+        elif profile_files:
+            item = profile_files[0]
+            profile_state = ("PENDING" if item.name == "pending-profile.json" else "PUBLISHED") \
+                if item.is_file() and item.resolve(strict=True) == item else "UNSAFE"
+        report = {"identity": doc["identity"], "mode": doc["mode"], "port": doc["port"],
+                  "phase": doc["phase"], "provision_status": doc["status"], "profile": profile_state,
+                  "engine": "UNVERIFIED", "volume": "UNVERIFIED", "container": "UNVERIFIED",
+                  "recovery": "MANUAL_REQUIRED"}
+        try:
+            docker, context, engine = local_docker()
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            report["engine"] = "UNAVAILABLE"
+            return report
+        if (context, engine) != (doc["context"], doc["engine"]):
+            report["engine"] = "MISMATCH"
+            return report
+        report["engine"] = "MATCH"
+        try:
+            volumes = docker_call(docker, "volume", "ls", "--format", "{{.Name}}").splitlines()
+            if volume not in volumes:
+                report["volume"] = "MISSING"
+            else:
+                owned_volume(docker, doc)
+                report["volume"] = "OWNED"
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            return report
+        try:
+            if doc["container_id"] is None:
+                containers = docker_call(docker, "ps", "-a", "--format", "{{.Names}}").splitlines()
+                report["container"] = "UNRECORDED" if name in containers else "MISSING"
+            else:
+                state = owned_container(docker, doc)
+                if state in {"created", "running", "paused", "restarting", "removing", "exited", "dead"}:
+                    report["container"] = state.upper()
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            return report
+        if (doc["phase"] == "ready" and doc["status"] == "PASS"
+                and report["volume"] == "OWNED" and report["container"] != "UNVERIFIED"
+                and profile_state == "PUBLISHED"):
+            report["recovery"] = "NOT_NEEDED"
+        elif (doc["phase"] in {"container-created", "initialized"}
+              and doc["status"] in {"FAIL", "RUNNING"} and report["container"] == "RUNNING"
+              and report["volume"] == "OWNED"):
+            try:
+                recovery_profile(root, doc)
+            except (ValueError, OSError, KeyError, TypeError):
+                pass
+            else:
+                # A metadata-only indication, not a schema/credentials PASS.
+                report["recovery"] = "REQUIRES_READ_ONLY_VALIDATION"
+        return report
+
+
 def manage(root, action, *, confirm_stop=False):
     if action not in {"status", "start", "stop"}:
         raise ValueError("Unsupported action")
@@ -482,7 +554,7 @@ def main(argv=None):
     resume.add_argument("--registry", required=True, type=Path)
     resume.add_argument("--identity", required=True)
     resume.add_argument("--confirm-recover", action="store_true")
-    for action in ("status", "start", "stop"):
+    for action in ("status", "start", "stop", "inspect"):
         cmd = sub.add_parser(action)
         cmd.add_argument("--registry", required=True, type=Path)
         if action == "stop":
@@ -497,6 +569,8 @@ def main(argv=None):
             doc = recover(args.registry, args.identity, confirm=args.confirm_recover)
             result = {"status": doc["status"], "mode": doc["mode"], "port": doc["port"],
                       "profile": str(args.registry.absolute() / "profile.json")}
+        elif args.action == "inspect":
+            result = inspect_registry(args.registry)
         else:
             result = manage(args.registry, args.action, confirm_stop=getattr(args, "confirm_stop", False))
         print(json.dumps(result, indent=2))

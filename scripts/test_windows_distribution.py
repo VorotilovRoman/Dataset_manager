@@ -331,8 +331,9 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
         from installed_permissions import assert_private_acl, audit_state
         state = state_of(first)
         audit_state(state)
-        execute([first / "versions" / active_app(first).name / ".venv" / "Scripts" / "python.exe",
-                 active_app(first) / "scripts" / "installed_manager.py", "audit-state"], cwd=first)
+        app = active_app(first)
+        execute([app / ".venv" / "Scripts" / "python.exe",
+                 app / "scripts" / "installed_manager.py", "audit-state"], cwd=first)
         report["private_acl_checks"] = {"separate-state": "PASS"}
         manager(first, "backup")
         copies = list((state_of(first) / "backups").glob("snapshot-*"))

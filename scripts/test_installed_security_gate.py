@@ -92,6 +92,7 @@ class ProfileTests(unittest.TestCase):
 
 
 class PrivateACLTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows DACL path gate")
     def test_windows_audit_rejects_unsafe_paths_before_shell(self):
         import installed_permissions as permissions
 
@@ -101,10 +102,8 @@ class PrivateACLTests(unittest.TestCase):
             state.mkdir()
             foreign = root / "foreign"
             foreign.touch()
-            with patch.object(permissions.os, "name", "nt"), \
-                    patch.object(permissions, "account_sid") as sid, \
+            with patch.object(permissions, "account_sid") as sid, \
                     patch.object(permissions.subprocess, "run") as run:
-                # Path instances are created before mocking os.name.
                 with self.assertRaises(ValueError):
                     permissions.assert_private_acl(state, foreign)
                 sid.assert_not_called()

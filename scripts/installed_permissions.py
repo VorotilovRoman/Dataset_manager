@@ -51,11 +51,13 @@ foreach ($entry in $paths) {
             throw 'Unexpected DACL entry'
         }
         if (($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -eq 0) {
-            $granted[$identity] = $granted[$identity] -bor [int]$rule.FileSystemRights
+            if (-not $granted.ContainsKey($identity)) { $granted[$identity] = 0 }
+            $granted[$identity] = [int]$granted[$identity] -bor [int]$rule.FileSystemRights
         }
     }
     foreach ($identity in $allowed) {
-        if (($granted[$identity] -band [int]$full) -ne [int]$full) { throw 'Missing required DACL rights' }
+        if (-not $granted.ContainsKey($identity) -or
+            (([int]$granted[$identity] -band [int]$full) -ne [int]$full)) { throw 'Missing required DACL rights' }
     }
     $checked++
 }
