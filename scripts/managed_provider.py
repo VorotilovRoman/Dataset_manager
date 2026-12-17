@@ -320,6 +320,10 @@ def provision(root, mode, port, *, confirm=False):
         phase("container-created")
         wait_ready(docker, doc)
         initialize(root, mode)
+        if mode == "postgres":
+            published = json.loads((root / "pending-profile.json").read_text(encoding="utf-8"))
+            if published.get("username") != "idm_runtime" or published.get("port") != port:
+                raise RuntimeError("Restricted PostgreSQL runtime profile was not prepared")
         phase("initialized")
         (root / "pending-profile.json").replace(root / "profile.json")
         doc["status"] = "PASS"

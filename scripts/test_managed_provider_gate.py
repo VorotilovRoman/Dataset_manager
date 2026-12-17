@@ -82,6 +82,10 @@ class ManagedProviderTests(unittest.TestCase):
                 self.assertEqual(registry, root)
                 self.assertTrue((root / "pending-profile.json").is_file())
                 self.assertFalse((root / "profile.json").exists())
+                pending = root / "pending-profile.json"
+                profile = json.loads(pending.read_text(encoding="utf-8"))
+                profile.update(username="idm_runtime", password="fixture-runtime")
+                pending.write_text(json.dumps(profile), encoding="utf-8")
 
             with patch.object(provider, "local_docker", return_value=(["docker"], "local", "engine")), \
                     patch.object(provider, "protect_state"), \

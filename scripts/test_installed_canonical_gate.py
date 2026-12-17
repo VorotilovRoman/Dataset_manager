@@ -39,6 +39,15 @@ class InstalledCanonicalTests(unittest.TestCase):
             query = make_url(env["DATABASE_URL"]).query
             self.assertEqual(query["sslmode"], "verify-full")
             self.assertEqual(query["sslrootcert"], str(ca))
+            from types import SimpleNamespace
+            from app.storage.installed_attach import check_postgres
+            with patch("psycopg.connect") as connect:
+                cursor = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+                cursor.fetchone.return_value = (170000,)
+                cursor.fetchall.return_value = [("0010_history_compat",)]
+                check_postgres(SimpleNamespace(database_url=env["DATABASE_URL"]))
+                self.assertEqual(connect.call_args.kwargs["sslmode"], "verify-full")
+                self.assertEqual(connect.call_args.kwargs["sslrootcert"], str(ca))
             path.write_text(json.dumps(dict(pg, host="127.0.0.1", sslmode="disable")))
             with self.assertRaisesRegex(ValueError, "verify-full"):
                 load_profile(path)

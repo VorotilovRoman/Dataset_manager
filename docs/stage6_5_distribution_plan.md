@@ -5,7 +5,7 @@ GitHub Actions остаются отключёнными; результаты �
 
 ## Актуальный рабочий план CD — 17.12.2026
 
-**Статус: IN PROGRESS.** CD-03.3a/b: diagnostic 35/35 + managed Setup evidence PASS на указанном ниже SHA. Объединённый пакет CD-03/04: installed canonical maintenance + local diagnostics — diagnostic/evidence PASS; реальный offline update открыт. Строгая и финальная приёмка открыты.
+**Статус: IN PROGRESS.** CD-03.3a/b: diagnostic 35/35 + managed Setup evidence PASS на указанном ниже SHA. Объединённый пакет CD-03/04: canonical maintenance + local diagnostics — diagnostic/evidence PASS на 69a2932. Новый пакет restricted PG / CA / offline update / rollback — CODE / NOT_RUN. Строгая и финальная приёмка открыты.
 
 ### 1. Исходная точка
 
@@ -50,8 +50,8 @@ P0 — первоочередные блокеры автономной пост
 |---|---|---|---|---|
 | CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
 | CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | EXPANDED SMOKE + EVIDENCE PASS / OFFLINE OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / GRAPH + LOCAL DIAGNOSTICS PASS / REMOTE OPEN |
-| CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | CANONICAL PASS / OFFLINE UPDATE CODE / MIGRATION + ROLLBACK OPEN |
+| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / GRAPH + LOCAL DIAGNOSTICS PASS / RESTRICTED PG + CA CODE / REMOTE OPEN |
+| CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | CANONICAL PASS / OFFLINE + ROLLBACK CODE / MIGRATION + EXTERNAL UPDATE OPEN |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
 | CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | TODO |
 | CD-07 | P1 | Выпуск и публикация точных артефактов | CD-06 | TODO |
@@ -84,10 +84,10 @@ P0 — первоочередные блокеры автономной пост
 #### CD-04 — Обновление и восстановление (F.2.11–12)
 
 - [ ] Расширить успешно испытанный same-schema SQLite update: проверяемая миграция на копии с новой схемой, сохранение резервной копии, безопасное переключение и отказ без изменения live state.
-- [ ] Определить и реализовать поддерживаемый offline upgrade; описать ограничения исходных версий и схем.
+- [x] Offline same-schema SQLite update из exact wheelhouse; реальный two-version gate добавлен, CODE / NOT_RUN; clean network-off acceptance открыта.
 - [ ] Определить и реализовать backup/update/recovery для PG17/SILO; отделить обновление приложения от изменения данных провайдера.
 - [ ] Проверить прерывание update/commit receipt, занятые файлы при удалении, повтор после отказа, восстановление полного image/annotation/dataset graph.
-- [ ] Реализовать безопасный rollback только из проверенного состояния с явным подтверждением; не обещать автоматический откат после записей новой версии без проверки совместимости.
+- [x] Реализован receipt-only SQLite rollback с проверкой неизменности, CODE / NOT_RUN; не обещать автоматический откат после записей новой версии без проверки совместимости.
 - Gate: W06–W08 — реальные две версии, успешные и аварийные сценарии, инварианты хешей/графа, сохранность исходного state. Если отдельная функция отложена, требуется явно согласованное ограничение MVP, а не фиктивный PASS.
 
 #### CD-05 — Жизненный цикл и безопасность (F.2.7, F.2.9, F.2.12)
@@ -126,7 +126,7 @@ P0 — первоочередные блокеры автономной пост
 
 **Версия перед тестированием (обязательно с 16.12.2026).** Любой handoff с командами тестирования начинается с ожидаемого полного SHA и проверки фактической ветки/HEAD/чистоты checkout; для релизного артефакта проверяются version, source SHA и SHA-256. При несовпадении запуск запрещён. Resume сохраняет source SHA старого прогона; новый runner SHA фиксируется отдельно. PASS не переносится на новый SHA. [Единая инструкция PowerShell/MINGW64](testing_guide.md#обязательная-проверка-версии-перед-тестированием). Разработка и приёмка по крупным связанным пакетам, а не по каждому мелкому коммиту.
 
-Каждый пакет: отдельные коммиты, код + тесты + документация, результат с точным SHA. Не изменять проверенные ZIP задним числом, не очищать пользовательские данные, не ослаблять gates ради PASS. После каждого пакета фиксировать CODE/NOT_RUN, PASS, FAIL или BLOCKED и конкретные оставшиеся проверки. В итоговом отчёте различать автоматизированные, ручные и не запрошенные проверки. Следующая проверка — **CD-01 gate на новом SHA**; затем CD-02. Первые три пакета P0.
+Каждый пакет: отдельные коммиты, код + тесты + документация, результат с точным SHA. Не изменять проверенные ZIP задним числом, не очищать пользовательские данные, не ослаблять gates ради PASS. После каждого пакета фиксировать CODE/NOT_RUN, PASS, FAIL или BLOCKED и конкретные оставшиеся проверки. В итоговом отчёте различать автоматизированные, ручные и не запрошенные проверки. Следующая проверка — единый свежий CD-03/04 gate с --with-offline-upgrade и --require-offline-upgrade. После него продолжить оставшиеся связанные задачи крупным пакетом.
 
 Связанные документы: [общий план 6.5](stage6_5_implementation_plan.md), [матрица W01–W09](distribution_test_matrix.md), [локальный runner](distribution_local_acceptance.md), [Setup.exe](installation_setup_windows.md), [update/rollback](upgrade_and_rollback.md), [uninstall/reinstall](uninstall_and_reinstall.md), [CI/CD](github_actions.md).
 
@@ -408,3 +408,13 @@ Windows gates расширены без новых верхнеуровневы�
 ### 17.12.2026 — CD-03/04 canonical Windows diagnostic/evidence PASS
 
 QA `CD03-CD04-20261217-020438-082`; source/runner `69a29320660f683c0f7e8b9b593351bc548727a7`; previous `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad`. Clean version preflight PASS; fresh 35/35 stages, 17 portable groups, no failed/blocked top-level stages. Verifier --require-canonical PASS; component 2/2, providers 8/8, managed CLI 10/10, managed Setup 2/2, canonical SQLite 6/6, PG17 12/12, SILO 12/12. Each representative graph contains 2 annotation revisions, 17 audit records, image original/preview, dataset/version/item and job snapshot/artifact. Graph SHA-256 SQLite 6701fbe7f4bf24c7bd6120183c9758cd20f632cdb18ea9fb553da783a4f44832; PG 2981a4103876163dc6238a39254cddf1c7237aaebd285d2e1d5534dc6fc0d2e3; SILO c0716ec2e02454c8ebb286531a6a1c579f5348042a27dc08724f7cc64b333033. ZIP a19ff0c1c01db656285655f0f3a280051d704d743387fa61f9a5db1ce21d9351; previous ZIP a24bbf8e9e1e08812a3d0e99ea22d3e2bc6c4bd39b13af35e6f94241f56d3dbb; Setup cfa64cf6d7cf4f36b4eb96afcf831cf2d59b85fd10ffab67d235a6c8cf978fbd; runtime f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82; ISCC f02fa0e5f237b47d7ed1edae9b991866ec94fe02af61eb6a73e94f92fe8e0604; bundle manifest 5a1d1c6ace2dc90763069d4b2022feb7492b4248c31151f11caeae08e82534a1; license inventory b0638bc792fa8bd7842b324aec504228aa976dab720260d2fb901d17af42dd95, 47 wheels. Node v24.19.0/npm 11.17.0, allow-newer-same-major. Scope local evidence consistency only; raw inner logs/warnings not independently inspected. Strict Windows acceptance NOT_RUN, license review NOT_REVIEWED, publication_authorized false. Canonical installed operations and negative local attachment checks PASS at this exact SHA; real offline update, changed-schema migration, rollback, external provider update, limited accounts and remote TLS remain open. No PASS inheritance to later SHA.
+
+### CD-03/04 — restricted PostgreSQL, explicit CA, offline update and guarded rollback (CODE / NOT_RUN)
+
+Последняя принятая диагностическая сборка остаётся 69a29320660f683c0f7e8b9b593351bc548727a7 (35/35 и canonical 30/30). Новый пакет реализован, новый SHA ещё не испытан. Новые managed PostgreSQL создают отдельную runtime login idm_runtime после инициализации принадлежащего IDM контейнера; администратор остаётся в защищённом initialization-state, не в опубликованном profile.json. Runtime имеет CONNECT/USAGE, DML и sequence permissions без superuser/createdb/createrole/replication/bypassrls, CREATE в public и TEMP; schema_migrations доступна на чтение, но не на изменение/очистку. Существующие/удалённые провайдеры и прежние managed volumes не переопределяются. SILO restricted account и recovery незавершённого provisioning остаются открытыми.
+
+Опциональное поле ca_file для JSON PG/S3: обычный абсолютный файл, до 16 MiB, только PG verify-full / S3 HTTPS. PG sslrootcert передаётся в DSN и installed attach, S3_CA_BUNDLE — в attach, основной boto3 client, maintenance и cutover; проверка TLS не отключается. CA хранит и обновляет владелец; приложение не копирует CA и не создаёт доверие автоматически. Тесты параметров и mock драйверов не являются проверкой настоящего удалённого TLS handshake, его негативных certificate/hostname сценариев или ротации CA.
+
+SQLite rollback: только явно выбранный local verified snapshot в state/backups, ожидаемый full commit прежней сохранённой версии, --confirm-rollback, совпадающий migration inventory, хеши release files, идентичные конфигурация и SHA-256 автономного SQLite snapshot до/после trial на копии. Проверка ограничивает RAM, но требует дополнительного диска/времени на снимки; физическое изменение БД может консервативно запретить rollback даже при одинаковом логическом графе. Только атомарная смена receipt, не переписывает live DB и не удаляет версии/данные. После новых записей или несовпадения — отказ без потери данных. Не поддерживает смену схемы, PG/SILO update или automatic downgrade. После rollback повторный update в уже существующий candidate dir требует отдельного recovery workflow; автоматического удаления нет.
+
+Новый опциональный runner flag --with-offline-upgrade требует свежий запуск, Setup runtime и explicit --previous-commit (совместимая предыдущая версия с offline-bundle flags, например 69a29320660f683c0f7e8b9b593351bc548727a7). Использует точный проверенный payload того же Setup build; реальный previous ZIP Web-only install, отказ неправильного bundle digest, wheelhouse update, отказ неподтверждённого rollback, receipt-only rollback, restart/uninstall. Дополнительно обычный ZIP gate записывает новый domain после обновления и проверяет отказ rollback без изменения receipt/данных. Verifier --require-offline-upgrade требует всё предыдущее canonical evidence + offline_upgrade, rollback_after_writes, privilege_checks. 35 верхнеуровневых этапов и 17 portable groups (расширено содержимое). Offline wheelhouse update не означает испытание при физически отключённой сети: network_isolation=NOT_RUN. Для этого нового пакета полные тесты и Windows acceptance NOT_RUN. Изолированный Linux эксперимент SQLite backup/DELETE/SHA-256 (16 MiB BLOB, DELETE/WAL, checkpoint, новые committed записи и собственный scratch cleanup) 7/7 assertions PASS, не полный тест репозитория; прямой git checkout блокируется DNS. Изменённая схема, external updates, SILO least privilege, реальные TLS/clean-offline и CD-05–08 остаются открыты. GitHub Actions/master/release не изменены.
