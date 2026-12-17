@@ -257,10 +257,12 @@ def main(argv=None) -> int:
                         print("[UPDATE WARNING] Windows registration could not be refreshed", file=sys.stderr)
                 print("[MAINTENANCE PASS] " + str(backup))
             elif args.action == "audit-state":
-                from installed_permissions import audit_state
+                from installed_permissions import PrivateACLError, audit_state
 
                 try:
                     print(json.dumps(audit_state(state), sort_keys=True), flush=True)
+                except PrivateACLError as exc:
+                    raise LifecycleError(str(exc)) from None
                 except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
                     raise LifecycleError("Private state DACL audit failed; inspect permissions locally") from None
             elif args.action == "shortcuts":

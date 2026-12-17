@@ -332,8 +332,14 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
         state = state_of(first)
         audit_state(state)
         app = active_app(first)
-        execute([app / ".venv" / "Scripts" / "python.exe",
-                 app / "scripts" / "installed_manager.py", "audit-state"], cwd=first)
+        audit = subprocess.run([str(app / ".venv" / "Scripts" / "python.exe"),
+                                str(app / "scripts" / "installed_manager.py"), "audit-state"],
+                               cwd=first, capture_output=True, text=True, timeout=60, check=False)
+        if audit.returncode != 0:
+            raise RuntimeError("Installed audit-state action failed")
+        installed_audit = json.loads(audit.stdout)
+        if installed_audit != audit_state(state):
+            raise RuntimeError("Installed audit-state evidence mismatch")
         report["private_acl_checks"] = {"separate-state": "PASS"}
         manager(first, "backup")
         copies = list((state_of(first) / "backups").glob("snapshot-*"))

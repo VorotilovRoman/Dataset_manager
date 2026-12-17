@@ -102,6 +102,24 @@ class PrivateACLTests(unittest.TestCase):
                 {"path": str(path), "protected": index == 0} for index, path in enumerate(paths)]})
         self.assertIn("$paths = $request.paths", permissions.AUDIT)
 
+    def test_acl_protocol_is_fail_closed_and_redacted(self):
+        from types import SimpleNamespace
+        import installed_permissions as permissions
+
+        def result(code, output):
+            return SimpleNamespace(returncode=code, stdout=output, stderr="SECRET_RAW_OUTPUT")
+
+        self.assertEqual(permissions.check_acl_result(result(0, "3\n"), 3), 3)
+        for code in permissions.ACL_CODES:
+            with self.assertRaisesRegex(permissions.PrivateACLError, code + r" \(path index 1\)"):
+                permissions.check_acl_result(result(1, "IDM_ACL_FAIL:" + code + ":1\n"), 3)
+        for code, output in ((0, "2"), (1, "3"), (0, "IDM_ACL_FAIL:UNEXPECTED_ACE:1"),
+                             (1, "IDM_ACL_FAIL:UNEXPECTED_ACE:3"), (1, "SECRET_RAW_OUTPUT"),
+                             (1, "IDM_ACL_FAIL:UNKNOWN:1"), (1, "IDM_ACL_FAIL:UNEXPECTED_ACE:1\nSECRET")):
+            with self.assertRaisesRegex(permissions.PrivateACLError, "AUDIT_PROTOCOL_ERROR") as error:
+                permissions.check_acl_result(result(code, output), 3)
+            self.assertNotIn("SECRET", str(error.exception))
+
     @unittest.skipUnless(os.name == "nt", "Windows DACL path gate")
     def test_windows_audit_rejects_unsafe_paths_before_shell(self):
         import installed_permissions as permissions
@@ -137,7 +155,7 @@ class PrivateACLTests(unittest.TestCase):
             # Only mutate this newly created disposable fixture.
             subprocess.run(["icacls.exe", str(secret), "/grant", "*S-1-1-0:R"],
                            check=True, capture_output=True, timeout=20)
-            with self.assertRaisesRegex(RuntimeError, "DACL"):
+            with self.assertRaisesRegex(permissions.PrivateACLError, "UNEXPECTED_ACE"):
                 permissions.assert_private_acl(state, secret)
 
     def test_audit_state_never_reads_secret_contents(self):
