@@ -29,6 +29,14 @@ def unique_object(pairs):
     return result
 
 
+def ca_file(value):
+    path = Path(text(value, "ca_file"))
+    if (not path.is_absolute() or not path.is_file() or path.resolve(strict=True) != path
+            or path.stat().st_size == 0 or path.stat().st_size > 16 * 1024 * 1024):
+        raise ValueError("CA file must be an existing ordinary absolute file (maximum 16 MiB)")
+    return str(path)
+
+
 def load_profile(path: Path | None) -> tuple[str, dict[str, str]]:
     if path is None:
         return "sqlite", {"STORAGE_MODE": "sql", "DATABASE_URL": "sqlite:///./data/idm.sqlite3",
@@ -41,7 +49,7 @@ def load_profile(path: Path | None) -> tuple[str, dict[str, str]]:
     mode = doc.get("storage")
     if mode == "postgres":
         required = {"storage", "host", "port", "database", "username", "password", "sslmode"}
-        if set(doc) != required:
+        if not required <= set(doc) <= required | {"ca_file"}:
             raise ValueError("Unexpected or missing PostgreSQL profile fields")
         host = text(doc["host"], "host")
         if not (HOST.fullmatch(host) or host == "::1"):
@@ -61,11 +69,15 @@ def load_profile(path: Path | None) -> tuple[str, dict[str, str]]:
         dsn = ("postgresql+psycopg://" + quote(user, safe="") + ":" + quote(password, safe="")
                + "@" + address + ":" + str(port) + "/" + quote(database, safe="")
                + "?sslmode=" + sslmode + "&connect_timeout=5")
+        if "ca_file" in doc:
+            if sslmode != "verify-full":
+                raise ValueError("Custom CA requires verify-full TLS")
+            dsn += "&sslrootcert=" + quote(ca_file(doc["ca_file"]), safe="")
         return mode, {"STORAGE_MODE": "sql", "DATABASE_URL": dsn,
                       "AUTO_MIGRATE": "false", "S3_ALLOW_INITIALIZE": "false"}
     if mode == "s3":
         required = {"storage", "endpoint", "bucket", "prefix", "region", "access_key", "secret_key"}
-        if set(doc) != required:
+        if not required <= set(doc) <= required | {"ca_file"}:
             raise ValueError("Unexpected or missing S3 profile fields")
         endpoint = text(doc["endpoint"], "endpoint")
         url = urlsplit(endpoint)
@@ -79,7 +91,12 @@ def load_profile(path: Path | None) -> tuple[str, dict[str, str]]:
             not PREFIX_PART.fullmatch(p) or p in {".", ".."} for p in prefix.split("/")
         ):
             raise ValueError("Invalid S3 bucket or prefix")
-        return mode, {"STORAGE_MODE": "s3", "DATABASE_URL": "",
+        trust = {}
+        if "ca_file" in doc:
+            if url.scheme != "https":
+                raise ValueError("Custom CA requires HTTPS")
+            trust["S3_CA_BUNDLE"] = ca_file(doc["ca_file"])
+        return mode, {"STORAGE_MODE": "s3", "DATABASE_URL": "", **trust,
                       "AUTO_MIGRATE": "false", "S3_ALLOW_INITIALIZE": "false",
                       "S3_ENDPOINT_URL": endpoint.rstrip("/"), "S3_BUCKET": bucket,
                       "S3_PREFIX": prefix, "S3_REGION": text(doc["region"], "region"),

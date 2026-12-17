@@ -196,6 +196,9 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
     require(lifecycle["status"] == "PASS" and lifecycle["commit"] == expected_commit
             and lifecycle["previous_commit"] == previous, "ZIP lifecycle identity mismatch")
     check_list(lifecycle, ZIP_CHECKS)
+    rollback_after_writes = lifecycle.get("rollback_after_writes")
+    if rollback_after_writes is not None or require_offline_upgrade:
+        require(rollback_after_writes == "PASS", "Rollback after writes evidence incomplete")
     if components is not None:
         require(lifecycle.get("web_only_recovery") == "PASS", "Web-only ZIP recovery not passed")
     clients = read_json(root / "client-e2e" / "summary.json")
@@ -244,6 +247,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         "managed_checks": managed_checks, "managed_setup_checks": managed_setup_checks,
         "canonical_sqlite": canonical_sqlite, "canonical_checks": canonical_checks,
         "offline_upgrade": offline_upgrade, "privilege_checks": privilege_checks,
+        "rollback_after_writes": rollback_after_writes,
     }
 
 

@@ -363,7 +363,8 @@ def run(args) -> int:
     short_base = args.windows_test_root or Path(os.environ["LOCALAPPDATA"]) / "IQ"
     gate.windows_step("windows-zip-lifecycle", [py, "scripts/test_windows_zip_distribution.py",
                       "--archive", current_zip, "--commit", commit, "--previous-archive", old_zip,
-                      "--previous-commit", previous, "--confirm-disposable"],
+                      "--previous-commit", previous, "--confirm-disposable",
+                      *(["--with-rollback"] if getattr(args, "with_offline_upgrade", False) else [])],
                       src, "zip-lifecycle", short_base, requires=("zip-verify", "zip-previous"),
                       timeout=7200, env=env)
     gate.step("chromium", [node, src / "frontend/node_modules/@playwright/test/cli.js", "install", "chromium"],

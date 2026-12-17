@@ -31,6 +31,7 @@ def target_settings(path):
     selected={k:values[k] for k in fields}
     if mode=="s3":
         selected["s3_prefix"]=selected["s3_prefix"].strip("/")
+        selected["s3_ca_bundle"]=values.get("s3_ca_bundle")
     return Settings(_env_file=None,storage_mode=mode,auto_migrate=False,
                     local_docker_autostart=False,local_docker_autocreate=False,
                     api_token="offline-maintenance-not-served",**selected)

@@ -169,6 +169,10 @@ class LocalSetupEvidenceTests(unittest.TestCase):
                                         "unconfirmed-rollback-refused", "receipt-only-rollback",
                                         "rollback-start-and-uninstall")}}
         self.write(self.smoke, smoke)
+        with self.assertRaisesRegex(ValueError, "Rollback after writes evidence incomplete"):
+            evidence.verify(self.root, self.commit, require_offline_upgrade=True)
+        lifecycle["rollback_after_writes"] = "PASS"
+        self.write(lifecycle_path, lifecycle)
         with self.assertRaisesRegex(ValueError, "privilege checks incomplete"):
             evidence.verify(self.root, self.commit, require_offline_upgrade=True)
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,

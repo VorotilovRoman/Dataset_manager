@@ -1,7 +1,7 @@
 """Read-only validation before attaching an already initialized provider."""
 from urllib.parse import urlsplit
 
-from app.core.config import Settings
+from app.core.config import Settings, validated_ca_file
 
 LOCAL = {"localhost", "127.0.0.1", "::1"}
 
@@ -65,14 +65,22 @@ def check_postgres(settings: Settings) -> None:
     # No DDL, no test writes, no migration. Query the exact current revision.
     if (url.drivername != "postgresql+psycopg" or not url.host or not url.port
             or not url.database or not url.username or not url.password
-            or set(url.query) != {"sslmode", "connect_timeout"}
+            or not {"sslmode", "connect_timeout"} <= set(url.query) <= {"sslmode", "connect_timeout", "sslrootcert"}
             or url.query["connect_timeout"] != "5"
             or url.query["sslmode"] not in {"verify-full", "disable"}
             or (url.query["sslmode"] == "disable" and url.host.lower() not in LOCAL)):
         raise AttachError("PG_UNSAFE_PROFILE")
+    trust = {}
+    if "sslrootcert" in url.query:
+        try:
+            if url.query["sslmode"] != "verify-full" or not isinstance(url.query["sslrootcert"], str):
+                raise ValueError("TLS required")
+            trust["sslrootcert"] = validated_ca_file(url.query["sslrootcert"])
+        except (OSError, ValueError):
+            raise AttachError("PG_UNSAFE_CA_FILE") from None
     with psycopg.connect(host=url.host, port=url.port, dbname=url.database,
                          user=url.username, password=url.password, sslmode=url.query["sslmode"],
-                         connect_timeout=5,
+                         connect_timeout=5, **trust,
                          options="-c default_transaction_read_only=on -c statement_timeout=10000") as conn:
         with conn.cursor() as cursor:
             cursor.execute("SHOW server_version_num")
@@ -96,8 +104,16 @@ def check_s3(settings: Settings) -> None:
             or endpoint.path not in {"", "/"} or endpoint.query or endpoint.fragment
             or (endpoint.scheme == "http" and endpoint.hostname.lower() not in LOCAL)):
         raise AttachError("S3_UNSAFE_PROFILE")
+    trust = {}
+    if settings.s3_ca_bundle is not None:
+        try:
+            if endpoint.scheme != "https":
+                raise ValueError("TLS required")
+            trust["verify"] = validated_ca_file(settings.s3_ca_bundle)
+        except (OSError, ValueError):
+            raise AttachError("S3_UNSAFE_CA_FILE") from None
     client = boto3.client(
-        "s3", endpoint_url=settings.s3_endpoint_url, region_name=settings.s3_region,
+        "s3", endpoint_url=settings.s3_endpoint_url, region_name=settings.s3_region, **trust,
         aws_access_key_id=settings.s3_access_key.get_secret_value(),
         aws_secret_access_key=settings.s3_secret_key.get_secret_value(),
         config=Config(signature_version="s3v4", s3={"addressing_style": "path"},

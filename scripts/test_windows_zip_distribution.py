@@ -38,7 +38,8 @@ def assert_removed(root: Path) -> None:
     state_of(root)  # Validate retained receipt and ownership.
 
 
-def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: Path) -> None:
+def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: Path, *,
+        with_rollback=False) -> None:
     if os.name != "nt":
         raise RuntimeError("Windows only")
     if archive_identity(archive)[1] != commit or archive_identity(previous)[1] != previous_commit:
@@ -81,6 +82,35 @@ def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: P
         check_http(first, domain)
         command(first, "stop.cmd")
         record("real-two-commit-update-and-stable-launcher")
+        if with_rollback:
+            from windows_canonical_fixture import request
+            from uuid import uuid4
+
+            old_backups = [p for p in (state_of(first) / "backups").glob("snapshot-*")
+                           if verify_snapshot(p)["commit"] == previous_commit]
+            if len(old_backups) != 1:
+                raise RuntimeError("Missing pre-update snapshot")
+            manager(first, "server")
+            try:
+                request(first, "POST", "/domains", payload={"name": "Post-update write",
+                        "slug": "after-update-" + uuid4().hex}, expected=201)
+            finally:
+                manager(first, "stop")
+            changed = graph(database(first))
+            if changed == before:
+                raise RuntimeError("Post-update fixture did not change live graph")
+            app = active_app(first)
+            receipt = (first / "installation.json").read_bytes()
+            result = subprocess.run([str(app / ".venv" / "Scripts" / "python.exe"),
+                                     str(app / "scripts" / "installed_manager.py"), "rollback",
+                                     "--backup", str(old_backups[0]), "--commit", previous_commit,
+                                     "--confirm-rollback"], cwd=first, capture_output=True,
+                                    text=True, errors="replace", timeout=300, check=False)
+            if (result.returncode != 2 or "Live data or configuration changed" not in result.stderr
+                    or (first / "installation.json").read_bytes() != receipt
+                    or graph(database(first)) != changed):
+                raise RuntimeError("Rollback after post-update writes was not safely refused")
+            report["rollback_after_writes"] = "PASS"
         command(first, "backup.cmd")
         backups = list((state_of(first) / "backups").glob("snapshot-*"))
         # Upgrade itself creates a backup; choose a snapshot of the active version.
@@ -136,9 +166,11 @@ def main(argv=None) -> int:
     parser.add_argument("--previous-commit", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--confirm-disposable", action="store_true", required=True)
+    parser.add_argument("--with-rollback", action="store_true")
     args = parser.parse_args(argv)
     try:
-        run(args.archive, args.commit, args.previous_archive, args.previous_commit, args.out)
+        run(args.archive, args.commit, args.previous_archive, args.previous_commit, args.out,
+            with_rollback=args.with_rollback)
     except (Exception, KeyboardInterrupt) as exc:
         print("[WINDOWS ZIP FAIL] " + type(exc).__name__, file=sys.stderr)
         return 1

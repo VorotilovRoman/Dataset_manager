@@ -14,7 +14,7 @@ from app.storage.canonical_backup import canonical, strict_json, require
 from app.storage.maintenance_lock import runtime, exclusive
 
 FIELDS = ("storage_mode", "database_url", "s3_endpoint_url", "s3_bucket",
-          "s3_region", "s3_access_key", "s3_secret_key", "s3_prefix")
+          "s3_region", "s3_access_key", "s3_secret_key", "s3_prefix", "s3_ca_bundle")
 
 
 def receipt_path(root):
