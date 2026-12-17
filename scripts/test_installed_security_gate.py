@@ -92,6 +92,16 @@ class ProfileTests(unittest.TestCase):
 
 
 class PrivateACLTests(unittest.TestCase):
+    def test_acl_request_has_named_array_and_individual_paths(self):
+        import installed_permissions as permissions
+
+        root = Path("private directory")
+        for paths in ([root], [root, root / ".env", root / "data"]):
+            request = json.loads(permissions.acl_request(paths))
+            self.assertEqual(request, {"paths": [
+                {"path": str(path), "protected": index == 0} for index, path in enumerate(paths)]})
+        self.assertIn("$paths = $request.paths", permissions.AUDIT)
+
     @unittest.skipUnless(os.name == "nt", "Windows DACL path gate")
     def test_windows_audit_rejects_unsafe_paths_before_shell(self):
         import installed_permissions as permissions
@@ -122,6 +132,7 @@ class PrivateACLTests(unittest.TestCase):
             data.mkdir()
             secret = data / "fixture.txt"
             secret.write_text("fixture")
+            self.assertEqual(permissions.assert_private_acl(state), 1)
             self.assertEqual(permissions.assert_private_acl(state, data, secret), 3)
             # Only mutate this newly created disposable fixture.
             subprocess.run(["icacls.exe", str(secret), "/grant", "*S-1-1-0:R"],

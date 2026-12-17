@@ -33,7 +33,11 @@ def protect_state(state: Path) -> None:
 # filesystem policy); it is a fail-closed check of the private local DACL.
 AUDIT = r"""
 $ErrorActionPreference = 'Stop'
-$paths = @($env:IDM_ACL_PATHS | ConvertFrom-Json)
+# Windows PowerShell 5.1 emits a top-level JSON array as one pipeline object.
+# A named property avoids nested-array behavior on both 5.1 and newer shells.
+$request = ConvertFrom-Json -InputObject $env:IDM_ACL_PATHS
+$paths = $request.paths
+if ($null -eq $paths -or $paths.Count -lt 1) { throw 'Missing audit paths' }
 $sid = $env:IDM_ACL_SID
 $allowed = @($sid, 'S-1-5-18') | Select-Object -Unique
 $full = [System.Security.AccessControl.FileSystemRights]::FullControl
@@ -65,6 +69,12 @@ Write-Output $checked
 """
 
 
+def acl_request(paths: list[Path]) -> str:
+    """Object envelope keeps path entries distinct in Windows PowerShell 5.1."""
+    return json.dumps({"paths": [{"path": str(path), "protected": i == 0}
+                                 for i, path in enumerate(paths)]}, ensure_ascii=True)
+
+
 def assert_private_acl(root: Path, *children: Path) -> int:
     """Audit a protected root and explicitly selected descendants, never read contents."""
     if os.name != "nt":
@@ -80,8 +90,7 @@ def assert_private_acl(root: Path, *children: Path) -> int:
             raise ValueError("Unsafe private descendant")
         paths.append(path)
     env = dict(os.environ, IDM_ACL_SID=account_sid(),
-               IDM_ACL_PATHS=json.dumps([{"path": str(path), "protected": i == 0}
-                                        for i, path in enumerate(paths)], ensure_ascii=True))
+               IDM_ACL_PATHS=acl_request(paths))
     encoded = base64.b64encode(AUDIT.encode("utf-16-le")).decode("ascii")
     result = subprocess.run(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
                              "-EncodedCommand", encoded], env=env, capture_output=True,
