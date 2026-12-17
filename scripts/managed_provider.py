@@ -342,8 +342,10 @@ def provision_locked(root, mode, port, docker, context, engine, identity, args, 
         # Deliberately retain registry, container, volume and credentials for recovery.
         # No rm/prune/volume-delete operations, even on failure.
         durable = json.loads(receipt.read_text(encoding="utf-8"))
-        durable["status"] = "FAIL"
-        atomic_json(receipt, durable)
+        # A failure after the atomic commit must not invalidate a ready receipt.
+        if durable.get("phase") != "ready" or durable.get("status") != "PASS":
+            durable["status"] = "FAIL"
+            atomic_json(receipt, durable)
         raise
 
 
@@ -494,7 +496,7 @@ def inspect_registry(root):
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
             return report
         if (doc["phase"] == "ready" and doc["status"] == "PASS"
-                and report["volume"] == "OWNED" and report["container"] != "UNVERIFIED"
+                and report["volume"] == "OWNED" and report["container"] in {"RUNNING", "EXITED", "CREATED"}
                 and profile_state == "PUBLISHED"):
             report["recovery"] = "NOT_NEEDED"
         elif (doc["phase"] in {"container-created", "initialized"}
