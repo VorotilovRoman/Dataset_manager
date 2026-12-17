@@ -19,7 +19,7 @@ import sys
 import time
 
 from install_windows import archive_identity, create_state, install, clean_environment
-from installed_permissions import protect_state
+from installed_permissions import protect_state, safe_acl_failure
 from installed_profiles import load_profile
 import managed_provider as managed
 from installed_sqlite_backup import atomic_json
@@ -361,6 +361,9 @@ def run(archive: Path, commit: str, out: Path) -> None:
         run_managed(archive, commit, out, record_managed, record_canonical, record_privileges, record_recovery)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status="FAIL", error_type=type(exc).__name__)
+        acl_failure = safe_acl_failure(exc)
+        if acl_failure is not None:
+            report["acl_failure"] = acl_failure
         raise
     else:
         report["status"] = "PASS"
@@ -379,7 +382,7 @@ def main(argv=None):
     try:
         run(args.archive, args.commit, args.out)
     except (Exception, KeyboardInterrupt) as exc:
-        print("[INSTALLED PROVIDERS FAIL] " + type(exc).__name__, file=sys.stderr)
+        print("[INSTALLED PROVIDERS FAIL] " + (safe_acl_failure(exc) or type(exc).__name__), file=sys.stderr)
         return 1
     return 0
 

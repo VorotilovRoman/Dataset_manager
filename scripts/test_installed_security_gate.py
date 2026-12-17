@@ -120,6 +120,27 @@ class PrivateACLTests(unittest.TestCase):
                 permissions.check_acl_result(result(code, output), 3)
             self.assertNotIn("SECRET", str(error.exception))
 
+    def test_protect_refuses_nonempty_directory_without_mutation(self):
+        import installed_permissions as permissions
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            marker = root / "existing.txt"
+            marker.write_text("preserve")
+            with patch.object(permissions.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "empty"):
+                    permissions.protect_state(root)
+                run.assert_not_called()
+            self.assertEqual(marker.read_text(), "preserve")
+
+    def test_safe_acl_diagnostics_only_allow_fixed_messages(self):
+        import installed_permissions as permissions
+
+        error = permissions.PrivateACLError("Private Windows DACL check failed: UNEXPECTED_ACE (path index 2)")
+        self.assertEqual(permissions.safe_acl_failure(error), str(error))
+        self.assertIsNone(permissions.safe_acl_failure(RuntimeError("secret")))
+        self.assertNotIn("secret", permissions.safe_acl_failure(permissions.PrivateACLError("secret")))
+
     @unittest.skipUnless(os.name == "nt", "Windows DACL path gate")
     def test_windows_audit_rejects_unsafe_paths_before_shell(self):
         import installed_permissions as permissions
@@ -144,7 +165,11 @@ class PrivateACLTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             state = root / "private"
-            state.mkdir()
+            state.mkdir(mode=0o700)
+            # An explicit foreign ACE simulates the pre-existing explicit
+            # OWNER RIGHTS/Administrators ACL installed by CPython.
+            subprocess.run(["icacls.exe", str(state), "/grant", "*S-1-1-0:(OI)(CI)R"],
+                           check=True, capture_output=True, timeout=20)
             permissions.protect_state(state)
             data = state / "data"
             data.mkdir()
@@ -157,6 +182,28 @@ class PrivateACLTests(unittest.TestCase):
                            check=True, capture_output=True, timeout=20)
             with self.assertRaisesRegex(permissions.PrivateACLError, "UNEXPECTED_ACE"):
                 permissions.assert_private_acl(state, secret)
+
+    @unittest.skipUnless(os.name == "nt", "actual installed state DACL gate")
+    def test_actual_create_state_and_nested_registry_acl(self):
+        from install_windows import create_state
+        from installed_permissions import assert_private_acl, audit_state, protect_state
+        from installed_sqlite_backup import atomic_json
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            state = root / "separate state"
+            create_state(state)
+            self.assertEqual(audit_state(state)["checked_paths"], 5)
+            registry = root / "registry"
+            registry.mkdir(mode=0o700)
+            protect_state(registry)
+            atomic_json(registry / "provider.json", {"status": "fixture"})
+            atomic_json(registry / "pending-profile.json", {"storage": "fixture"})
+            (registry / "pending-profile.json").replace(registry / "profile.json")
+            nested = registry / "initialization-state"
+            create_state(nested)
+            self.assertEqual(assert_private_acl(registry, registry / "provider.json",
+                                               registry / "profile.json", nested, nested / ".env"), 5)
 
     def test_audit_state_never_reads_secret_contents(self):
         import installed_permissions as permissions

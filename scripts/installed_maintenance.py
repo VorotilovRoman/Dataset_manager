@@ -67,11 +67,14 @@ def make_backup(app: Path, state: Path, runtime: Path) -> Path:
         raise LifecycleError("Installation state mismatch")
     database = sqlite_source(state, runtime)
     parent = state / "backups"
-    parent.mkdir(mode=0o700, exist_ok=True)
-    if parent.resolve() != parent:
+    if not parent.exists() and not parent.is_symlink():
+        parent.mkdir(mode=0o700)
+        protect_state(parent)
+    if not parent.is_dir() or parent.resolve(strict=True) != parent:
         raise LifecycleError("Unsafe backup directory")
     dest = parent / ("snapshot-" + secrets.token_hex(16))
     dest.mkdir(mode=0o700)
+    protect_state(dest)
     snapshot(database, dest / "idm.sqlite3")
     shutil.copyfile(state / ".env", dest / "configuration.env")
     if sha256(dest / "configuration.env") != sha256(state / ".env"):
@@ -205,6 +208,7 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str,
     backup = make_backup(app, state, runtime)
     trial = backup / "trial-state"
     trial.mkdir(mode=0o700)
+    protect_state(trial)
     (trial / "data").mkdir()
     shutil.copyfile(backup / "configuration.env", trial / ".env")
     snapshot(backup / "idm.sqlite3", trial / "data" / "idm.sqlite3")
@@ -305,6 +309,7 @@ def rollback(app: Path, state: Path, runtime: Path, backup: Path, commit: str, *
         raise LifecycleError("Live snapshot changed; rollback refused without rewinding data")
     trial = recovery / "trial-state"
     trial.mkdir(mode=0o700)
+    protect_state(trial)
     (trial / "data").mkdir()
     shutil.copyfile(recovery / "configuration.env", trial / ".env")
     snapshot(recovery / "idm.sqlite3", trial / "data" / "idm.sqlite3")

@@ -1,6 +1,7 @@
 """Real SQLite backup/receipt tests; candidate dependency and startup steps mocked."""
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -77,6 +78,17 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(active_app(self.root), self.candidate)
         self.assertEqual(backup.parent, external / "backups")
         self.assertEqual(sha256(self.db), before)
+
+    @unittest.skipUnless(os.name == "nt", "actual retained backup DACL gate")
+    def test_backup_directories_have_exact_private_dacl(self):
+        from installed_permissions import assert_private_acl
+
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        second = maintenance.make_backup(self.app, self.state, self.runtime)
+        self.assertEqual(assert_private_acl(backup.parent, backup, backup / "configuration.env",
+                                           backup / "idm.sqlite3", backup / "backup.json",
+                                           second, second / "configuration.env"), 7)
+        self.assertEqual(verify_snapshot(backup)["commit"], "a" * 40)
 
     def test_snapshot_includes_committed_wal(self):
         with closing(sqlite3.connect(self.db)) as db:

@@ -22,6 +22,7 @@ from installed_sqlite_backup import check_db, verify_snapshot
 from installed_dispatch import active_app
 from installed_state import resolve_state
 from installed_components import receipt_client_mode
+from installed_permissions import PrivateACLError, safe_acl_failure
 
 HEX64 = re.compile(r"[a-f0-9]{64}")
 HEX40 = re.compile(r"[a-f0-9]{40}")
@@ -336,6 +337,11 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
                                 str(app / "scripts" / "installed_manager.py"), "audit-state"],
                                cwd=first, capture_output=True, text=True, timeout=60, check=False)
         if audit.returncode != 0:
+            # Only a whitelisted ACL message may cross the child boundary.
+            prefix = "[Lifecycle] "
+            message = audit.stderr.strip()
+            if message.startswith(prefix):
+                raise PrivateACLError(safe_acl_failure(PrivateACLError(message[len(prefix):])))
             raise RuntimeError("Installed audit-state action failed")
         installed_audit = json.loads(audit.stdout)
         if installed_audit != audit_state(state):
@@ -382,6 +388,9 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
     except (Exception, KeyboardInterrupt) as exc:
         report["status"] = "FAIL"
         report["error_type"] = type(exc).__name__
+        acl_failure = safe_acl_failure(exc)
+        if acl_failure is not None:
+            report["acl_failure"] = acl_failure
         # On failure attempt only cooperative shutdown for owned installations.
         for root in (first, second):
             if (root / "installation.json").is_file():
@@ -415,7 +424,7 @@ def main(argv=None):
             with_managed=args.with_managed_providers, previous_archive=args.previous_archive,
             previous_commit=args.previous_commit, setup_build_report=args.setup_build_report)
     except (Exception, KeyboardInterrupt) as exc:
-        print("[WINDOWS SMOKE FAIL] " + type(exc).__name__, file=sys.stderr)
+        print("[WINDOWS SMOKE FAIL] " + (safe_acl_failure(exc) or type(exc).__name__), file=sys.stderr)
         return 1
     print("[WINDOWS SMOKE PASS] Full Windows acceptance remains NOT_RUN")
     return 0
