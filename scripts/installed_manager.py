@@ -162,7 +162,7 @@ def status(app: Path, runtime: Path) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "restore-copy", "deactivate",
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "rollback", "restore-copy", "deactivate",
                                            "storage-check", "storage-export", "storage-restore", "storage-verify"))
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--commit")
@@ -176,6 +176,7 @@ def main(argv=None) -> int:
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--offline-bundle", type=Path)
     parser.add_argument("--offline-bundle-sha256")
+    parser.add_argument("--confirm-rollback", action="store_true")
     args = parser.parse_args(argv)
     try:
         canonical = args.action.startswith("storage-")
@@ -186,6 +187,11 @@ def main(argv=None) -> int:
             raise LifecycleError("Offline bundle and trusted manifest SHA-256 must be supplied together")
         if args.offline_bundle and args.action != "update":
             raise LifecycleError("Offline bundle is only supported for update")
+        if args.action == "rollback":
+            if not args.confirm_rollback or args.backup is None or args.commit is None or args.archive or args.restore_dir:
+                raise LifecycleError("Rollback requires --backup, --commit and --confirm-rollback only")
+        elif args.confirm_rollback:
+            raise LifecycleError("Rollback confirmation requires rollback action")
         state = installation_state(APP)
         runtime = runtime_dir(state)
         with exclusive(runtime / "installed-command.lock"):
@@ -229,15 +235,17 @@ def main(argv=None) -> int:
                             result = subprocess.run(child, cwd=state, env=child_env(state), check=False)
                 if result.returncode:
                     raise LifecycleError("Canonical operation failed; inspect safe diagnostic above")
-            elif args.action in ("backup", "update"):
+            elif args.action in ("backup", "update", "rollback"):
                 from installed_maintenance import perform
 
                 if args.action == "update" and (args.archive is None or args.commit is None):
                     raise LifecycleError("Update requires --archive and --commit")
                 stop_backend(APP, runtime)
                 backup = perform(APP, state, runtime, args.action, args.archive, args.commit,
-                                 offline_bundle=args.offline_bundle, offline_bundle_sha256=args.offline_bundle_sha256)
-                if args.action == "update":
+                                 offline_bundle=args.offline_bundle, offline_bundle_sha256=args.offline_bundle_sha256,
+                                 rollback_backup=args.backup if args.action == "rollback" else None,
+                                 confirm_rollback=args.confirm_rollback)
+                if args.action in ("update", "rollback"):
                     try:
                         from installed_registration import register
 

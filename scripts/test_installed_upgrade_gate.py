@@ -178,6 +178,47 @@ class UpgradeTests(unittest.TestCase):
         upgrade.assert_called_once_with(self.app, self.state, self.runtime, archive, "b" * 40,
                                         offline_bundle=bundle, offline_bundle_sha256=manifest_sha)
 
+    def test_rollback_refuses_live_write(self):
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        self.receipt_path.write_text(json.dumps(self.candidate_result()[1]))
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("INSERT INTO images VALUES (2, ?)", (b"new bytes",))
+            db.commit()
+        before = self.rows(self.db)
+        with patch.object(maintenance, "retained_version", return_value=self.app), \
+                patch.object(maintenance, "run_step") as step:
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                maintenance.rollback(self.candidate, self.state, self.runtime, backup, "a" * 40, confirm=True)
+            step.assert_not_called()
+        self.assertEqual(active_app(self.root), self.candidate)
+        self.assertEqual(self.rows(self.db), before)
+
+    def test_rollback_trial_failure_and_success_preserve_live(self):
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        self.receipt_path.write_text(json.dumps(self.candidate_result()[1]))
+        before = sha256(self.db)
+        with patch.object(maintenance, "retained_version", return_value=self.app), \
+                patch.object(maintenance, "run_step", side_effect=RuntimeError("trial")):
+            with self.assertRaisesRegex(RuntimeError, "trial"):
+                maintenance.rollback(self.candidate, self.state, self.runtime, backup, "a" * 40, confirm=True)
+        self.assertEqual(active_app(self.root), self.candidate)
+        with patch.object(maintenance, "retained_version", return_value=self.app), \
+                patch.object(maintenance, "run_step"):
+            recovery = maintenance.rollback(self.candidate, self.state, self.runtime, backup, "a" * 40, confirm=True)
+        self.assertEqual(active_app(self.root), self.app)
+        self.assertEqual(sha256(self.db), before)
+        self.assertEqual(verify_snapshot(recovery)["commit"], "b" * 40)
+        self.assertTrue(self.candidate.is_dir())
+
+    def test_rollback_requires_confirmation_and_matching_snapshot(self):
+        backup = maintenance.make_backup(self.app, self.state, self.runtime)
+        self.receipt_path.write_text(json.dumps(self.candidate_result()[1]))
+        with self.assertRaisesRegex(RuntimeError, "confirmation"):
+            maintenance.rollback(self.candidate, self.state, self.runtime, backup, "a" * 40)
+        with self.assertRaisesRegex(RuntimeError, "snapshot"):
+            maintenance.rollback(self.candidate, self.state, self.runtime, backup, "c" * 40, confirm=True)
+        self.assertEqual(active_app(self.root), self.candidate)
+
     def test_offline_bundle_binds_candidate_and_disables_index(self):
         bundle = self.root / "bundle"
         release = bundle / "release"

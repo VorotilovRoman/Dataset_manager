@@ -1,19 +1,23 @@
 """Offline local SQLite backup and same-schema application upgrade.
 
-Caller holds the installed command lock. No live schema migration, rollback
-or external provider mutation is supported by this increment.
+Caller holds the installed command lock. Rollback is receipt-only and
+requires unchanged SQLite data/configuration. No live schema migration or
+external provider mutation is supported by this increment.
 """
 from __future__ import annotations
 
+from contextlib import closing
+import hashlib
 import json
 import re
+import sqlite3
 from pathlib import Path
 import secrets
 import shutil
 import sys
 
 from install_windows import InstallPathError, archive_identity, check_install_path, clean_environment, run_step
-from release_idm import verify, version_name
+from release_idm import validate, verify, version_name
 from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snapshot, verify_snapshot
 from installed_permissions import protect_state
 from installed_state import resolve_state
@@ -221,9 +225,105 @@ def upgrade(app: Path, state: Path, runtime: Path, archive: Path, commit: str,
     return backup
 
 
+def sqlite_graph(path: Path) -> str:
+    """Conservative logical equality, including SQL schema, audit and all blobs."""
+    check_db(path)
+    digest = hashlib.sha256()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)) as conn:
+        conn.execute("BEGIN")
+        for line in conn.iterdump():
+            digest.update(line.encode("utf-8"))
+            digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def retained_version(root: Path, version: str, commit: str) -> Path:
+    candidate = root / "versions" / version_name(version)
+    if candidate.resolve(strict=True) != candidate:
+        raise LifecycleError("Unsafe retained version path")
+    path = candidate / "manifest.json"
+    if path.resolve(strict=True) != path:
+        raise LifecycleError("Unsafe retained manifest")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if (doc.get("version") != version or doc.get("commit") != commit
+            or doc.get("schema") != SCHEMA or not isinstance(doc.get("files"), dict)):
+        raise LifecycleError("Retained version identity mismatch")
+    from release_idm import REQUIRED
+    if not REQUIRED <= doc["files"].keys():
+        raise LifecycleError("Retained version inventory incomplete")
+    seen = set()
+    for name, expected in doc["files"].items():
+        validate(name, b"")
+        if name.casefold() in seen:
+            raise LifecycleError("Retained version inventory collision")
+        seen.add(name.casefold())
+        entry = candidate / name
+        if (not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected)
+                or entry.resolve(strict=True) != entry or sha256(entry) != expected):
+            raise LifecycleError("Retained release file hash mismatch")
+    if not (candidate / ".venv" / "Scripts" / "python.exe").is_file():
+        raise LifecycleError("Retained version has no permanent environment")
+    return candidate
+
+
+def rollback(app: Path, state: Path, runtime: Path, backup: Path, commit: str, *,
+             confirm=False) -> Path:
+    """Never rewind the live database. Refuse if anything changed since backup."""
+    if not confirm or not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
+        raise LifecycleError("Rollback requires explicit confirmation and expected full target commit")
+    receipt = checked_receipt(app)
+    root = app.parents[1]
+    if resolve_state(root, receipt) != state or commit == receipt["commit"]:
+        raise LifecycleError("Rollback identity mismatch")
+    if (backup.absolute() != backup.resolve(strict=True) or backup.parent != state / "backups"
+            or not re.fullmatch(r"snapshot-[a-f0-9]{32}", backup.name)):
+        raise LifecycleError("Use a verified local pre-upgrade snapshot")
+    doc = verify_snapshot(backup)
+    if doc["commit"] != commit or doc["version"] == app.name:
+        raise LifecycleError("Rollback snapshot does not match target commit")
+    previous = retained_version(root, doc["version"], commit)
+    same_migrations(app, previous)
+    if receipt.get("format") == 2 and not (previous / "scripts" / "installed_state.py").is_file():
+        raise LifecycleError("Retained version cannot use separate state")
+    clients = receipt_client_mode(receipt)
+    if clients == "web" and not (previous / "scripts" / "installed_components.py").is_file():
+        raise LifecycleError("Retained version cannot use Web-only mode")
+    source = sqlite_source(state, runtime)
+    expected_graph = sqlite_graph(backup / "idm.sqlite3")
+    expected_env = doc["files"]["configuration.env"]
+
+    def unchanged():
+        if (checked_receipt(app) != receipt or verify_snapshot(backup) != doc
+                or sha256(state / ".env") != expected_env
+                or sqlite_graph(sqlite_source(state, runtime)) != expected_graph):
+            raise LifecycleError("Live data or configuration changed; rollback refused without rewinding data")
+
+    unchanged()
+    # Preserve a fresh recovery point and trial the old code on a disposable copy.
+    recovery = make_backup(app, state, runtime)
+    trial = recovery / "trial-state"
+    trial.mkdir(mode=0o700)
+    (trial / "data").mkdir()
+    shutil.copyfile(recovery / "configuration.env", trial / ".env")
+    snapshot(recovery / "idm.sqlite3", trial / "data" / "idm.sqlite3")
+    exe = str(previous / ".venv" / "Scripts" / "python.exe")
+    smoke = [exe, str(previous / "scripts" / "installed_upgrade_smoke.py")]
+    if clients == "web":
+        smoke.append("--web-only")
+    run_step(smoke, trial, clean_environment(trial))
+    check_db(trial / "data" / "idm.sqlite3")
+    unchanged()
+    verify_snapshot(recovery)
+    retained_version(root, doc["version"], commit)
+    # Only the receipt changes. Preserve data, configuration and both versions.
+    atomic_json(root / "installation.json", dict(receipt, version=previous.name, commit=commit))
+    return recovery
+
+
 def perform(app: Path, state: Path, runtime: Path, action: str,
             archive: Path | None = None, commit: str | None = None,
-            *, offline_bundle: Path | None = None, offline_bundle_sha256: str | None = None) -> Path:
+            *, offline_bundle: Path | None = None, offline_bundle_sha256: str | None = None,
+            rollback_backup: Path | None = None, confirm_rollback: bool = False) -> Path:
     # Hold both gates throughout: installed backend and ordinary maintenance
     # use different locks, and both must be excluded.
     with exclusive(runtime / "installed-backend.lock"):
@@ -234,4 +334,6 @@ def perform(app: Path, state: Path, runtime: Path, action: str,
                 if action == "update" and archive is not None and commit is not None:
                     return upgrade(app, state, runtime, archive.resolve(strict=True), commit,
                                    offline_bundle=offline_bundle, offline_bundle_sha256=offline_bundle_sha256)
-                raise LifecycleError("Update requires archive and expected full commit")
+                if action == "rollback" and rollback_backup is not None and commit is not None:
+                    return rollback(app, state, runtime, rollback_backup.absolute(), commit, confirm=confirm_rollback)
+                raise LifecycleError("Maintenance action requires explicit inputs")
