@@ -128,7 +128,8 @@ def launchers(root: Path, version: str, mode: str = "both") -> None:
     if (root / "versions" / version / "scripts" / "installed_canonical.py").is_file():
         commands.update({"storage_check.cmd": "storage-check", "storage_export.cmd": "storage-export",
                          "storage_restore.cmd": "storage-restore", "storage_verify.cmd": "storage-verify"})
-    if "def rollback(" in (root / "versions" / version / "scripts" / "installed_maintenance.py").read_text(encoding="utf-8"):
+    maintenance = root / "versions" / version / "scripts" / "installed_maintenance.py"
+    if maintenance.is_file() and "def rollback(" in maintenance.read_text(encoding="utf-8"):
         commands["rollback.cmd"] = "rollback"
     if client_mode(mode) == "web":
         del commands["start_desktop.cmd"]

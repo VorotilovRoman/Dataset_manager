@@ -288,7 +288,7 @@ def rollback(app: Path, state: Path, runtime: Path, backup: Path, commit: str, *
     clients = receipt_client_mode(receipt)
     if clients == "web" and not (previous / "scripts" / "installed_components.py").is_file():
         raise LifecycleError("Retained version cannot use Web-only mode")
-    source = sqlite_source(state, runtime)
+    sqlite_source(state, runtime)
     expected_graph = sqlite_graph(backup / "idm.sqlite3")
     expected_env = doc["files"]["configuration.env"]
 

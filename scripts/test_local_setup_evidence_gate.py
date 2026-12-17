@@ -157,6 +157,20 @@ class LocalSetupEvidenceTests(unittest.TestCase):
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
                                    "managed_checks": managed, "canonical_checks": canonical})
         self.assertEqual(evidence.verify(self.root, self.commit, require_canonical=True)["canonical_checks"], canonical)
+        with self.assertRaisesRegex(ValueError, "Offline update/rollback evidence incomplete"):
+            evidence.verify(self.root, self.commit, require_offline_upgrade=True)
+        verified = evidence.verify(self.root, self.commit, require_canonical=True)
+        smoke["offline_upgrade"] = {"status": "PASS", "commit": self.commit,
+                                    "previous_commit": verified["previous_commit"],
+                                    "bundle_manifest_sha256": verified["bundle_manifest_sha256"],
+                                    "zip_sha256": verified["zip_sha256"], "network_isolation": "NOT_RUN",
+                                    "checks": {k: "PASS" for k in (
+                                        "wrong-bundle-digest-refused", "offline-wheelhouse-update",
+                                        "unconfirmed-rollback-refused", "receipt-only-rollback",
+                                        "rollback-start-and-uninstall")}}
+        self.write(self.smoke, smoke)
+        self.assertEqual(evidence.verify(self.root, self.commit, require_offline_upgrade=True)["offline_upgrade"],
+                         smoke["offline_upgrade"])
         canonical["s3"]["counts"]["annotation_revisions"] = 1
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
                                    "managed_checks": managed, "canonical_checks": canonical})

@@ -102,7 +102,8 @@ def verify_canonical(value, *, native=False):
 
 def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
            require_managed: bool = False, require_managed_setup: bool = False,
-           require_canonical: bool = False) -> dict:
+           require_canonical: bool = False, require_offline_upgrade: bool = False) -> dict:
+    require_canonical = require_canonical or require_offline_upgrade
     require_managed_setup = require_managed_setup or require_canonical
     require_managed = require_managed or require_managed_setup
     require_expanded = require_expanded or require_managed
@@ -175,6 +176,18 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         require(managed_setup_checks == {"postgres": "PASS", "s3": "PASS"},
                 "Managed Setup checks incomplete")
 
+    offline_upgrade = smoke.get("offline_upgrade")
+    if offline_upgrade is not None or require_offline_upgrade:
+        require(isinstance(offline_upgrade, dict) and offline_upgrade.get("status") == "PASS"
+                and offline_upgrade.get("commit") == expected_commit
+                and offline_upgrade.get("previous_commit") == previous
+                and offline_upgrade.get("bundle_manifest_sha256") == build["bundle_manifest_sha256"]
+                and offline_upgrade.get("zip_sha256") == zip_sha
+                and offline_upgrade.get("network_isolation") == "NOT_RUN"
+                and offline_upgrade.get("checks") == {name: "PASS" for name in (
+                    "wrong-bundle-digest-refused", "offline-wheelhouse-update",
+                    "unconfirmed-rollback-refused", "receipt-only-rollback", "rollback-start-and-uninstall")},
+                "Offline update/rollback evidence incomplete")
     canonical_sqlite = smoke.get("canonical_sqlite")
     if canonical_sqlite is not None or require_canonical:
         verify_canonical(canonical_sqlite)
@@ -225,6 +238,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         "publication_authorized": False, "component_checks": components, "provider_checks": provider_checks,
         "managed_checks": managed_checks, "managed_setup_checks": managed_setup_checks,
         "canonical_sqlite": canonical_sqlite, "canonical_checks": canonical_checks,
+        "offline_upgrade": offline_upgrade,
     }
 
 
@@ -240,11 +254,14 @@ def main(argv=None) -> int:
                         help="Require managed provisioning through the actual Setup executable")
     parser.add_argument("--require-canonical", action="store_true",
                         help="Require installed graph and canonical restore evidence")
+    parser.add_argument("--require-offline-upgrade", action="store_true",
+                        help="Require actual installed offline wheelhouse update and rollback")
     args = parser.parse_args(argv)
     try:
         report = verify(args.qa, args.commit, require_expanded=args.require_expanded,
                         require_managed=args.require_managed, require_managed_setup=args.require_managed_setup,
-                        require_canonical=args.require_canonical)
+                        require_canonical=args.require_canonical,
+                        require_offline_upgrade=args.require_offline_upgrade)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print("[EVIDENCE FAIL] " + type(exc).__name__ + ": " + str(exc))
         return 1

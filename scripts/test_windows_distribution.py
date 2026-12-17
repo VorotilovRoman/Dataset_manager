@@ -218,7 +218,84 @@ def managed_setup_check(setup, commit, out, report, publish):
                 manager(root, "stop")
 
 
-def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, with_managed=False):
+def offline_upgrade_check(out, previous_archive, previous_commit, build_report, commit, zip_sha):
+    from install_windows import install as install_zip
+    from setup_bundle import MANIFEST, verify_bundle
+    from test_windows_zip_distribution import dispatch
+
+    build = json.loads(build_report.read_text(encoding="utf-8"))
+    if build["status"] != "PASS" or build["commit"] != commit or build["zip_sha256"] != zip_sha:
+        raise RuntimeError("Offline update build identity mismatch")
+    bundle = Path(build["work_directory"]) / "payload"
+    manifest_sha = build["bundle_manifest_sha256"]
+    if digest(bundle / MANIFEST) != manifest_sha:
+        raise RuntimeError("Offline update payload manifest mismatch")
+    manifest = verify_bundle(bundle)
+    archive = bundle / "release" / manifest["archive"]
+    if manifest["commit"] != commit or digest(archive) != zip_sha:
+        raise RuntimeError("Offline update ZIP identity mismatch")
+    root = out / "offline-upgrade"
+    checks = {}
+    try:
+        install_zip(previous_archive, root, previous_commit, clients="web")
+        domain = check_http(root)
+        initial = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+        original = graph(database(root))
+        original_token = token(root)
+        args = ("update", "--archive", str(archive), "--commit", commit,
+                "--offline-bundle", str(bundle), "--offline-bundle-sha256")
+        # Wrong trusted digest must fail before preparing the candidate.
+        try:
+            dispatch(root, *args, "0" * 64)
+        except subprocess.CalledProcessError:
+            pass
+        else:
+            raise RuntimeError("Wrong offline bundle digest accepted")
+        if json.loads((root / "installation.json").read_text(encoding="utf-8")) != initial:
+            raise RuntimeError("Rejected offline update modified receipt")
+        checks["wrong-bundle-digest-refused"] = "PASS"
+        dispatch(root, *args, manifest_sha)
+        active = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+        if (active["commit"] != commit or graph(database(root)) != original
+                or token(root) != original_token or receipt_client_mode(active) != "web"):
+            raise RuntimeError("Offline update changed installation identity or live data")
+        check_client_mode(root, "web")
+        checks["offline-wheelhouse-update"] = "PASS"
+        backups = [p for p in (state_of(root) / "backups").glob("snapshot-*")
+                   if verify_snapshot(p)["commit"] == previous_commit]
+        if len(backups) != 1:
+            raise RuntimeError("Expected one pre-upgrade recovery snapshot")
+        backup = backups[0]
+        rollback = ("rollback", "--backup", str(backup), "--commit", previous_commit)
+        try:
+            dispatch(root, *rollback)
+        except subprocess.CalledProcessError:
+            pass
+        else:
+            raise RuntimeError("Unconfirmed rollback accepted")
+        checks["unconfirmed-rollback-refused"] = "PASS"
+        dispatch(root, *rollback, "--confirm-rollback")
+        restored = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+        if restored != initial or graph(database(root)) != original or token(root) != original_token:
+            raise RuntimeError("Rollback did not preserve the live installation")
+        checks["receipt-only-rollback"] = "PASS"
+        if not (root / "versions" / active["version"]).is_dir():
+            raise RuntimeError("Rollback deleted retained candidate")
+        check_http(root, domain)
+        remove(root)
+        if graph(database(root)) != original or token(root) != original_token:
+            raise RuntimeError("Rollback/uninstall changed live graph")
+        checks["rollback-start-and-uninstall"] = "PASS"
+        return {"status": "PASS", "previous_commit": previous_commit, "commit": commit,
+                "bundle_manifest_sha256": manifest_sha, "zip_sha256": zip_sha,
+                "checks": checks, "network_isolation": "NOT_RUN"}
+    finally:
+        if (root / "installation.json").is_file():
+            manager(root, "stop")
+
+
+def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, with_managed=False,
+        previous_archive=None, previous_commit=None, setup_build_report=None):
     if os.name != "nt":
         raise RuntimeError("Windows only")
     if not HEX40.fullmatch(commit) or not HEX64.fullmatch(zip_sha):
@@ -279,6 +356,9 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
             report["managed_setup_checks"] = {}
             managed_setup_check(setup, commit, out, report["managed_setup_checks"],
                                 lambda: path.write_text(json.dumps(report, indent=2), encoding="utf-8"))
+        if previous_archive is not None:
+            report["offline_upgrade"] = offline_upgrade_check(out, previous_archive, previous_commit,
+                                                             setup_build_report, commit, zip_sha)
         report["status"] = "PASS"
     except (Exception, KeyboardInterrupt) as exc:
         report["status"] = "FAIL"
@@ -304,10 +384,17 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--confirm-disposable", action="store_true", required=True)
     parser.add_argument("--with-managed-providers", action="store_true")
+    parser.add_argument("--previous-archive", type=Path)
+    parser.add_argument("--previous-commit")
+    parser.add_argument("--setup-build-report", type=Path)
     args = parser.parse_args(argv)
+    if any((args.previous_archive, args.previous_commit, args.setup_build_report)) and not all(
+            (args.previous_archive, args.previous_commit, args.setup_build_report)):
+        parser.error("Offline upgrade requires all three previous/build identity inputs")
     try:
         run(args.setup, args.sha256, args.zip_sha256, args.commit, args.out,
-            with_managed=args.with_managed_providers)
+            with_managed=args.with_managed_providers, previous_archive=args.previous_archive,
+            previous_commit=args.previous_commit, setup_build_report=args.setup_build_report)
     except (Exception, KeyboardInterrupt) as exc:
         print("[WINDOWS SMOKE FAIL] " + type(exc).__name__, file=sys.stderr)
         return 1

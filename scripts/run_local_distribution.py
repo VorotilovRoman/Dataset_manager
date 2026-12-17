@@ -399,12 +399,15 @@ def run(args) -> int:
         setup = setupdir / "dist" / ("DatasetManager-candidate-" + commit[:12] + "-Setup.exe")
         setup_sha = digest(setup) if setup.is_file() else ""
         zip_sha = digest(current_zip) if current_zip.is_file() else ""
+        offline_args = (["--previous-archive", old_zip, "--previous-commit", previous,
+                         "--setup-build-report", setupdir / "build-report.json"]
+                        if getattr(args, "with_offline_upgrade", False) else [])
         gate.windows_step("windows-setup-lifecycle", [py, "scripts/test_windows_distribution.py",
                           "--setup", setup, "--sha256", setup_sha, "--zip-sha256", zip_sha,
                           "--commit", commit, "--confirm-disposable",
-                          *(["--with-managed-providers"] if args.with_providers else [])],
+                          *(["--with-managed-providers"] if args.with_providers else []), *offline_args],
                           src, "setup-lifecycle", short_base,
-                          requires=("setup-build",), timeout=7200, env=env)
+                          requires=("setup-build", "zip-previous") if offline_args else ("setup-build",), timeout=7200, env=env)
     else:
         gate.skip("setup-build", "Provide trusted runtime archive, digest and ISCC")
         gate.skip("windows-setup-lifecycle", "Setup build not requested")
@@ -423,12 +426,16 @@ def main(argv=None) -> int:
     parser.add_argument("--allow-newer-node", action="store_true",
                         help="Diagnostic only: allow a newer stable Node in the same major version")
     parser.add_argument("--with-providers", action="store_true", help="Run isolated existing Compose and MinIO gates")
+    parser.add_argument("--with-offline-upgrade", action="store_true",
+                        help="Test offline update and rollback from an explicit compatible previous commit")
     parser.add_argument("--setup-runtime", type=Path)
     parser.add_argument("--runtime-sha256")
     parser.add_argument("--iscc", type=Path)
     parser.add_argument("--confirm-disposable", required=True, action="store_true",
                         help="Use only a disposable Windows account/machine and free port 8000")
     args = parser.parse_args(argv)
+    if args.with_offline_upgrade and (args.resume or not args.setup_runtime or not args.previous_commit):
+        parser.error("Offline update gate requires fresh run, Setup runtime and explicit previous commit")
     try:
         if args.resume:
             workspace, _, _ = load_resume(args.resume)
