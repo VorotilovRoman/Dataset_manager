@@ -5,22 +5,22 @@ GitHub Actions остаются отключёнными; результаты �
 
 ## Актуальный рабочий план CD — 17.12.2026
 
-**Статус: IN PROGRESS.** CD-03.3a/b: diagnostic 35/35 + managed Setup evidence PASS на указанном ниже SHA. Объединённый пакет CD-03/04: installed canonical maintenance, attachment diagnostics, offline same-schema update — CODE / NOT_RUN. Строгая и финальная приёмка открыты.
+**Статус: IN PROGRESS.** CD-03.3a/b: diagnostic 35/35 + managed Setup evidence PASS на указанном ниже SHA. Объединённый пакет CD-03/04: installed canonical maintenance + local diagnostics — diagnostic/evidence PASS; реальный offline update открыт. Строгая и финальная приёмка открыты.
 
 ### 1. Исходная точка
 
 | Показатель | Результат |
 |---|---|
-| Испытанный исходный код | `26a64bc5a877f308da2dd2dfe2ebf3f65dce171f` |
+| Испытанный исходный код | `69a29320660f683c0f7e8b9b593351bc548727a7` |
 | Предыдущая версия для обновления | `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad` (evidence PASS) |
-| Runner | `26a64bc5a877f308da2dd2dfe2ebf3f65dce171f` (evidence PASS) |
+| Runner | `69a29320660f683c0f7e8b9b593351bc548727a7` (evidence PASS) |
 | Локальная Windows QA | 35/35 PASS; 0 FAIL/BLOCKED |
 | Node | Диагностический режим; strict historical gate открыт |
 | Setup.exe | Build + lifecycle + local artifact evidence PASS |
 | Full Windows acceptance | NOT_RUN |
 | Публикация и merge | Не разрешены |
 
-Последняя проверенная сборка: QA `CD03B-20261217-004302-271`, 35/35, 16 portable groups, components 2/2, ordinary providers 8/8, managed CLI 10/10, managed Setup 2/2; local evidence PASS. Следующий объединённый пакет CD-03/04; строгие gates открыты. Полные хеши сохранены в истории ниже.
+Последняя проверенная сборка: QA `CD03-CD04-20261217-020438-082`, 35/35, 17 portable groups, canonical 30/30 и все прежние managed/Setup проверки PASS; полные хеши в истории ниже.
 
 ### 2. Состояние исходных этапов F.2
 
@@ -32,12 +32,12 @@ GitHub Actions остаются отключёнными; результаты �
 | F.2.4–5 | Network ZIP, CMD и MINGW64 — PASS | Preflight путей, журнал установки |
 | F.2.6 | Bundled runtime / offline wheelhouse — код | Фактическая автономная установка |
 | F.2.7 | Backend lifecycle и клиентский smoke — PASS | Reboot, ярлыки, автозапуск, ротация |
-| F.2.8 | SQLite, local attach и managed CLI PG17/SILO — diagnostic PASS | Managed Setup/ZIP provisioning — CODE; remote TLS и полный граф открыты |
+| F.2.8 | SQLite, local attach и managed CLI PG17/SILO — diagnostic PASS | Managed Setup/ZIP и representative graph PASS; remote TLS и limited accounts открыты |
 | F.2.9 | Одноразовая авторизация — PASS; ACL — код | Реальные ACL, аудит журналов и проверка опасных профилей |
 | F.2.10 | Inno Setup, wizard, build/lifecycle — diagnostic PASS | Сверка EXE, чистая offline Windows, лицензии и подпись |
 | F.2.11 | Две версии SQLite, неизменная схема — PASS | Новые миграции, rollback, offline update, PG/SILO |
 | F.2.12 | SQLite backup/uninstall/recovery с domain fixture — PASS | Полный граф, отказоустойчивость, внешние хранилища |
-| F.2.13 | Portable 16 групп и локальный runner 35/35 PASS на e096d3e | Новый managed Setup gate и расширение W01–W09 |
+| F.2.13 | Portable 17 групп и локальный runner 35/35 PASS на 69a2932 | Новый managed Setup gate и расширение W01–W09 |
 | F.2.14 | Отключённые workflow и контракты — код/профильные тесты | Проверка workflow, exact-artifact release gate, публикация по разрешению |
 | F.2.15 | Документация и аудит продолжаются | Сверка доказательств, полные инструкции |
 | F.2.16 | NOT_RUN | Заключительная приёмка, merge и регрессия master |
@@ -50,8 +50,8 @@ P0 — первоочередные блокеры автономной пост
 |---|---|---|---|---|
 | CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
 | CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | EXPANDED SMOKE + EVIDENCE PASS / OFFLINE OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / GRAPH + DIAGNOSTICS CODE / REMOTE OPEN |
-| CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | CANONICAL + OFFLINE SAME-SCHEMA CODE / MIGRATION + ROLLBACK OPEN |
+| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / GRAPH + LOCAL DIAGNOSTICS PASS / REMOTE OPEN |
+| CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | CANONICAL PASS / OFFLINE UPDATE CODE / MIGRATION + ROLLBACK OPEN |
 | CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | TODO |
 | CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | TODO |
 | CD-07 | P1 | Выпуск и публикация точных артефактов | CD-06 | TODO |
@@ -76,9 +76,9 @@ P0 — первоочередные блокеры автономной пост
 #### CD-03 — Хранилища (F.2.8–9)
 
 - [x] Сохранить простой SQLite как профиль по умолчанию; diagnostic PASS на e096d3e.
-- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership — Windows diagnostic/evidence PASS на e096d3e; Setup/ZIP wizard integration CODE / NOT_RUN, limited runtime accounts и recovery после частичной ошибки открыты.
+- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership — Windows diagnostic/evidence PASS на e096d3e; Setup/ZIP wizard integration PASS на 26a64bc, limited runtime accounts и recovery после частичной ошибки открыты.
 - [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: disposable installed-provider gate (локальные PG17/SILO) PASS на f79158bd; remote TLS и полный CRUD/import/export ещё открыты.
-- [ ] Добавить проверки неверных credentials, недоступного сервера, несовместимой схемы и опасного профиля. Не создавать и не удалять чужие ресурсы.
+- [x] Негативные локальные проверки credentials, недоступности и отсутствующей схемы PASS на 69a2932; опасные remote TLS profiles — дальнейший gate. Не создавать и не удалять чужие ресурсы.
 - Gate: W04 — реальные installed API/GUI и representative CRUD/import/export на всех трёх профилях, доказательства сохранности внешнего state при отказе/удалении. Compose PASS не заменяет этот gate.
 
 #### CD-04 — Обновление и восстановление (F.2.11–12)
@@ -404,3 +404,7 @@ New explicit modes `managed-postgres` and `managed-s3` in Setup (silent `/IDMSTO
 Windows gates расширены без новых верхнеуровневых стадий: реальный REST граф (изображение, 2 ревизии аннотации, pinned dataset version, YOLO job и артефакт), canonical check/export/verify, dry-run/restore/resume в отдельную SQLite для каждого из трёх источников, дополнительно native PG и S3 targets, отказ для непустого target, неизменность graph SHA, негативные локальные проверки credentials, недоступности и отсутствующей схемы на обоих providers. Доказательства `canonical_sqlite` и `canonical_checks` обязательны при новом `--require-canonical` (включает managed Setup/managed/expanded). 35 top-level stages, 17 portable groups. Новый Windows gate NOT_RUN. Полные raw logs и graph packages остаются локальными/защищёнными, не выкладывать в Git. Scope representative graph, не все CRUD/UI/import permutations. Least-privilege PG/SILO runtime accounts, custom CA/remote TLS real acceptance, partial provisioning recovery, changed-schema migration и строгая offline/Windows/release acceptance остаются открытыми. GitHub Actions/master/release без изменений. [Инструкция по эксплуатации](installed_canonical_maintenance.md).
 
 Локальная проверка выделенных helpers command_args/ordinary/separate_output и verify_canonical до добавления alias-сценария: 23/23 PASS в Linux (извлечённые функции, не полный checkout или полный unittest). Прямой git checkout недоступен из-за DNS; новый Windows gate NOT_RUN. Дополнены проверка исходного target alias и регрессия передачи trusted offline bundle SHA через perform(); source identity проверяется под ordinary maintenance lock. Требуется единый полный gate после всего пакета; не запрашивать отдельные ручные прогоны для промежуточных commits.
+
+### 17.12.2026 — CD-03/04 canonical Windows diagnostic/evidence PASS
+
+QA `CD03-CD04-20261217-020438-082`; source/runner `69a29320660f683c0f7e8b9b593351bc548727a7`; previous `0b4f46af3dc6cf98fc2227e92a832a630b7b84ad`. Clean version preflight PASS; fresh 35/35 stages, 17 portable groups, no failed/blocked top-level stages. Verifier --require-canonical PASS; component 2/2, providers 8/8, managed CLI 10/10, managed Setup 2/2, canonical SQLite 6/6, PG17 12/12, SILO 12/12. Each representative graph contains 2 annotation revisions, 17 audit records, image original/preview, dataset/version/item and job snapshot/artifact. Graph SHA-256 SQLite 6701fbe7f4bf24c7bd6120183c9758cd20f632cdb18ea9fb553da783a4f44832; PG 2981a4103876163dc6238a39254cddf1c7237aaebd285d2e1d5534dc6fc0d2e3; SILO c0716ec2e02454c8ebb286531a6a1c579f5348042a27dc08724f7cc64b333033. ZIP a19ff0c1c01db656285655f0f3a280051d704d743387fa61f9a5db1ce21d9351; previous ZIP a24bbf8e9e1e08812a3d0e99ea22d3e2bc6c4bd39b13af35e6f94241f56d3dbb; Setup cfa64cf6d7cf4f36b4eb96afcf831cf2d59b85fd10ffab67d235a6c8cf978fbd; runtime f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82; ISCC f02fa0e5f237b47d7ed1edae9b991866ec94fe02af61eb6a73e94f92fe8e0604; bundle manifest 5a1d1c6ace2dc90763069d4b2022feb7492b4248c31151f11caeae08e82534a1; license inventory b0638bc792fa8bd7842b324aec504228aa976dab720260d2fb901d17af42dd95, 47 wheels. Node v24.19.0/npm 11.17.0, allow-newer-same-major. Scope local evidence consistency only; raw inner logs/warnings not independently inspected. Strict Windows acceptance NOT_RUN, license review NOT_REVIEWED, publication_authorized false. Canonical installed operations and negative local attachment checks PASS at this exact SHA; real offline update, changed-schema migration, rollback, external provider update, limited accounts and remote TLS remain open. No PASS inheritance to later SHA.
