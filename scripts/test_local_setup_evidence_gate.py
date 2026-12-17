@@ -180,6 +180,11 @@ class LocalSetupEvidenceTests(unittest.TestCase):
                                    "privilege_checks": {"managed-postgres-restricted-role": "PASS"}})
         self.assertEqual(evidence.verify(self.root, self.commit, require_offline_upgrade=True)["offline_upgrade"],
                          smoke["offline_upgrade"])
+        with self.assertRaisesRegex(ValueError, "Private DACL evidence incomplete"):
+            evidence.verify(self.root, self.commit, require_recovery=True)
+        smoke["private_acl_checks"] = {name: "PASS" for name in (
+            "separate-state", "retained-backup", "recovered-state")}
+        self.write(self.smoke, smoke)
         with self.assertRaisesRegex(ValueError, "recovery checks incomplete"):
             evidence.verify(self.root, self.commit, require_recovery=True)
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,

@@ -216,12 +216,17 @@ def provision_recovered(registry, mode):
     # failure in production code before permitting recovery.
     if doc["phase"] != "initialized" or doc["status"] != "FAIL":
         raise RuntimeError("Interrupted provisioning did not retain recoverable receipt")
+    from installed_permissions import assert_private_acl
+    assert_private_acl(registry, path, registry / "profile.json", registry / "initialization-state",
+                       registry / "initialization-state" / ".env")
     before = (registry / "profile.json").read_bytes()
     recovered = managed.recover(registry, doc["identity"], confirm=True)
     if (recovered["status"] != "PASS" or recovered["phase"] != "ready"
             or recovered["container_id"] != doc["container_id"]
             or (registry / "profile.json").read_bytes() != before):
         raise RuntimeError("Recovery changed provider or credentials")
+    assert_private_acl(registry, path, registry / "profile.json", registry / "initialization-state",
+                       registry / "initialization-state" / ".env")
     return recovered
 
 

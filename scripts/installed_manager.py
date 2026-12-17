@@ -162,7 +162,7 @@ def status(app: Path, runtime: Path) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "backup", "update", "rollback", "restore-copy", "deactivate",
+    parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "audit-state", "backup", "update", "rollback", "restore-copy", "deactivate",
                                            "storage-check", "storage-export", "storage-restore", "storage-verify"))
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--commit")
@@ -192,6 +192,8 @@ def main(argv=None) -> int:
                 raise LifecycleError("Rollback requires --backup, --commit and --confirm-rollback only")
         elif args.confirm_rollback:
             raise LifecycleError("Rollback confirmation requires rollback action")
+        if args.action == "audit-state" and (args.archive or args.commit or args.backup or args.restore_dir):
+            raise LifecycleError("State audit accepts no maintenance arguments")
         state = installation_state(APP)
         runtime = runtime_dir(state)
         with exclusive(runtime / "installed-command.lock"):
@@ -254,6 +256,13 @@ def main(argv=None) -> int:
                     except (OSError, ValueError, KeyError):
                         print("[UPDATE WARNING] Windows registration could not be refreshed", file=sys.stderr)
                 print("[MAINTENANCE PASS] " + str(backup))
+            elif args.action == "audit-state":
+                from installed_permissions import audit_state
+
+                try:
+                    print(json.dumps(audit_state(state), sort_keys=True), flush=True)
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                    raise LifecycleError("Private state DACL audit failed; inspect permissions locally") from None
             elif args.action == "shortcuts":
                 from installed_shortcuts import create_shortcuts
 

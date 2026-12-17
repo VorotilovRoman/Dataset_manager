@@ -328,6 +328,12 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
         record("http-readiness-auth-storage-catalog")
         from windows_canonical_fixture import run_canonical_graph
         report["canonical_sqlite"] = run_canonical_graph(first, out / "canonical-private", "sqlite")
+        from installed_permissions import assert_private_acl, audit_state
+        state = state_of(first)
+        audit_state(state)
+        execute([first / "versions" / active_app(first).name / ".venv" / "Scripts" / "python.exe",
+                 active_app(first) / "scripts" / "installed_manager.py", "audit-state"], cwd=first)
+        report["private_acl_checks"] = {"separate-state": "PASS"}
         manager(first, "backup")
         copies = list((state_of(first) / "backups").glob("snapshot-*"))
         if len(copies) != 1:
@@ -343,6 +349,8 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
         if graph(database(first)) != before or token(first) != old_token:
             raise RuntimeError("Uninstall changed retained state")
         verify_snapshot(backup)
+        assert_private_acl(state, state / ".env", backup, backup / "configuration.env", backup / "idm.sqlite3")
+        report["private_acl_checks"]["retained-backup"] = "PASS"
         record("uninstall-retains-state")
         install(setup, second, commit, backup, clients="web")
         report["component_checks"]["web"] = "PASS"
@@ -350,6 +358,8 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
             raise RuntimeError("Recovery mismatch")
         record("reinstall-verified-copy")
         check_http(second, domain_id)
+        audit_state(state_of(second))
+        report["private_acl_checks"]["recovered-state"] = "PASS"
         remove(second)
         if graph(database(first)) != before:
             raise RuntimeError("Original database changed")

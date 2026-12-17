@@ -177,6 +177,10 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         require(managed_setup_checks == {"postgres": "PASS", "s3": "PASS"},
                 "Managed Setup checks incomplete")
 
+    private_acl_checks = smoke.get("private_acl_checks")
+    if private_acl_checks is not None or require_recovery:
+        require(private_acl_checks == {name: "PASS" for name in (
+            "separate-state", "retained-backup", "recovered-state")}, "Private DACL evidence incomplete")
     offline_upgrade = smoke.get("offline_upgrade")
     if offline_upgrade is not None or require_offline_upgrade:
         require(isinstance(offline_upgrade, dict) and offline_upgrade.get("status") == "PASS"
@@ -254,6 +258,7 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
         "canonical_sqlite": canonical_sqlite, "canonical_checks": canonical_checks,
         "offline_upgrade": offline_upgrade, "privilege_checks": privilege_checks,
         "rollback_after_writes": rollback_after_writes, "recovery_checks": recovery_checks,
+        "private_acl_checks": private_acl_checks,
     }
 
 

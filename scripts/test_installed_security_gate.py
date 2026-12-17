@@ -91,6 +91,58 @@ class ProfileTests(unittest.TestCase):
                 profiles.load_profile(path)
 
 
+class PrivateACLTests(unittest.TestCase):
+    def test_windows_audit_rejects_unsafe_paths_before_shell(self):
+        import installed_permissions as permissions
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            state = root / "state"
+            state.mkdir()
+            foreign = root / "foreign"
+            foreign.touch()
+            with patch.object(permissions.os, "name", "nt"), \
+                    patch.object(permissions, "account_sid") as sid, \
+                    patch.object(permissions.subprocess, "run") as run:
+                # Path instances are created before mocking os.name.
+                with self.assertRaises(ValueError):
+                    permissions.assert_private_acl(state, foreign)
+                sid.assert_not_called()
+                run.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "actual Windows DACL gate")
+    def test_actual_private_dacl_and_inheritance(self):
+        import installed_permissions as permissions
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            state = root / "private"
+            state.mkdir()
+            permissions.protect_state(state)
+            data = state / "data"
+            data.mkdir()
+            secret = data / "fixture.txt"
+            secret.write_text("fixture")
+            self.assertEqual(permissions.assert_private_acl(state, data, secret), 3)
+            # Only mutate this newly created disposable fixture.
+            subprocess.run(["icacls.exe", str(secret), "/grant", "*S-1-1-0:R"],
+                           check=True, capture_output=True, timeout=20)
+            with self.assertRaisesRegex(RuntimeError, "DACL"):
+                permissions.assert_private_acl(state, secret)
+
+    def test_audit_state_never_reads_secret_contents(self):
+        import installed_permissions as permissions
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "logs").mkdir()
+            with patch.object(permissions, "assert_private_acl", return_value=6) as audit:
+                result = permissions.audit_state(root)
+            self.assertEqual(result, {"status": "PASS", "scope": "private DACL", "checked_paths": 6})
+            self.assertIn(root / ".env", audit.call_args.args)
+            self.assertIn(root / "logs", audit.call_args.args)
+
+
 class TicketTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
