@@ -21,7 +21,7 @@ from zipfile import ZipFile
 
 from release_idm import verify, version_name
 from installed_profiles import load_profile, dotenv_line
-from installed_permissions import protect_state
+from installed_permissions import protect_state, safe_acl_failure
 from installed_sqlite_backup import atomic_json
 from installed_state import OWNER, external_path, owner_document, planned_state
 from installed_components import CLIENT_MODES, client_mode, requirement_args
@@ -427,7 +427,7 @@ def main(argv=None) -> int:
         return 1
     except (Exception, KeyboardInterrupt) as exc:
         # Never delete an existing or partially installed directory automatically.
-        print(f"[INSTALL FAILED] {type(exc).__name__}; no data deleted. "
+        print(f"[INSTALL FAILED] {safe_acl_failure(exc) or type(exc).__name__}; no data deleted. "
               "Inspect the preceding output and choose a fresh target for retry.", file=sys.stderr)
         return 1
 

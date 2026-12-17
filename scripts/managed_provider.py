@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from install_windows import clean_environment, create_state
-from installed_permissions import protect_state
+from installed_permissions import protect_state, safe_acl_failure
 from installed_profiles import load_profile
 from installed_sqlite_backup import atomic_json
 
@@ -578,7 +578,7 @@ def main(argv=None):
         print(json.dumps(result, indent=2))
         return 0
     except (Exception, KeyboardInterrupt) as exc:
-        print("[MANAGED PROVIDER ERROR] " + type(exc).__name__
+        print("[MANAGED PROVIDER ERROR] " + (safe_acl_failure(exc) or type(exc).__name__)
               + "; resources, if created, are retained; inspect the private registry.", file=sys.stderr)
         return 1
 

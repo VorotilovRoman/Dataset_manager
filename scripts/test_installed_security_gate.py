@@ -170,6 +170,8 @@ class PrivateACLTests(unittest.TestCase):
             # OWNER RIGHTS/Administrators ACL installed by CPython.
             subprocess.run(["icacls.exe", str(state), "/grant", "*S-1-1-0:(OI)(CI)R"],
                            check=True, capture_output=True, timeout=20)
+            with self.assertRaises(permissions.PrivateACLError):
+                permissions.assert_private_acl(state)
             permissions.protect_state(state)
             data = state / "data"
             data.mkdir()

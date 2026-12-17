@@ -14,6 +14,7 @@ import webbrowser
 
 from installed_state import resolve_state
 from installed_components import receipt_client_mode, require_action
+from installed_permissions import PrivateACLError, safe_acl_failure
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP / "backend"))
@@ -257,7 +258,7 @@ def main(argv=None) -> int:
                         print("[UPDATE WARNING] Windows registration could not be refreshed", file=sys.stderr)
                 print("[MAINTENANCE PASS] " + str(backup))
             elif args.action == "audit-state":
-                from installed_permissions import PrivateACLError, audit_state, safe_acl_failure
+                from installed_permissions import audit_state
 
                 try:
                     print(json.dumps(audit_state(state), sort_keys=True), flush=True)
@@ -294,6 +295,9 @@ def main(argv=None) -> int:
         return 0
     except Busy:
         print("[Lifecycle] Another command is running; retry later", file=sys.stderr)
+        return 2
+    except PrivateACLError as exc:
+        print("[Lifecycle] " + safe_acl_failure(exc), file=sys.stderr)
         return 2
     except LifecycleError as exc:
         print("[Lifecycle] " + str(exc), file=sys.stderr)

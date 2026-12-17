@@ -340,7 +340,7 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
             # Only a whitelisted ACL message may cross the child boundary.
             prefix = "[Lifecycle] "
             message = audit.stderr.strip()
-            if message.startswith(prefix):
+            if message.startswith(prefix + "Private Windows DACL "):
                 raise PrivateACLError(safe_acl_failure(PrivateACLError(message[len(prefix):])))
             raise RuntimeError("Installed audit-state action failed")
         installed_audit = json.loads(audit.stdout)
