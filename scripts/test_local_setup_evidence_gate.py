@@ -180,6 +180,14 @@ class LocalSetupEvidenceTests(unittest.TestCase):
                                    "privilege_checks": {"managed-postgres-restricted-role": "PASS"}})
         self.assertEqual(evidence.verify(self.root, self.commit, require_offline_upgrade=True)["offline_upgrade"],
                          smoke["offline_upgrade"])
+        with self.assertRaisesRegex(ValueError, "recovery checks incomplete"):
+            evidence.verify(self.root, self.commit, require_recovery=True)
+        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
+                                   "managed_checks": managed, "canonical_checks": canonical,
+                                   "privilege_checks": {"managed-postgres-restricted-role": "PASS"},
+                                   "recovery_checks": {"postgres": "PASS", "s3": "PASS"}})
+        self.assertEqual(evidence.verify(self.root, self.commit, require_recovery=True)["recovery_checks"],
+                         {"postgres": "PASS", "s3": "PASS"})
         canonical["s3"]["counts"]["annotation_revisions"] = 1
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
                                    "managed_checks": managed, "canonical_checks": canonical})

@@ -193,11 +193,45 @@ def cleanup_managed_fixture(registry: Path, doc: dict) -> None:
     docker_call(docker, "volume", "rm", volume, timeout=45)
 
 
-def run_managed(archive: Path, commit: str, out: Path, record, record_canonical, record_privileges) -> None:
+def provision_recovered(registry, mode):
+    from unittest.mock import patch
+
+    write = managed.atomic_json
+
+    def interrupt(path, doc):
+        if path.name == managed.RECEIPT and doc.get("phase") == "ready":
+            raise InterruptedError("QA injected interruption before publication commit")
+        return write(path, doc)
+
+    with patch.object(managed, "atomic_json", side_effect=interrupt):
+        try:
+            managed.provision(registry, mode, free_loopback_port(), confirm=True)
+        except InterruptedError:
+            pass
+        else:
+            raise RuntimeError("Provisioning interruption was not exercised")
+    path = registry / managed.RECEIPT
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    # Provision's catch records the in-memory ready phase; normalize that
+    # failure in production code before permitting recovery.
+    if doc["phase"] != "initialized" or doc["status"] != "FAIL":
+        raise RuntimeError("Interrupted provisioning did not retain recoverable receipt")
+    before = (registry / "profile.json").read_bytes()
+    recovered = managed.recover(registry, doc["identity"], confirm=True)
+    if (recovered["status"] != "PASS" or recovered["phase"] != "ready"
+            or recovered["container_id"] != doc["container_id"]
+            or (registry / "profile.json").read_bytes() != before):
+        raise RuntimeError("Recovery changed provider or credentials")
+    return recovered
+
+
+def run_managed(archive: Path, commit: str, out: Path, record, record_canonical, record_privileges,
+                record_recovery) -> None:
     for mode in ("postgres", "s3"):
         registry = out / ("managed-" + mode + "-private")
         root = out / ("managed-" + mode)
-        doc = managed.provision(registry, mode, free_loopback_port(), confirm=True)
+        doc = provision_recovered(registry, mode)
+        record_recovery(mode)
         record(mode, "provisioned")
         try:
             if mode == "postgres":
@@ -248,7 +282,7 @@ def run(archive: Path, commit: str, out: Path) -> None:
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     report = {"commit": commit, "status": "RUNNING", "checks": {}, "managed_checks": {},
-              "canonical_checks": {}, "privilege_checks": {}}
+              "canonical_checks": {}, "privilege_checks": {}, "recovery_checks": {}}
     summary = out / "summary.json"
 
     def record(mode, check):
@@ -260,6 +294,11 @@ def run(archive: Path, commit: str, out: Path) -> None:
         report["managed_checks"].setdefault(mode, {})[check] = "PASS"
         atomic_json(summary, report)
         print("managed " + mode + ": " + check + " PASS", flush=True)
+
+    def record_recovery(mode):
+        report["recovery_checks"][mode] = "PASS"
+        atomic_json(summary, report)
+        print("managed interrupted publication recovery " + mode + ": PASS", flush=True)
 
     def record_privileges(check):
         report["privilege_checks"][check] = "PASS"
@@ -310,7 +349,7 @@ def run(archive: Path, commit: str, out: Path) -> None:
                         manager(root, "stop")
         report["active_mode"] = "managed"
         atomic_json(summary, report)
-        run_managed(archive, commit, out, record_managed, record_canonical, record_privileges)
+        run_managed(archive, commit, out, record_managed, record_canonical, record_privileges, record_recovery)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status="FAIL", error_type=type(exc).__name__)
         raise

@@ -11,6 +11,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 from install_windows import clean_environment, create_state
@@ -19,6 +20,9 @@ from installed_profiles import load_profile
 from installed_sqlite_backup import atomic_json
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+from idm_lifecycle import exclusive  # noqa: E402
+
 LABEL = "idm.cd.managed-provider"
 PG_IMAGE = "postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67"
 SILO_IMAGE = "pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"
@@ -288,10 +292,15 @@ def provision(root, mode, port, *, confirm=False):
     root = safe_root(root, new=True)
     docker, context, engine = local_docker()
     identity = secrets.token_hex(16)
-    name, volume = names(mode, identity)
     args, env, profile = provider_spec(mode, identity, port, secrets.token_hex(24))
     root.mkdir(mode=0o700, exist_ok=False)
     protect_state(root)
+    with exclusive(root / "provider-operation.lock"):
+        return provision_locked(root, mode, port, docker, context, engine, identity, args, env, profile)
+
+
+def provision_locked(root, mode, port, docker, context, engine, identity, args, env, profile):
+    name, volume = names(mode, identity)
     doc = {"format": 1, "identity": identity, "mode": mode, "port": port,
            "context": context, "engine": engine, "container_id": None,
            "phase": "planned", "status": "RUNNING"}
@@ -332,9 +341,101 @@ def provision(root, mode, port, *, confirm=False):
     except (Exception, KeyboardInterrupt):
         # Deliberately retain registry, container, volume and credentials for recovery.
         # No rm/prune/volume-delete operations, even on failure.
-        doc["status"] = "FAIL"
-        atomic_json(receipt, doc)
+        durable = json.loads(receipt.read_text(encoding="utf-8"))
+        durable["status"] = "FAIL"
+        atomic_json(receipt, durable)
         raise
+
+
+def recovery_profile(root, doc):
+    """Choose exactly one private profile and bind it to the owned provider."""
+    paths = [root / "pending-profile.json", root / "profile.json"]
+    existing = [path for path in paths if path.exists() or path.is_symlink()]
+    if len(existing) != 1:
+        raise ValueError("Ambiguous or missing recovery profile")
+    path = existing[0]
+    if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("Unsafe recovery profile")
+    raw = path.read_bytes()
+    profile = json.loads(raw)
+    mode, settings = load_profile(path)
+    if mode != doc["mode"]:
+        raise ValueError("Recovery profile mode mismatch")
+    secret = profile["password" if mode == "postgres" else "secret_key"]
+    _, _, expected = provider_spec(mode, doc["identity"], doc["port"], secret)
+    if mode == "postgres":
+        # Never publish the administrator or reset a partially created role.
+        expected["username"] = "idm_runtime"
+    if profile != expected or path.read_bytes() != raw:
+        raise ValueError("Recovery profile is not the expected runtime identity")
+    if path.name == "profile.json" and doc["phase"] != "initialized":
+        raise ValueError("Published profile requires initialized receipt")
+    return path, raw, profile, settings
+
+
+VERIFY_RECOVERY = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from app.core.config import get_settings
+from app.storage.installed_attach import check_existing
+settings = get_settings()
+check_existing(settings)
+"""
+
+
+def verify_recovery(root, profile, settings):
+    """Read-only attach, no initialization, migration, credential reset or writes."""
+    with TemporaryDirectory(prefix="recovery-check-", dir=root) as folder:
+        state = Path(folder) / "state"
+        create_state(state, settings)
+        result = subprocess.run([sys.executable, "-c", VERIFY_RECOVERY, str(ROOT / "backend")],
+                                cwd=state, env=clean_environment(state), stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, check=False, timeout=180)
+        if result.returncode:
+            raise RuntimeError("Recovery requires a fully initialized compatible provider")
+    if profile["storage"] == "postgres":
+        verify_postgres_runtime(profile)
+
+
+def recover(root, expected_identity, *, confirm=False):
+    """Finalize an interrupted publication only after exact ownership and read-only checks."""
+    if not confirm or not isinstance(expected_identity, str) or not IDENTITY.fullmatch(expected_identity):
+        raise ValueError("Recovery requires --confirm-recover and exact --identity")
+    root = safe_root(root, new=False)
+    with exclusive(root / "provider-operation.lock"):
+        path = root / RECEIPT
+        if not path.is_file() or path.resolve(strict=True) != path or path.stat().st_size > 65536:
+            raise ValueError("Missing or redirected provider receipt")
+        raw = path.read_bytes()
+        doc = json.loads(raw)
+        if (doc.get("format") != 1 or doc.get("identity") != expected_identity
+                or doc.get("phase") not in {"container-created", "initialized"}
+                or doc.get("status") not in {"FAIL", "RUNNING"}):
+            raise ValueError("Recovery supports only interrupted initialization/publication; inspect earlier phases manually")
+        names(doc["mode"], doc["identity"])
+        valid_port(doc["port"])
+        docker, context, engine = local_docker()
+        if (context, engine) != (doc["context"], doc["engine"]):
+            raise RuntimeError("Docker Engine identity mismatch")
+        if owned_container(docker, doc) != "running":
+            raise RuntimeError("Recovery requires the owned container already running")
+        profile_path, profile_raw, profile, settings = recovery_profile(root, doc)
+        verify_recovery(root, profile, settings)
+        if (path.read_bytes() != raw or profile_path.read_bytes() != profile_raw
+                or owned_container(docker, doc) != "running"):
+            raise RuntimeError("Provider identity changed during recovery")
+        # Persist initialized before rename, so a crash between the two atomic
+        # operations is itself recoverable. Never overwrite another profile.
+        doc.update(phase="initialized", status="RUNNING")
+        atomic_json(path, doc)
+        if profile_path.name == "pending-profile.json":
+            destination = root / "profile.json"
+            if destination.exists() or destination.is_symlink():
+                raise RuntimeError("Recovery destination already exists")
+            profile_path.replace(destination)
+        doc.update(phase="ready", status="PASS")
+        atomic_json(path, doc)
+        return doc
 
 
 def manage(root, action, *, confirm_stop=False):
@@ -343,6 +444,11 @@ def manage(root, action, *, confirm_stop=False):
     if action == "stop" and not confirm_stop:
         raise ValueError("Stop IDM first and supply --confirm-stop")
     root = safe_root(root, new=False)
+    with exclusive(root / "provider-operation.lock"):
+        return manage_locked(root, action)
+
+
+def manage_locked(root, action):
     path = root / RECEIPT
     if not path.is_file() or path.resolve() != path:
         raise ValueError("Missing or redirected provider receipt")
@@ -372,6 +478,10 @@ def main(argv=None):
     create.add_argument("--mode", choices=tuple(SPECS), required=True)
     create.add_argument("--port", type=int, required=True)
     create.add_argument("--confirm-create", action="store_true")
+    resume = sub.add_parser("recover")
+    resume.add_argument("--registry", required=True, type=Path)
+    resume.add_argument("--identity", required=True)
+    resume.add_argument("--confirm-recover", action="store_true")
     for action in ("status", "start", "stop"):
         cmd = sub.add_parser(action)
         cmd.add_argument("--registry", required=True, type=Path)
@@ -381,6 +491,10 @@ def main(argv=None):
     try:
         if args.action == "create":
             doc = provision(args.registry, args.mode, args.port, confirm=args.confirm_create)
+            result = {"status": doc["status"], "mode": doc["mode"], "port": doc["port"],
+                      "profile": str(args.registry.absolute() / "profile.json")}
+        elif args.action == "recover":
+            doc = recover(args.registry, args.identity, confirm=args.confirm_recover)
             result = {"status": doc["status"], "mode": doc["mode"], "port": doc["port"],
                       "profile": str(args.registry.absolute() / "profile.json")}
         else:

@@ -140,6 +140,67 @@ class ManagedProviderTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "too broad"):
                 provider.verify_postgres_runtime(profile)
 
+    def recovery_fixture(self, root, mode="postgres", phase="initialized", published=False):
+        doc = {"format": 1, "identity": "a" * 32, "mode": mode, "port": 15432,
+               "context": "local", "engine": "original", "container_id": "b" * 64,
+               "phase": phase, "status": "FAIL"}
+        _, _, profile = provider.provider_spec(mode, doc["identity"], doc["port"], "fixture-secret")
+        if mode == "postgres":
+            profile["username"] = "idm_runtime"
+        (root / provider.RECEIPT).write_text(json.dumps(doc), encoding="utf-8")
+        (root / ("profile.json" if published else "pending-profile.json")).write_text(
+            json.dumps(profile), encoding="utf-8")
+        return doc
+
+    def test_recover_pending_and_already_renamed_profiles(self):
+        for published in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                doc = self.recovery_fixture(root, published=published)
+                with patch.object(provider, "local_docker", return_value=(["docker"], "local", "original")), \
+                        patch.object(provider, "owned_container", return_value="running"), \
+                        patch.object(provider, "verify_recovery") as verify, \
+                        patch.object(provider, "docker_call") as docker, \
+                        patch.object(provider, "initialize") as initialize:
+                    actual = provider.recover(root, doc["identity"], confirm=True)
+                self.assertEqual(actual["phase"], "ready")
+                self.assertEqual(actual["status"], "PASS")
+                self.assertTrue((root / "profile.json").is_file())
+                self.assertFalse((root / "pending-profile.json").exists())
+                verify.assert_called_once()
+                docker.assert_not_called()
+                initialize.assert_not_called()
+
+    def test_recovery_refuses_early_phase_and_wrong_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            doc = self.recovery_fixture(root, phase="volume-created")
+            with patch.object(provider, "local_docker") as docker:
+                for identity, confirm in ((doc["identity"], False), ("c" * 32, True), (doc["identity"], True)):
+                    with self.assertRaises(ValueError):
+                        provider.recover(root, identity, confirm=confirm)
+                docker.assert_not_called()
+
+    def test_recovery_refuses_admin_and_failed_readonly_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            doc = self.recovery_fixture(root)
+            path = root / "pending-profile.json"
+            profile = json.loads(path.read_text())
+            before = (root / provider.RECEIPT).read_bytes()
+            with patch.object(provider, "local_docker", return_value=(["docker"], "local", "original")), \
+                    patch.object(provider, "owned_container", return_value="running"), \
+                    patch.object(provider, "verify_recovery", side_effect=RuntimeError("schema missing")) as verify:
+                path.write_text(json.dumps(dict(profile, username="idm")))
+                with self.assertRaisesRegex(ValueError, "runtime identity"):
+                    provider.recover(root, doc["identity"], confirm=True)
+                verify.assert_not_called()
+                path.write_text(json.dumps(profile))
+                with self.assertRaisesRegex(RuntimeError, "schema missing"):
+                    provider.recover(root, doc["identity"], confirm=True)
+            self.assertEqual((root / provider.RECEIPT).read_bytes(), before)
+            self.assertFalse((root / "profile.json").exists())
+
     def test_no_cross_engine_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
