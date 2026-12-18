@@ -114,6 +114,64 @@ class LocalDistributionTests(unittest.TestCase):
             self.assertTrue(args.with_providers and args.with_offline_upgrade)
             self.assertFalse(args.allow_newer_node)
 
+    def test_diagnostics_reports_only_test_ids_and_exception_types(self):
+        import distribution_diagnostics as diagnosis
+
+        with tempfile.TemporaryDirectory() as temp:
+            qa = Path(temp) / "qa"
+            qa.mkdir()
+            commit = "a" * 40
+            main = {"commit": commit, "complete": True, "requested_status": "FAIL",
+                    "results": {"all-script-gates": {"status": "FAIL"},
+                                "portable-regression": {"status": "FAIL"},
+                                "setup-build": {"status": "PASS"}}}
+            (qa / "summary.json").write_text(json.dumps(main))
+            log = ("FAIL: test_correct (test_fixture.Tests.test_correct)\n"
+                   "----------------------------------------------------------------------\n"
+                   "Traceback (most recent call last):\n"
+                   "AssertionError: password=SECRET\n"
+                   "FAILED backend/tests/unit/test_x.py::test_value - PRIVATE\n")
+            (qa / "all-script-gates.log").write_text(log)
+            portable = qa / "portable"
+            portable.mkdir()
+            (portable / "summary.json").write_text(json.dumps({"identity": {"commit": commit},
+                "results": {"local-runner": {"status": "FAIL"}, "installer": {"status": "PASS"}}}))
+            (portable / "local-runner.log").write_text(log)
+            report = diagnosis.failures(qa)
+            self.assertEqual([item["name"] for item in report["failed_stages"]],
+                             ["all-script-gates", "portable-regression"])
+            self.assertEqual(report["failed_portable_groups"][0]["tests"][0],
+                             {"test": "test_fixture.Tests.test_correct", "status": "FAIL",
+                              "exception": "AssertionError"})
+            self.assertNotIn("SECRET", json.dumps(report))
+            self.assertNotIn("PRIVATE", json.dumps(report))
+            self.assertEqual(diagnosis.latest_qa(qa.parent), qa)
+
+    def test_diagnostics_refuses_portable_report_from_other_commit(self):
+        import distribution_diagnostics as diagnosis
+
+        with tempfile.TemporaryDirectory() as temp:
+            qa = Path(temp)
+            (qa / "summary.json").write_text(json.dumps({"commit": "a" * 40, "results": {}}))
+            portable = qa / "portable"
+            portable.mkdir()
+            (portable / "summary.json").write_text(json.dumps({"identity": {"commit": "b" * 40}}))
+            with self.assertRaisesRegex(ValueError, "source differs"):
+                diagnosis.failures(qa)
+
+    def test_focused_retest_selects_failed_group_and_all_script_gate(self):
+        import distribution_diagnostics as diagnosis
+
+        groups = {"installer": ("test-a",), "local-runner": ("test-b",)}
+        report = {"failed_stages": [{"name": "portable-regression"}, {"name": "all-script-gates"}],
+                  "failed_portable_groups": [{"name": "local-runner"}]}
+        self.assertEqual(set(diagnosis.retest_commands(report, groups)), {"local-runner", "all-script-gates"})
+        report["failed_portable_groups"] = []
+        self.assertEqual(set(diagnosis.retest_commands(report, groups)), set(groups) | {"all-script-gates"})
+        report["failed_portable_groups"] = [{"name": "not-a-group"}]
+        with self.assertRaisesRegex(ValueError, "Unknown portable"):
+            diagnosis.retest_commands(report, groups)
+
     def test_environment_excludes_production_configuration(self):
         with patch.dict(os.environ, {"API_TOKEN": "fixture", "IDM_STATE_ROOT": "fixture",
                                     "DATABASE_URL": "fixture", "AWS_ACCESS_KEY_ID": "fixture",

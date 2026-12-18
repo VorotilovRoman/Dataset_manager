@@ -1,0 +1,217 @@
+"""Read-only, shareable failure summary for local distribution QA.
+
+Only test identifiers, statuses and exception class names are emitted. Raw
+tracebacks, exception messages, environment values and credentials stay local.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+FAILED = {"FAIL", "ERROR", "TIMEOUT", "BLOCKED"}
+NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
+SHA = re.compile(r"[a-f0-9]{40}")
+UNIT = re.compile(r"^(?:FAIL|ERROR): (?:test_[A-Za-z0-9_]+|setUpClass|tearDownClass|setUpModule|tearDownModule)"
+                  r" \(([A-Za-z_][A-Za-z0-9_.]*)\)")
+PYTEST = re.compile(r"^FAILED ((?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.py(?:::[A-Za-z_][\w]*)+)")
+EXCEPTION = re.compile(r"^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*(?:Error|Exception|Failure))(?::|$)")
+LIMIT = 25
+
+
+def read_json(path: Path) -> dict:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError("Missing or unsafe QA summary")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("Invalid QA summary")
+    return value
+
+
+def read_tests(log: Path) -> list[dict]:
+    """Bounded identifiers only; never forward an assertion's values."""
+    if log.is_symlink() or not log.is_file() or log.stat().st_size > 64 * 1024 * 1024:
+        return []
+    found = {}
+    current = None
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if match := UNIT.match(line):
+                name = match[1]
+                current = found.setdefault(name, {"test": name, "status": line.split(":", 1)[0]})
+            elif match := PYTEST.match(line):
+                name = match[1]
+                current = found.setdefault(name, {"test": name, "status": "FAIL"})
+            elif current is not None and (match := EXCEPTION.match(line)):
+                current["exception"] = match[1]
+            elif line.startswith("===="):
+                current = None
+            if len(found) >= LIMIT:
+                break
+    return list(found.values())
+
+
+def failures(qa: Path) -> dict:
+    root = qa.resolve(strict=True)
+    main = read_json(root / "summary.json")
+    commit = main.get("commit", "")
+    if not isinstance(commit, str) or not SHA.fullmatch(commit):
+        raise ValueError("Invalid QA source commit")
+    result = {"scope": "diagnostic-only; no acceptance claim", "commit": commit,
+              "complete": main.get("complete") is True, "failed_stages": [], "failed_portable_groups": []}
+    for name, item in main["results"].items():
+        if NAME.fullmatch(name) and item.get("status") in FAILED:
+            entry = {"name": name, "status": item["status"]}
+            # Only the canonical local log name, not a path from JSON.
+            entry["tests"] = read_tests(root / (name + ".log")) if name in {
+                "all-script-gates", "backend-regression", "qt-regression"} else []
+            result["failed_stages"].append(entry)
+    portable = root / "portable"
+    if not portable.is_symlink() and (portable / "summary.json").is_file():
+        groups = read_json(portable / "summary.json")
+        if groups.get("identity", {}).get("commit") != commit:
+            raise ValueError("Portable report source differs from QA source")
+        for name, item in groups["results"].items():
+            if NAME.fullmatch(name) and item.get("status") in FAILED:
+                result["failed_portable_groups"].append({
+                    "name": name, "status": item["status"], "tests": read_tests(portable / (name + ".log"))})
+    return result
+
+
+def latest_qa(base: Path) -> Path:
+    """Select only completed fresh top-level QA reports, not diagnostics."""
+    candidates = []
+    for summary in base.glob("*/summary.json"):
+        if summary.parent.is_symlink():
+            continue
+        try:
+            report = read_json(summary)
+            if (report.get("complete") is True and report.get("resumed_from") is None
+                    and report.get("requested_status") in {"PASS", "FAIL"}
+                    and SHA.fullmatch(report.get("commit", ""))):
+                candidates.append((summary.stat().st_mtime_ns, summary.parent))
+        except (OSError, ValueError, TypeError):
+            continue
+    if not candidates:
+        raise ValueError("No completed local QA found")
+    return max(candidates)[1]
+
+
+def emit(qa: Path, *, save=False) -> dict:
+    report = failures(qa)
+    rendered = json.dumps(report, ensure_ascii=False, indent=2)
+    if save:
+        (qa / "failures.json").write_text(rendered + "\n", encoding="utf-8")
+    print(rendered, flush=True)
+    return report
+
+
+def retest_commands(report: dict, groups: dict) -> dict:
+    failed = {item["name"] for item in report["failed_stages"]}
+    selected = [item["name"] for item in report["failed_portable_groups"]]
+    if not set(selected) <= set(groups):
+        raise ValueError("Unknown portable group in prior report")
+    commands = {name: groups[name] for name in selected}
+    if "portable-regression" in failed and not selected:
+        # Without group evidence, rerun the known portable groups only.
+        commands.update(groups)
+    if "all-script-gates" in failed:
+        commands["all-script-gates"] = ("-m", "unittest", "discover", "-s", "scripts", "-p", "test_*gate.py", "-v")
+    if not commands:
+        raise ValueError("No failed portable/script groups to retest")
+    return commands
+
+
+def retest(qa: Path) -> int:
+    """Run failed portable groups against current HEAD in a new worktree.
+
+    Use the dependency environment of the previous completed QA only for
+    diagnostics; never carry PASS records into acceptance for a new SHA.
+    """
+    from run_distribution_full import GROUPS
+    from run_local_distribution import ROOT, FULL_BRANCH, check_windows_host, checked_sha, clean_env, git
+
+    check_windows_host()
+    prior = read_json(qa / "summary.json")
+    report = failures(qa)
+    if not report["complete"] or prior.get("resumed_from") is not None:
+        raise ValueError("Use a completed fresh QA report")
+    if any(prior["results"].get(name, {}).get("status") != "PASS" for name in ("venv", "dependencies")):
+        raise ValueError("Previous QA dependency environment is not verified")
+    if git(ROOT, "branch", "--show-current") != FULL_BRANCH or git(ROOT, "status", "--porcelain"):
+        raise ValueError("Use a clean distribution branch")
+    commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
+    if git(ROOT, "ls-remote", "origin", "refs/heads/" + FULL_BRANCH).split() != [
+            commit, "refs/heads/" + FULL_BRANCH]:
+        raise ValueError("HEAD differs from origin")
+    old = checked_sha(report["commit"])
+    if git(ROOT, "diff", "--name-only", old, commit, "--", "backend/requirements*.txt",
+           "frontend_2/requirements*.txt"):
+        raise ValueError("Python requirements changed; run full QA with a fresh environment")
+    commands = retest_commands(report, GROUPS)
+    py = qa / "venv" / "Scripts" / "python.exe"
+    if not py.is_file() or py.resolve(strict=True) != py.absolute():
+        raise ValueError("Prior QA Python environment is unavailable or redirected")
+    out = Path(os.environ["LOCALAPPDATA"]) / "IDM-QA-DIAG" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    out.mkdir(parents=True, exist_ok=False)
+    hooks = out / "empty-hooks"
+    hooks.mkdir()
+    src = out / "src"
+    subprocess.run(["git", "-c", "core.hooksPath=" + str(hooks), "-C", str(ROOT),
+                    "worktree", "add", "--detach", str(src), commit], check=True, timeout=180)
+    env = clean_env(out)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PATH"] = str(py.parent) + os.pathsep + env.get("PATH", "")
+    result = {"scope": "diagnostic-only; no acceptance claim", "commit": commit,
+              "previous_qa_commit": old, "results": {}}
+    for name, command in commands.items():
+        log = out / (name + ".log")
+        with log.open("wb") as stream:
+            try:
+                code = subprocess.run([str(py), *command], cwd=src, env=env, stdout=stream,
+                                      stderr=subprocess.STDOUT, timeout=3600, check=False).returncode
+                status = "PASS" if code == 0 else "FAIL"
+            except subprocess.TimeoutExpired:
+                status = "TIMEOUT"
+            except OSError:
+                status = "ERROR"
+        if status == "PASS" and command[:3] == ("-m", "unittest", "discover"):
+            count = re.search(r"^Ran ([0-9]+) tests? in ", log.read_text(encoding="utf-8", errors="replace"), re.M)
+            if count is None or int(count[1]) == 0:
+                status = "ERROR"
+        result["results"][name] = {"status": status, "tests": read_tests(log) if status != "PASS" else []}
+        print(name + ": " + status, flush=True)
+    result["status"] = "PASS" if all(item["status"] == "PASS" for item in result["results"].values()) else "FAIL"
+    (out / "diagnostic-summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, indent=2), flush=True)
+    print("Diagnostic report: " + str(out / "diagnostic-summary.json"), flush=True)
+    return 0 if result["status"] == "PASS" else 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--qa", type=Path, help="Specific QA directory; default most recent completed fresh QA")
+    parser.add_argument("--retest", action="store_true", help="Run failed script/portable groups on current HEAD")
+    parser.add_argument("--confirm-disposable", action="store_true")
+    args = parser.parse_args(argv)
+    if args.retest and not args.confirm_disposable:
+        parser.error("--retest requires --confirm-disposable")
+    try:
+        qa = (args.qa or latest_qa(Path(os.environ["LOCALAPPDATA"]) / "IDM-QA")).resolve(strict=True)
+        if args.retest:
+            return retest(qa)
+        emit(qa)
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        # No report contents are printed on malformed input.
+        print("[DIAGNOSTICS ERROR] " + type(exc).__name__, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

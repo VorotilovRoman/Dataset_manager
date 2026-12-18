@@ -344,6 +344,12 @@ class Gate:
         print("Requested checks: " + self.report["requested_status"], flush=True)
         print("Full Windows acceptance: NOT_RUN", flush=True)
         print("Report: " + str(self.out / "summary.json"), flush=True)
+        if self.report["requested_status"] != "PASS":
+            from distribution_diagnostics import emit
+            try:
+                emit(self.out, save=True)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print("Failure diagnostics unavailable: " + type(exc).__name__, flush=True)
         return 0 if self.report["requested_status"] == "PASS" else 1
 
 

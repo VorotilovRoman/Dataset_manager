@@ -64,7 +64,27 @@ bash scripts/test_distribution_local.sh --confirm-disposable --with-providers \
 
 Подставить реальные путь и 64-символьную сумму. EXE строится из точного текущего ZIP, затем проверяется на том же disposable ПК. Это не тест на машине без установленного Python/Node и не проверка отключённой сети.
 
-## 4. Что отправить для анализа
+## 4. Быстрый анализ и перепроверка ошибок
+
+Проверка 18.12.2026, QA `20261218-161354-437153`, source/runner `952cf0ae66d71b31773549bcc36095c27f1ee964`: 33/35 PASS; FAIL только portable-regression и all-script-gates. Реальные installed PG/SILO, Setup, offline upgrade, ZIP lifecycle, React/Qt, Compose PASS по консольному выводу; полные внутренние отчёты и точные тесты ещё не получены. Evidence verifier не запускался, full Windows acceptance NOT_RUN. PASS не переносится на новый SHA.
+
+Для последнего завершённого свежего QA:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/distribution_diagnostics.py
+```
+
+Не запускает тестов; выводит только имена непройденных групп, идентификаторы тестов и типы исключений. При следующих полных запусках такой отчёт автоматически выводится при FAIL и записывается в `failures.json`. Не отправлять сырые логи с секретами.
+
+После исправления — быстрый диагностический повтор на **новом чистом HEAD**, без пересборки и переустановки:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/distribution_diagnostics.py --retest --confirm-disposable
+```
+
+Использует отдельный detached worktree и зависимости успешно подготовленного предыдущего QA (при изменении requirements требует новый full). Выполняет только непройденные portable группы и, если был FAIL, all-script-gates. Отчёт в `%LOCALAPPDATA%/IDM-QA-DIAG`; результаты не являются приёмкой и не изменяют предыдущий отчёт. Полный `--full` требуется для итогового кандидата.
+
+## 4.1. Что отправить для анализа
 
 - summary.json из корня каталога отчёта.
 - backend.xml и portable/summary.json, если созданы.
