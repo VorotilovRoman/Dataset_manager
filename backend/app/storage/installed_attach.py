@@ -104,7 +104,7 @@ def check_s3(settings: Settings) -> None:
             or endpoint.path not in {"", "/"} or endpoint.query or endpoint.fragment
             or (endpoint.scheme == "http" and endpoint.hostname.lower() not in LOCAL)):
         raise AttachError("S3_UNSAFE_PROFILE")
-    trust = {}
+    trust = {"verify": True}
     if settings.s3_ca_bundle is not None:
         try:
             if endpoint.scheme != "https":
@@ -116,7 +116,7 @@ def check_s3(settings: Settings) -> None:
         "s3", endpoint_url=settings.s3_endpoint_url, region_name=settings.s3_region, **trust,
         aws_access_key_id=settings.s3_access_key.get_secret_value(),
         aws_secret_access_key=settings.s3_secret_key.get_secret_value(),
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, proxies={},
                       connect_timeout=5, read_timeout=10, retries={"total_max_attempts": 1}),
     )
     backend = S3Backend(settings, client=client)

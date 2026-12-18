@@ -35,9 +35,9 @@ CID = re.compile(r"[a-f0-9]{64}")
 RECEIPT = "provider.json"
 
 
-def docker_call(docker, *args, env=None, timeout=30):
+def docker_call(docker, *args, env=None, timeout=30, stdin=None):
     result = subprocess.run([*docker, *args], cwd=ROOT, env=env, capture_output=True,
-                            text=True, check=False, timeout=timeout)
+                            text=True, check=False, timeout=timeout, input=stdin)
     if result.returncode:
         # Do not include raw Docker output, profile values or subprocess arguments.
         raise RuntimeError("Docker command failed: " + args[0])
@@ -197,6 +197,10 @@ if settings.storage_mode == "sql":
     sys.path.insert(0, str(Path(sys.argv[1]).parent / "scripts"))
     from managed_provider import create_postgres_runtime
     create_postgres_runtime(Path(sys.argv[2]))
+else:
+    sys.path.insert(0, str(Path(sys.argv[1]).parent / "scripts"))
+    from managed_provider import create_s3_runtime
+    create_s3_runtime(Path(sys.argv[2]), settings)
 """
 
 
@@ -270,6 +274,136 @@ def create_postgres_runtime(root):
     atomic_json(path, runtime)
 
 
+def s3_runtime_profile(identity, port, secret):
+    _, _, profile = provider_spec("s3", identity, port, secret)
+    return dict(profile, access_key="idm_runtime_" + identity)
+
+
+def s3_runtime_policy(identity):
+    names("s3", identity)
+    bucket = "arn:aws:s3:::idm-" + identity
+    # HeadBucket also requires ListBucket. Listing is bucket-wide; object
+    # access is restricted to the IDM prefix of this dedicated bucket.
+    return {"Version": "2012-10-17", "Statement": [
+        {"Effect": "Allow", "Action": ["s3:GetBucketLocation", "s3:ListBucket"],
+         "Resource": [bucket]},
+        {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+         "Resource": [bucket + "/idm/v1/*"]},
+    ]}
+
+
+# The pinned SILO image already contains mcli. Use its container-local root
+# credentials, never pass them to Windows argv or persist an admin alias.
+# mcli user add accepts the new secret on stdin; policy create reads /dev/stdin.
+SILO_ADMIN = """set -eu
+config=$(mktemp -d)
+trap 'rm -rf -- "$config"' EXIT
+export MC_HOST_idm="http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@127.0.0.1:9000"
+export MC_UPDATE=off NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+export HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy=
+mcli --config-dir "$config" --json "$@"
+"""
+
+
+def silo_admin(docker, doc, *args, stdin=None):
+    # Caller must have confirmed the immutable container ownership first.
+    return docker_call(docker, "exec", "-i", doc["container_id"], "sh", "-c",
+                       SILO_ADMIN, "idm-mcli", *args, stdin=stdin, timeout=30)
+
+
+def normalized_s3_policy(policy):
+    # SILO may reorder actions, statements and resources when serializing.
+    # Do not ignore conditions, denies, principals or extra permissions.
+    policy = dict(policy)
+    if policy.get("Id") == "":
+        policy.pop("Id")
+    statements = []
+    for entry in policy["Statement"]:
+        entry = dict(entry)
+        if entry.get("Sid") == "":
+            entry.pop("Sid")
+        for key in ("Action", "Resource"):
+            value = entry[key]
+            entry[key] = sorted([value] if isinstance(value, str) else value)
+        statements.append(entry)
+    policy["Statement"] = sorted(statements, key=lambda value: json.dumps(value, sort_keys=True))
+    return policy
+
+
+def verify_s3_runtime_policy(docker, doc, profile):
+    """Read only: require the expected enabled user, sole policy and exact grants."""
+    if (doc["mode"] != "s3" or profile != s3_runtime_profile(
+            doc["identity"], doc["port"], profile["secret_key"])
+            or owned_container(docker, doc) != "running"):
+        raise RuntimeError("Managed SILO runtime identity or ownership mismatch")
+    try:
+        user = json.loads(silo_admin(docker, doc, "admin", "user", "info", "idm", profile["access_key"]))
+        policy = json.loads(silo_admin(docker, doc, "admin", "policy", "info", "idm", "idm-runtime"))
+        info = policy["policyInfo"]
+        if (user["status"] != "success" or user["accessKey"] != profile["access_key"]
+                or user["userStatus"] != "enabled" or user["policyName"] != "idm-runtime"
+                or user.get("memberOf")
+                or policy["status"] != "success" or policy["policy"] != "idm-runtime"
+                or info["PolicyName"] != "idm-runtime"
+                or normalized_s3_policy(info["Policy"]) != normalized_s3_policy(s3_runtime_policy(doc["identity"]))):
+            raise ValueError("Unexpected privileges")
+    except (ValueError, TypeError, KeyError):
+        raise RuntimeError("Managed SILO runtime policy verification failed") from None
+    return True
+
+
+def verify_s3_runtime_access(settings):
+    """Read-only denial check using the exact runtime credentials."""
+    from app.storage.s3.backend import S3Backend
+    from botocore.exceptions import ClientError
+
+    backend = S3Backend(settings)
+    try:
+        try:
+            backend.client.get_bucket_policy(Bucket=backend.bucket)
+        except ClientError as exc:
+            if str(exc.response.get("Error", {}).get("Code", "")) in {"AccessDenied", "403"}:
+                return True
+            raise RuntimeError("Managed SILO privilege denial could not be verified") from None
+        raise RuntimeError("Managed SILO runtime can read bucket policy")
+    finally:
+        backend.close()
+
+
+def create_s3_runtime(root, settings):
+    """Provision a restricted user only in the explicitly newly created container."""
+    from app.storage.installed_attach import check_existing
+
+    path = root / "pending-profile.json"
+    doc = json.loads((root / RECEIPT).read_text(encoding="utf-8"))
+    docker, context, engine = local_docker()
+    if (doc.get("mode") != "s3" or doc.get("phase") != "container-created"
+            or doc.get("status") != "RUNNING" or (doc.get("context"), doc.get("engine")) != (context, engine)
+            or owned_container(docker, doc) != "running"):
+        raise RuntimeError("Managed SILO ownership not confirmed for user provisioning")
+    admin = json.loads(path.read_text(encoding="utf-8"))
+    _, _, expected = provider_spec("s3", doc["identity"], doc["port"], admin["secret_key"])
+    if admin != expected:
+        raise RuntimeError("Unexpected managed SILO initialization identity")
+    runtime = s3_runtime_profile(doc["identity"], doc["port"], secrets.token_hex(24))
+    silo_admin(docker, doc, "admin", "policy", "create", "idm", "idm-runtime", "/dev/stdin",
+               stdin=json.dumps(s3_runtime_policy(doc["identity"])))
+    silo_admin(docker, doc, "admin", "user", "add", "idm", runtime["access_key"],
+               stdin=runtime["secret_key"] + "\n")
+    silo_admin(docker, doc, "admin", "policy", "attach", "idm", "idm-runtime",
+               "--user", runtime["access_key"])
+    verify_s3_runtime_policy(docker, doc, runtime)
+    # Confirm the runtime credentials really attach to the initialized schema.
+    from pydantic import SecretStr
+    runtime_settings = settings.model_copy(update={
+        "auto_migrate": False, "s3_allow_initialize": False,
+        "s3_access_key": SecretStr(runtime["access_key"]), "s3_secret_key": SecretStr(runtime["secret_key"]),
+    })
+    check_existing(runtime_settings)
+    verify_s3_runtime_access(runtime_settings)
+    atomic_json(path, runtime)
+
+
 def initialize(root, mode):
     actual, settings = load_profile(root / "pending-profile.json")
     if mode != actual:
@@ -329,10 +463,12 @@ def provision_locked(root, mode, port, docker, context, engine, identity, args, 
         phase("container-created")
         wait_ready(docker, doc)
         initialize(root, mode)
+        published = json.loads((root / "pending-profile.json").read_text(encoding="utf-8"))
         if mode == "postgres":
-            published = json.loads((root / "pending-profile.json").read_text(encoding="utf-8"))
             if published.get("username") != "idm_runtime" or published.get("port") != port:
                 raise RuntimeError("Restricted PostgreSQL runtime profile was not prepared")
+        elif published != s3_runtime_profile(identity, port, published["secret_key"]):
+            raise RuntimeError("Restricted SILO runtime profile was not prepared")
         phase("initialized")
         (root / "pending-profile.json").replace(root / "profile.json")
         doc["status"] = "PASS"
@@ -368,6 +504,8 @@ def recovery_profile(root, doc):
     if mode == "postgres":
         # Never publish the administrator or reset a partially created role.
         expected["username"] = "idm_runtime"
+    else:
+        expected = s3_runtime_profile(doc["identity"], doc["port"], secret)
     if profile != expected or path.read_bytes() != raw:
         raise ValueError("Recovery profile is not the expected runtime identity")
     if path.name == "profile.json" and doc["phase"] != "initialized":
@@ -393,7 +531,11 @@ if sys.argv[2] == "postgres" and settings.storage_mode == "sql":
     verify_postgres_runtime({"storage": "postgres", "host": url.host, "port": url.port,
                              "database": url.database, "username": url.username,
                              "password": url.password, "sslmode": url.query["sslmode"]})
-elif sys.argv[2] != "s3" or settings.storage_mode != "s3":
+elif sys.argv[2] == "s3" and settings.storage_mode == "s3":
+    sys.path.insert(0, str(Path(sys.argv[1]).parent / "scripts"))
+    from managed_provider import verify_s3_runtime_access
+    verify_s3_runtime_access(settings)
+else:
     raise RuntimeError("Recovery storage mode mismatch")
 """
 
@@ -433,6 +575,8 @@ def recover(root, expected_identity, *, confirm=False):
         if owned_container(docker, doc) != "running":
             raise RuntimeError("Recovery requires the owned container already running")
         profile_path, profile_raw, profile, settings = recovery_profile(root, doc)
+        if doc["mode"] == "s3":
+            verify_s3_runtime_policy(docker, doc, profile)
         verify_recovery(root, profile, settings)
         if (path.read_bytes() != raw or profile_path.read_bytes() != profile_raw
                 or owned_container(docker, doc) != "running"):

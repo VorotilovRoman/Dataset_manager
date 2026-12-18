@@ -141,6 +141,85 @@ class ManagedProviderTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "too broad"):
                 provider.verify_postgres_runtime(profile)
 
+    def test_silo_policy_is_bucket_and_prefix_scoped(self):
+        identity = "a" * 32
+        policy = provider.s3_runtime_policy(identity)
+        bucket, objects = policy["Statement"]
+        self.assertEqual(set(bucket["Action"]), {"s3:ListBucket", "s3:GetBucketLocation"})
+        self.assertEqual(bucket["Resource"], ["arn:aws:s3:::idm-" + identity])
+        self.assertEqual(set(objects["Action"]), {"s3:GetObject", "s3:PutObject", "s3:DeleteObject"})
+        self.assertEqual(objects["Resource"], [bucket["Resource"][0] + "/idm/v1/*"])
+        self.assertNotIn("admin:", json.dumps(policy))
+
+    def test_silo_admin_secret_only_via_stdin(self):
+        doc = {"container_id": "b" * 64}
+        with patch.object(provider, "docker_call") as call:
+            provider.silo_admin(["docker"], doc, "admin", "user", "add", "idm", "runtime",
+                                stdin="fixture-secret\n")
+        self.assertNotIn("fixture-secret", " ".join(call.call_args.args[1:]))
+        self.assertEqual(call.call_args.kwargs["stdin"], "fixture-secret\n")
+        self.assertEqual(call.call_args.args[1:4], ("exec", "-i", doc["container_id"]))
+
+    def test_silo_runtime_policy_verification_rejects_drift(self):
+        doc = {"mode": "s3", "identity": "a" * 32, "port": 19000}
+        profile = provider.s3_runtime_profile(doc["identity"], doc["port"], "fixture-secret")
+        user = {"status": "success", "accessKey": profile["access_key"],
+                "userStatus": "enabled", "policyName": "idm-runtime"}
+        policy = {"status": "success", "policy": "idm-runtime",
+                  "policyInfo": {"PolicyName": "idm-runtime",
+                                 "Policy": provider.s3_runtime_policy(doc["identity"])}}
+        def verify(u, p):
+            with patch.object(provider, "owned_container", return_value="running"), \
+                    patch.object(provider, "silo_admin", side_effect=[json.dumps(u), json.dumps(p)]):
+                return provider.verify_s3_runtime_policy(["docker"], doc, profile)
+        self.assertTrue(verify(user, policy))
+        policy["policyInfo"]["Policy"]["Statement"].reverse()
+        self.assertTrue(verify(user, policy))
+        for extra in ({"policyName": "readwrite"}, {"memberOf": [{"name": "admin"}]},
+                      {"userStatus": "disabled"}, {"accessKey": "root"}):
+            with self.assertRaisesRegex(RuntimeError, "policy verification"):
+                verify(user | extra, policy)
+        policy["policyInfo"]["Policy"]["Statement"][0]["Action"].append("s3:*")
+        with self.assertRaisesRegex(RuntimeError, "policy verification"):
+            verify(user, policy)
+
+    def test_silo_recovery_refuses_root_and_policy_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            doc = self.recovery_fixture(root, mode="s3")
+            path = root / "pending-profile.json"
+            runtime = json.loads(path.read_text())
+            before = (root / provider.RECEIPT).read_bytes()
+            with patch.object(provider, "local_docker", return_value=(["docker"], "local", "original")), \
+                    patch.object(provider, "owned_container", return_value="running"), \
+                    patch.object(provider, "verify_s3_runtime_policy", side_effect=RuntimeError("policy")) as verify, \
+                    patch.object(provider, "verify_recovery") as attach:
+                path.write_text(json.dumps(runtime | {"access_key": "idm_" + doc["identity"]}))
+                with self.assertRaisesRegex(ValueError, "runtime identity"):
+                    provider.recover(root, doc["identity"], confirm=True)
+                verify.assert_not_called()
+                path.write_text(json.dumps(runtime))
+                with self.assertRaisesRegex(RuntimeError, "policy"):
+                    provider.recover(root, doc["identity"], confirm=True)
+                attach.assert_not_called()
+            self.assertEqual((root / provider.RECEIPT).read_bytes(), before)
+            self.assertFalse((root / "profile.json").exists())
+
+    def test_silo_publication_refuses_initialization_root_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "new"
+            _, volume = provider.names("s3", "a" * 32)
+            with patch.object(provider, "local_docker", return_value=(["docker"], "local", "engine")), \
+                    patch.object(provider, "protect_state"), \
+                    patch.object(provider.secrets, "token_hex", return_value="a" * 32), \
+                    patch.object(provider, "owned_volume"), patch.object(provider, "wait_ready"), \
+                    patch.object(provider, "initialize"), \
+                    patch.object(provider, "docker_call", side_effect=["", "", volume, "b" * 64]):
+                with self.assertRaisesRegex(RuntimeError, "Restricted SILO"):
+                    provider.provision(root, "s3", 19000, confirm=True)
+            self.assertFalse((root / "profile.json").exists())
+            self.assertEqual(json.loads((root / provider.RECEIPT).read_text())["status"], "FAIL")
+
     def recovery_fixture(self, root, mode="postgres", phase="initialized", published=False):
         doc = {"format": 1, "identity": "a" * 32, "mode": mode, "port": 15432,
                "context": "local", "engine": "original", "container_id": "b" * 64,
@@ -148,6 +227,8 @@ class ManagedProviderTests(unittest.TestCase):
         _, _, profile = provider.provider_spec(mode, doc["identity"], doc["port"], "fixture-secret")
         if mode == "postgres":
             profile["username"] = "idm_runtime"
+        else:
+            profile = provider.s3_runtime_profile(doc["identity"], doc["port"], "fixture-secret")
         (root / provider.RECEIPT).write_text(json.dumps(doc), encoding="utf-8")
         (root / ("profile.json" if published else "pending-profile.json")).write_text(
             json.dumps(profile), encoding="utf-8")

@@ -31,6 +31,25 @@ class WindowsInstallTests(unittest.TestCase):
                 self.assertEqual(env["KEEP"], "fixture")
             self.assertEqual(os.environ["PGHOSTADDR"], "192.0.2.10")
 
+    def test_storage_runtime_ignores_ambient_aws_and_proxy_but_pip_keeps_them(self):
+        overrides = {"aws_ca_bundle": "other.pem", "AWS_PROFILE": "other",
+                     "AWS_CONFIG_FILE": "other-config", "AWS_SHARED_CREDENTIALS_FILE": "other-credentials",
+                     "AWS_DATA_PATH": "other-models", "HTTPS_PROXY": "http://proxy.invalid",
+                     "http_proxy": "http://proxy.invalid", "no_proxy": "other", "KEEP": "fixture"}
+        with patch.dict(os.environ, overrides, clear=True):
+            download = installer.clean_environment()
+            self.assertEqual(download["HTTPS_PROXY"], overrides["HTTPS_PROXY"])
+            self.assertEqual({k.upper(): v for k, v in download.items()}["AWS_CA_BUNDLE"], "other.pem")
+            runtime = installer.clean_environment(Path("fixture-state"))
+            self.assertEqual(runtime["AWS_CONFIG_FILE"], os.devnull)
+            self.assertEqual(runtime["AWS_SHARED_CREDENTIALS_FILE"], os.devnull)
+            self.assertEqual(runtime["AWS_EC2_METADATA_DISABLED"], "true")
+            self.assertEqual(runtime["NO_PROXY"], "127.0.0.1,localhost")
+            self.assertEqual(runtime["KEEP"], "fixture")
+            for key in ("AWS_CA_BUNDLE", "AWS_PROFILE", "AWS_DATA_PATH", "HTTPS_PROXY", "HTTP_PROXY"):
+                self.assertNotIn(key, {k.upper() for k in runtime})
+            self.assertEqual(os.environ["HTTPS_PROXY"], overrides["HTTPS_PROXY"])
+
     def make_package(self, root):
         archive = root / "Dataset_manager-v1.2.3.zip"
         sha = "a" * 40

@@ -97,7 +97,13 @@ def clean_environment(state: Path | None = None) -> dict[str, str]:
            and k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "VIRTUAL_ENV"}}
     env["PYTHONNOUSERSITE"] = "1"
     if state is not None:
-        env["IDM_STATE_ROOT"] = str(state)
+        # Installed storage uses only the explicit profile. Keep network/pip
+        # configuration for dependency downloads (state=None), not for runtime.
+        env = {k: v for k, v in env.items() if not k.upper().startswith("AWS_")
+               and k.upper() not in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}}
+        env.update(IDM_STATE_ROOT=str(state), NO_PROXY="127.0.0.1,localhost",
+                   AWS_CONFIG_FILE=os.devnull, AWS_SHARED_CREDENTIALS_FILE=os.devnull,
+                   AWS_EC2_METADATA_DISABLED="true")
     return env
 
 

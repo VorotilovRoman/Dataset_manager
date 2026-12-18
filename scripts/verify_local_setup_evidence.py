@@ -238,8 +238,12 @@ def verify(root: Path, expected_commit: str, *, require_expanded: bool = False,
                 verify_canonical(value, native=True)
         privilege_checks = providers.get("privilege_checks")
         if privilege_checks is not None or require_offline_upgrade:
-            require(privilege_checks == {"managed-postgres-restricted-role": "PASS"},
-                    "Managed PostgreSQL privilege checks incomplete")
+            expected_privileges = {"managed-postgres-restricted-role": "PASS"}
+            if require_recovery or (isinstance(privilege_checks, dict)
+                                    and "managed-silo-restricted-policy" in privilege_checks):
+                expected_privileges["managed-silo-restricted-policy"] = "PASS"
+            require(privilege_checks == expected_privileges,
+                    "Managed provider privilege checks incomplete")
         recovery_checks = providers.get("recovery_checks")
         if recovery_checks is not None or require_recovery:
             require(recovery_checks == {"postgres": "PASS", "s3": "PASS"},

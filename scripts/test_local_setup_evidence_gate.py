@@ -185,12 +185,16 @@ class LocalSetupEvidenceTests(unittest.TestCase):
         smoke["private_acl_checks"] = {name: "PASS" for name in (
             "separate-state", "retained-backup", "recovered-state")}
         self.write(self.smoke, smoke)
+        with self.assertRaisesRegex(ValueError, "privilege checks incomplete"):
+            evidence.verify(self.root, self.commit, require_recovery=True)
+        current = {"commit": self.commit, "status": "PASS", "checks": checks,
+                   "managed_checks": managed, "canonical_checks": canonical,
+                   "privilege_checks": {"managed-postgres-restricted-role": "PASS",
+                                        "managed-silo-restricted-policy": "PASS"}}
+        self.write(provider_path, current)
         with self.assertRaisesRegex(ValueError, "recovery checks incomplete"):
             evidence.verify(self.root, self.commit, require_recovery=True)
-        self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
-                                   "managed_checks": managed, "canonical_checks": canonical,
-                                   "privilege_checks": {"managed-postgres-restricted-role": "PASS"},
-                                   "recovery_checks": {"postgres": "PASS", "s3": "PASS"}})
+        self.write(provider_path, current | {"recovery_checks": {"postgres": "PASS", "s3": "PASS"}})
         self.assertEqual(evidence.verify(self.root, self.commit, require_recovery=True)["recovery_checks"],
                          {"postgres": "PASS", "s3": "PASS"})
         # Exercise the new handoff with the actual verifier, not a mocked report.

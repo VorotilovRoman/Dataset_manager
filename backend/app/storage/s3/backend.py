@@ -13,7 +13,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError, EndpointConnectionError
 
-from app.core.config import Settings, validated_ca_file
+from app.core.config import PROJECT_ROOT, STATE_ROOT, Settings, validated_ca_file
 from app.storage.contracts.base import ProbeObject, StorageBackend, StorageStatus, SCHEMA_VERSION
 
 
@@ -24,7 +24,8 @@ class S3Backend(StorageBackend):
         self.prefix = settings.s3_prefix.strip("/")
         self.region = settings.s3_region
         self.endpoint_url = settings.s3_endpoint_url
-        trust = {}
+        installed = STATE_ROOT != PROJECT_ROOT
+        trust = {"verify": True} if installed else {}
         if settings.s3_ca_bundle is not None:
             from urllib.parse import urlsplit
             if urlsplit(settings.s3_endpoint_url or "").scheme != "https":
@@ -36,7 +37,8 @@ class S3Backend(StorageBackend):
             region_name=settings.s3_region,
             aws_access_key_id=settings.s3_access_key.get_secret_value() if settings.s3_access_key else None,
             aws_secret_access_key=settings.s3_secret_key.get_secret_value() if settings.s3_secret_key else None,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, retries={"max_attempts": 3}),
+            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, retries={"max_attempts": 3},
+                          **({"proxies": {}} if installed else {})),
         )
 
     def _key(self, suffix: str) -> str:

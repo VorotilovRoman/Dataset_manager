@@ -243,10 +243,12 @@ def run_managed(archive: Path, commit: str, out: Path, record, record_canonical,
         record_recovery(mode)
         record(mode, "provisioned")
         try:
+            # provision_recovered verifies the effective runtime credentials
+            # in a sanitized child, and SILO additionally verifies IAM policy.
             if mode == "postgres":
-                profile = json.loads((registry / "profile.json").read_text(encoding="utf-8"))
-                managed.verify_postgres_runtime(profile)
                 record_privileges("managed-postgres-restricted-role")
+            else:
+                record_privileges("managed-silo-restricted-policy")
             install(archive, root, commit, storage_profile=registry / "profile.json",
                     confirm_exclusive_storage=True, clients="web", expected_storage=mode)
             receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))

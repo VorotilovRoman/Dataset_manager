@@ -70,6 +70,26 @@ class InstalledCanonicalTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_profile(path)
 
+    def test_installed_s3_clients_require_explicit_tls_trust_and_no_proxy(self):
+        from app.core.config import Settings
+        from app.storage.installed_attach import check_s3
+        from app.storage.s3.backend import S3Backend
+
+        settings = Settings(_env_file=None, storage_mode="s3", s3_endpoint_url="https://s3.example.invalid",
+                            s3_access_key="fixture", s3_secret_key="fixture",
+                            api_token="test-token-change-me-123")
+        with patch("app.storage.s3.backend.STATE_ROOT", Path("installed-state")), \
+                patch("app.storage.s3.backend.boto3.client") as client, \
+                patch.object(S3Backend, "check_ready"), \
+                patch("app.storage.s3.dataset_layout.select_layout"):
+            backend = S3Backend(settings)
+            self.assertIs(client.call_args.kwargs["verify"], True)
+            self.assertEqual(client.call_args.kwargs["config"].proxies, {})
+            backend.close()
+            check_s3(settings)
+            self.assertIs(client.call_args.kwargs["verify"], True)
+            self.assertEqual(client.call_args.kwargs["config"].proxies, {})
+
     def test_safe_postgres_classification(self):
         exc = RuntimeError("password=TOP_SECRET")
         exc.sqlstate = "28P01"

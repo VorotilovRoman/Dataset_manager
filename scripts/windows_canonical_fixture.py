@@ -232,16 +232,24 @@ def run_canonical_graph(root: Path, private: Path, mode: str, *, registry=None):
             restore_roundtrip(root, package, ["--target-profile", path], before)
         checks.update({name: "PASS" for name in NATIVE_CHECKS})
     elif mode == "s3":
-        # A new nonoverlapping prefix in the newly created managed QA bucket.
+        # Do not broaden the source runtime policy for restoration. Prepare
+        # a separate disposable provider/bucket with its own target credentials.
         if registry is None or managed.manage(registry, "status")["state"] != "running":
             raise RuntimeError("Managed test source ownership unavailable")
-        profile = json.loads((registry / "profile.json").read_text(encoding="utf-8"))
-        profile["prefix"] = "idm/restore-" + uuid4().hex
-        reject_attach(root, private, profile, "missing-schema", ("S3_BUCKET_OR_SCHEMA_MISSING",
-                                                                  "S3_SCHEMA_OR_RESTORE_PENDING"))
-        path = private / "native-target.json"
-        atomic_json(path, profile)
-        restore_roundtrip(root, package, ["--target-profile", path], before)
+        docker = local_docker()
+        with provider(docker, mode) as (profile, _, _):
+            path = private / "native-target.json"
+            atomic_json(path, profile)
+            _, settings = load_profile(path)
+            settings.update(AUTO_MIGRATE="false", S3_ALLOW_INITIALIZE="true")
+            fixture = private / "native-init"
+            create_state(fixture, settings)
+            fixture_check(fixture)
+            profile["prefix"] = "idm/restore-" + uuid4().hex
+            reject_attach(root, private, profile, "missing-schema", ("S3_BUCKET_OR_SCHEMA_MISSING",
+                                                                      "S3_SCHEMA_OR_RESTORE_PENDING"))
+            atomic_json(path, profile)
+            restore_roundtrip(root, package, ["--target-profile", path], before)
         checks.update({name: "PASS" for name in NATIVE_CHECKS})
     if dispatch_json(root, "storage-check", "--offline-confirmed")["source_sha256"] != before:
         raise RuntimeError("Canonical maintenance changed source graph")
