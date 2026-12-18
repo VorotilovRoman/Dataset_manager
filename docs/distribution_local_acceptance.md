@@ -12,6 +12,16 @@ Windows 10/11 x64, Python 3.12 x64 (py -3.12), Git и Node.js из frontend/.nvm
 
 ## 2. Одна команда
 
+**Рекомендуемый полный прогон (PowerShell, актуальная ветка):**
+
+```powershell
+git pull --ff-only origin stage6.5-distribution
+if ($LASTEXITCODE -eq 0) { & .\.venv\Scripts\python.exe scripts/run_local_distribution.py --full --confirm-disposable }
+```
+
+`--full` проверяет чистую ветку и совпадение полного HEAD с реальным origin, точные Node версии для обеих ревизий, Docker Linux Engine и наличие Inno Setup. Предыдущая совместимая версия фиксирована: `ca9084dcc82eafbaa654830702248344a5e2fe0e`. Автоматически ищет архив из прежнего QA в `%LOCALAPPDATA%/IDM-Tools` и Downloads и сверяет размер и SHA-256; при отсутствии скачивает фиксированный [официальный release asset CPython 3.12.16](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211), проверяет хеш до использования, не заменяет существующий неверный архив. Inno Setup ищет в Program Files и PATH; не устанавливает IDE/системные программы молча. Все три Setup-параметра проверяются до worktree/venv и в ручном режиме. После всех 35 этапов автоматически выполняется `--require-recovery` и сохраняется `evidence.json` рядом с `summary.json`; exit 0 только при успешных тестах и evidence. Не совмещать с resume/allow-newer-node или ручной заменой pinned inputs. Независимая W01–W09 и clean offline acceptance не заменяются этим запуском.
+
+
 Из локального репозитория:
 
 ```bash

@@ -15,14 +15,22 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.request import urlopen
 
 from local_distribution_resume import (
-    load_resume, previous_artifact, reusable, verify_workspace, workspace_lock,
+    load_resume, node_allowed, previous_artifact, reusable, verify_workspace, workspace_lock,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "0b4f46af3dc6cf98fc2227e92a832a630b7b84ad"
 SHA = re.compile(r"[a-f0-9]{40}")
+FULL_BRANCH = "stage6.5-distribution"
+FULL_PREVIOUS = "ca9084dcc82eafbaa654830702248344a5e2fe0e"
+FULL_RUNTIME_NAME = "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz"
+FULL_RUNTIME_SHA256 = "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82"
+FULL_RUNTIME_SIZE = 47531873
+FULL_RUNTIME_URL = ("https://github.com/astral-sh/python-build-standalone/releases/download/20261211/"
+                    "cpython-3.12.16%2B20261211-x86_64-pc-windows-msvc-install_only.tar.gz")
 # Deliberately do not inherit application credentials, cloud credentials,
 # production profile selection, test provider URLs or developer Python paths.
 OS_ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC",
@@ -55,6 +63,119 @@ def checked_sha(value: str) -> str:
     if not SHA.fullmatch(value):
         raise ValueError("Expected full Git commit SHA")
     return value
+
+
+def validate_setup_inputs(args) -> None:
+    """Fail before creating worktrees, even for the manual runner."""
+    if not args.setup_runtime:
+        if args.runtime_sha256 or args.iscc:
+            raise ValueError("Specify all three Setup build arguments together")
+        return
+    if not args.runtime_sha256 or not args.iscc:
+        raise ValueError("Setup build needs --setup-runtime, --runtime-sha256 and --iscc")
+    if not args.setup_runtime.is_file():
+        raise ValueError("Setup runtime archive missing: " + str(args.setup_runtime))
+    if not args.iscc.is_file():
+        raise ValueError("Inno Setup compiler missing: " + str(args.iscc))
+    if (not re.fullmatch(r"[0-9a-fA-F]{64}", args.runtime_sha256)
+            or digest(args.setup_runtime) != args.runtime_sha256.lower()):
+        raise ValueError("Setup runtime SHA256 mismatch")
+
+
+def full_runtime(cache: Path, downloads: Path) -> Path:
+    """Reuse the pinned archive or download exactly that verified release asset."""
+    target = cache / FULL_RUNTIME_NAME
+    for folder in (cache, downloads):
+        if not folder.is_dir():
+            continue
+        for candidate in (folder / FULL_RUNTIME_NAME, *sorted(folder.glob("*install_only.tar.gz"))):
+            if (candidate.is_file() and candidate.stat().st_size == FULL_RUNTIME_SIZE
+                    and digest(candidate) == FULL_RUNTIME_SHA256):
+                return candidate.resolve()
+    # Preserve a mismatched existing archive rather than overwriting it.
+    if target.exists() or target.is_symlink():
+        target = cache / FULL_RUNTIME_SHA256[:12] / FULL_RUNTIME_NAME
+        if target.is_file() and target.stat().st_size == FULL_RUNTIME_SIZE and digest(target) == FULL_RUNTIME_SHA256:
+            return target.resolve()
+        if target.exists() or target.is_symlink():
+            raise ValueError("Verified runtime cache destination is occupied by an invalid file")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    print("Downloading pinned CPython runtime from official release", flush=True)
+    scratch = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix="runtime-", suffix=".part", delete=False) as stream:
+            scratch = Path(stream.name)
+            size = 0
+            with urlopen(FULL_RUNTIME_URL, timeout=60) as response:
+                while chunk := response.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > FULL_RUNTIME_SIZE:
+                        raise ValueError("Runtime download exceeds pinned size")
+                    stream.write(chunk)
+        if size != FULL_RUNTIME_SIZE or digest(scratch) != FULL_RUNTIME_SHA256:
+            raise ValueError("Downloaded runtime does not match pinned size/SHA256")
+        if target.exists() or target.is_symlink():
+            raise ValueError("Runtime destination appeared during download")
+        scratch.replace(target)
+        return target.resolve()
+    finally:
+        if scratch is not None:
+            scratch.unlink(missing_ok=True)
+
+
+def full_iscc() -> Path:
+    candidates = [Path(p) / "Inno Setup 6" / "ISCC.exe"
+                  for key in ("ProgramFiles(x86)", "ProgramFiles") if (p := os.environ.get(key))]
+    if found := shutil.which("ISCC.exe"):
+        candidates.append(Path(found))
+    for item in candidates:
+        if item.is_file():
+            return item.resolve()
+    raise ValueError("Inno Setup 6 compiler not found in Program Files or PATH")
+
+
+def check_windows_host() -> None:
+    if os.name != "nt" or sys.version_info[:2] != (3, 12) or struct.calcsize("P") != 8:
+        raise ValueError("Requires Windows x64 and Python 3.12 x64")
+
+
+def full_arguments(args) -> None:
+    """Automate only the current strict Windows release-candidate QA."""
+    if (args.resume or args.allow_newer_node or args.previous_commit or args.previous_node_dir
+            or args.setup_runtime or args.runtime_sha256 or args.iscc):
+        raise ValueError("--full selects fresh strict QA and pinned inputs automatically")
+    check_windows_host()
+    if git(ROOT, "branch", "--show-current") != FULL_BRANCH or git(ROOT, "status", "--porcelain"):
+        raise ValueError("Full QA requires a clean " + FULL_BRANCH + " checkout")
+    commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
+    remote = git(ROOT, "ls-remote", "origin", "refs/heads/" + FULL_BRANCH).split()
+    if remote != [commit, "refs/heads/" + FULL_BRANCH]:
+        raise ValueError("HEAD differs from origin; git pull --ff-only first")
+    args.full_commit = commit
+    print("QA source/runner: " + commit, flush=True)
+    print("Previous: " + FULL_PREVIOUS, flush=True)
+    previous = git(ROOT, "rev-parse", FULL_PREVIOUS + "^{commit}")
+    if previous != FULL_PREVIOUS or previous == commit or subprocess.run(
+            ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", previous, commit],
+            check=False, timeout=60).returncode:
+        raise ValueError("Pinned previous QA commit is not a distinct ancestor")
+    node, npm = node_tools()
+    actual = subprocess.check_output([node, "--version"], text=True, timeout=30).strip()
+    required = [(ROOT / "frontend/.nvmrc").read_text().strip(),
+                git(ROOT, "show", FULL_PREVIOUS + ":frontend/.nvmrc").strip()]
+    if any(not node_allowed(actual.lstrip("v"), value.lstrip("v"), False) for value in required):
+        raise ValueError("Node version must match both pinned .nvmrc files: " + ", ".join(required))
+    subprocess.check_output([npm, "--version"], text=True, timeout=30)
+    if subprocess.check_output(["docker", "info", "--format", "{{.OSType}}"],
+                               text=True, timeout=60).strip() != "linux":
+        raise ValueError("Start Docker Desktop Linux Engine")
+    args.iscc = full_iscc()
+    args.setup_runtime = full_runtime(Path(os.environ["LOCALAPPDATA"]) / "IDM-Tools", Path.home() / "Downloads")
+    args.runtime_sha256 = FULL_RUNTIME_SHA256
+    args.previous_commit = FULL_PREVIOUS
+    args.with_providers = args.with_offline_upgrade = True
+    print("Setup runtime: " + str(args.setup_runtime), flush=True)
+    print("Inno Setup: " + str(args.iscc), flush=True)
 
 
 def node_tools(directory: Path | None = None) -> tuple[str, str]:
@@ -227,9 +348,11 @@ class Gate:
 
 
 def run(args) -> int:
-    if os.name != "nt" or sys.version_info[:2] != (3, 12) or struct.calcsize("P") != 8:
-        raise ValueError("Requires Windows x64 and Python 3.12 x64")
+    check_windows_host()
     control_commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
+    if getattr(args, "full", False) and (control_commit != args.full_commit
+                                        or git(ROOT, "status", "--porcelain")):
+        raise ValueError("Full QA source changed after preflight")
     prior = prior_path = workspace = None
     if args.resume:
         if args.out:
@@ -269,10 +392,7 @@ def run(args) -> int:
         raise ValueError("Choose a new output directory outside the repository")
     if any(c in str(out) for c in "%!&|<>^"):
         raise ValueError("Choose a test output path without CMD metacharacters")
-    if args.setup_runtime and (not args.runtime_sha256 or not args.iscc):
-        raise ValueError("Setup build needs --setup-runtime, --runtime-sha256 and --iscc")
-    if not args.setup_runtime and (args.runtime_sha256 or args.iscc):
-        raise ValueError("Specify all three Setup build arguments together")
+    validate_setup_inputs(args)
     if workspace is not None:
         verify_workspace(workspace, prior, clean_env(workspace))
     out.mkdir(parents=True, exist_ok=False)
@@ -412,11 +532,18 @@ def run(args) -> int:
     else:
         gate.skip("setup-build", "Provide trusted runtime archive, digest and ISCC")
         gate.skip("windows-setup-lifecycle", "Setup build not requested")
-    return gate.finish()
+    result = gate.finish()
+    if result == 0 and getattr(args, "full", False):
+        from verify_local_setup_evidence import verify
+        evidence = verify(out, commit, require_recovery=True)
+        (out / "evidence.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf-8")
+        print("Evidence: PASS — " + str(out / "evidence.json"), flush=True)
+    return result
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true", help="Fresh full Windows QA with automatic pinned tools and evidence")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--windows-test-root", type=Path,
                         help="Short parent for real fixture installations (default LOCALAPPDATA/IQ)")
@@ -435,9 +562,11 @@ def main(argv=None) -> int:
     parser.add_argument("--confirm-disposable", required=True, action="store_true",
                         help="Use only a disposable Windows account/machine and free port 8000")
     args = parser.parse_args(argv)
-    if args.with_offline_upgrade and (args.resume or not args.setup_runtime or not args.previous_commit):
+    if not args.full and args.with_offline_upgrade and (args.resume or not args.setup_runtime or not args.previous_commit):
         parser.error("Offline update gate requires fresh run, Setup runtime and explicit previous commit")
     try:
+        if args.full:
+            full_arguments(args)
         if args.resume:
             workspace, _, _ = load_resume(args.resume)
             with workspace_lock(workspace):

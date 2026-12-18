@@ -1,4 +1,6 @@
 """Portable runner tests without Windows setup, Git worktrees or package downloads."""
+import hashlib
+import io
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -6,6 +8,9 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
+
+import run_local_distribution as runner
 
 from run_local_distribution import (
     Gate, checked_sha, clean_env, short_test_directory, node_tools, node_environment,
@@ -15,6 +20,100 @@ from local_distribution_resume import PREPARATION, load_resume, node_allowed, re
 
 
 class LocalDistributionTests(unittest.TestCase):
+    def test_full_runtime_find_renamed_cache_without_network(self):
+        body = b"trusted fixture"
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp) / "tools"
+            cache.mkdir()
+            path = cache / "renamed-install_only.tar.gz"
+            path.write_bytes(body)
+            with patch.multiple(runner, FULL_RUNTIME_SHA256=hashlib.sha256(body).hexdigest(),
+                                FULL_RUNTIME_SIZE=len(body)), patch.object(runner, "urlopen") as download:
+                self.assertEqual(runner.full_runtime(cache, Path(temp) / "Downloads"), path.resolve())
+                download.assert_not_called()
+
+    def test_full_runtime_download_preserves_invalid_existing_file(self):
+        body = b"trusted fixture"
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp) / "tools"
+            cache.mkdir()
+            bad = cache / runner.FULL_RUNTIME_NAME
+            bad.write_bytes(b"other")
+            sha = hashlib.sha256(body).hexdigest()
+            with patch.multiple(runner, FULL_RUNTIME_SHA256=sha, FULL_RUNTIME_SIZE=len(body)), \
+                    patch.object(runner, "urlopen", return_value=io.BytesIO(body)) as download:
+                path = runner.full_runtime(cache, Path(temp) / "Downloads")
+                self.assertEqual(path.read_bytes(), body)
+                self.assertEqual(bad.read_bytes(), b"other")
+                self.assertEqual(runner.full_runtime(cache, Path(temp) / "Downloads"), path)
+                download.assert_called_once_with(runner.FULL_RUNTIME_URL, timeout=60)
+
+    def test_full_runtime_rejects_bad_download_and_removes_partial(self):
+        body = b"trusted fixture"
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp) / "tools"
+            with patch.multiple(runner, FULL_RUNTIME_SHA256=hashlib.sha256(body).hexdigest(),
+                                FULL_RUNTIME_SIZE=len(body)), \
+                    patch.object(runner, "urlopen", return_value=io.BytesIO(b"x" * len(body))):
+                with self.assertRaisesRegex(ValueError, "SHA256"):
+                    runner.full_runtime(cache, Path(temp) / "Downloads")
+            self.assertEqual(list(cache.iterdir()), [])
+
+    def test_manual_setup_preflight_fails_on_missing_archive_or_wrong_hash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            runtime = root / "runtime.tar.gz"
+            compiler = root / "ISCC.exe"
+            args = SimpleNamespace(setup_runtime=runtime, runtime_sha256="a" * 64, iscc=compiler)
+            with self.assertRaisesRegex(ValueError, "archive missing"):
+                runner.validate_setup_inputs(args)
+            runtime.write_bytes(b"fixture")
+            with self.assertRaisesRegex(ValueError, "compiler missing"):
+                runner.validate_setup_inputs(args)
+            compiler.touch()
+            with self.assertRaisesRegex(ValueError, "SHA256"):
+                runner.validate_setup_inputs(args)
+            args.runtime_sha256 = hashlib.sha256(b"fixture").hexdigest()
+            runner.validate_setup_inputs(args)
+
+    def test_full_rejects_manual_override_and_dirty_checkout(self):
+        args = SimpleNamespace(resume="old", allow_newer_node=False, previous_commit=None,
+                               previous_node_dir=None, setup_runtime=None, runtime_sha256=None, iscc=None)
+        with self.assertRaisesRegex(ValueError, "fresh strict QA"):
+            runner.full_arguments(args)
+        args.resume = None
+        with patch.object(runner, "check_windows_host"), \
+                patch.object(runner, "git", side_effect=[runner.FULL_BRANCH, " M fixture"]):
+            with self.assertRaisesRegex(ValueError, "clean"):
+                runner.full_arguments(args)
+
+    def test_full_automatically_selects_pinned_inputs_and_checks_origin(self):
+        args = SimpleNamespace(resume=None, allow_newer_node=False, previous_commit=None,
+                               previous_node_dir=None, setup_runtime=None, runtime_sha256=None, iscc=None)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "frontend").mkdir()
+            (root / "frontend/.nvmrc").write_text("24.19.0")
+            runtime, compiler = root / "runtime.tar.gz", root / "ISCC.exe"
+            head = "a" * 40
+            with patch.object(runner, "ROOT", root), patch.object(runner, "check_windows_host"), \
+                    patch.object(runner, "git", side_effect=[runner.FULL_BRANCH, "", head,
+                        head + "\trefs/heads/" + runner.FULL_BRANCH, runner.FULL_PREVIOUS, "24.19.0"]), \
+                    patch.object(runner.subprocess, "run", return_value=SimpleNamespace(returncode=0)), \
+                    patch.object(runner, "node_tools", return_value=("node.exe", "npm.cmd")), \
+                    patch.object(runner.subprocess, "check_output", side_effect=["v24.19.0", "11.17.0", "linux"]), \
+                    patch.dict(os.environ, {"LOCALAPPDATA": temp}), \
+                    patch.object(runner, "full_runtime", return_value=runtime), \
+                    patch.object(runner, "full_iscc", return_value=compiler):
+                runner.full_arguments(args)
+            self.assertEqual(args.full_commit, head)
+            self.assertEqual(args.previous_commit, runner.FULL_PREVIOUS)
+            self.assertEqual(args.setup_runtime, runtime)
+            self.assertEqual(args.iscc, compiler)
+            self.assertEqual(args.runtime_sha256, runner.FULL_RUNTIME_SHA256)
+            self.assertTrue(args.with_providers and args.with_offline_upgrade)
+            self.assertFalse(args.allow_newer_node)
+
     def test_environment_excludes_production_configuration(self):
         with patch.dict(os.environ, {"API_TOKEN": "fixture", "IDM_STATE_ROOT": "fixture",
                                     "DATABASE_URL": "fixture", "AWS_ACCESS_KEY_ID": "fixture",
