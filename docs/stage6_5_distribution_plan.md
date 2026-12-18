@@ -3,134 +3,33 @@
 База: master 463c79dae70b0abf1258477fbb0815cc3b79d46d. Ветка stage6.5-distribution.
 GitHub Actions остаются отключёнными; результаты прежних испытаний не переносятся на новые SHA.
 
-## Актуальный рабочий план CD — 18.12.2026
+## Актуальный рабочий план — 18.12.2026
 
-**Статус: IN PROGRESS.** CD-03/04/05/06 recovery + private DACL — diagnostic/evidence PASS на `ca9084dcc82eafbaa654830702248344a5e2fe0e`. CD-02/06/07 exact candidate handoff и протокол независимой приёмки — CODE, новый SHA Windows NOT_RUN. Real remote TLS, SILO role, changed-schema/external update, остальные CD-05 и строгая приёмка открыты.
+**IN PROGRESS.** Последняя фактически пройденная Windows QA — `ca9084dcc82eafbaa654830702248344a5e2fe0e` (предыдущий `999d677ca33aeb175a0efb5d23929a07c9d2693a`): 35/35 fresh, targeted 45/45, canonical 30/30, offline 5/5, recovery 2/2, private DACL 3/3. [Доказательства и хеши](#17122026--cd-03040506-dacl-and-recovery-diagnostic-and-evidence-pass). Инструментарий exact candidate handoff опубликован в `ca80b52242c31c1ef9363e7abfb5fe77cc8c1ec5`: 30 portable PASS / 1 Windows-only SKIP. Новый пакет CD-03/04/05 дополнительно изолирует libpq environment (см. запись ниже). Ни одному новому SHA не присваивается прежний Windows PASS. Full Windows acceptance и network isolation NOT_RUN, license review NOT_REVIEWED, publication_authorized false.
 
-### 1. Исходная точка
+### 1. Три оставшихся блока вместо восьми отдельных циклов
 
-| Показатель | Результат |
-|---|---|
-| Испытанный исходный код | `ca9084dcc82eafbaa654830702248344a5e2fe0e` |
-| Предыдущая версия для обновления | `999d677ca33aeb175a0efb5d23929a07c9d2693a` (evidence PASS) |
-| Runner | `ca9084dcc82eafbaa654830702248344a5e2fe0e` (evidence PASS) |
-| Локальная Windows QA | 35/35 PASS; 0 FAIL/BLOCKED |
-| Node | Диагностический режим; strict historical gate открыт |
-| Setup.exe | Build + lifecycle + local artifact evidence PASS |
-| Full Windows acceptance | NOT_RUN |
-| Публикация и merge | Не разрешены |
-
-Последняя проверенная сборка: QA `CD03-CD05-DACL-NORMALIZED-20261217-170138-480`, 35/35, targeted 45/45, canonical 30/30, offline 5/5, recovery 2/2, DACL 3/3, rollback-after-writes и restricted PG PASS; [подробная запись ниже](#17122026--cd-03040506-dacl-and-recovery-diagnostic-and-evidence-pass).
-
-### 2. Состояние исходных этапов F.2
-
-| Этап | Реализовано / испытано | Остаток |
+| Блок | Обязательный остаток | Критерий завершения |
 |---|---|---|
-| F.2.1 | DEV/TEST/PROD разделены | Финальная проверка границ окружений |
-| F.2.2 | Постоянный state вне версии кода | Выбор отдельного каталога данных, безопасные пути |
-| F.2.3 | Production React через FastAPI — PASS | Финальный артефакт |
-| F.2.4–5 | Network ZIP, CMD и MINGW64 — PASS | Preflight путей, журнал установки |
-| F.2.6 | Bundled runtime / offline wheelhouse — код | Фактическая автономная установка |
-| F.2.7 | Backend lifecycle и клиентский smoke — PASS | Reboot, ярлыки, автозапуск, ротация |
-| F.2.8 | SQLite, local attach и managed CLI PG17/SILO — diagnostic PASS | Managed Setup/ZIP и representative graph PASS; remote TLS и limited accounts открыты |
-| F.2.9 | Одноразовая авторизация и DACL state/backup/recovery — diagnostic PASS | Аудит журналов, ownership и опасные remote profiles |
-| F.2.10 | Inno Setup, wizard, build/lifecycle — diagnostic PASS | Сверка EXE, чистая offline Windows, лицензии и подпись |
-| F.2.11 | Две версии SQLite, неизменная схема — PASS | Новые миграции, rollback, offline update, PG/SILO |
-| F.2.12 | SQLite backup/uninstall/recovery с domain fixture — PASS | Полный граф, отказоустойчивость, внешние хранилища |
-| F.2.13 | Portable 17 групп и локальный runner 35/35 PASS на 69a2932 | Новый managed Setup gate и расширение W01–W09 |
-| F.2.14 | Отключённые workflow и контракты — код/профильные тесты | Проверка workflow, exact-artifact release gate, публикация по разрешению |
-| F.2.15 | Документация и аудит продолжаются | Сверка доказательств, полные инструкции |
-| F.2.16 | NOT_RUN | Заключительная приёмка, merge и регрессия master |
+| A — CD-03/04/05: стабилизация | Только конкретные дефекты безопасности, сохранности данных и установленного lifecycle. Проверить реальные TLS/CA и ограниченные права PG/SILO; no destructive recovery, no implicit migration. | Закрыть обнаруженные критические дефекты; ограничения поддерживаемого сценария честно задокументированы. |
+| B — CD-01/02/05/06: единая приёмка | Одна свежая 35-stage QA с exact Node (18 portable groups) для окончательного SHA; сформировать кандидат без пересборки. Независимые W01–W09, offline network isolation, лицензии/политика подписи. | Ноль необъяснённых FAIL/BLOCKED/skips; испытан именно переносимый ZIP/EXE. |
+| C — CD-07/08: завершение | Проверить полный evidence, актуализировать инструкции, матрицу, release notes; подготовить итоговый PR и договор ограничений MVP; owner review. | READY_FOR_OWNER_REVIEW; отдельное разрешение на merge, включение CI/CD и официальный выпуск; затем master gate по общему плану. |
 
-### 3. Порядок оставшихся работ
+CD-01–CD-08 и F.2 остаются идентификаторами исходных требований, а W01–W09 — обязательными независимыми gates; сокращается только количество итераций и новых функций. Не переписывать работающие подсистемы и не расширять тестовую матрицу ради количества тестов.
 
-P0 — первоочередные блокеры автономной поставки; P1 — следующие обязательные пакеты до закрытия согласованного объёма CD. Нумерация CD-01–CD-08 задаёт порядок реализации, не заменяя исходные F.2 и W01–W09. Все пакеты ниже открыты; ранее пройденные подфункции являются базой, а не требуют переписывания.
+### 2. Минимальный поддерживаемый объём и ограничения
 
-| ID | Приоритет | Пакет | Зависимости | Статус |
-|---|---|---|---|---|
-| CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
-| CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | EXPANDED SMOKE + EVIDENCE PASS / OFFLINE OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / GRAPH + LOCAL DIAGNOSTICS PASS / RESTRICTED PG PASS / PUBLICATION RECOVERY PASS / REMOTE TLS + SILO ROLE + EARLY RECOVERY OPEN |
-| CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | CANONICAL PASS / OFFLINE WHEELHOUSE + ROLLBACK PASS / MIGRATION + EXTERNAL UPDATE OPEN |
-| CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | PRIVATE DACL AUDIT PASS / REMAINING OPEN |
-| CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | RECOVERY/EVIDENCE PASS / CANDIDATE CHECK CODE / STRICT OPEN |
-| CD-07 | P1 | Выпуск и публикация точных артефактов | CD-06 | EXACT HANDOFF CODE / RELEASE GATE OPEN |
-| CD-08 | P1 | Финальная приёмка и документация | CD-06, CD-07 | TODO |
+- **Установка / запуск:** автономный Setup, ZIP, Web-only/Web+Qt, отдельный state, неизменяемые версионные каталоги, проверяемый backend, ярлыки и штатная остановка. Независимые чистая сеть-off Windows, reboot, ярлыки, Windows Apps/CMD, busy-file и сохранность state обязательны.
+- **Хранилища:** SQLite по умолчанию; существующие подготовленные PG17/SILO и отдельные локальные managed providers. Для remote — проверяемый TLS, custom CA и отказ плохого cert/hostname/credentials; никакой инициализации чужой базы/bucket. Для PG restricted runtime уже реализован, в реальном Windows gate ранее PASS. Для managed SILO собственная отдельная учётная запись runtime с ограниченными правами остаётся требованием безопасности; сейчас bootstrap account допустим только в явно выделенном loopback-контейнере для диагностического стенда. Не объявлять production-ready, пока не пройдена проверка или владелец явно не утвердил безопасное исключение этого режима из выпуска. Не копировать secrets/raw logs в Git.
+- **Обновление / recovery:** проверенный same-schema SQLite update из wheelhouse, штатный rollback только при неизменной БД и verified backup; канонический экспорт/restore на отдельную совместимую цель для SQLite/PG/S3. Проверить прерывания/конфликты и целостность representative graph. Изменённая схема, update внешнего провайдера, rollback после записей остаются явными отказами; не обещать in-place migration. Ранние незавершённые provisioning остаются manual-required без rm/prune/adoption.
+- **Опциональная разработка после MVP (не выполняется сейчас):** автоматический запуск вместе с Windows, отдельный новый механизм ротации логов (не откладывать обязательный аудит отсутствия секретов и контролируемого завершения), автоматическое восстановление раннего provisioning, полноценная schema-changing migration/PG/S3 in-place update, TARGET и distributed S3 multi-writer. Это предлагаемые ограничения MVP, а не пройденные тесты; зафиксировать их при owner review. Ранее согласованные обязательные проверки не отменены.
 
-#### CD-01 — Toolchain и постоянные пути (F.2.2, F.2.4–6)
+### 3. Правила работ и следующая приёмка
 
-- [x] Закрепить Node.js 24.19.0, согласованную с успешной диагностикой 15.12.2026; CI использует .nvmrc. Добавлен отдельный --previous-node-dir для строгой сборки исторического 24.15.0. Lock и Dockerfile не менялись. CODE; строгий двухверсионный Windows gate ещё NOT_RUN.
-- [x] Добавлен ранний preflight длины и допустимости путей в установку и update: консервативный бюджет UTF-16, отказ до распаковки/state, понятная рекомендация короткого пути. CODE; три локальные проверки выделенных функций путей/журнала PASS; полные installer/update gates и реальный Windows прогон нового SHA ещё NOT_RUN.
-- [x] Реализован выбор отдельного state root (--data-dir / Setup IDMDATA), format-2 receipt и marker владельца, совместимость format 1, запуск, backup/update, атомарная деактивация. CODE; standalone state gate 6/6 PASS (Linux), фактический Windows gate остаётся открытым.
-- [x] Добавлен install-report.json с атомарными записями этапов, статусами, временем, типом ошибки и кодом subprocess без сырых исключений/секретов. Диагностика path preflight доступна в CLI/Setup/update. CODE; проверки pending.
-- Gate: строгая сборка на согласованном toolchain, тесты коротких/длинных путей, новая установка с отдельно выбранным data-dir; сохранение пользовательских данных при отказе. W01, W02, W05, W06.
-
-#### CD-02 — Интерфейс и автономный Setup.exe (F.2.6, F.2.10)
-
-- [x] Реализован wizard выбора каталогов, Web-only или Web+Qt, SQLite/PG17/SILO и ярлыков; backend/Web обязательны. Windows Setup lifecycle PASS на f79158bd; отдельная visual/offline приёмка NOT_RUN.
-- [x] Собран реальный EXE через Inno Setup из проверенного ZIP, CPython 3.12.16 x64 и полного wheelhouse: setup-build PASS (bf056c36, 16.12.2026).
-- [ ] Проверить состав payload, хеши, лицензии, отсутствие рабочих данных и секретов.
-- [ ] Испытать именно полученный EXE на чистой Windows 10/11 x64 без системных Python/Node/Git и сети: установка, запуск, сохранение состояния, удаление, recovery.
-- Gate: W01–W03, W07–W08; Setup.exe, SHA-256, инвентарь компонентов, лог независимой установки. Подпись EXE — отдельный договор выпуска в CD-07.
-
-#### CD-03 — Хранилища (F.2.8–9)
-
-- [x] Сохранить простой SQLite как профиль по умолчанию; diagnostic PASS на e096d3e.
-- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership — Windows diagnostic/evidence PASS на e096d3e; Setup/ZIP wizard integration PASS на 26a64bc, restricted PostgreSQL и recovery публикации PASS на ca9084d; SILO runtime account и ранние прерывания provisioning открыты.
-- [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: disposable installed-provider gate (локальные PG17/SILO) PASS на f79158bd; remote TLS и полный CRUD/import/export ещё открыты.
-- [x] Негативные локальные проверки credentials, недоступности и отсутствующей схемы PASS на 69a2932; опасные remote TLS profiles — дальнейший gate. Не создавать и не удалять чужие ресурсы.
-- Gate: W04 — реальные installed API/GUI и representative CRUD/import/export на всех трёх профилях, доказательства сохранности внешнего state при отказе/удалении. Compose PASS не заменяет этот gate.
-
-#### CD-04 — Обновление и восстановление (F.2.11–12)
-
-- [ ] Расширить успешно испытанный same-schema SQLite update: проверяемая миграция на копии с новой схемой, сохранение резервной копии, безопасное переключение и отказ без изменения live state.
-- [x] Offline same-schema SQLite update из exact wheelhouse; реальный two-version gate PASS на 999d677; clean network-off acceptance открыта.
-- [ ] Определить и реализовать backup/update/recovery для PG17/SILO; отделить обновление приложения от изменения данных провайдера.
-- [ ] Проверить прерывание update/commit receipt, занятые файлы при удалении, повтор после отказа, восстановление полного image/annotation/dataset graph.
-- [x] Реализован receipt-only SQLite rollback с проверкой неизменности, PASS на 999d677; не обещать автоматический откат после записей новой версии без проверки совместимости.
-- Gate: W06–W08 — реальные две версии, успешные и аварийные сценарии, инварианты хешей/графа, сохранность исходного state. Если отдельная функция отложена, требуется явно согласованное ограничение MVP, а не фиктивный PASS.
-
-#### CD-05 — Жизненный цикл и безопасность (F.2.7, F.2.9, F.2.12)
-
-- [ ] Проверить reboot и повторный запуск Web/Qt/both, отсутствие второго backend и вмешательства в чужие процессы.
-- [ ] Добавить согласованную настройку автозапуска и ротацию журналов.
-- [x] DACL отдельного state, backup и verified recovered state, targeted security gate PASS на ca9084d.
-- [ ] Проверить реальные ярлыки и ownership, HKCU и отсутствие секретов в логах (ручные сценарии остаются открыты).
-- [ ] Проверить удаление через Windows Apps и CMD, busy-file retry; пользовательский state сохраняется по умолчанию.
-- Gate: W03, W05, W07 — реальный Windows-прогон и чек-лист ручной проверки; корректное поведение при конфликте.
-
-#### CD-06 — Расширение автоматических проверок (F.2.13–15)
-
-- [ ] Дополнить локальный runner проверками CD-01–05 и обязательными machine-readable доказательствами W01–W09.
-- [ ] Проверить новые стадии на изолированных Windows/PG/SILO ресурсах, без рабочих данных; проверять реальные ошибки, тайм-ауты, отказ и безопасную очистку.
-- [ ] Сверить существующие JSON/JUnit и SHA артефактов; PASS переносить через resume только в пределах прежнего tested SHA.
-- [ ] На согласованном финальном SHA выполнить свежую полную регрессию, Ruff, portable, сборку ZIP/EXE, провайдерные и installed проверки; ручные сценарии фиксировать отдельно.
-- Gate: все обязательные сценарии выполнены либо ограничение явно одобрено владельцем; ноль необъяснённых FAIL/BLOCKED/skips. Отчёты и логи привязаны к SHA и хешам артефактов.
-
-#### CD-07 — Release pipeline (F.2.14–15)
-
-- [ ] Согласовать версии и выпуск: ZIP, Setup.exe, SHA-256, manifest, license inventory, Release Notes.
-- [ ] Статически проверить отключённые workflow (включая actionlint), обязательность gates и точную передачу артефакта; исключить повторную сборку после испытаний.
-- [ ] Подготовить подпись установщика и проверку подписи по согласованной политике; не публиковать неподтверждённый EXE.
-- [x] CODE: fail-closed exact candidate handoff, independent manifest digest, шаблон и проверка полноты независимого W01–W09 review. [Протокол](release_candidate_acceptance.md).
-- [ ] Реальный release gate с отдельным подтверждением владельца, trusted signing policy и передачей именно испытанных артефактов. Сохранить запрет публикации до разрешения.
-- Gate: контролируемый dry-run контракта, отказ при неполном/неуспешном evidence, точное совпадение предназначенных к публикации ZIP/EXE с испытанными. GitHub Actions не активировать без отдельного разрешения.
-
-#### CD-08 — Заключительная приёмка (F.2.15–16, 6.5-G)
-
-- [ ] Согласовать остаточные ограничения MVP; TARGET и distributed S3 multi-writer остаются вне текущего пакета.
-- [ ] Актуализировать инструкции установки, обслуживания, обновления, восстановления и troubleshooting, итоговую матрицу и протокол приёмки.
-- [ ] Представить результаты владельцу, получить разрешение на merge stage6.5-distribution → master; не выполнять merge автоматически.
-- [ ] После слияния выполнить предусмотренную общим планом финальную регрессию master и ручную GUI-приёмку. Возобновление CI/CD и публикация — только после отдельного разрешения владельца.
-- Gate: подписанный владельцем объём приёмки, подтверждённый финальный SHA, обязательные тесты и release evidence; статус CD меняется на ACCEPTED только после выполнения условий.
-
-### 4. Правила ведения работ
-
-**Версия перед тестированием (обязательно с 16.12.2026).** Любой handoff с командами тестирования начинается с ожидаемого полного SHA и проверки фактической ветки/HEAD/чистоты checkout; для релизного артефакта проверяются version, source SHA и SHA-256. При несовпадении запуск запрещён. Resume сохраняет source SHA старого прогона; новый runner SHA фиксируется отдельно. PASS не переносится на новый SHA. [Единая инструкция PowerShell/MINGW64](testing_guide.md#обязательная-проверка-версии-перед-тестированием). Разработка и приёмка по крупным связанным пакетам, а не по каждому мелкому коммиту.
-
-Каждый пакет: отдельные коммиты, код + тесты + документация, результат с точным SHA. Не изменять проверенные ZIP задним числом, не очищать пользовательские данные, не ослаблять gates ради PASS. После каждого пакета фиксировать CODE/NOT_RUN, PASS, FAIL или BLOCKED и конкретные оставшиеся проверки. В итоговом отчёте различать автоматизированные, ручные и не запрошенные проверки. Следующий полный runner — после объединённого функционального пакета, на согласованном новом SHA, с --with-offline-upgrade и --require-recovery; для предыдущей версии использовать совместимый ca9084d. Для строгого кандидата exact Node. Диагностический handoff исторического ca9084d возможен из сохранённых QA файлов без новой сборки.
-
-Связанные документы: [общий план 6.5](stage6_5_implementation_plan.md), [матрица W01–W09](distribution_test_matrix.md), [локальный runner](distribution_local_acceptance.md), [Setup.exe](installation_setup_windows.md), [update/rollback](upgrade_and_rollback.md), [uninstall/reinstall](uninstall_and_reinstall.md), [CI/CD](github_actions.md).
+- Публиковать завершённые пакеты кода, тестов и документации только в `stage6.5-distribution`, без промежуточных подтверждений; официальные релизы, merge и Actions остаются отдельными решениями. До тестирования проверять ожидаемый full SHA, ветку, origin и чистоту checkout; [version preflight](testing_guide.md#обязательная-проверка-версии-перед-тестированием). Перед выпуском — свежий gate, без resume и без переноса PASS между SHA.
+- Не запускать полную локальную регрессию после небольших изменений. Следующий комплексный прогон на окончательном SHA: `run_local_distribution.py` со всеми provider/offline-upgrade параметрами и **без** `--allow-newer-node`, предыдущая совместимая версия `ca9084dcc82eafbaa654830702248344a5e2fe0e`; `verify_local_setup_evidence.py --require-recovery`. Использовать точный `frontend/.nvmrc` обеих версий (при различии --previous-node-dir).
+- После успешного полного прогона — [exact candidate и независимые W01–W09](release_candidate_acceptance.md), одна приёмка на чистой Windows и отдельном remote TLS стенде; проверка actual setup hashes и лицензий. `assess` проверяет согласованность, не разрешает публикацию. Не устранять отказ ослаблением проверки; не менять испытуемые артефакты после теста.
+- [Матрица W01–W09](distribution_test_matrix.md), [локальный runner](distribution_local_acceptance.md), [Setup](installation_setup_windows.md), [update/rollback](upgrade_and_rollback.md), [uninstall/reinstall](uninstall_and_reinstall.md), [общий план 6.5](stage6_5_implementation_plan.md), [CI/CD](github_actions.md).
 
 ---
 
@@ -472,3 +371,10 @@ Node v24.19.0/npm 11.17.0, allow-newer-same-major (diagnostic). Source: пред
 ### 18.12.2026 — CD-02/06/07 exact candidate handoff and independent review (CODE / Windows NOT_RUN)
 
 Новый [протокол приёмки](release_candidate_acceptance.md), `release_candidate.py` (prepare/check/template/assess), read-only PowerShell verifier для clean offline VM и профильные test_release_candidate_gate.py. Prepare из свежих 35/35 + --require-recovery проверенных файлов, без сборки: точные ZIP/EXE, обе контрольные суммы, license inventory и candidate manifest. Привязка независимым manifest SHA; отдельный 12-check review W01–W09, offline isolation, лицензии и подпись, отказ при недостающем/изменённом evidence или нестрогом Node. Успех assess = READY_FOR_OWNER_REVIEW, publication_authorized false. Проверяется consistency, не реальное содержание ручных evidence или идентичность reviewer. Новый portable group release-candidate (18 групп, 35 верхнеуровневых stages). Сценарий clean offline не выполнялся. 17/17 portable Python tests + 7/7 existing evidence tests (включая интеграцию с actual verifier на synthetic fixture) + 6/6 runner unit tests PASS в Python 3.12.16 Linux. Дополнительно введены строгая схема manifest, отказ redirected artifact directory и Windows device names, Windows-only проверка PowerShell (SKIP на Linux). Проверены конкретные файлы по Git blob SHA удалённого ca9084d; это scoped snapshot, не полный checkout/регрессия. PowerShell/полный Windows runner NOT_RUN. Новая разработка не переписывает tested product и не наследует PASS. Следующие крупные пакеты: функциональные остатки CD-03/04/05; strict clean-machine и реальный release contract после согласования ограничений. Workflows/master/release без изменений.
+
+
+### 18.12.2026 — CD-03/04/05: изоляция libpq и сокращение оставшегося плана (CODE / Windows NOT_RUN)
+
+Audit installed profile / attach / lifecycle / canonical / upgrade: существующие TLS/CA, recovery, same-schema safeguards сохранены. Обнаружено наследование переменных libpq в подготовке и запуске установленного backend: PGHOSTADDR/PGSERVICE способны переопределять параметры соединения. Installer и child launcher теперь не передают PG* переменные (case-insensitive), не меняя родительскую среду; privilege check recovery PG вынесен в тот же изолированный read-only child. Явные профиль/CA сохранены; Docker host, runtime API и миграции не изменены. Три regression tests воспроизводили FAIL до исправления. После — 46/46 PASS (installer 20, installed lifecycle 8, managed-provider 18) в Linux/Python 3.12.16 на 42 source files, сверенных по Git blob SHA `ca80b52242c31c1ef9363e7abfb5fe77cc8c1ec5`; mock provisioning, реальный cooperative local server. Реальный Windows/PG/SILO/TLS и полный runner не выполнялись. Новых групп runner и функций миграции нет. Следующий остаток: W04 реальный TLS/limited identity и единая финальная QA/приёмка; опциональные функции вынесены в ограничения, не объявлены PASS.
+
+Отдельный локальный эксперимент с реальной libpq и двумя disposable loopback sockets (без PostgreSQL сервера/аутентификации): 3/3 PASS — контрольный неотфильтрованный процесс подключился к адресу PGHOSTADDR, оба отфильтрованных процесса к host из профиля. Это подтверждает маршрутизацию, но не TLS/PG privilege acceptance.

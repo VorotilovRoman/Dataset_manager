@@ -377,11 +377,24 @@ def recovery_profile(root, doc):
 
 VERIFY_RECOVERY = """
 import sys
+from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from app.core.config import get_settings
 from app.storage.installed_attach import check_existing
 settings = get_settings()
 check_existing(settings)
+# Keep privilege validation in this same isolated child. A second connection
+# in the parent would inherit libpq defaults absent from the verified profile.
+if sys.argv[2] == "postgres" and settings.storage_mode == "sql":
+    from sqlalchemy.engine import make_url
+    sys.path.insert(0, str(Path(sys.argv[1]).parent / "scripts"))
+    from managed_provider import verify_postgres_runtime
+    url = make_url(settings.database_url)
+    verify_postgres_runtime({"storage": "postgres", "host": url.host, "port": url.port,
+                             "database": url.database, "username": url.username,
+                             "password": url.password, "sslmode": url.query["sslmode"]})
+elif sys.argv[2] != "s3" or settings.storage_mode != "s3":
+    raise RuntimeError("Recovery storage mode mismatch")
 """
 
 
@@ -390,13 +403,11 @@ def verify_recovery(root, profile, settings):
     with TemporaryDirectory(prefix="recovery-check-", dir=root) as folder:
         state = Path(folder) / "state"
         create_state(state, settings)
-        result = subprocess.run([sys.executable, "-c", VERIFY_RECOVERY, str(ROOT / "backend")],
+        result = subprocess.run([sys.executable, "-c", VERIFY_RECOVERY, str(ROOT / "backend"), profile["storage"]],
                                 cwd=state, env=clean_environment(state), stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, check=False, timeout=180)
         if result.returncode:
             raise RuntimeError("Recovery requires a fully initialized compatible provider")
-    if profile["storage"] == "postgres":
-        verify_postgres_runtime(profile)
 
 
 def recover(root, expected_identity, *, confirm=False):

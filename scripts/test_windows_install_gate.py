@@ -1,5 +1,6 @@
 """Offline tests of the Windows installation boundary; no real pip or database."""
 import json
+import os
 import sqlite3
 from contextlib import closing
 import tempfile
@@ -18,6 +19,17 @@ class WindowsInstallTests(unittest.TestCase):
         registration = patch("installed_registration.register")
         registration.start()
         self.addCleanup(registration.stop)
+
+    def test_install_environment_ignores_libpq_overrides(self):
+        overrides = {"PGHOSTADDR": "192.0.2.10", "pgservice": "other", "PGSSLROOTCERT": "other.pem",
+                     "PGOPTIONS": "-c search_path=other", "PATH": "fixture-path", "KEEP": "fixture"}
+        with patch.dict(os.environ, overrides, clear=True):
+            for state in (None, Path("fixture-state")):
+                env = installer.clean_environment(state)
+                self.assertFalse(any(key.upper().startswith("PG") for key in env))
+                self.assertEqual(env["PATH"], "fixture-path")
+                self.assertEqual(env["KEEP"], "fixture")
+            self.assertEqual(os.environ["PGHOSTADDR"], "192.0.2.10")
 
     def make_package(self, root):
         archive = root / "Dataset_manager-v1.2.3.zip"

@@ -43,8 +43,11 @@ def installation_state(app: Path) -> Path:
 
 
 def child_env(state: Path) -> dict[str, str]:
+    # Installed configuration is authoritative; libpq environment defaults
+    # can otherwise route a nominally loopback connection to a different host.
     env = {k: v for k, v in os.environ.items()
-           if k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "IDM_API_URL",
+           if not k.upper().startswith("PG")
+           and k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "IDM_API_URL",
                                 "IDM_LOCAL_LAUNCH_TICKET", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}}
     env.update(PYTHONNOUSERSITE="1", IDM_STATE_ROOT=str(state), IDM_API_URL=URL.rstrip("/"),
                NO_PROXY="127.0.0.1,localhost")

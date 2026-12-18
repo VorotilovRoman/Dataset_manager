@@ -1,5 +1,6 @@
 """Managed provider contract tests; no real Docker commands or data deletion."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -170,6 +171,22 @@ class ManagedProviderTests(unittest.TestCase):
                 verify.assert_called_once()
                 docker.assert_not_called()
                 initialize.assert_not_called()
+
+    def test_recovery_checks_run_inside_clean_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            doc = self.recovery_fixture(root)
+            _, _, profile, settings = provider.recovery_profile(root, doc)
+            with patch.dict(os.environ, {"PGHOSTADDR": "192.0.2.10", "PGSERVICE": "other"}), \
+                    patch.object(provider, "create_state"), \
+                    patch.object(provider, "verify_postgres_runtime") as parent_check, \
+                    patch.object(provider.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                provider.verify_recovery(root, profile, settings)
+            env = run.call_args.kwargs["env"]
+            self.assertFalse(any(key.upper().startswith("PG") for key in env))
+            parent_check.assert_not_called()
+            self.assertIn("verify_postgres_runtime", run.call_args.args[0][2])
 
     def test_recovery_refuses_early_phase_and_wrong_identity(self):
         with tempfile.TemporaryDirectory() as tmp:

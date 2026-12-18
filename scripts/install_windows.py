@@ -90,8 +90,11 @@ def check_install_path(root: Path, version: str, archive: Path | None = None) ->
 
 
 def clean_environment(state: Path | None = None) -> dict[str, str]:
+    # libpq defaults (notably PGHOSTADDR/PGSERVICE) must never override an
+    # installed profile or a newly provisioned loopback database.
     env = {k: v for k, v in os.environ.items()
-           if k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "VIRTUAL_ENV"}}
+           if not k.upper().startswith("PG")
+           and k.upper() not in {"PYTHONPATH", "PYTHONHOME", "IDM_STATE_ROOT", "VIRTUAL_ENV"}}
     env["PYTHONNOUSERSITE"] = "1"
     if state is not None:
         env["IDM_STATE_ROOT"] = str(state)

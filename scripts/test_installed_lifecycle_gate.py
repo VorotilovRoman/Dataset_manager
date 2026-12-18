@@ -36,6 +36,17 @@ raise SystemExit(serve_managed(lambda: app, Path(sys.argv[1]), Path(sys.argv[2])
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_installed_children_ignore_libpq_overrides(self):
+        overrides = {"PGHOSTADDR": "192.0.2.10", "pgservice": "other", "PGOPTIONS": "other",
+                     "PATH": "fixture-path", "KEEP": "fixture"}
+        with patch.dict(os.environ, overrides, clear=True):
+            env = manager.child_env(Path("fixture-state"))
+            self.assertFalse(any(key.upper().startswith("PG") for key in env))
+            self.assertEqual(env["PATH"], "fixture-path")
+            self.assertEqual(env["KEEP"], "fixture")
+            self.assertEqual(env["IDM_STATE_ROOT"], "fixture-state")
+            self.assertEqual(os.environ["PGHOSTADDR"], "192.0.2.10")
+
     def test_exclusive_lock_and_stale_record(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder).resolve()
