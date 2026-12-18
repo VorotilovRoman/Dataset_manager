@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import time
 
 GIB = 1024 ** 3
 MIN_FREE_GIB = 12
@@ -21,6 +22,50 @@ def disk_space(paths: dict[str, Path]) -> dict:
             existing = existing.parent
         result[name] = round(shutil.disk_usage(existing).free / GIB, 2)
     return result
+
+
+def inventory_size(folder: Path, *, seconds: float = 8) -> dict:
+    """Bounded read-only logical size, never traverse a reparse point or expose names."""
+    deadline = time.monotonic() + seconds
+    total = count = 0
+    partial = False
+    try:
+        if not folder.exists():
+            return {"logical_gib": 0.0, "files": 0, "partial": False}
+        if redirected(folder) or folder.resolve() != folder or not folder.is_dir():
+            return {"logical_gib": 0.0, "files": 0, "partial": True}
+        pending = [folder]
+        while pending:
+            if time.monotonic() >= deadline:
+                partial = True
+                break
+            current = pending.pop()
+            try:
+                with os.scandir(current) as entries:
+                    for entry in entries:
+                        if time.monotonic() >= deadline:
+                            return {"logical_gib": round(total / GIB, 2), "files": count, "partial": True}
+                        try:
+                            info = entry.stat(follow_symlinks=False)
+                            if (stat.S_ISLNK(info.st_mode)
+                                    or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                                partial = True
+                            elif stat.S_ISDIR(info.st_mode):
+                                pending.append(Path(entry.path))
+                            elif stat.S_ISREG(info.st_mode):
+                                total += info.st_size
+                                count += 1
+                        except OSError:
+                            partial = True
+            except OSError:
+                partial = True
+    except OSError:
+        partial = True
+    return {"logical_gib": round(total / GIB, 2), "files": count, "partial": partial}
+
+
+def storage_inventory(local: Path) -> dict:
+    return {name: inventory_size(local / name) for name in ("IDM-QA", "IDM-QA-DIAG", "IQ")}
 
 
 def require_space(paths: dict[str, Path]) -> dict:
@@ -109,10 +154,12 @@ def ordinary_tree(folder: Path) -> None:
             raise ValueError("Redirected entry in QA directory")
 
 
-def compact_old_successes(base: Path, repo: Path) -> dict:
+def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = False) -> dict:
     """Retain every report and artifact, newest success and all failed/legacy runs.
 
-    Only compact fresh successful runs marked after exact handoff by this runner.
+    By default only compact fresh successful runs marked after exact handoff.
+    Explicit legacy opt-in requires full evidence verification; it never deletes
+    failed, incomplete, newest-success, custom-named or resumed workspaces.
     Git is responsible for unregistering worktrees; never force-remove them.
     """
     import subprocess
@@ -128,28 +175,57 @@ def compact_old_successes(base: Path, repo: Path) -> dict:
         try:
             if not folder.is_dir() or redirected(folder):
                 continue
-            if any(redirected(p) or not p.is_file() or p.stat().st_size > 1024 * 1024
-                   for p in (marker, summary)):
+            if redirected(summary) or not summary.is_file() or summary.stat().st_size > 1024 * 1024:
                 continue
-            ready = json.loads(marker.read_text(encoding="utf-8"))
             report = json.loads(summary.read_text(encoding="utf-8"))
             commit = report["commit"]
+            marked = False
+            if marker.exists() or marker.is_symlink():
+                if redirected(marker) or not marker.is_file() or marker.stat().st_size > 4096:
+                    continue
+                marked = json.loads(marker.read_text(encoding="utf-8")) == {"workspace": str(folder), "commit": commit}
+                if not marked:
+                    continue
             if (SHA.fullmatch(commit) and SHA.fullmatch(report["previous_commit"])
-                    and ready == {"workspace": str(folder), "commit": commit}
                     and report.get("workspace") == str(folder)
                     and report.get("runner_commit") == commit
                     and report.get("requested_status") == "PASS" and report.get("complete") is True
                     and report.get("resumed_from") is None
                     and not any(folder.glob("resume-*"))):
-                eligible.append((folder, report))
+                eligible.append((folder, report, marked))
         except (OSError, ValueError, TypeError, KeyError):
             continue
     results = {}
-    for folder, report in sorted(eligible, reverse=True)[1:]:
+    for folder, report, marked in sorted(eligible, reverse=True)[1:]:
+        if not marked and not reclaim_legacy:
+            continue
         try:
             with workspace_lock(folder):
                 if any(folder.glob("resume-*")):
                     continue
+                if not marked:
+                    # Check the retained exact ZIP/Setup, hashes and mandatory summaries.
+                    # Refuse old formats that cannot satisfy this verifier.
+                    from verify_local_setup_evidence import verify
+                    try:
+                        verify(folder, report["commit"], require_expanded=True)
+                    except Exception:
+                        results[folder.name] = "RETAINED_UNVERIFIED_LEGACY"
+                        continue
+                    # Require both still registered, matching worktrees before any
+                    # legacy deletion. Never adopt a partially removed workspace.
+                    registered = subprocess.check_output(
+                        ["git", "-C", str(repo), "worktree", "list", "--porcelain", "-z"],
+                        text=True, timeout=60).split("\0")
+                    registrations = {Path(x.removeprefix("worktree ")).resolve()
+                                     for x in registered if x.startswith("worktree ")}
+                    for name, expected in (("src", report["commit"]), ("old", report["previous_commit"])):
+                        path = folder / name
+                        ordinary_tree(path)
+                        if path not in registrations or subprocess.check_output(
+                                ["git", "-C", str(path), "rev-parse", "HEAD"],
+                                text=True, timeout=60).strip() != expected:
+                            raise ValueError("Legacy QA worktree identity not verified")
                 for name, expected in (("src", report["commit"]), ("old", report["previous_commit"])):
                     path = folder / name
                     if not path.exists() and not path.is_symlink():

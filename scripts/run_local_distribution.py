@@ -17,8 +17,8 @@ import tempfile
 import time
 from urllib.request import urlopen
 
-from qa_retention import (cleanup_fixtures, compact_old_successes, mark_completed_workspace,
-                          mark_fixture, require_space)
+from qa_retention import (cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
+                          mark_fixture, require_space, storage_inventory)
 
 from local_distribution_resume import (
     load_resume, node_allowed, previous_artifact, reusable, verify_workspace, workspace_lock,
@@ -142,6 +142,48 @@ def check_windows_host() -> None:
         raise ValueError("Requires Windows x64 and Python 3.12 x64")
 
 
+def full_storage_preflight(args) -> dict:
+    local = Path(os.environ["LOCALAPPDATA"])
+    paths = {"qa": getattr(args, "out", None) or local / "IDM-QA",
+             "fixtures": getattr(args, "windows_test_root", None) or local / "IQ",
+             "temp": Path(tempfile.gettempdir()), "localappdata": local}
+    print("QA free before cleanup GiB: " + json.dumps(disk_space(paths), sort_keys=True), flush=True)
+    compacted = compact_old_successes(local / "IDM-QA", ROOT,
+                                      reclaim_legacy=getattr(args, "reclaim_legacy_qa", False))
+    print("QA older workspace cleanup: " + json.dumps(compacted, sort_keys=True), flush=True)
+    try:
+        return require_space(paths)
+    except ValueError:
+        print("QA storage inventory: " + json.dumps(storage_inventory(local), sort_keys=True), flush=True)
+        raise
+
+
+def docker_linux_ready(*, attempts: int = 3) -> None:
+    """Read-only readiness checks, no restart, prune, global changes or indefinite wait."""
+    if not shutil.which("docker"):
+        raise ValueError("Docker CLI missing from PATH")
+    for attempt in range(1, attempts + 1):
+        try:
+            result = subprocess.check_output(
+                ["docker", "info", "--format", "{{.OSType}}"], text=True,
+                stderr=subprocess.DEVNULL, timeout=20).strip()
+        except subprocess.TimeoutExpired:
+            status = "TIMEOUT"
+        except (OSError, subprocess.CalledProcessError):
+            status = "UNAVAILABLE"
+        else:
+            if result == "linux":
+                print("Docker Linux Engine: PASS", flush=True)
+                return
+            if result == "windows":
+                raise ValueError("Docker is in Windows container mode; switch to Linux containers")
+            status = "UNEXPECTED_RESPONSE"
+        print(f"Docker Linux Engine attempt {attempt}/{attempts}: {status}", flush=True)
+        if attempt < attempts:
+            time.sleep(5)
+    raise ValueError("Docker Linux Engine not responding; start or repair Docker Desktop after checking disk space")
+
+
 def full_arguments(args) -> None:
     """Automate only the current strict Windows release-candidate QA."""
     if (args.resume or args.allow_newer_node or args.previous_commit or args.previous_node_dir
@@ -162,6 +204,7 @@ def full_arguments(args) -> None:
             ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", previous, commit],
             check=False, timeout=60).returncode:
         raise ValueError("Pinned previous QA commit is not a distinct ancestor")
+    args.disk_free_before = full_storage_preflight(args)
     node, npm = node_tools()
     actual = subprocess.check_output([node, "--version"], text=True, timeout=30).strip()
     required = [(ROOT / "frontend/.nvmrc").read_text().strip(),
@@ -169,9 +212,12 @@ def full_arguments(args) -> None:
     if any(not node_allowed(actual.lstrip("v"), value.lstrip("v"), False) for value in required):
         raise ValueError("Node version must match both pinned .nvmrc files: " + ", ".join(required))
     subprocess.check_output([npm, "--version"], text=True, timeout=30)
-    if subprocess.check_output(["docker", "info", "--format", "{{.OSType}}"],
-                               text=True, timeout=60).strip() != "linux":
-        raise ValueError("Start Docker Desktop Linux Engine")
+    try:
+        docker_linux_ready()
+    except ValueError:
+        print("QA storage inventory: " + json.dumps(
+            storage_inventory(Path(os.environ["LOCALAPPDATA"])), sort_keys=True), flush=True)
+        raise
     args.iscc = full_iscc()
     args.setup_runtime = full_runtime(Path(os.environ["LOCALAPPDATA"]) / "IDM-Tools", Path.home() / "Downloads")
     args.runtime_sha256 = FULL_RUNTIME_SHA256
@@ -408,8 +454,7 @@ def run(args) -> int:
     short_base = (args.windows_test_root or Path(os.environ["LOCALAPPDATA"]) / "IQ").resolve()
     free = None
     if getattr(args, "full", False):
-        compacted = compact_old_successes(Path(os.environ["LOCALAPPDATA"]) / "IDM-QA", ROOT)
-        print("QA older workspace cleanup: " + json.dumps(compacted, sort_keys=True), flush=True)
+        # Recheck just before allocating a fresh workspace (tools may use disk).
         free = require_space({"qa": out, "fixtures": short_base,
                               "temp": Path(tempfile.gettempdir()),
                               "localappdata": Path(os.environ["LOCALAPPDATA"])})
@@ -579,7 +624,6 @@ def run(args) -> int:
     if getattr(args, "full", False):
         gate.report["fixture_cleanup"] = cleanup_fixtures(
             gate.report, gate.owned_fixtures, short_base, out)
-        from qa_retention import disk_space
         gate.report["disk_free_after_gib"] = disk_space({"qa": out, "fixtures": short_base,
                                                         "temp": Path(tempfile.gettempdir()),
                                                         "localappdata": Path(os.environ["LOCALAPPDATA"])})
@@ -593,6 +637,8 @@ def run(args) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true", help="Fresh full Windows QA with automatic pinned tools and evidence")
+    parser.add_argument("--reclaim-legacy-qa", action="store_true",
+                        help="Also compact verified older successful default QA runs; retain newest, failure evidence and artifacts")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--windows-test-root", type=Path,
                         help="Short parent for real fixture installations (default LOCALAPPDATA/IQ)")
@@ -611,6 +657,8 @@ def main(argv=None) -> int:
     parser.add_argument("--confirm-disposable", required=True, action="store_true",
                         help="Use only a disposable Windows account/machine and free port 8000")
     args = parser.parse_args(argv)
+    if args.reclaim_legacy_qa and not args.full:
+        parser.error("--reclaim-legacy-qa requires --full --confirm-disposable")
     if not args.full and args.with_offline_upgrade and (args.resume or not args.setup_runtime or not args.previous_commit):
         parser.error("Offline update gate requires fresh run, Setup runtime and explicit previous commit")
     try:

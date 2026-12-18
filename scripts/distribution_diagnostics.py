@@ -36,8 +36,27 @@ SIGNATURES = {
     "connection-refused": r"connection refused|WinError 10061\b",
     "tls-certificate": r"CERTIFICATE_VERIFY_FAILED|certificate signed by unknown authority|certificate verify failed",
     "s3-auth": r"AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch",
+    "minio-readiness": r"Disposable S3 server (?:exited before readiness|failed readiness)",
+    "minio-build": r"Cannot build pinned upstream MinIO",
+    "docker-engine-unavailable": r"Docker Engine is unavailable|Docker CLI missing",
+    "docker-cleanup-unconfirmed": r"Docker cleanup could not be confirmed",
+    "path-too-long": r"WinError 206|File name too long|filename or extension is too long",
     "pip-resolution": r"No matching distribution found|ResolutionImpossible|Could not find a version that satisfies",
 }
+COMPOSE_PHASES = {
+    "validate-config": "validate isolated Compose configuration",
+    "start-services": "start isolated Compose services",
+    "clean-build": "clean Docker build",
+    "services-running": "independent services:",
+    "storage-self-test": "FastAPI + React HTML + storage self-test",
+    "react-e2e": "Playwright React -> real API",
+    "qt-e2e": "PySide6 real GUI -> real API",
+    "qt-catalog": "PySide6 catalog CRUD -> real API",
+    "catalog": "catalog: Domain/Project/Class REST",
+    "s3-persistence": "persistence: create object",
+}
+MINIO_PHASES = {"upstream-build": "[UPSTREAM MINIO]", "ready": "[STAGE3 MINIO] Ready",
+                "api-acceptance": "[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance"}
 CHECKPOINTS = {"verify-release", "compile-preflight", "extract-runtime", "download-wheels",
                "offline-dependency-check", "inventory-and-verify-payload", "compile-setup", "complete"}
 STAGE_SUMMARY = {"windows-zip-lifecycle": ("zip-lifecycle", "summary.json"),
@@ -95,6 +114,28 @@ def failure_hints(log: Path) -> list[str]:
     return sorted(found)
 
 
+def log_stage_details(log: Path, name: str) -> dict:
+    """Report only known progress checkpoints and numeric OS error codes."""
+    if log.is_symlink() or not log.is_file() or log.stat().st_size > 64 * 1024 * 1024:
+        return {}
+    phases = COMPOSE_PHASES if name.startswith("compose-") else MINIO_PHASES if name == "upstream-minio" else {}
+    result = {}
+    codes = {"winerror_codes": set(), "errno_codes": set()}
+    with log.open("rb") as stream:
+        for raw in stream:
+            line = raw.decode("utf-8", errors="replace")
+            if phases and ((name.startswith("compose-") and line.startswith("[" + name.removeprefix("compose-") + "] "))
+                           or (name == "upstream-minio" and line.startswith(("[UPSTREAM MINIO]", "[STAGE3 MINIO]")))):
+                for stage, marker in phases.items():
+                    if marker in line:
+                        result["log_checkpoint"] = stage
+            for label, pattern in (("winerror_codes", r"\[WinError (\d{1,5})\]"),
+                                   ("errno_codes", r"\[Errno (\d{1,5})\]")):
+                codes[label].update(int(x) for x in re.findall(pattern, line) if int(x) <= 65535)
+    result.update({label: sorted(values)[:LIMIT] for label, values in codes.items() if values})
+    return result
+
+
 def stage_details(root: Path, name: str, commit: str) -> dict:
     if name not in STAGE_SUMMARY:
         return {}
@@ -113,6 +154,10 @@ def stage_details(root: Path, name: str, commit: str) -> dict:
         result["error_type"] = doc["error_type"]
     if name == "setup-build" and isinstance(doc.get("stage"), str) and doc["stage"] in CHECKPOINTS:
         result["checkpoint"] = doc["stage"]
+    for field in ("errno", "winerror"):
+        value = doc.get(field)
+        if type(value) is int and 0 <= value <= 65535:
+            result[field] = value
     checks = doc.get("checks")
     if isinstance(checks, list):
         result["completed_checks"] = len(checks)
@@ -145,6 +190,7 @@ def failures(qa: Path) -> dict:
                                        and main["results"].get(key, {}).get("status") != "PASS"]
             else:
                 entry["hints"] = failure_hints(root / (name + ".log"))
+                entry.update(log_stage_details(root / (name + ".log"), name))
                 entry.update(stage_details(root, name, commit))
             result["failed_stages"].append(entry)
     portable = root / "portable"

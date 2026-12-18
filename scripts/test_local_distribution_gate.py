@@ -100,6 +100,8 @@ class LocalDistributionTests(unittest.TestCase):
                     patch.object(runner, "git", side_effect=[runner.FULL_BRANCH, "", head,
                         head + "\trefs/heads/" + runner.FULL_BRANCH, runner.FULL_PREVIOUS, "24.19.0"]), \
                     patch.object(runner.subprocess, "run", return_value=SimpleNamespace(returncode=0)), \
+                    patch.object(runner, "full_storage_preflight", return_value={"qa": 20}), \
+                    patch.object(runner.shutil, "which", return_value="docker.exe"), \
                     patch.object(runner, "node_tools", return_value=("node.exe", "npm.cmd")), \
                     patch.object(runner.subprocess, "check_output", side_effect=["v24.19.0", "11.17.0", "linux"]), \
                     patch.dict(os.environ, {"LOCALAPPDATA": temp}), \
@@ -538,6 +540,175 @@ class RetentionAndFailureTests(unittest.TestCase):
             listed = git("worktree", "list", "--porcelain")
             self.assertNotIn(first.name, listed)
             self.assertIn(second.name, listed)
+
+
+class PreflightRecoveryTests(unittest.TestCase):
+    def test_storage_preflight_occurs_before_docker_or_runtime(self):
+        args = SimpleNamespace(resume=None, allow_newer_node=False, previous_commit=None,
+                               previous_node_dir=None, setup_runtime=None, runtime_sha256=None, iscc=None)
+        head = "a" * 40
+        with patch.object(runner, "check_windows_host"), \
+                patch.object(runner, "git", side_effect=[runner.FULL_BRANCH, "", head,
+                    head + "\trefs/heads/" + runner.FULL_BRANCH, runner.FULL_PREVIOUS]), \
+                patch.object(runner.subprocess, "run", return_value=SimpleNamespace(returncode=0)), \
+                patch.object(runner, "full_storage_preflight", side_effect=ValueError("low space")), \
+                patch.object(runner, "docker_linux_ready") as docker, \
+                patch.object(runner, "full_runtime") as runtime:
+            with self.assertRaisesRegex(ValueError, "low space"):
+                runner.full_arguments(args)
+            docker.assert_not_called()
+            runtime.assert_not_called()
+
+    def test_docker_timeout_then_ready(self):
+        import subprocess
+
+        with patch.object(runner.shutil, "which", return_value="docker.exe"), \
+                patch.object(runner.subprocess, "check_output", side_effect=[
+                    subprocess.TimeoutExpired("docker", 20), "linux"]) as call, \
+                patch.object(runner.time, "sleep") as sleep:
+            runner.docker_linux_ready()
+            self.assertEqual(call.call_count, 2)
+            sleep.assert_called_once_with(5)
+            self.assertTrue(all(c.kwargs["timeout"] == 20 for c in call.call_args_list))
+
+    def test_docker_failure_bounded_and_not_restarted(self):
+        import subprocess
+
+        with patch.object(runner.shutil, "which", return_value="docker.exe"), \
+                patch.object(runner.subprocess, "check_output",
+                             side_effect=subprocess.TimeoutExpired("docker", 20)) as call, \
+                patch.object(runner.time, "sleep"):
+            with self.assertRaisesRegex(ValueError, "not responding"):
+                runner.docker_linux_ready()
+            self.assertEqual(call.call_count, 3)
+            self.assertTrue(all(c.args[0][:2] == ["docker", "info"] for c in call.call_args_list))
+
+    def test_docker_wrong_engine_and_missing_cli(self):
+        with patch.object(runner.shutil, "which", return_value="docker.exe"), \
+                patch.object(runner.subprocess, "check_output", return_value="windows") as call:
+            with self.assertRaisesRegex(ValueError, "Windows container mode"):
+                runner.docker_linux_ready()
+            self.assertEqual(call.call_count, 1)
+        with patch.object(runner.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(ValueError, "CLI missing"):
+                runner.docker_linux_ready()
+
+    def test_storage_inventory_sizes_and_bounds(self):
+        import qa_retention as retention
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            qa = root / "IDM-QA"
+            qa.mkdir()
+            (qa / "file").write_bytes(b"x" * 1024)
+            observed = retention.storage_inventory(root)
+            self.assertEqual(observed["IDM-QA"]["files"], 1)
+            self.assertFalse(observed["IDM-QA"]["partial"])
+            self.assertEqual(observed["IQ"]["files"], 0)
+            self.assertTrue(retention.inventory_size(qa, seconds=0)["partial"])
+            self.assertNotIn(str(root), json.dumps(observed))
+
+    def test_legacy_compaction_requires_explicit_opt_in_and_valid_evidence(self):
+        import qa_retention as retention
+        import verify_local_setup_evidence as verifier
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            base = root / "IDM-QA"
+            base.mkdir()
+            for index in range(2):
+                folder = base / f"20261219-01000{index}-000000"
+                folder.mkdir()
+                (folder / "venv").mkdir()
+                (folder / "summary.json").write_text(json.dumps({
+                    "commit": "a" * 40, "previous_commit": "b" * 40,
+                    "runner_commit": "a" * 40, "workspace": str(folder), "complete": True,
+                    "requested_status": "PASS", "resumed_from": None}))
+            first = base / "20261219-010000-000000"
+            with patch.object(verifier, "verify", side_effect=ValueError("bad evidence")) as verify:
+                self.assertEqual(retention.compact_old_successes(base, root), {})
+                verify.assert_not_called()
+                result = retention.compact_old_successes(base, root, reclaim_legacy=True)
+                self.assertEqual(result, {first.name: "RETAINED_UNVERIFIED_LEGACY"})
+                verify.assert_called_once_with(first, "a" * 40, require_expanded=True)
+            self.assertTrue((first / "venv").exists())
+
+    def test_legacy_compaction_with_verified_registered_worktrees(self):
+        import subprocess
+        import qa_retention as retention
+        import verify_local_setup_evidence as verifier
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            repo, base = root / "repo", root / "IDM-QA"
+            repo.mkdir()
+            base.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(repo), *args],
+                                               stderr=subprocess.DEVNULL, text=True).strip()
+
+            git("init")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "--allow-empty", "-m", "previous")
+            previous = git("rev-parse", "HEAD")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "--allow-empty", "-m", "current")
+            commit = git("rev-parse", "HEAD")
+            for index in range(2):
+                folder = base / f"20261219-01000{index}-000000"
+                folder.mkdir()
+                for name, sha in (("src", commit), ("old", previous)):
+                    git("worktree", "add", "--detach", str(folder / name), sha)
+                (folder / "venv").mkdir()
+                (folder / "summary.json").write_text(json.dumps({
+                    "commit": commit, "previous_commit": previous, "runner_commit": commit,
+                    "workspace": str(folder), "complete": True, "requested_status": "PASS",
+                    "resumed_from": None}))
+                (folder / "test.log").write_text("keep")
+            first = base / "20261219-010000-000000"
+            second = base / "20261219-010001-000000"
+            with patch.object(verifier, "verify", return_value={"passed_steps": 35}):
+                self.assertEqual(retention.compact_old_successes(base, repo, reclaim_legacy=True),
+                                 {first.name: "COMPACTED"})
+            self.assertFalse((first / "src").exists())
+            self.assertFalse((first / "venv").exists())
+            self.assertTrue((first / "test.log").is_file())
+            self.assertTrue((second / "src").exists())
+
+    def test_setup_failure_numeric_codes_do_not_export_message(self):
+        import distribution_diagnostics as diagnosis
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            setup = root / "setup-build"
+            setup.mkdir()
+            (setup / "build-report.json").write_text(json.dumps({
+                "commit": "a" * 40, "status": "FAIL", "stage": "extract-runtime",
+                "error_type": "OSError", "errno": 28, "winerror": 112, "message": "PRIVATE"}))
+            details = diagnosis.stage_details(root, "setup-build", "a" * 40)
+            self.assertEqual(details["errno"], 28)
+            self.assertEqual(details["winerror"], 112)
+            self.assertNotIn("PRIVATE", json.dumps(details))
+
+
+    def test_old_integration_logs_recover_fixed_checkpoints_and_os_codes(self):
+        import distribution_diagnostics as diagnosis
+
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "log"
+            log.write_text("[s3] start isolated Compose services...\n"
+                           "[s3] FastAPI + React HTML + storage self-test...\n"
+                           "OSError: [WinError 112] secret-value\n"
+                           "[s3] command failed: secret-token\n", encoding="utf-8")
+            details = diagnosis.log_stage_details(log, "compose-s3")
+            self.assertEqual(details, {"log_checkpoint": "storage-self-test", "winerror_codes": [112]})
+            self.assertNotIn("secret", json.dumps(details))
+            log.write_text("[STAGE3 MINIO] Ready at 127.0.0.1:1234\n"
+                           "[STAGE3 MINIO] Running real boto3/S3 Asset HTTP acceptance.\n"
+                           "OSError: [Errno 28] private-path\n")
+            self.assertEqual(diagnosis.log_stage_details(log, "upstream-minio"),
+                             {"log_checkpoint": "api-acceptance", "errno_codes": [28]})
 
 if __name__ == "__main__":
     unittest.main()

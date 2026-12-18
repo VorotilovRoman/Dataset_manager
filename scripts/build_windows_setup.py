@@ -145,6 +145,11 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
         build_payload(archive, runtime, runtime_sha, out, work, iscc, commit, version, report, stage)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status="FAIL", error_type=type(exc).__name__)
+        if isinstance(exc, OSError):
+            for field in ("errno", "winerror"):
+                value = getattr(exc, field, None)
+                if type(value) is int and 0 <= value <= 65535:
+                    report[field] = value
         atomic_json(report_path, report)
         raise
     report["status"] = "PASS"
