@@ -544,6 +544,14 @@ def run(args) -> int:
         evidence = verify(out, commit, require_recovery=True)
         (out / "evidence.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf-8")
         print("Evidence: PASS — " + str(out / "evidence.json"), flush=True)
+        from release_candidate import prepare_handoff
+        verifier = "scripts/verify_candidate_windows.ps1"
+        if git(src, "rev-parse", commit + ":" + verifier) != git(src, "hash-object", verifier):
+            raise ValueError("Windows verifier differs from tested source")
+        handoff, info = prepare_handoff(out, commit, src / verifier)
+        print("Candidate handoff: " + str(handoff), flush=True)
+        print("Candidate manifest SHA256: " + info["manifest_sha256"], flush=True)
+        print("Independent review: NOT_RUN; publication_authorized: false", flush=True)
     return result
 
 

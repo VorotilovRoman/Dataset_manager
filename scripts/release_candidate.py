@@ -146,13 +146,15 @@ def check_candidate(root: Path, commit: str, manifest_sha: str):
     return data
 
 
-def prepare(qa: Path, commit: str, out: Path):
+def prepare(qa: Path, commit: str, out: Path, *, require_exact=False):
     ordinary(qa, directory=True)
     qa, out = qa.resolve(strict=True), out.absolute()
     require(not out.exists() and not out.is_symlink(), "Choose a new candidate directory")
     separate(qa, out.resolve())
     separate(Path(__file__).resolve().parents[1], out.resolve())
     manifest, sources = build_manifest(qa, commit)
+    if require_exact:
+        require(manifest["node_policy"] == "exact", "Strict Node toolchain gate not passed")
     out.mkdir(exist_ok=False)
     for source in sources:
         with source.open("rb") as src, (out / source.name).open("xb") as dest:
@@ -175,6 +177,40 @@ def review_template(root: Path, commit: str, manifest_sha: str, out: Path):
         },
     }
     write_new(out, review)
+
+
+def windows_checker_command(root: Path, commit: str, manifest_sha: str, *, require_clean_offline=False):
+    """Run this trusted repository script with process-only RemoteSigned policy."""
+    require(sha(commit, 40) and sha(manifest_sha), "Expected full source and manifest SHA")
+    script = Path(__file__).with_name("verify_candidate_windows.ps1")
+    args = ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+            "-ExecutionPolicy", "RemoteSigned", "-File", str(script),
+            "-Candidate", str(root), "-Commit", commit, "-ManifestSha256", manifest_sha]
+    if require_clean_offline:
+        args.append("-RequireCleanOffline")
+    return args
+
+
+def prepare_handoff(qa: Path, commit: str, verifier: Path):
+    """Create the exact candidate and an unfilled independent review, without rebuilding."""
+    qa = ordinary(qa, directory=True).resolve(strict=True)
+    ordinary(verifier)
+    handoff = qa.parent / ("handoff-" + qa.name)
+    separate(qa, handoff.resolve())
+    handoff.mkdir(exist_ok=False)
+    root = handoff / "candidate"
+    result = prepare(qa, commit, root, require_exact=True)
+    review_template(root, commit, result["manifest_sha256"], handoff / "review.json")
+    script = handoff / "verify_candidate_windows.ps1"
+    expected = digest(verifier)
+    with verifier.open("rb") as src, script.open("xb") as dest:
+        shutil.copyfileobj(src, dest)
+    require(digest(script) == expected, "Windows verifier copy changed")
+    info = {**result, "candidate": "candidate", "review": "review.json",
+            "verifier": script.name, "verifier_sha256": expected,
+            "full_windows_acceptance": "NOT_RUN"}
+    write_new(handoff / "handoff.json", info)
+    return handoff, info
 
 
 def evidence_filename(filename):

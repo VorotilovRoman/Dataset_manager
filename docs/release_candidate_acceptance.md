@@ -29,6 +29,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Candidate preparation failed' }
 
 `prepare` допускает диагностический режим Node. Для финального `assess` нужен свежий полный прогон с **exact** policy (не передавать --allow-newer-node; при разных закреплённых Node использовать --previous-node-dir). Пройти все требуемые provider, offline-upgrade и recovery проверки: [локальный runner](distribution_local_acceptance.md). Не менять QA отчёты вручную и не дописывать отсутствующие PASS.
 
+При свежем строгом `run_local_distribution.py --full --confirm-disposable` после PASS всех этапов и evidence подготовка выполняется автоматически: соседняя папка `handoff-<QA>` содержит точный `candidate/`, незаполненный `review.json`, отдельный `verify_candidate_windows.ps1` из tested checkout и `handoff.json` с manifest SHA-256 и SHA-256 скрипта. Зафиксируйте контрольные суммы независимо до переноса. Handoff не означает выполненной независимой приёмки и не публикует релиз.
+
 ## 2. Независимая машина: проверка без Python, Node и Git
 
 Используйте чистую одноразовую VM Windows 10/11 x64 с локальной учётной записью и свободным портом 8000; не проверяйте удаление, reboot или отключение сети на рабочем ПК. Снимите исходный snapshot VM. Перенесите кандидат и отдельно доверенный `scripts/verify_candidate_windows.ps1` из известного коммита. Отключите сетевые адаптеры **в гипервизоре/VM**, не на компьютере-хосте, и не включайте их до завершения офлайн-сценария. Не устанавливайте Python/Node/Git. Если Windows execution aliases создают python.exe/py.exe, отключите именно эти aliases в VM и повторите preflight.
@@ -40,11 +42,11 @@ $commit = '<EXPECTED_FULL_TESTED_SOURCE_SHA>'
 $manifest = '<INDEPENDENTLY_RECORDED_MANIFEST_SHA256>'
 $candidate = 'C:\QA\candidate'
 $check = 'C:\QA\verify_candidate_windows.ps1'
-& $check -Candidate $candidate -Commit $commit -ManifestSha256 $manifest -RequireCleanOffline
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $check -Candidate $candidate -Commit $commit -ManifestSha256 $manifest -RequireCleanOffline
 # При отказе остановиться. Только CANDIDATE_IDENTITY_PASS + OBSERVED_PASS допускает W02.
 ```
 
-Запишите вывод в отдельный файл протокола; не добавляйте его в candidate. Скрипт проверяет хеши, точный набор имён файлов, архитектуру и наблюдаемые условия (PATH и активные адаптеры). Это не доказательство полной чистоты ОС или отсутствия сетевого доступа на всём интервале. Оператор проверяет отсутствие установленных build/runtime tools, сеть на протяжении теста, snapshot, OS build, время начала/конца. Сохраните preflight и повторите его после W02/W06-offline; не используйте успешный сетевой smoke вместо офлайн-приёмки.
+RemoteSigned действует только в новом процессе PowerShell. Используйте исключительно доверенный локальный скрипт из проверенного checkout; ограничения Group Policy сохраняются, при отказе не обходите их. Запишите вывод в отдельный файл протокола; не добавляйте его в candidate. Скрипт проверяет хеши, точный набор имён файлов, архитектуру и наблюдаемые условия (PATH и активные адаптеры). Это не доказательство полной чистоты ОС или отсутствия сетевого доступа на всём интервале. Оператор проверяет отсутствие установленных build/runtime tools, сеть на протяжении теста, snapshot, OS build, время начала/конца. Сохраните preflight и повторите его после W02/W06-offline; не используйте успешный сетевой smoke вместо офлайн-приёмки.
 
 ## 3. Проверки W01–W09 и обязательные дополнительные записи
 

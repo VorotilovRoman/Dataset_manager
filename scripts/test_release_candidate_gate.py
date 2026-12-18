@@ -212,21 +212,55 @@ class ReleaseCandidateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Invalid evidence reference"):
                     self.assess()
 
+    def test_windows_checker_uses_process_only_remote_signed(self):
+        root = self.base / "candidate with spaces"
+        command = candidate.windows_checker_command(root, self.commit, "a" * 64, require_clean_offline=True)
+        self.assertEqual(command[:8], ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                                      "-ExecutionPolicy", "RemoteSigned", "-File",
+                                      str(Path(candidate.__file__).with_name("verify_candidate_windows.ps1"))])
+        self.assertEqual(command[command.index("-Candidate") + 1], str(root))
+        self.assertEqual(command[-1], "-RequireCleanOffline")
+        self.assertNotIn("Bypass", command)
+
+    def test_prepare_handoff_preserves_candidate_and_empty_review(self):
+        verifier = self.base / "trusted-verifier.ps1"
+        verifier.write_text("fixture")
+        handoff, result = candidate.prepare_handoff(self.qa, self.commit, verifier)
+        self.assertEqual(result["status"], "CANDIDATE_PREPARED")
+        self.assertFalse(result["publication_authorized"])
+        self.assertEqual(result["full_windows_acceptance"], "NOT_RUN")
+        manifest = candidate.check_candidate(handoff / "candidate", self.commit, result["manifest_sha256"])
+        self.assertEqual(manifest["commit"], self.commit)
+        self.assertEqual(candidate.read_json(handoff / "handoff.json"), result)
+        review = candidate.read_json(handoff / "review.json")
+        self.assertTrue(all(item["status"] == "NOT_RUN" for item in review["checks"].values()))
+        self.assertEqual(candidate.digest(handoff / "verify_candidate_windows.ps1"), candidate.digest(verifier))
+        with self.assertRaises(FileExistsError):
+            candidate.prepare_handoff(self.qa, self.commit, verifier)
+
+    def test_prepare_handoff_requires_exact_node_before_copying_candidate(self):
+        verifier = self.base / "trusted-verifier.ps1"
+        verifier.write_text("fixture")
+        self.report["node_toolchain"]["policy"] = "allow-newer-same-major"
+        with self.assertRaisesRegex(ValueError, "Strict Node"):
+            candidate.prepare_handoff(self.qa, self.commit, verifier)
+        handoff = self.qa.parent / ("handoff-" + self.qa.name)
+        self.assertFalse((handoff / "candidate").exists())
+        self.assertFalse((handoff / "handoff.json").exists())
+
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell 5.1 required")
     def test_windows_checker_accepts_exact_candidate_and_refuses_tampering(self):
         self.prepare()
-        script = Path(candidate.__file__).with_name("verify_candidate_windows.ps1")
-        command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(script),
-                   "-Candidate", str(self.out), "-Commit", self.commit, "-ManifestSha256"]
-
         def invoke(expected, success):
-            result = subprocess.run([*command, expected], capture_output=True, text=True, timeout=60)
+            command = candidate.windows_checker_command(self.out, self.commit, expected)
+            result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=60)
             if success:
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(json.loads(result.stdout)["status"], "CANDIDATE_IDENTITY_PASS")
                 self.assertFalse(json.loads(result.stdout)["publication_authorized"])
             else:
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("[CANDIDATE FAIL]", result.stderr, result.stdout + result.stderr)
 
         invoke(self.manifest_sha, True)
         invoke("0" * 64, False)
