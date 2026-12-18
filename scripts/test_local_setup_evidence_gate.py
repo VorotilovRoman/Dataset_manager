@@ -193,6 +193,19 @@ class LocalSetupEvidenceTests(unittest.TestCase):
                                    "recovery_checks": {"postgres": "PASS", "s3": "PASS"}})
         self.assertEqual(evidence.verify(self.root, self.commit, require_recovery=True)["recovery_checks"],
                          {"postgres": "PASS", "s3": "PASS"})
+        # Exercise the new handoff with the actual verifier, not a mocked report.
+        import release_candidate
+
+        doc = evidence.read_json(self.main)
+        doc["node_toolchain"]["policy"] = "exact"
+        self.write(self.main, doc)
+        with tempfile.TemporaryDirectory() as handoff:
+            candidate = Path(handoff) / "candidate"
+            prepared = release_candidate.prepare(self.root, self.commit, candidate)
+            manifest = release_candidate.check_candidate(candidate, self.commit, prepared["manifest_sha256"])
+            self.assertEqual(manifest["passed_steps"], 35)
+            self.assertEqual(manifest["artifacts"][self.setup.name], evidence.digest(self.setup))
+            self.assertFalse(manifest["publication_authorized"])
         canonical["s3"]["counts"]["annotation_revisions"] = 1
         self.write(provider_path, {"commit": self.commit, "status": "PASS", "checks": checks,
                                    "managed_checks": managed, "canonical_checks": canonical})

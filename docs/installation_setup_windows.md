@@ -1,6 +1,6 @@
 # Автономный Setup.exe — Windows x64 (экспериментальный кандидат)
 
-Stage 6.5-F.2.10. Установщик основан на Inno Setup и общем ядре scripts/install_windows.py. Реальная компиляция и Windows lifecycle PASS на f79158bd (консоль 16.12.2026); сверка нового EXE pending, чистая offline Windows-приёмка NOT_RUN. Не публиковать как стабильную версию.
+Stage 6.5-F.2.10. Установщик основан на Inno Setup и общем ядре scripts/install_windows.py. **Актуально 18.12.2026:** ca9084d (предыдущий 999d677): 35/35 fresh local QA, 45/45 targeted, --require-recovery PASS, recovery PG/SILO 2/2 и DACL 3/3. [Полный протокол и хеши](stage6_5_distribution_plan.md#17122026--cd-03040506-dacl-and-recovery-diagnostic-and-evidence-pass). Независимая приёмка/сеть NOT_RUN, лицензии NOT_REVIEWED, публикация запрещена. Новый инструментарий [exact candidate handoff](release_candidate_acceptance.md) — CODE, Windows NOT_RUN. История ниже относится только к указанным SHA. Не публиковать как стабильную версию.
 
 **До сборки и перед каждым испытанием Setup.exe:** [проверить версию](testing_guide.md#обязательная-проверка-версии-перед-тестированием), сверить source SHA в ZIP manifest и build-report, SHA-256 конкретного EXE с доверенной суммой; после установки проверить version/commit в installation.json. Не тестировать другой файл под тем же именем.
 

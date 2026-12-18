@@ -1,5 +1,7 @@
 # Distribution regression and Windows acceptance
 
+**Актуально 18.12.2026:** ca9084d (предыдущий 999d677): 35/35 fresh local QA, 45/45 targeted, --require-recovery PASS, recovery PG/SILO 2/2 и DACL 3/3. [Полный протокол и хеши](stage6_5_distribution_plan.md#17122026--cd-03040506-dacl-and-recovery-diagnostic-and-evidence-pass). Независимая приёмка/сеть NOT_RUN, лицензии NOT_REVIEWED, публикация запрещена. Новый инструментарий [exact candidate handoff](release_candidate_acceptance.md) — CODE, Windows NOT_RUN. История ниже относится только к указанным SHA.
+
 **Mandatory version preflight:** every test invocation (including focused reruns and resume) must identify the expected and actual full source commit, runner commit where applicable, branch and clean checkout; verify version/source SHA and SHA-256 of ZIP/Setup artifacts. Stop on mismatch. See [PowerShell / Git Bash preflight](testing_guide.md#обязательная-проверка-версии-перед-тестированием). Results lacking identity are not acceptance evidence.
 
 ## Portable regression
@@ -43,7 +45,7 @@ No prior result can be inherited after source changes. GitHub Actions remain dis
 
 ## Единый локальный запуск
 
-См. [distribution_local_acceptance.md](distribution_local_acceptance.md): подготовка окружения, полный portable runner (11 групп), Ruff, backend/Qt, ZIP, реальное обновление и E2E клиентов, опциональные Setup и Compose. Все Windows проверки требуют отдельного фактического запуска.
+См. [distribution_local_acceptance.md](distribution_local_acceptance.md): подготовка окружения, полный portable runner (18 групп, включая release-candidate), Ruff, backend/Qt, ZIP, реальное обновление и E2E клиентов, опциональные Setup и Compose. Все Windows проверки требуют отдельного фактического запуска.
 
 ## Windows QA evidence — 2026-12-15
 

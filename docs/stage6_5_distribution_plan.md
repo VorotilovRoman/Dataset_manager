@@ -3,24 +3,24 @@
 База: master 463c79dae70b0abf1258477fbb0815cc3b79d46d. Ветка stage6.5-distribution.
 GitHub Actions остаются отключёнными; результаты прежних испытаний не переносятся на новые SHA.
 
-## Актуальный рабочий план CD — 17.12.2026
+## Актуальный рабочий план CD — 18.12.2026
 
-**Статус: IN PROGRESS.** CD-03.3a/b: diagnostic 35/35 + managed Setup evidence PASS на указанном ниже SHA. Объединённый пакет CD-03/04: canonical maintenance + local diagnostics — diagnostic/evidence PASS на 69a2932. Пакет restricted PG / offline update / rollback — diagnostic/evidence PASS на 999d677; CA wiring regression PASS, реальный remote TLS открыт. Новый пакет provider publication recovery + private DACL — CODE / NOT_RUN. Строгая и финальная приёмка открыты.
+**Статус: IN PROGRESS.** CD-03/04/05/06 recovery + private DACL — diagnostic/evidence PASS на `ca9084dcc82eafbaa654830702248344a5e2fe0e`. CD-02/06/07 exact candidate handoff и протокол независимой приёмки — CODE, новый SHA Windows NOT_RUN. Real remote TLS, SILO role, changed-schema/external update, остальные CD-05 и строгая приёмка открыты.
 
 ### 1. Исходная точка
 
 | Показатель | Результат |
 |---|---|
-| Испытанный исходный код | `999d677ca33aeb175a0efb5d23929a07c9d2693a` |
-| Предыдущая версия для обновления | `69a29320660f683c0f7e8b9b593351bc548727a7` (evidence PASS) |
-| Runner | `999d677ca33aeb175a0efb5d23929a07c9d2693a` (evidence PASS) |
+| Испытанный исходный код | `ca9084dcc82eafbaa654830702248344a5e2fe0e` |
+| Предыдущая версия для обновления | `999d677ca33aeb175a0efb5d23929a07c9d2693a` (evidence PASS) |
+| Runner | `ca9084dcc82eafbaa654830702248344a5e2fe0e` (evidence PASS) |
 | Локальная Windows QA | 35/35 PASS; 0 FAIL/BLOCKED |
 | Node | Диагностический режим; strict historical gate открыт |
 | Setup.exe | Build + lifecycle + local artifact evidence PASS |
 | Full Windows acceptance | NOT_RUN |
 | Публикация и merge | Не разрешены |
 
-Последняя проверенная сборка: QA `CD03-CD04-SECURITY-20261217-113749-458`, 35/35, 17 portable groups, canonical 30/30, offline 5/5, rollback-after-writes и restricted PG PASS.
+Последняя проверенная сборка: QA `CD03-CD05-DACL-NORMALIZED-20261217-170138-480`, 35/35, targeted 45/45, canonical 30/30, offline 5/5, recovery 2/2, DACL 3/3, rollback-after-writes и restricted PG PASS; [подробная запись ниже](#17122026--cd-03040506-dacl-and-recovery-diagnostic-and-evidence-pass).
 
 ### 2. Состояние исходных этапов F.2
 
@@ -33,7 +33,7 @@ GitHub Actions остаются отключёнными; результаты �
 | F.2.6 | Bundled runtime / offline wheelhouse — код | Фактическая автономная установка |
 | F.2.7 | Backend lifecycle и клиентский smoke — PASS | Reboot, ярлыки, автозапуск, ротация |
 | F.2.8 | SQLite, local attach и managed CLI PG17/SILO — diagnostic PASS | Managed Setup/ZIP и representative graph PASS; remote TLS и limited accounts открыты |
-| F.2.9 | Одноразовая авторизация — PASS; ACL — код | Реальные ACL, аудит журналов и проверка опасных профилей |
+| F.2.9 | Одноразовая авторизация и DACL state/backup/recovery — diagnostic PASS | Аудит журналов, ownership и опасные remote profiles |
 | F.2.10 | Inno Setup, wizard, build/lifecycle — diagnostic PASS | Сверка EXE, чистая offline Windows, лицензии и подпись |
 | F.2.11 | Две версии SQLite, неизменная схема — PASS | Новые миграции, rollback, offline update, PG/SILO |
 | F.2.12 | SQLite backup/uninstall/recovery с domain fixture — PASS | Полный граф, отказоустойчивость, внешние хранилища |
@@ -50,11 +50,11 @@ P0 — первоочередные блокеры автономной пост
 |---|---|---|---|---|
 | CD-01 | P0 | Toolchain и постоянные пути | — | WINDOWS SMOKE PASS / STRICT GATE OPEN |
 | CD-02 | P0 | Интерфейс и автономный Setup.exe | CD-01 | EXPANDED SMOKE + EVIDENCE PASS / OFFLINE OPEN |
-| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / GRAPH + LOCAL DIAGNOSTICS PASS / RESTRICTED PG PASS / PUBLICATION RECOVERY CODE / REMOTE TLS + SILO ROLE OPEN |
+| CD-03 | P0 | Настройка SQLite / PostgreSQL 17 / SILO | CD-01, CD-02 | CD-03.3a/b DIAGNOSTIC/EVIDENCE PASS / GRAPH + LOCAL DIAGNOSTICS PASS / RESTRICTED PG PASS / PUBLICATION RECOVERY PASS / REMOTE TLS + SILO ROLE + EARLY RECOVERY OPEN |
 | CD-04 | P1 | Обновление, миграции и восстановление | CD-01, CD-03 | CANONICAL PASS / OFFLINE WHEELHOUSE + ROLLBACK PASS / MIGRATION + EXTERNAL UPDATE OPEN |
-| CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | PRIVATE DACL AUDIT CODE / REMAINING OPEN |
-| CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | TODO |
-| CD-07 | P1 | Выпуск и публикация точных артефактов | CD-06 | TODO |
+| CD-05 | P1 | Жизненный цикл и безопасность Windows | CD-01, CD-02 | PRIVATE DACL AUDIT PASS / REMAINING OPEN |
+| CD-06 | P1 | Расширенный автоматический gate | CD-01–05 | RECOVERY/EVIDENCE PASS / CANDIDATE CHECK CODE / STRICT OPEN |
+| CD-07 | P1 | Выпуск и публикация точных артефактов | CD-06 | EXACT HANDOFF CODE / RELEASE GATE OPEN |
 | CD-08 | P1 | Финальная приёмка и документация | CD-06, CD-07 | TODO |
 
 #### CD-01 — Toolchain и постоянные пути (F.2.2, F.2.4–6)
@@ -76,7 +76,7 @@ P0 — первоочередные блокеры автономной пост
 #### CD-03 — Хранилища (F.2.8–9)
 
 - [x] Сохранить простой SQLite как профиль по умолчанию; diagnostic PASS на e096d3e.
-- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership — Windows diagnostic/evidence PASS на e096d3e; Setup/ZIP wizard integration PASS на 26a64bc, limited runtime accounts и recovery после частичной ошибки открыты.
+- [ ] Реализовать и принять настройку новых локальных PostgreSQL 17 и SILO: opt-in CLI с выделенными именованными томами, loopback и ownership — Windows diagnostic/evidence PASS на e096d3e; Setup/ZIP wizard integration PASS на 26a64bc, restricted PostgreSQL и recovery публикации PASS на ca9084d; SILO runtime account и ранние прерывания provisioning открыты.
 - [ ] Проверить подключение установленного приложения к подготовленным локальным и удалённым PG17/SILO: disposable installed-provider gate (локальные PG17/SILO) PASS на f79158bd; remote TLS и полный CRUD/import/export ещё открыты.
 - [x] Негативные локальные проверки credentials, недоступности и отсутствующей схемы PASS на 69a2932; опасные remote TLS profiles — дальнейший gate. Не создавать и не удалять чужие ресурсы.
 - Gate: W04 — реальные installed API/GUI и representative CRUD/import/export на всех трёх профилях, доказательства сохранности внешнего state при отказе/удалении. Compose PASS не заменяет этот gate.
@@ -94,7 +94,8 @@ P0 — первоочередные блокеры автономной пост
 
 - [ ] Проверить reboot и повторный запуск Web/Qt/both, отсутствие второго backend и вмешательства в чужие процессы.
 - [ ] Добавить согласованную настройку автозапуска и ротацию журналов.
-- [ ] Проверить реальные ярлыки и ownership, HKCU, ACL state, безопасность токенов и отсутствие секретов в логах.
+- [x] DACL отдельного state, backup и verified recovered state, targeted security gate PASS на ca9084d.
+- [ ] Проверить реальные ярлыки и ownership, HKCU и отсутствие секретов в логах (ручные сценарии остаются открыты).
 - [ ] Проверить удаление через Windows Apps и CMD, busy-file retry; пользовательский state сохраняется по умолчанию.
 - Gate: W03, W05, W07 — реальный Windows-прогон и чек-лист ручной проверки; корректное поведение при конфликте.
 
@@ -111,7 +112,8 @@ P0 — первоочередные блокеры автономной пост
 - [ ] Согласовать версии и выпуск: ZIP, Setup.exe, SHA-256, manifest, license inventory, Release Notes.
 - [ ] Статически проверить отключённые workflow (включая actionlint), обязательность gates и точную передачу артефакта; исключить повторную сборку после испытаний.
 - [ ] Подготовить подпись установщика и проверку подписи по согласованной политике; не публиковать неподтверждённый EXE.
-- [ ] Реализовать fail-closed release gate с подтверждением владельца и связью исходного SHA, хешей и доказательств. Сохранить запрет фактической публикации до разрешения.
+- [x] CODE: fail-closed exact candidate handoff, independent manifest digest, шаблон и проверка полноты независимого W01–W09 review. [Протокол](release_candidate_acceptance.md).
+- [ ] Реальный release gate с отдельным подтверждением владельца, trusted signing policy и передачей именно испытанных артефактов. Сохранить запрет публикации до разрешения.
 - Gate: контролируемый dry-run контракта, отказ при неполном/неуспешном evidence, точное совпадение предназначенных к публикации ZIP/EXE с испытанными. GitHub Actions не активировать без отдельного разрешения.
 
 #### CD-08 — Заключительная приёмка (F.2.15–16, 6.5-G)
@@ -126,7 +128,7 @@ P0 — первоочередные блокеры автономной пост
 
 **Версия перед тестированием (обязательно с 16.12.2026).** Любой handoff с командами тестирования начинается с ожидаемого полного SHA и проверки фактической ветки/HEAD/чистоты checkout; для релизного артефакта проверяются version, source SHA и SHA-256. При несовпадении запуск запрещён. Resume сохраняет source SHA старого прогона; новый runner SHA фиксируется отдельно. PASS не переносится на новый SHA. [Единая инструкция PowerShell/MINGW64](testing_guide.md#обязательная-проверка-версии-перед-тестированием). Разработка и приёмка по крупным связанным пакетам, а не по каждому мелкому коммиту.
 
-Каждый пакет: отдельные коммиты, код + тесты + документация, результат с точным SHA. Не изменять проверенные ZIP задним числом, не очищать пользовательские данные, не ослаблять gates ради PASS. После каждого пакета фиксировать CODE/NOT_RUN, PASS, FAIL или BLOCKED и конкретные оставшиеся проверки. В итоговом отчёте различать автоматизированные, ручные и не запрошенные проверки. Следующая проверка — единый свежий CD-03/04/05 gate с --with-offline-upgrade и --require-recovery; предыдущий source 999d677. После него продолжить оставшиеся связанные задачи крупным пакетом.
+Каждый пакет: отдельные коммиты, код + тесты + документация, результат с точным SHA. Не изменять проверенные ZIP задним числом, не очищать пользовательские данные, не ослаблять gates ради PASS. После каждого пакета фиксировать CODE/NOT_RUN, PASS, FAIL или BLOCKED и конкретные оставшиеся проверки. В итоговом отчёте различать автоматизированные, ручные и не запрошенные проверки. Следующий полный runner — после объединённого функционального пакета, на согласованном новом SHA, с --with-offline-upgrade и --require-recovery; для предыдущей версии использовать совместимый ca9084d. Для строгого кандидата exact Node. Диагностический handoff исторического ca9084d возможен из сохранённых QA файлов без новой сборки.
 
 Связанные документы: [общий план 6.5](stage6_5_implementation_plan.md), [матрица W01–W09](distribution_test_matrix.md), [локальный runner](distribution_local_acceptance.md), [Setup.exe](installation_setup_windows.md), [update/rollback](upgrade_and_rollback.md), [uninstall/reinstall](uninstall_and_reinstall.md), [CI/CD](github_actions.md).
 
@@ -447,3 +449,26 @@ QA `CD03-CD05-DACL-FIX-20261217-130328-546`; checkout version preflight expected
 ### 17.12.2026 — installed DACL root-cause correction (CODE / NOT_RUN)
 
 Completed fresh QA CD03-CD05-DACL-FIX-20261217-130328-546, source/runner 9db35517644de44dde2375794964fd15e2057c9c, previous 999d677ca33aeb175a0efb5d23929a07c9d2693a: 33/35 PASS, no blocked, 19/19 targeted security. Both failed installed gates have error_type PrivateACLError. External prepared PG/SILO attach/restart/uninstall 8/8 PASS; managed gate fails before recording first provisioning recovery. Setup installed both, HTTP and canonical SQLite 6/6 PASS, then fails private state audit. ZIP SHA256 fa44de5b13967f5a22635bc53ceb6f979e6f3150b8737448e17104380f20cd4f; Setup SHA256 52444ec41408aa4263043d59a35e5399e2f7e52defb60684019565590f612099; canonical SQLite 75581bbe8c7f1a26b8d5075820b6fb9e6c1648776d7bc50e8b9da9c2e841b7fd. Previous logger discarded exact ACL code/index; cannot prove the exact ACE from logs. Source-level defect: CPython >=3.12.4 Windows mkdir(mode=0o700) creates explicit private ACL, whereas previous positive fixture used default mkdir. icacls /inheritance:r /grant:r did not replace all explicit ACEs; backup parent/snapshot/trial also used 0700 without normalization. New protect_state replaces ONLY access descriptor of new ordinary empty directory with protected DACL for current SID and LocalSystem, validates actual DACL before secrets, does not modify existing populated directories or relax audit. Newly created backup parent/snapshot/trial normalized; existing backup parent left unchanged, legacy DACL may require separately authorized remediation. Regression fixtures cover actual 0700 plus injected foreign explicit ACE, create_state, nested registry and atomic profile rename, backup parent/two snapshots, refusal nonempty, fixed redacted error grammar. Installed gates persist allowed ACL error code/index in JSON and log, never raw exceptions or credentials. Windows verification pending. No PASS inheritance, no resume on changed SHA, no data cleanup. Latest complete diagnostic PASS remains 999d677. New features deferred pending regression resolution.
+
+### 17.12.2026 — CD-03/04/05/06 DACL and recovery: diagnostic and evidence PASS
+
+QA `CD03-CD05-DACL-NORMALIZED-20261217-170138-480`; source and runner `ca9084dcc82eafbaa654830702248344a5e2fe0e`; previous `999d677ca33aeb175a0efb5d23929a07c9d2693a`. Expected/local/remote SHA and clean checkout verification PASS. Targeted Windows unit gates: installed security 22/22, installed upgrade 23/23 (45/45). Fresh requested checks and verifier --require-recovery: 35/35 PASS, including previous failing windows-installed-providers and windows-setup-lifecycle. No top-level FAIL/BLOCKED. Provider recovery PG/SILO 2/2; separate state, retained backup, recovered state DACL 3/3; components 2/2; external providers 8/8; managed CLI 10/10; managed Setup 2/2; canonical SQLite 6/6, PG 12/12, SILO 12/12; offline wheelhouse upgrade 5/5; rollback-after-writes and managed PostgreSQL restricted role PASS.
+
+| Evidence | SHA-256 |
+|---|---|
+| Current ZIP | `1e698bcdbd82c450213612618895450683058af1481a8e0eee0f68abbaba7246` |
+| Previous ZIP | `10ad3513e98e70bcc39027c4ff405f0ec697e90c0e28221e5dec640f48158fd5` |
+| Setup.exe | `8c0dab5bc1195d07a610edf9c169f8b70611a4de387890413f665cee433aa987` |
+| Bundle manifest | `c79052415ecec814c560645fcb514b3a77572e75b06b974c54fa93194b7cc78f` |
+| Runtime archive | `f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82` |
+| ISCC | `f02fa0e5f237b47d7ed1edae9b991866ec94fe02af61eb6a73e94f92fe8e0604` |
+| License inventory (47 wheels) | `b0638bc792fa8bd7842b324aec504228aa976dab720260d2fb901d17af42dd95` |
+| SQLite representative graph | `0336690fac1c34f7f26ca029d3b4700875916068569c26768e8f00860e76c69d` |
+| PostgreSQL representative graph | `2dc06104340fc387be0c881c8cd0654000cf9751e35c4694a59b644315fc4453` |
+| SILO representative graph | `5fc7d99ab0a2b9f5e34f8b0f145e72c704abcd51e50b63beeb0117bf1212d0f9` |
+
+Node v24.19.0/npm 11.17.0, allow-newer-same-major (diagnostic). Source: предоставленный журнал PowerShell и JSON вывода verifier; raw per-test logs/JUnit и файлы артефактов независимо не проверялись. Full Windows acceptance и network isolation NOT_RUN; licenses NOT_REVIEWED; publication_authorized false. Закрыта конкретная регрессия DACL и уже реализованная recovery publication subset на этом SHA. Не закрыты раннее provisioning recovery, SILO restricted login, real remote TLS, changed-schema/external update, CD-05 reboot/autostart/rotation/Apps и остальные строгие gates. PASS не переносить на последующие SHA.
+
+### 18.12.2026 — CD-02/06/07 exact candidate handoff and independent review (CODE / Windows NOT_RUN)
+
+Новый [протокол приёмки](release_candidate_acceptance.md), `release_candidate.py` (prepare/check/template/assess), read-only PowerShell verifier для clean offline VM и профильные test_release_candidate_gate.py. Prepare из свежих 35/35 + --require-recovery проверенных файлов, без сборки: точные ZIP/EXE, обе контрольные суммы, license inventory и candidate manifest. Привязка независимым manifest SHA; отдельный 12-check review W01–W09, offline isolation, лицензии и подпись, отказ при недостающем/изменённом evidence или нестрогом Node. Успех assess = READY_FOR_OWNER_REVIEW, publication_authorized false. Проверяется consistency, не реальное содержание ручных evidence или идентичность reviewer. Новый portable group release-candidate (18 групп, 35 верхнеуровневых stages). Сценарий clean offline не выполнялся. 17/17 portable Python tests + 7/7 existing evidence tests (включая интеграцию с actual verifier на synthetic fixture) + 6/6 runner unit tests PASS в Python 3.12.16 Linux. Дополнительно введены строгая схема manifest, отказ redirected artifact directory и Windows device names, Windows-only проверка PowerShell (SKIP на Linux). Проверены конкретные файлы по Git blob SHA удалённого ca9084d; это scoped snapshot, не полный checkout/регрессия. PowerShell/полный Windows runner NOT_RUN. Новая разработка не переписывает tested product и не наследует PASS. Следующие крупные пакеты: функциональные остатки CD-03/04/05; strict clean-machine и реальный release contract после согласования ограничений. Workflows/master/release без изменений.
