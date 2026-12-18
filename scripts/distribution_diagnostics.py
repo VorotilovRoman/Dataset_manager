@@ -23,6 +23,30 @@ PYTEST = re.compile(r"^FAILED ((?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.py(?:::[A-Za-
 EXCEPTION = re.compile(r"^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*(?:Error|Exception|Failure))(?::|$)")
 LIMIT = 25
 
+# Never return matched log text: fixed labels can be shared without leaking credentials.
+SIGNATURES = {
+    "disk-space": r"No space left on device|not enough (?:disk )?space|disk full|WinError 112|ENOSPC|недостаточно места",
+    "file-in-use": r"WinError (?:32|33)\b|being used by another process",
+    "access-denied": r"WinError 5\b|PermissionError|UnauthorizedAccess|Access is denied",
+    "port-conflict": r"WinError 10048\b|address already in use|port is already allocated",
+    "docker-unavailable": r"Cannot connect to the Docker daemon|error during connect|dockerDesktopLinuxEngine",
+    "container-unhealthy": r"container [^\r\n]{0,100} is unhealthy|health check failed",
+    "image-pull": r"pull access denied|manifest unknown|failed to pull|toomanyrequests",
+    "network-timeout": r"i/o timeout|connection timed out|ReadTimeout|ConnectTimeout|TLS handshake timeout",
+    "connection-refused": r"connection refused|WinError 10061\b",
+    "tls-certificate": r"CERTIFICATE_VERIFY_FAILED|certificate signed by unknown authority|certificate verify failed",
+    "s3-auth": r"AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch",
+    "pip-resolution": r"No matching distribution found|ResolutionImpossible|Could not find a version that satisfies",
+}
+CHECKPOINTS = {"verify-release", "compile-preflight", "extract-runtime", "download-wheels",
+               "offline-dependency-check", "inventory-and-verify-payload", "compile-setup", "complete"}
+STAGE_SUMMARY = {"windows-zip-lifecycle": ("zip-lifecycle", "summary.json"),
+                 "windows-client-e2e": ("client-e2e", "summary.json"),
+                 "windows-installed-providers": ("installed-providers", "summary.json"),
+                 "setup-build": ("setup-build", "build-report.json"),
+                 "windows-setup-lifecycle": ("setup-lifecycle", "summary.json")}
+CLASS_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}(?:Error|Exception|Failure)")
+
 
 def read_json(path: Path) -> dict:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
@@ -56,6 +80,49 @@ def read_tests(log: Path) -> list[dict]:
     return list(found.values())
 
 
+def failure_hints(log: Path) -> list[str]:
+    if log.is_symlink() or not log.is_file() or log.stat().st_size > 64 * 1024 * 1024:
+        return []
+    # Windows PowerShell can write OEM/ANSI output; all labels remain ASCII.
+    found = set()
+    with log.open("rb") as stream:
+        for raw in stream:
+            content = "\n".join(raw.decode(encoding, errors="replace")
+                                for encoding in ("utf-8", "cp866", "cp1251"))
+            for name, pattern in SIGNATURES.items():
+                if name not in found and re.search(pattern, content, re.I):
+                    found.add(name)
+    return sorted(found)
+
+
+def stage_details(root: Path, name: str, commit: str) -> dict:
+    if name not in STAGE_SUMMARY:
+        return {}
+    folder, filename = STAGE_SUMMARY[name]
+    path = root / folder / filename
+    if path.parent.is_symlink() or path.parent.resolve() != path.parent:
+        return {}
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError):
+        return {}
+    if doc.get("commit") != commit:
+        return {}
+    result = {}
+    if isinstance(doc.get("error_type"), str) and CLASS_NAME.fullmatch(doc["error_type"]):
+        result["error_type"] = doc["error_type"]
+    if name == "setup-build" and isinstance(doc.get("stage"), str) and doc["stage"] in CHECKPOINTS:
+        result["checkpoint"] = doc["stage"]
+    checks = doc.get("checks")
+    if isinstance(checks, list):
+        result["completed_checks"] = len(checks)
+        if checks and isinstance(checks[-1], str) and NAME.fullmatch(checks[-1]):
+            result["last_completed_check"] = checks[-1]
+    if doc.get("active_mode") in ("sqlite", "postgres", "s3", "managed"):
+        result["active_mode"] = doc["active_mode"]
+    return result
+
+
 def failures(qa: Path) -> dict:
     root = qa.resolve(strict=True)
     main = read_json(root / "summary.json")
@@ -70,6 +137,15 @@ def failures(qa: Path) -> dict:
             # Only the canonical local log name, not a path from JSON.
             entry["tests"] = read_tests(root / (name + ".log")) if name in {
                 "all-script-gates", "backend-regression", "qt-regression"} else []
+            if type(item.get("returncode")) is int:
+                entry["returncode"] = item["returncode"]
+            if item["status"] == "BLOCKED":
+                entry["blocked_by"] = [key for key in item.get("requires", [])
+                                       if isinstance(key, str) and NAME.fullmatch(key)
+                                       and main["results"].get(key, {}).get("status") != "PASS"]
+            else:
+                entry["hints"] = failure_hints(root / (name + ".log"))
+                entry.update(stage_details(root, name, commit))
             result["failed_stages"].append(entry)
     portable = root / "portable"
     if not portable.is_symlink() and (portable / "summary.json").is_file():
@@ -187,6 +263,13 @@ def retest(qa: Path) -> int:
         result["results"][name] = {"status": status, "tests": read_tests(log) if status != "PASS" else []}
         print(name + ": " + status, flush=True)
     result["status"] = "PASS" if all(item["status"] == "PASS" for item in result["results"].values()) else "FAIL"
+    if result["status"] == "PASS":
+        try:
+            subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", str(src)],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+            result["worktree_cleanup"] = "REMOVED"
+        except (OSError, subprocess.SubprocessError):
+            result["worktree_cleanup"] = "RETAINED_UNSAFE_OR_BUSY"
     (out / "diagnostic-summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2), flush=True)
     print("Diagnostic report: " + str(out / "diagnostic-summary.json"), flush=True)
@@ -204,7 +287,9 @@ def main(argv=None) -> int:
     try:
         qa = (args.qa or latest_qa(Path(os.environ["LOCALAPPDATA"]) / "IDM-QA")).resolve(strict=True)
         if args.retest:
-            return retest(qa)
+            from local_distribution_resume import workspace_lock
+            with workspace_lock(qa):
+                return retest(qa)
         emit(qa)
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
@@ -215,3 +300,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

@@ -373,5 +373,172 @@ class LocalDistributionTests(unittest.TestCase):
                 checked_sha(value)
 
 
+
+class RetentionAndFailureTests(unittest.TestCase):
+    def test_disk_preflight_rejects_low_space(self):
+        import qa_retention as retention
+
+        with patch.object(retention, "disk_space", return_value={"qa": 1.0}):
+            with self.assertRaisesRegex(ValueError, "12 GiB"):
+                retention.require_space({"qa": Path(".")})
+        with patch.object(retention, "disk_space", return_value={"qa": 20.0}):
+            self.assertEqual(retention.require_space({"qa": Path(".")}), {"qa": 20.0})
+
+    def test_fixture_cleanup_only_owned_pass_with_evidence(self):
+        import qa_retention as retention
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            owner, base = root / "qa", root / "IQ"
+            owner.mkdir()
+            base.mkdir()
+            owned, artifacts, results = {}, {}, {}
+            for index, (stage, status) in enumerate((("good", "PASS"), ("bad", "FAIL"),
+                                                     ("unverified", "PASS"), ("foreign", "PASS"),
+                                                     ("setup-build", "PASS"))):
+                folder = base / f"q{index:08d}"
+                folder.mkdir()
+                (folder / "fixture").write_text("temporary")
+                retention.mark_fixture(folder, root if stage == "foreign" else owner, stage)
+                owned[stage] = folder
+                evidence = owner / stage
+                evidence.mkdir()
+                artifacts[stage] = str(evidence)
+                results[stage] = {"status": status}
+                if stage != "unverified":
+                    (evidence / "summary.json").write_text(json.dumps({"status": status}))
+            report = {"results": results, "artifacts": artifacts}
+            cleaned = retention.cleanup_fixtures(report, owned, base, owner)
+            self.assertEqual(cleaned["good"], "REMOVED")
+            self.assertFalse(owned["good"].exists())
+            self.assertEqual(cleaned["bad"], "RETAINED")
+            self.assertEqual(cleaned["setup-build"], "RETAINED")
+            self.assertEqual(cleaned["unverified"], "RETAINED_UNSAFE_OR_BUSY")
+            self.assertEqual(cleaned["foreign"], "RETAINED_UNSAFE_OR_BUSY")
+            for stage in ("bad", "unverified", "foreign", "setup-build"):
+                self.assertTrue((owned[stage] / "fixture").exists())
+            self.assertTrue((owner / "good" / "summary.json").is_file())
+
+    def test_cleanup_refuses_redirected_content(self):
+        import qa_retention as retention
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            base = root / "IQ"
+            base.mkdir()
+            folder = base / "q12345678"
+            folder.mkdir()
+            retention.mark_fixture(folder, root, "stage")
+            other = root / "user-data"
+            other.mkdir()
+            (other / "keep.txt").write_text("keep")
+            try:
+                (folder / "redirect").symlink_to(other, target_is_directory=True)
+            except OSError:
+                self.skipTest("Creating symlinks requires OS permission")
+            with self.assertRaisesRegex(ValueError, "Redirected"):
+                retention.remove_fixture(folder, base, root, "stage")
+            self.assertTrue((other / "keep.txt").is_file())
+            self.assertTrue(folder.is_dir())
+
+    def test_compaction_preserves_latest_failed_legacy_and_resume(self):
+        import qa_retention as retention
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            base = root / "IDM-QA"
+            base.mkdir()
+            folders = {}
+            for i, (name, status, marked) in enumerate((
+                    ("old", "PASS", True), ("legacy", "PASS", False),
+                    ("failed", "FAIL", True), ("resumed", "PASS", True), ("new", "PASS", True))):
+                folder = base / f"20261219-01000{i}-000000"
+                folder.mkdir()
+                folders[name] = folder
+                (folder / "venv").mkdir()
+                (folder / "venv" / "test").write_text("cached dependencies")
+                report = {"commit": "a" * 40, "previous_commit": "b" * 40,
+                          "runner_commit": "a" * 40, "workspace": str(folder),
+                          "complete": True, "requested_status": status, "resumed_from": None}
+                (folder / "summary.json").write_text(json.dumps(report))
+                (folder / "test.log").write_text("evidence")
+                if marked:
+                    retention.mark_completed_workspace(folder, "a" * 40)
+                if name == "resumed":
+                    (folder / "resume-123").mkdir()
+            result = retention.compact_old_successes(base, root)
+            self.assertEqual(result, {folders["old"].name: "COMPACTED"})
+            self.assertFalse((folders["old"] / "venv").exists())
+            for name in ("legacy", "failed", "resumed", "new"):
+                self.assertTrue((folders[name] / "venv").is_dir())
+            self.assertEqual((folders["old"] / "test.log").read_text(), "evidence")
+            self.assertTrue((folders["old"] / "summary.json").is_file())
+
+    def test_integration_diagnostics_exposes_only_safe_labels(self):
+        import distribution_diagnostics as diagnosis
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            commit = "a" * 40
+            (root / "summary.json").write_text(json.dumps({
+                "commit": commit, "complete": True, "results": {
+                    "setup-build": {"status": "FAIL", "returncode": 1},
+                    "compose-s3": {"status": "FAIL", "returncode": 1},
+                    "windows-setup-lifecycle": {"status": "BLOCKED", "requires": ["setup-build"]}}}))
+            setup = root / "setup-build"
+            setup.mkdir()
+            (setup / "build-report.json").write_text(json.dumps({
+                "commit": commit, "status": "FAIL", "stage": "download-wheels",
+                "error_type": "OSError", "error": "PRIVATE-PASSWORD"}))
+            (root / "setup-build.log").write_bytes("Недостаточно места на диске PRIVATE-PASSWORD".encode("cp866"))
+            (root / "compose-s3.log").write_text("SignatureDoesNotMatch private-token")
+            report = diagnosis.failures(root)
+            rows = {row["name"]: row for row in report["failed_stages"]}
+            self.assertEqual(rows["setup-build"]["hints"], ["disk-space"])
+            self.assertEqual(rows["setup-build"]["checkpoint"], "download-wheels")
+            self.assertEqual(rows["setup-build"]["error_type"], "OSError")
+            self.assertEqual(rows["compose-s3"]["hints"], ["s3-auth"])
+            self.assertEqual(rows["windows-setup-lifecycle"]["blocked_by"], ["setup-build"])
+            self.assertNotIn("PRIVATE-PASSWORD", json.dumps(report))
+            self.assertNotIn("private-token", json.dumps(report))
+
+    def test_compaction_uses_git_worktree_remove_without_force(self):
+        import subprocess
+        import qa_retention as retention
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            repo, base = root / "repo", root / "IDM-QA"
+            repo.mkdir()
+            base.mkdir()
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(repo), *args],
+                                               stderr=subprocess.DEVNULL, text=True).strip()
+            git("init")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "--allow-empty", "-m", "fixture")
+            commit = git("rev-parse", "HEAD")
+            for i in range(2):
+                folder = base / f"20261219-01000{i}-000000"
+                folder.mkdir()
+                for name in ("src", "old"):
+                    git("worktree", "add", "--detach", str(folder / name), commit)
+                (folder / "venv").mkdir()
+                (folder / "summary.json").write_text(json.dumps({
+                    "commit": commit, "previous_commit": commit, "runner_commit": commit,
+                    "workspace": str(folder), "complete": True, "requested_status": "PASS",
+                    "resumed_from": None}))
+                retention.mark_completed_workspace(folder, commit)
+            first = base / "20261219-010000-000000"
+            second = base / "20261219-010001-000000"
+            self.assertEqual(retention.compact_old_successes(base, repo), {first.name: "COMPACTED"})
+            self.assertFalse((first / "src").exists())
+            self.assertFalse((first / "old").exists())
+            self.assertTrue((second / "src").exists())
+            listed = git("worktree", "list", "--porcelain")
+            self.assertNotIn(first.name, listed)
+            self.assertIn(second.name, listed)
+
 if __name__ == "__main__":
     unittest.main()
+

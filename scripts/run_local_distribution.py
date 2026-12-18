@@ -17,6 +17,9 @@ import tempfile
 import time
 from urllib.request import urlopen
 
+from qa_retention import (cleanup_fixtures, compact_old_successes, mark_completed_workspace,
+                          mark_fixture, require_space)
+
 from local_distribution_resume import (
     load_resume, node_allowed, previous_artifact, reusable, verify_workspace, workspace_lock,
 )
@@ -234,6 +237,7 @@ class Gate:
         self.prior_path = prior_path
         self.reuse = reusable(prior, toolchain or {}, setup_requested=setup_requested) if prior else {}
         self.executed = set()
+        self.owned_fixtures: dict[str, Path] = {}
         self.env = clean_env(self.workspace)
         self.report = {"commit": commit, "previous_commit": previous,
                        "started": datetime.now(timezone.utc).isoformat(),
@@ -313,6 +317,8 @@ class Gate:
         if any(self.report["results"].get(dep, {}).get("status") != "PASS" for dep in requires):
             return self.step(name, command, cwd, requires=requires, timeout=timeout, env=env)
         target = short_test_directory(base)
+        mark_fixture(target.parent, self.out, name)
+        self.owned_fixtures[name] = target.parent
         self.report.setdefault("windows_test_dirs", {})[name] = str(target)
         self.publish()
         print("Windows test directory: " + str(target), flush=True)
@@ -399,6 +405,14 @@ def run(args) -> int:
     if any(c in str(out) for c in "%!&|<>^"):
         raise ValueError("Choose a test output path without CMD metacharacters")
     validate_setup_inputs(args)
+    short_base = (args.windows_test_root or Path(os.environ["LOCALAPPDATA"]) / "IQ").resolve()
+    free = None
+    if getattr(args, "full", False):
+        compacted = compact_old_successes(Path(os.environ["LOCALAPPDATA"]) / "IDM-QA", ROOT)
+        print("QA older workspace cleanup: " + json.dumps(compacted, sort_keys=True), flush=True)
+        free = require_space({"qa": out, "fixtures": short_base,
+                              "temp": Path(tempfile.gettempdir()),
+                              "localappdata": Path(os.environ["LOCALAPPDATA"])})
     if workspace is not None:
         verify_workspace(workspace, prior, clean_env(workspace))
     out.mkdir(parents=True, exist_ok=False)
@@ -420,6 +434,9 @@ def run(args) -> int:
         toolchain["previous"] = versions(old_node, old_npm)
     gate = Gate(out, commit, previous, workspace=workspace, prior=prior, prior_path=prior_path,
                 toolchain=toolchain, setup_requested=bool(args.setup_runtime))
+    if free is not None:
+        gate.report["disk_free_before_gib"] = free
+        gate.publish()
     src, old = workspace / "src", workspace / "old"
     py = workspace / "venv" / "Scripts" / "python.exe"
     env = dict(gate.env)
@@ -486,7 +503,6 @@ def run(args) -> int:
     verified = gate.artifact("zip-verify", "verified", requires=("zip-current", "zip-identical"))
     gate.step("zip-verify", [py, "scripts/release_idm.py", "verify", current_zip, commit, verified],
               src, requires=("zip-current", "zip-identical"), timeout=600, env=env)
-    short_base = args.windows_test_root or Path(os.environ["LOCALAPPDATA"]) / "IQ"
     gate.windows_step("windows-zip-lifecycle", [py, "scripts/test_windows_zip_distribution.py",
                       "--archive", current_zip, "--commit", commit, "--previous-archive", old_zip,
                       "--previous-commit", previous, "--confirm-disposable",
@@ -523,6 +539,14 @@ def run(args) -> int:
                   "--runtime", args.setup_runtime.resolve(), "--runtime-sha256", args.runtime_sha256,
                   "--commit", commit, "--out", setupdir, "--iscc", args.iscc.resolve(), "--work-root", short_base],
                   src, requires=("zip-verify",), timeout=7200, env=env)
+        build_report = setupdir / "build-report.json"
+        if build_report.is_file() and not build_report.is_symlink():
+            try:
+                build = json.loads(build_report.read_text(encoding="utf-8"))
+                if build.get("commit") == commit and build.get("work_directory"):
+                    gate.owned_fixtures["setup-build"] = Path(build["work_directory"])
+            except (OSError, ValueError, TypeError):
+                pass  # Malformed report remains available for diagnostics.
         setup = setupdir / "dist" / ("DatasetManager-candidate-" + commit[:12] + "-Setup.exe")
         setup_sha = digest(setup) if setup.is_file() else ""
         zip_sha = digest(current_zip) if current_zip.is_file() else ""
@@ -552,6 +576,17 @@ def run(args) -> int:
         print("Candidate handoff: " + str(handoff), flush=True)
         print("Candidate manifest SHA256: " + info["manifest_sha256"], flush=True)
         print("Independent review: NOT_RUN; publication_authorized: false", flush=True)
+    if getattr(args, "full", False):
+        gate.report["fixture_cleanup"] = cleanup_fixtures(
+            gate.report, gate.owned_fixtures, short_base, out)
+        from qa_retention import disk_space
+        gate.report["disk_free_after_gib"] = disk_space({"qa": out, "fixtures": short_base,
+                                                        "temp": Path(tempfile.gettempdir()),
+                                                        "localappdata": Path(os.environ["LOCALAPPDATA"])})
+        gate.publish()
+        if result == 0 and args.out is None:
+            mark_completed_workspace(out, commit)
+        print("QA fixture cleanup: " + json.dumps(gate.report["fixture_cleanup"], sort_keys=True), flush=True)
     return result
 
 
@@ -580,6 +615,14 @@ def main(argv=None) -> int:
         parser.error("Offline update gate requires fresh run, Setup runtime and explicit previous commit")
     try:
         if args.full:
+            from distribution_diagnostics import emit, latest_qa, read_json
+            try:
+                prior_qa = latest_qa(Path(os.environ["LOCALAPPDATA"]) / "IDM-QA")
+                if read_json(prior_qa / "summary.json").get("requested_status") == "FAIL":
+                    print("Previous QA failure diagnostics:", flush=True)
+                    emit(prior_qa)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # First run or unavailable history; never treat it as a pass.
             full_arguments(args)
         if args.resume:
             workspace, _, _ = load_resume(args.resume)
@@ -593,3 +636,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

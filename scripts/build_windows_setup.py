@@ -20,6 +20,7 @@ from zipfile import ZipFile
 from install_windows import archive_identity, check_platform, clean_environment
 from installed_sqlite_backup import atomic_json
 from release_idm import verify
+from qa_retention import mark_fixture
 from setup_bundle import BOOTSTRAP_FILES, MANIFEST, digest, safe_name, write_manifest, verify_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +125,7 @@ def build(archive: Path, runtime: Path, runtime_sha: str, out: Path,
     if out.exists():
         raise ValueError("Choose a new Setup output directory")
     work = setup_workspace(work_root or Path(os.environ["LOCALAPPDATA"]) / "IQ")
+    mark_fixture(work, out.parent, "setup-build")
     out.mkdir(parents=True, exist_ok=False)
     report_path = out / "build-report.json"
     report = {
@@ -236,3 +238,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
