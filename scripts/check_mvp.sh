@@ -2,6 +2,9 @@
 # Git Bash / MSYS2 UCRT64. A full run requires an explicit disposable account.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+if [[ $# == 1 && $1 == --enable-wsl-platform ]]; then
+    exec powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ./scripts/Enable-IDMPlatform.ps1 -ConfirmEnable
+fi
 if [[ $# != 1 || $1 != --confirm-disposable ]]; then
     echo 'Usage: bash scripts/check_mvp.sh --confirm-disposable' >&2
     exit 2

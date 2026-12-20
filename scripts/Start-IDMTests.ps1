@@ -104,6 +104,16 @@ function Sync-TestSource {
     return $privateCopy
 }
 
+function Show-WSLPrerequisite {
+    # Diagnostic only. Hyper-V or a remote Linux engine can work without WSL.
+    try {
+        $feature = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='VirtualMachinePlatform'" -OperationTimeoutSec 5 -ErrorAction Stop
+        if ($feature.InstallState -in @(2,3)) {
+            Write-Warning 'VirtualMachinePlatform is disabled or absent. For Docker Desktop with WSL 2, run bash scripts/check_mvp.sh --enable-wsl-platform from Git Bash, then restart Windows.'
+        }
+    } catch { Write-Verbose 'Windows optional feature status unavailable.' }
+}
+
 function Start-IDMChecks {
     if ($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitOperatingSystem) { throw 'Use 64-bit Windows or the Python portable runner.' }
     if ($AutoVolume -and $Mode -ne 'Full') { throw 'AutoVolume requires Full' }
@@ -118,6 +128,7 @@ function Start-IDMChecks {
     if ($python) { Write-Host 'Found Python 3.12 x64' } else { Write-Host 'Missing Python 3.12 x64' }
     $ready = $git -and $python
     if ($Mode -ne 'Portable') {
+        Show-WSLPrerequisite
         $docker = Add-TestTool 'docker.exe' @("$env:ProgramFiles\Docker\Docker\resources\bin\docker.exe",
             "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe") 'Docker.DockerDesktop'
         $iscc = Add-TestTool 'ISCC.exe' @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
