@@ -17,7 +17,7 @@ import tempfile
 import time
 from urllib.request import urlopen
 
-from qa_retention import (cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
+from qa_retention import (InsufficientSpace, cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
                           mark_fixture, redirected, require_space, storage_inventory)
 
 from local_distribution_resume import (
@@ -153,9 +153,13 @@ def full_storage_preflight(args) -> dict:
     print("QA older workspace cleanup: " + json.dumps(compacted, sort_keys=True), flush=True)
     try:
         return require_space(paths)
-    except ValueError:
+    except InsufficientSpace as exc:
         print("QA storage inventory: " + json.dumps(storage_inventory(local), sort_keys=True), flush=True)
-        raise
+        if not getattr(args, "auto_volume", False):
+            raise
+        print(str(exc), flush=True)
+        from qa_volume import relocate
+        return relocate(args)
 
 
 def docker_linux_ready(*, attempts: int = 3) -> None:
@@ -204,6 +208,9 @@ def full_arguments(args) -> None:
             ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", previous, commit],
             check=False, timeout=60).returncode:
         raise ValueError("Pinned previous QA commit is not a distinct ancestor")
+    if getattr(args, "auto_volume", False):
+        from test_pc import fixture_root
+        args.windows_test_root = fixture_root(Path(os.environ["LOCALAPPDATA"]), Path.home())
     args.disk_free_before = full_storage_preflight(args)
     node, npm = node_tools()
     actual = subprocess.check_output([node, "--version"], text=True, timeout=30).strip()
@@ -671,6 +678,8 @@ def main(argv=None) -> int:
     parser.add_argument("--full", action="store_true", help="Fresh full Windows QA with automatic pinned tools and evidence")
     parser.add_argument("--reclaim-legacy-qa", action="store_true",
                         help="Also compact verified older successful default QA runs; retain newest, failure evidence and artifacts")
+    parser.add_argument("--auto-volume", action="store_true",
+                        help="Allow a fresh private workspace on a fixed NTFS drive if default storage is low")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--windows-test-root", type=Path,
                         help="Short parent for real fixture installations (default LOCALAPPDATA/IQ)")
@@ -689,6 +698,8 @@ def main(argv=None) -> int:
     parser.add_argument("--confirm-disposable", required=True, action="store_true",
                         help="Use only a disposable Windows account/machine and free port 8000")
     args = parser.parse_args(argv)
+    if args.auto_volume and (not args.full or args.out or args.windows_test_root):
+        parser.error("--auto-volume requires --full without manual paths")
     if args.reclaim_legacy_qa and not args.full:
         parser.error("--reclaim-legacy-qa requires --full --confirm-disposable")
     if not args.full and args.with_offline_upgrade and (args.resume or not args.setup_runtime or not args.previous_commit):

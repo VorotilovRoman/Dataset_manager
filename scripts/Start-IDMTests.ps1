@@ -4,6 +4,7 @@
 param(
     [ValidateSet('Full','Portable','Check')][string]$Mode = 'Check',
     [switch]$InstallMissing,
+    [switch]$AutoVolume,
     [switch]$ConfirmDisposable
 )
 $ErrorActionPreference = 'Stop'
@@ -105,6 +106,7 @@ function Sync-TestSource {
 
 function Start-IDMChecks {
     if ($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitOperatingSystem) { throw 'Use 64-bit Windows or the Python portable runner.' }
+    if ($AutoVolume -and $Mode -ne 'Full') { throw 'AutoVolume requires Full' }
     if ($Mode -eq 'Full' -and !$ConfirmDisposable) { throw 'Full requires -ConfirmDisposable on a disposable test PC/account.' }
     $git = Add-TestTool 'git.exe' @("$env:ProgramFiles\Git\cmd\git.exe",
         "${env:ProgramFiles(x86)}\Git\cmd\git.exe","$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") 'Git.Git'
@@ -133,6 +135,7 @@ function Start-IDMChecks {
         $env:PYTHONHOME = $null
         $params = @('scripts/test_pc.py')
         if ($Mode -eq 'Full') { $params += @('--full','--confirm-disposable','--reclaim-legacy-qa') }
+        if ($AutoVolume) { $params += '--auto-volume' }
         & $python @params
         if ($LASTEXITCODE -ne 0) { throw "QA failed or incomplete (exit $LASTEXITCODE). See the first failing step above." }
     } finally { Pop-Location }

@@ -70,11 +70,16 @@ def storage_inventory(local: Path) -> dict:
     return {name: inventory_size(local / name) for name in ("IDM-QA", "IDM-QA-DIAG", "IQ")}
 
 
+class InsufficientSpace(ValueError):
+    pass
+
+
 def require_space(paths: dict[str, Path]) -> dict:
     free = disk_space(paths)
     print("QA free GiB: " + json.dumps(free, sort_keys=True), flush=True)
     if any(value < MIN_FREE_GIB for value in free.values()):
-        raise ValueError(f"Full QA needs at least {MIN_FREE_GIB} GiB free on each test volume")
+        raise InsufficientSpace(f"Full QA needs at least {MIN_FREE_GIB} GiB free on each test volume. "
+                                f"Largest shortfall: {MIN_FREE_GIB - min(free.values()):.2f} GiB")
     return free
 
 

@@ -500,8 +500,16 @@ class RetentionAndFailureTests(unittest.TestCase):
             (other / "keep.txt").write_text("keep")
             try:
                 (folder / "redirect").symlink_to(other, target_is_directory=True)
-            except OSError:
-                self.skipTest("Creating symlinks requires OS permission")
+            except OSError as exc:
+                if os.name != "nt" or getattr(exc, "winerror", None) != 1314:
+                    raise
+                # Standard Windows accounts can create a directory junction
+                # without SeCreateSymbolicLinkPrivilege. Exercise a real reparse point.
+                import _winapi
+                link = folder / "redirect"
+                _winapi.CreateJunction(str(other), str(link))
+                self.assertTrue(link.is_junction())
+                print("Windows junction used (symlink privilege unavailable)")
             with self.assertRaisesRegex(ValueError, "Redirected"):
                 retention.remove_fixture(folder, base, root, "stage")
             self.assertTrue((other / "keep.txt").is_file())
@@ -782,6 +790,97 @@ class PreflightRecoveryTests(unittest.TestCase):
                            "OSError: [Errno 28] private-path\n")
             self.assertEqual(diagnosis.log_stage_details(log, "upstream-minio"),
                              {"log_checkpoint": "api-acceptance", "errno_codes": [28]})
+
+
+class VolumeTests(unittest.TestCase):
+    def test_windows_drive_filter(self):
+        import ctypes
+        import qa_volume
+
+        def query(drive, buffer, length):
+            buffer.value = "substitute" if drive == "F:" else r"\Device\HarddiskVolume2"
+            return 1
+
+        def filesystem(drive, *args):
+            args[-2].value = "NTFS" if drive.startswith("D") else "exFAT"
+            return 1
+
+        api = SimpleNamespace(GetDriveTypeW=lambda name: 4 if name.startswith("Z") else 3,
+                              QueryDosDeviceW=query, GetVolumeInformationW=filesystem)
+        with patch.object(os, "listdrives", return_value=["D:/", "E:/", "F:/", "Z:/"], create=True), \
+                patch.object(ctypes, "WinDLL", return_value=api, create=True), \
+                patch.object(qa_volume, "Path", PureWindowsPath):
+            self.assertEqual(list(qa_volume.fixed_ntfs_roots()), [PureWindowsPath("D:/")])
+
+    def test_select_most_free_without_touching_existing_files(self):
+        import qa_volume
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            first, second = root / "one", root / "two"
+            first.mkdir()
+            second.mkdir()
+            keep = second / "IDMQ-existing"
+            keep.mkdir()
+            (keep / "data").write_text("preserve")
+            with patch.object(qa_volume, "disk_space", side_effect=[{"drive": 15}, {"drive": 30}]), \
+                    patch.object(qa_volume, "protect_state") as protect:
+                workspace = qa_volume.new_workspace([first, second])
+            protect.assert_called_once_with(workspace)
+            self.assertEqual(workspace.parent, second)
+            self.assertTrue((workspace / "Temp").is_dir())
+            self.assertEqual((keep / "data").read_text(), "preserve")
+            self.assertEqual(list(first.iterdir()), [])
+
+    def test_low_disk_without_alternative_never_allocates(self):
+        import qa_volume
+        with patch.object(qa_volume, "disk_space", return_value={"drive": 9.26}), \
+                patch.object(tempfile, "mkdtemp") as create:
+            with self.assertRaisesRegex(ValueError, "at least 12 GiB"):
+                qa_volume.new_workspace([Path.cwd()])
+            create.assert_not_called()
+
+    def test_no_use_of_unprotected_volume(self):
+        import qa_volume
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(qa_volume, "disk_space", return_value={"drive": 40}), \
+                    patch.object(qa_volume, "protect_state", side_effect=RuntimeError("ACL failed")):
+                with self.assertRaisesRegex(ValueError, "private fixed NTFS"):
+                    qa_volume.new_workspace([Path(folder)])
+            self.assertFalse(list(Path(folder).glob("*/Temp")))
+
+    def test_default_and_opt_in_low_disk(self):
+        import qa_retention
+        import qa_volume
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder), \
+                patch.object(runner, "compact_old_successes", return_value={}), \
+                patch.object(qa_retention, "disk_space", return_value={"qa": 9.26}), \
+                patch.object(qa_volume, "relocate", return_value={"qa": 30}) as move:
+            with self.assertRaisesRegex(ValueError, "2.74 GiB"):
+                runner.full_storage_preflight(SimpleNamespace())
+            move.assert_not_called()
+            self.assertEqual(runner.full_storage_preflight(SimpleNamespace(auto_volume=True)), {"qa": 30})
+            move.assert_called_once()
+            move.reset_mock()
+            with patch.object(qa_retention, "disk_space", return_value={"qa": 12}):
+                self.assertEqual(runner.full_storage_preflight(SimpleNamespace(auto_volume=True)), {"qa": 12})
+            move.assert_not_called()
+
+    def test_all_qa_paths_move_together_and_recheck(self):
+        import qa_volume
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ), \
+                patch.object(tempfile, "tempdir", tempfile.tempdir):
+            root = Path(folder).resolve()
+            (root / "Temp").mkdir()
+            args = SimpleNamespace()
+            with patch.object(qa_volume, "new_workspace", return_value=root), \
+                    patch.object(qa_volume, "require_space", return_value={"qa": 50}) as check:
+                self.assertEqual(qa_volume.relocate(args), {"qa": 50})
+            self.assertTrue(all(path.is_relative_to(root) for path in check.call_args.args[0].values()))
+            self.assertEqual(args.windows_test_root, root / "IQ")
+            self.assertEqual(Path(tempfile.gettempdir()), root / "Temp")
+            self.assertEqual(Path(os.environ["LOCALAPPDATA"]), root)
+            for name in ("TEMP", "TMP", "TMPDIR"):
+                self.assertEqual(Path(os.environ[name]), root / "Temp")
 
 
 class PcLaunchTests(unittest.TestCase):

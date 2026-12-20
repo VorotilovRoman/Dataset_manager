@@ -110,8 +110,9 @@ def main(argv=None):
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--confirm-disposable", action="store_true")
     parser.add_argument("--reclaim-legacy-qa", action="store_true")
+    parser.add_argument("--auto-volume", action="store_true")
     args = parser.parse_args(argv)
-    if args.full != args.confirm_disposable or (args.reclaim_legacy_qa and not args.full):
+    if args.full != args.confirm_disposable or ((args.reclaim_legacy_qa or args.auto_volume) and not args.full):
         parser.error("Use --full and --confirm-disposable together for Windows only")
     if sys.version_info[:2] != (3, 12) or sys.maxsize <= 2**32:
         raise ValueError("QA needs Python 3.12 x64")
@@ -133,7 +134,8 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="idm-node-") as work:
         ensure_node(Path(work))
         run(sys.executable, "scripts/run_local_distribution.py", "--full", "--confirm-disposable",
-            "--windows-test-root", base, *(["--reclaim-legacy-qa"] if args.reclaim_legacy_qa else []))
+            *(["--auto-volume"] if args.auto_volume else ["--windows-test-root", base]),
+            *(["--reclaim-legacy-qa"] if args.reclaim_legacy_qa else []))
 
 
 if __name__ == "__main__":
