@@ -69,6 +69,67 @@ class LocalSetupEvidenceTests(unittest.TestCase):
         path.with_suffix(path.suffix + ".sha256").write_text(
             f"{evidence.digest(path)}  {path.name}\n", encoding="ascii")
 
+    def test_retry_inputs_recheck_old_payload_and_archive(self):
+        import shutil
+        from unittest.mock import patch
+        import retry_docker_qa as retry
+        import setup_bundle
+        import qa_retention
+
+        # Place the entire fixture below a disposable volume root.
+        base = self.root / "IDMQ-abcdefgh"
+        run = base / "IDM-QA" / "20261220-212129-069869"
+        run.mkdir(parents=True)
+        for name in ("zip-current", "zip-repeat", "zip-previous", "setup-build"):
+            shutil.copytree(self.root / name, run / name)
+        doc = evidence.read_json(self.main)
+        doc.update(workspace=str(run), requested_status="FAIL")
+        for stage in retry.STAGES:
+            doc["results"][stage] = {"status": "FAIL"}
+        self.write(run / "summary.json", doc)
+        work = base / "IQ" / "sabcdefgh"
+        work.mkdir(parents=True)
+        qa_retention.mark_fixture(work, run, "setup-build")
+        payload = work / "payload"
+        current = next((run / "zip-current").glob("*.zip"))
+        shutil.copytree(current.parent, payload / "release")
+        for name in ["runtime/python.exe", "wheels/test.whl",
+                     *("bootstrap/" + f for f in setup_bundle.BOOTSTRAP_FILES)]:
+            self.write(payload / name, {})
+        setup_bundle.write_manifest(payload, current.name, self.commit)
+        build = evidence.read_json(self.build)
+        build.update(work_directory=str(work), bundle_manifest_sha256=evidence.digest(payload / setup_bundle.MANIFEST))
+        self.write(run / "setup-build/build-report.json", build)
+        with patch.object(retry, "FULL_PREVIOUS", self.previous), patch.object(retry, "git", return_value=self.commit):
+            self.assertEqual(retry.verify_inputs(run)[0], self.commit)
+            (payload / "wheels/test.whl").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "integrity mismatch"):
+                retry.verify_inputs(run)
+            current.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Checksum"):
+                retry.verify_inputs(run)
+
+    def test_retry_engine_timeout_is_bounded(self):
+        from unittest.mock import patch
+        import retry_docker_qa as retry
+        with patch.object(retry, "engine_probe", return_value="engine-os-TimeoutExpired") as probe, \
+                patch.object(retry.time, "sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "Docker not ready"):
+                retry.check_engine({})
+            self.assertEqual((probe.call_count, sleep.call_count), (3, 2))
+        with patch.object(retry, "engine_probe", return_value="endpoint-not-local-pipe") as probe:
+            with self.assertRaises(ValueError):
+                retry.check_engine({})
+            probe.assert_called_once()
+
+    def test_retry_engine_recovers_before_attempt_three(self):
+        from unittest.mock import patch
+        import retry_docker_qa as retry
+        with patch.object(retry, "engine_probe", side_effect=["engine-os-TimeoutExpired", "local-linux-ready"]), \
+                patch.object(retry.time, "sleep") as sleep:
+            retry.check_engine({})
+            sleep.assert_called_once_with(5)
+
     def test_consistent_evidence_does_not_authorize_release(self):
         report = evidence.verify(self.root, self.commit)
         self.assertEqual(report["passed_steps"], 34)

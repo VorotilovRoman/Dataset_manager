@@ -442,6 +442,11 @@ class Gate:
         return 0 if self.report["requested_status"] == "PASS" else 1
 
 
+def upstream_minio(gate, py, src, env, requires=("dependency-check",)):
+    return gate.step("upstream-minio", [py, "scripts/run_stage3_minio_acceptance.py", "--upstream"],
+                     src, requires=requires, timeout=7200, env=env)
+
+
 def run(args) -> int:
     check_windows_host()
     control_commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
@@ -606,8 +611,6 @@ def run(args) -> int:
                       "--profile", profile, "--skip-unit", "--with-seed"],
                       src, requires=("dependency-check", "react-current", "chromium"),
                       timeout=7200, env=provider_env)
-        gate.step("upstream-minio", [py, "scripts/run_stage3_minio_acceptance.py", "--upstream"],
-                  src, requires=("dependency-check",), timeout=7200, env=env)
         gate.windows_step("windows-installed-providers", [py, "scripts/test_windows_installed_providers.py",
                           "--archive", current_zip, "--commit", commit, "--confirm-disposable"],
                           src, "installed-providers", short_base, requires=("zip-verify", "dependency-check"),
@@ -646,6 +649,9 @@ def run(args) -> int:
     else:
         gate.skip("setup-build", "Provide trusted runtime archive, digest and ISCC")
         gate.skip("windows-setup-lifecycle", "Setup build not requested")
+    # A resource-intensive Go build must not precede the installed provider tests.
+    if args.with_providers:
+        upstream_minio(gate, py, src, env)
     result = gate.finish()
     if result == 0 and getattr(args, "full", False):
         from verify_local_setup_evidence import verify

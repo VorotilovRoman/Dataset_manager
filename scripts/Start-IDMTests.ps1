@@ -2,7 +2,8 @@
 # Standalone: also works from Downloads before Git or Python is present.
 [CmdletBinding()]
 param(
-    [ValidateSet('Full','Portable','Check','Diagnose')][string]$Mode = 'Check',
+    [ValidateSet('Full','Portable','Check','Diagnose','RetryDocker')][string]$Mode = 'Check',
+    [string]$PriorRun,
     [switch]$InstallMissing,
     [switch]$AutoVolume,
     [switch]$ConfirmDisposable
@@ -117,7 +118,7 @@ function Show-WSLPrerequisite {
 function Start-IDMChecks {
     if ($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitOperatingSystem) { throw 'Use 64-bit Windows or the Python portable runner.' }
     if ($AutoVolume -and $Mode -ne 'Full') { throw 'AutoVolume requires Full' }
-    if ($Mode -eq 'Full' -and !$ConfirmDisposable) { throw 'Full requires -ConfirmDisposable on a disposable test PC/account.' }
+    if ($Mode -in @('Full','RetryDocker') -and !$ConfirmDisposable) { throw 'Full requires -ConfirmDisposable on a disposable test PC/account.' }
     $git = Add-TestTool 'git.exe' @("$env:ProgramFiles\Git\cmd\git.exe",
         "${env:ProgramFiles(x86)}\Git\cmd\git.exe","$env:LOCALAPPDATA\Programs\Git\cmd\git.exe") 'Git.Git'
     $python = Find-TestPython
@@ -131,6 +132,15 @@ function Start-IDMChecks {
         if (!$python) { throw 'Python 3.12 required' }
         & $python -E -s -B (Join-Path $PSScriptRoot 'qa_triage.py')
         if ($LASTEXITCODE -ne 0) { throw 'QA diagnosis incomplete' }
+        return
+    }
+    if ($Mode -eq 'RetryDocker') {
+        if (!$ready -or !$PriorRun) { throw 'Retry requires Python 3.12, Git and an explicit previous run.' }
+        $docker = Add-TestTool 'docker.exe' @("$env:ProgramFiles\Docker\Docker\resources\bin\docker.exe",
+            "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe") 'Docker.DockerDesktop'
+        if (!$docker) { throw 'Docker CLI unavailable' }
+        & $python -E -s -B (Join-Path $PSScriptRoot 'retry_docker_qa.py') --confirm-disposable --prior $PriorRun
+        if ($LASTEXITCODE -ne 0) { throw 'Diagnostic retry failed or incomplete. See the status above.' }
         return
     }
     if ($Mode -ne 'Portable') {
