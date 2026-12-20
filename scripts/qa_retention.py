@@ -19,8 +19,10 @@ def disk_space(paths: dict[str, Path]) -> dict:
     for name, path in paths.items():
         existing = path.resolve()
         while not existing.exists():
+            if existing == existing.parent:
+                raise ValueError(f"QA volume unavailable: {name}")
             existing = existing.parent
-        result[name] = round(shutil.disk_usage(existing).free / GIB, 2)
+        result[name] = (shutil.disk_usage(existing).free * 100 // GIB) / 100
     return result
 
 
@@ -123,7 +125,9 @@ def cleanup_fixtures(report: dict, owned: dict[str, Path], base: Path, owner: Pa
             if (evidence.parent.resolve() != evidence.parent or not evidence.is_relative_to(owner)
                     or redirected(evidence) or not evidence.is_file()):
                 raise ValueError("Missing copied fixture evidence")
-            if json.loads(evidence.read_text(encoding="utf-8")).get("status") != "PASS":
+            from distribution_diagnostics import read_json
+            data = read_json(evidence)
+            if data.get("status") != "PASS" or data.get("commit") != report.get("commit"):
                 raise ValueError("Fixture evidence is not passing")
             remove_fixture(folder, base, owner, name)
             result[name] = "REMOVED"
@@ -226,6 +230,13 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
                                 ["git", "-C", str(path), "rev-parse", "HEAD"],
                                 text=True, timeout=60).strip() != expected:
                             raise ValueError("Legacy QA worktree identity not verified")
+                # Validate both checkouts and caches before removing either checkout.
+                # Git worktree remove can silently discard ignored files (.env, databases).
+                checkouts = []
+                for name in ("venv", "browsers"):
+                    cache = folder / name
+                    if cache.exists() or cache.is_symlink():
+                        ordinary_tree(cache)
                 for name, expected in (("src", report["commit"]), ("old", report["previous_commit"])):
                     path = folder / name
                     if not path.exists() and not path.is_symlink():
@@ -235,6 +246,19 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
                         ["git", "-C", str(path), "rev-parse", "HEAD"], text=True, timeout=60).strip()
                     if actual != expected:
                         raise ValueError("QA worktree identity changed")
+                    state = subprocess.check_output(
+                        ["git", "-C", str(path), "status", "--porcelain=v1", "--ignored=matching",
+                         "--untracked-files=normal", "-z"], timeout=60)
+                    for entry in state.split(b"\0"):
+                        if not entry:
+                            continue
+                        generated = {b"frontend/node_modules/", b"frontend/dist/", b".pytest_cache/",
+                                     b".ruff_cache/", b"frontend/test-results/", b"frontend/playwright-report/"}
+                        if not entry.startswith(b"!! ") or not (
+                                entry[3:] in generated or entry[3:].split(b"/")[-2:] == [b"__pycache__", b""]):
+                            raise ValueError("Unexpected local files in QA checkout")
+                    checkouts.append(path)
+                for path in checkouts:
                     subprocess.run(["git", "-C", str(repo), "worktree", "remove", str(path)],
                                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
                 for name in ("venv", "browsers"):

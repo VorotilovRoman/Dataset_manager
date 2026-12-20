@@ -18,7 +18,7 @@ import time
 from urllib.request import urlopen
 
 from qa_retention import (cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
-                          mark_fixture, require_space, storage_inventory)
+                          mark_fixture, redirected, require_space, storage_inventory)
 
 from local_distribution_resume import (
     load_resume, node_allowed, previous_artifact, reusable, verify_workspace, workspace_lock,
@@ -283,6 +283,8 @@ class Gate:
         self.prior_path = prior_path
         self.reuse = reusable(prior, toolchain or {}, setup_requested=setup_requested) if prior else {}
         self.executed = set()
+        self.full_run = False
+        self.storage_paths = {}
         self.owned_fixtures: dict[str, Path] = {}
         self.env = clean_env(self.workspace)
         self.report = {"commit": commit, "previous_commit": previous,
@@ -326,6 +328,14 @@ class Gate:
             print(name + ": PASS (reused)", flush=True)
             return True
         self.executed.add(name)
+        storage = {}
+        def sample(key):
+            if self.storage_paths:
+                try:
+                    storage[key] = disk_space(self.storage_paths)
+                except (OSError, ValueError, RuntimeError):
+                    storage[key] = None  # Diagnostics must not obscure the stage outcome.
+        sample("before")
         log = self.out / (name + ".log")
         started = time.monotonic()
         try:
@@ -344,8 +354,11 @@ class Gate:
             match = re.search(r"^Ran ([0-9]+) tests? in ", log.read_text(encoding="utf-8", errors="replace"), re.M)
             if match is None or int(match.group(1)) == 0:
                 status = "ERROR"
+        sample("after")
         results[name] = {"status": status, "returncode": code, "log": log.name,
                          "seconds": round(time.monotonic() - started, 3)}
+        if storage:
+            results[name]["free_gib"] = storage
         self.publish()
         print(name + ": " + status, flush=True)
         return status == "PASS"
@@ -372,15 +385,32 @@ class Gate:
                            requires=requires, timeout=timeout, env=env)
         # Copy only the JSON evidence, never a database, backup or .env.
         summary = target / "summary.json"
-        if summary.is_file() and not summary.is_symlink():
+        try:
+            if target.resolve(strict=True) != target or redirected(target) or redirected(summary):
+                raise ValueError("Redirected Windows summary")
             evidence.mkdir(exist_ok=False)
-            shutil.copyfile(summary, evidence / "summary.json")
-            self.publish()
-        elif passed:
-            self.report["results"][name]["status"] = "ERROR"
-            self.publish()
-            print(name + ": ERROR (missing Windows summary)", flush=True)
-            return False
+            copied = evidence / "summary.json"
+            if not summary.is_file() or summary.stat().st_size > 16 * 1024 * 1024:
+                raise ValueError("Invalid Windows summary")
+            shutil.copyfile(summary, copied)
+            if self.full_run and passed:
+                from distribution_diagnostics import read_json
+                data = read_json(copied)
+                if data.get("status") != "PASS" or data.get("commit") != self.report["commit"]:
+                    raise ValueError("Windows summary identity or status mismatch")
+        except (OSError, ValueError, RuntimeError) as exc:
+            if passed:
+                self.report["results"][name]["status"] = "ERROR"
+                passed = False
+            self.report["results"][name]["summary_error"] = type(exc).__name__
+            print(name + ": " + self.report["results"][name]["status"] + " (Windows summary unavailable or inconsistent)", flush=True)
+        if self.full_run and passed:
+            # Later stages use the archive and copied JSON, never this installation.
+            cleanup = cleanup_fixtures(self.report, {name: target.parent}, base, self.out)
+            self.report.setdefault("fixture_cleanup", {}).update(cleanup)
+            if cleanup[name] == "REMOVED":
+                del self.owned_fixtures[name]
+        self.publish()
         return passed
 
     def skip(self, name: str, reason: str):
@@ -480,6 +510,8 @@ def run(args) -> int:
     gate = Gate(out, commit, previous, workspace=workspace, prior=prior, prior_path=prior_path,
                 toolchain=toolchain, setup_requested=bool(args.setup_runtime))
     if free is not None:
+        gate.full_run = True
+        gate.storage_paths = {"qa": out, "fixtures": short_base, "temp": Path(tempfile.gettempdir())}
         gate.report["disk_free_before_gib"] = free
         gate.publish()
     src, old = workspace / "src", workspace / "old"
@@ -588,7 +620,7 @@ def run(args) -> int:
         if build_report.is_file() and not build_report.is_symlink():
             try:
                 build = json.loads(build_report.read_text(encoding="utf-8"))
-                if build.get("commit") == commit and build.get("work_directory"):
+                if isinstance(build, dict) and build.get("commit") == commit and build.get("work_directory"):
                     gate.owned_fixtures["setup-build"] = Path(build["work_directory"])
             except (OSError, ValueError, TypeError):
                 pass  # Malformed report remains available for diagnostics.
@@ -622,8 +654,8 @@ def run(args) -> int:
         print("Candidate manifest SHA256: " + info["manifest_sha256"], flush=True)
         print("Independent review: NOT_RUN; publication_authorized: false", flush=True)
     if getattr(args, "full", False):
-        gate.report["fixture_cleanup"] = cleanup_fixtures(
-            gate.report, gate.owned_fixtures, short_base, out)
+        gate.report.setdefault("fixture_cleanup", {}).update(cleanup_fixtures(
+            gate.report, gate.owned_fixtures, short_base, out))
         gate.report["disk_free_after_gib"] = disk_space({"qa": out, "fixtures": short_base,
                                                         "temp": Path(tempfile.gettempdir()),
                                                         "localappdata": Path(os.environ["LOCALAPPDATA"])})

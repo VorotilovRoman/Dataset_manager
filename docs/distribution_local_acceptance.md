@@ -2,7 +2,7 @@
 
 **Актуально 18.12.2026:** ca9084d (предыдущий 999d677): 35/35 fresh local QA, 45/45 targeted, --require-recovery PASS, recovery PG/SILO 2/2 и DACL 3/3. [Полный протокол и хеши](stage6_5_distribution_plan.md#17122026--cd-03040506-dacl-and-recovery-diagnostic-and-evidence-pass). Независимая приёмка/сеть NOT_RUN, лицензии NOT_REVIEWED, публикация запрещена. Новый инструментарий [exact candidate handoff](release_candidate_acceptance.md) — CODE, Windows NOT_RUN. История ниже относится только к указанным SHA.
 
-GitHub Actions не включать. Все команды выполняются из Git Bash. Использовать отдельную тестовую Windows VM или disposable учётную запись, без рабочего IDM и подключённых производственных данных. Порт 8000 должен быть свободен. Runner не останавливает чужой backend.
+GitHub Actions не включать. Для полного прогона используйте PowerShell 5.1. Исторические команды ниже рассчитаны на Git Bash. Использовать отдельную тестовую Windows VM или disposable учётную запись, без рабочего IDM и подключённых производственных данных. Порт 8000 должен быть свободен. Runner не останавливает чужой backend.
 
 **Обязательно перед каждой командой тестирования, включая resume:** выполнить [проверку версии](testing_guide.md#обязательная-проверка-версии-перед-тестированием) с ожидаемым полным SHA конкретного пакета. Для resume сверить source и runner SHA отдельно с summary.json; новый HEAD не меняет source старого прогона. Примеры ниже не отменяют preflight. При несовпадении остановиться.
 
@@ -15,9 +15,12 @@ Windows 10/11 x64, Python 3.12 x64 (py -3.12), Git и Node.js из frontend/.nvm
 **Рекомендуемый полный прогон (PowerShell, актуальная ветка):**
 
 ```powershell
+if ((git branch --show-current) -ne 'stage6.5-distribution' -or (git status --porcelain)) { throw 'Expected clean stage6.5-distribution' }
 git pull --ff-only origin stage6.5-distribution
-if ($LASTEXITCODE -eq 0) { & .\.venv\Scripts\python.exe scripts/run_local_distribution.py --full --confirm-disposable }
+if ($LASTEXITCODE -eq 0) { & .\scripts\check_mvp.cmd }
 ```
+
+Запускайте только в выделенной тестовой среде. Команда подтверждает использование временных установок и включает проверку старых QA-кешей. Перед Docker нужно минимум 12 ГиБ на каждом томе. Это порог входа, дополнительное место может понадобиться для образов. Скрипт проверяет себя до запуска полной матрицы. В полном режиме после успешного этапа копируется отчёт, сверяются PASS и SHA, затем удаляется только принадлежащая этому этапу временная установка. Рабочий каталог сборки Setup сохраняется до проверки установки. При ошибке сохраняются тестовая установка и журналы. Для разбора передайте итоговый вывод с диагностикой ошибок, без .env и необработанных логов. Если предварительная проверка остановилась, передайте её вывод.
 
 `--full` проверяет чистую ветку и совпадение полного HEAD с реальным origin, точные Node версии для обеих ревизий, Docker Linux Engine и наличие Inno Setup. Предыдущая совместимая версия фиксирована: `ca9084dcc82eafbaa654830702248344a5e2fe0e`. Автоматически ищет архив из прежнего QA в `%LOCALAPPDATA%/IDM-Tools` и Downloads и сверяет размер и SHA-256; при отсутствии скачивает фиксированный [официальный release asset CPython 3.12.16](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211), проверяет хеш до использования, не заменяет существующий неверный архив. Inno Setup ищет в Program Files и PATH; не устанавливает IDE/системные программы молча. Все три Setup-параметра проверяются до worktree/venv и в ручном режиме. После всех 35 этапов автоматически выполняется `--require-recovery` и сохраняется `evidence.json` рядом с `summary.json`; затем из неизменённых артефактов формируется отдельный `handoff-<QA>` с candidate, пустым review и доверенным Windows verifier. Exit 0 только при успешных тестах, evidence и подготовке handoff. Это не разрешение на публикацию. Не совмещать с resume/allow-newer-node или ручной заменой pinned inputs. Независимая W01–W09 и clean offline acceptance не заменяются этим запуском.
 

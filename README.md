@@ -1,6 +1,6 @@
 # Image Dataset Manager
 
-> **12.12.2026.** Владелец принял [master](docs/master_full_gate.md). [Stage 6.5](docs/stage6_5_implementation_plan.md) начат в ветке `stage6.5` от `b2831bfa`. Полную приёмку повторим после слияния. [Аудит ТЗ](docs/master_audit.md).
+> Stage 6.5 вошёл в master через PR #8. В ветке `stage6.5-distribution` продолжается подготовка Windows-кандидата. [Состав MVP, установка, ограничения и оставшиеся проверки](docs/mvp_candidate.md).
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 

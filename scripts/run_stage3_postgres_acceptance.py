@@ -129,6 +129,11 @@ def main(argv: list[str] | None = None) -> int:
             "postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67", timeout=180,
         )
         if result.returncode != 0:
+            if __package__:
+                from .distribution_diagnostics import docker_failure_labels
+            else:
+                from distribution_diagnostics import docker_failure_labels
+            print("Docker start:", docker_failure_labels(result.stderr or ""), file=sys.stderr)
             raise RuntimeError("Cannot create disposable PostgreSQL. Check Docker and free disk space.")
         candidate = result.stdout.strip()
         if not re.fullmatch(r"[0-9a-f]{12,64}", candidate):
@@ -195,7 +200,10 @@ def main(argv: list[str] | None = None) -> int:
                 cmd.extend(["-k", "postgres_stage3"])
             print("[STAGE3 PG] Executing real PostgreSQL tests.", flush=True)
             exit_code = subprocess.run(cmd, cwd=ROOT, env=env, check=False).returncode
-    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired:
+        # TimeoutExpired.__str__ includes the complete command with credentials.
+        print("[FAIL] IDM Docker command timed out or acceptance timed out", file=sys.stderr, flush=True)
+    except (RuntimeError, OSError) as exc:
         # Do not print commands or DSNs that contain the ephemeral password.
         print(f"[STAGE3 PG FAIL] {exc}", file=sys.stderr, flush=True)
     finally:

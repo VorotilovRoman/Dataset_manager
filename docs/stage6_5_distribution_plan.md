@@ -3,7 +3,9 @@
 База: master 463c79dae70b0abf1258477fbb0815cc3b79d46d. Ветка stage6.5-distribution.
 GitHub Actions остаются отключёнными; результаты прежних испытаний не переносятся на новые SHA.
 
-## Актуальный рабочий план — 18.12.2026
+## [Текущий план завершения и ограничения MVP](mvp_candidate.md)
+
+## История плана — 18.12.2026
 
 **IN PROGRESS.** Последняя фактически пройденная Windows QA — `ca9084dcc82eafbaa654830702248344a5e2fe0e` (предыдущий `999d677ca33aeb175a0efb5d23929a07c9d2693a`): 35/35 fresh, targeted 45/45, canonical 30/30, offline 5/5, recovery 2/2, private DACL 3/3. [Доказательства и хеши](#17122026--cd-03040506-dacl-and-recovery-diagnostic-and-evidence-pass). Инструментарий exact candidate handoff опубликован в `ca80b52242c31c1ef9363e7abfb5fe77cc8c1ec5`: 30 portable PASS / 1 Windows-only SKIP. Пакет CD-03/04/05 изолирует libpq и S3 runtime environment; отдельная restricted SILO identity реализована в коде, реальная Windows/Docker проверка ещё NOT_RUN (см. матрицу). Ни одному новому SHA не присваивается прежний Windows PASS. Full Windows acceptance и network isolation NOT_RUN, license review NOT_REVIEWED, publication_authorized false.
 

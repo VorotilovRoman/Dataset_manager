@@ -25,6 +25,9 @@ LIMIT = 25
 
 # Never return matched log text: fixed labels can be shared without leaking credentials.
 SIGNATURES = {
+    "docker-timeout": r"IDM Docker command timed out",
+    "docker-runtime": r"failed to create task|OCI runtime create failed|failed to mount|operation not permitted",
+    "go-module": r"IDM upstream module (?:download|checksum) failed",
     "disk-space": r"No space left on device|not enough (?:disk )?space|disk full|WinError 112|ENOSPC|недостаточно места",
     "file-in-use": r"WinError (?:32|33)\b|being used by another process",
     "access-denied": r"WinError 5\b|PermissionError|UnauthorizedAccess|Access is denied",
@@ -99,6 +102,12 @@ def read_tests(log: Path) -> list[dict]:
     return list(found.values())
 
 
+def docker_failure_labels(stderr: str) -> str:
+    """Only allowlisted labels can leave a docker run failure (argv contains passwords)."""
+    return " ".join(sorted(f"[{name}]" for name, pattern in SIGNATURES.items()
+                            if re.search(pattern, stderr[-65536:], re.I))) or "unclassified"
+
+
 def failure_hints(log: Path) -> list[str]:
     if log.is_symlink() or not log.is_file() or log.stat().st_size > 64 * 1024 * 1024:
         return []
@@ -108,8 +117,14 @@ def failure_hints(log: Path) -> list[str]:
         for raw in stream:
             content = "\n".join(raw.decode(encoding, errors="replace")
                                 for encoding in ("utf-8", "cp866", "cp1251"))
+            # Docker displays the RUN instruction on failure, including literal
+            # error patterns. Only classify the output from the instruction.
+            if b"source.json" in raw and (b"grep " in raw or b"go mod download" in raw):
+                continue
+            if b"echo " in raw and b"IDM upstream module" in raw:
+                continue
             for name, pattern in SIGNATURES.items():
-                if name not in found and re.search(pattern, content, re.I):
+                if name not in found and (re.search(pattern, content, re.I) or f"[{name}]" in content):
                     found.add(name)
     return sorted(found)
 
@@ -182,6 +197,14 @@ def failures(qa: Path) -> dict:
             # Only the canonical local log name, not a path from JSON.
             entry["tests"] = read_tests(root / (name + ".log")) if name in {
                 "all-script-gates", "backend-regression", "qt-regression"} else []
+            space = item.get("free_gib")
+            if isinstance(space, dict):
+                entry["free_gib"] = {
+                    phase: {key: value for key, value in values.items()
+                            if key in {"qa", "fixtures", "temp"} and type(value) in (float, int)
+                            and 0 <= value < 10**9}
+                    for phase, values in space.items()
+                    if phase in {"before", "after"} and isinstance(values, dict)}
             if type(item.get("returncode")) is int:
                 entry["returncode"] = item["returncode"]
             if item["status"] == "BLOCKED":

@@ -113,7 +113,7 @@ def build(out, version):
     payload["openapi.json"] = encode(create_app().openapi())
     notes = git("log", "-10", "--format=- %h %s", "HEAD")
     payload["RELEASE.md"] = (f"# Image Dataset Manager {version}\n\nCommit `{sha}`\n\n"
-                             "See docs/distribution.md for setup, upgrade and recovery.\n\n"
+                             "Pre-release candidate. See docs/mvp_candidate.md for changes, setup, recovery and limitations.\n\n"
                              "## Recent commits\n\n" + notes + "\n").encode()
     images = sorted({m for key, data in payload.items() if key.endswith(("Dockerfile", "compose.yml"))
                      for m in re.findall(r"[^\s]+@sha256:[0-9a-f]{64}", data.decode())})

@@ -377,6 +377,70 @@ class LocalDistributionTests(unittest.TestCase):
 
 
 class RetentionAndFailureTests(unittest.TestCase):
+    def test_full_releases_only_verified_installations_before_next_stage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            out = root / "reports"
+            out.mkdir()
+            gate = Gate(out, "a" * 40, "b" * 40)
+            gate.full_run = True
+            gate.storage_paths = {"qa": out}
+            for name, summary, code, expected in (
+                ("good", {"status": "PASS", "commit": "a" * 40}, 0, "PASS"),
+                ("wrong", {"status": "PASS", "commit": "b" * 40}, 0, "ERROR"),
+                ("malformed", [], 0, "ERROR"),
+                ("disagreement", {"status": "FAIL", "commit": "a" * 40}, 0, "ERROR"),
+                ("failed", {"status": "PASS", "commit": "a" * 40}, 1, "FAIL"),
+            ):
+                child = ("import sys; from pathlib import Path; "
+                         "p=Path(sys.argv[-1]); p.mkdir(); "
+                         f"(p/'summary.json').write_text({json.dumps(summary)!r}); "
+                         f"sys.exit({code})")
+                with patch.object(runner, "MAX_SMOKE_ROOT_UNITS", 500):
+                    ok = gate.windows_step(name, [sys.executable, "-c", child], root, name, root / "IQ")
+                self.assertEqual(ok, expected == "PASS")
+                self.assertEqual(gate.report["results"][name]["status"], expected)
+                target = Path(gate.report["windows_test_dirs"][name])
+                self.assertEqual(target.parent.exists(), not ok)
+                self.assertEqual(json.loads((out / name / "summary.json").read_text()), summary)
+                self.assertTrue((out / (name + ".log")).is_file())
+            self.assertEqual(gate.report["fixture_cleanup"], {"good": "REMOVED"})
+            from distribution_diagnostics import failures
+            row = failures(out)["failed_stages"][-1]
+            self.assertEqual(set(row["free_gib"]), {"before", "after"})
+            self.assertGreaterEqual(row["free_gib"]["after"]["qa"], 0)
+
+    def test_disk_does_not_round_up_to_minimum(self):
+        import qa_retention as retention
+        usage = SimpleNamespace(free=retention.MIN_FREE_GIB * retention.GIB - 1)
+        with patch.object(retention.shutil, "disk_usage", return_value=usage):
+            with self.assertRaisesRegex(ValueError, "at least"):
+                retention.require_space({"qa": Path.cwd()})
+
+    def test_missing_volume_fails_at_root(self):
+        import qa_retention as retention
+        with patch.object(Path, "exists", side_effect=[False, AssertionError("loop")]):
+            with self.assertRaisesRegex(ValueError, "volume unavailable"):
+                retention.disk_space({"qa": Path(Path.cwd().anchor)})
+
+    def test_docker_launch_failures_do_not_log_credentials(self):
+        import subprocess
+        import run_stage3_minio_acceptance as s3
+        import run_stage3_postgres_acceptance as pg
+        for module in (s3, pg):
+            for failure, expected in (
+                (subprocess.TimeoutExpired(["docker", "run", "SECRET_FIXTURE"], 30), "timed out"),
+                (SimpleNamespace(returncode=1, stderr="SECRET_FIXTURE no space left on device"), "[disk-space]"),
+            ):
+                stderr = io.StringIO()
+                with patch.object(module.shutil, "which", return_value="docker"), \
+                        patch.object(module, "_ensure_docker"), \
+                        patch.object(module, "_docker", side_effect=[failure]), \
+                        patch.object(sys, "stderr", stderr):
+                    self.assertNotEqual(module.main([]), 0)
+                self.assertIn(expected, stderr.getvalue())
+                self.assertNotIn("SECRET_FIXTURE", stderr.getvalue())
+
     def test_disk_preflight_rejects_low_space(self):
         import qa_retention as retention
 
@@ -533,6 +597,15 @@ class RetentionAndFailureTests(unittest.TestCase):
                 retention.mark_completed_workspace(folder, commit)
             first = base / "20261219-010000-000000"
             second = base / "20261219-010001-000000"
+            # Even ignored files in the second checkout must protect both worktrees.
+            (repo / ".git/info/exclude").write_text(".env\n")
+            local = first / "old" / ".env"
+            local.write_text("retain")
+            self.assertEqual(retention.compact_old_successes(base, repo),
+                             {first.name: "RETAINED_UNSAFE_OR_BUSY"})
+            self.assertEqual(local.read_text(), "retain")
+            self.assertTrue((first / "src").exists())
+            local.unlink()
             self.assertEqual(retention.compact_old_successes(base, repo), {first.name: "COMPACTED"})
             self.assertFalse((first / "src").exists())
             self.assertFalse((first / "old").exists())
