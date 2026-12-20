@@ -783,6 +783,61 @@ class PreflightRecoveryTests(unittest.TestCase):
             self.assertEqual(diagnosis.log_stage_details(log, "upstream-minio"),
                              {"log_checkpoint": "api-acceptance", "errno_codes": [28]})
 
+
+class PcLaunchTests(unittest.TestCase):
+    def test_long_profile_falls_back_without_expanding_install_budget(self):
+        import test_pc
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve() / "Тест ПК"
+            local = home / ("X" * 50)
+            budget = len(str(home / ".idm-iq/q12345678/i").encode("utf-16-le")) // 2
+            with patch.object(runner, "MAX_SMOKE_ROOT_UNITS", budget):
+                self.assertEqual(test_pc.fixture_root(local, home), home / ".idm-iq")
+                with self.assertRaises(ValueError):
+                    test_pc.fixture_root(local, local)
+
+    def test_wrong_node_archive_preserved(self):
+        import test_pc
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp)
+            archive = cache / (test_pc.NODE + ".zip")
+            archive.write_bytes(b"unexpected")
+            with patch.object(test_pc, "urlopen") as download, self.assertRaises(ValueError):
+                test_pc.node_archive(cache)
+            self.assertEqual(archive.read_bytes(), b"unexpected")
+            download.assert_not_called()
+
+    def test_verified_node_cache_offline(self):
+        import test_pc
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp)
+            data = b"stand-in"
+            with patch.object(test_pc, "NODE_SHA256", hashlib.sha256(data).hexdigest()), patch.object(
+                    test_pc, "urlopen", return_value=io.BytesIO(data)) as download:
+                self.assertEqual(test_pc.node_archive(cache).read_bytes(), data)
+                self.assertEqual(test_pc.node_archive(cache).read_bytes(), data)
+                self.assertEqual(download.call_count, 1)
+
+    def test_pc_guard_requires_disposable_confirmation(self):
+        import test_pc
+        with patch.object(test_pc, "run") as run, patch.object(sys, "stderr", io.StringIO()):
+            for args in (["--full"], ["--reclaim-legacy-qa"], ["--confirm-disposable"]):
+                with self.assertRaises(SystemExit):
+                    test_pc.main(args)
+            run.assert_not_called()
+
+    def test_project_path_scan_covers_clients_and_backend(self):
+        import check_portability
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in ("scripts/tool.py", "backend/tests/api.py", "frontend/tests/app.spec.ts",
+                             "frontend_2/tests/test_ui.py"):
+                file = root / relative
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("/".join(("D:", "Users", "sample", "tests")))
+                self.assertTrue(any(str(Path(relative)) in error for error in check_portability.audit(root)))
+
+
 if __name__ == "__main__":
     unittest.main()
 

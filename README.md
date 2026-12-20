@@ -1,5 +1,7 @@
 # Image Dataset Manager
 
+[Тестирование на новом ПК](docs/test_pc.md) · PowerShell 5.1, поиск Git и Python, переносимая проверка и полный прогон Windows.
+
 > Stage 6.5 вошёл в master через PR #8. В ветке `stage6.5-distribution` продолжается подготовка Windows-кандидата. [Состав MVP, установка, ограничения и оставшиеся проверки](docs/mvp_candidate.md).
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.

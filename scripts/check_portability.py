@@ -14,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Detect developer-machine Windows and Unix home paths, not URLs or container paths.
 ABSOLUTE_USER_PATH = re.compile(
     r"(?i)(?:[A-Z]:[\\/](?:Users|Documents and Settings|Program Files|PycharmProjects)[\\/]"
-    r"|/home/[^/\\\s]+/|/Users/[^/\\\s]+/)"
+    r"|/(?:home|Users)/[^/\\\s]+/)"
 )
 
 
@@ -89,6 +89,12 @@ def audit(root: Path = PROJECT_ROOT) -> list[str]:
     tracked_candidates = [*run_dir.glob('*.xml'), * (root / 'scripts').glob('*.cmd'),
                           * (root / 'scripts').glob('*.ps1'),
                           * (root / 'config').glob('*.example.json')]
+    for folder in ("scripts", "backend/tests", "frontend/tests", "frontend_2/tests"):
+        for path in (root / folder).rglob("*"):
+            if path.suffix not in {".py", ".ts", ".sh", ".tsx"} or path.is_symlink():
+                continue
+            content = path.read_text(encoding="utf-8-sig")
+            errors.extend(scan_developer_paths(content, str(path.relative_to(root))))
     for path in tracked_candidates:
         errors.extend(scan_developer_paths(path.read_text(encoding='utf-8-sig'),
                                            str(path.relative_to(root))))
