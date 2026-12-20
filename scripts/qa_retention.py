@@ -188,15 +188,59 @@ def validate_caches(folder: Path) -> None:
         raise ValueError("Unrecognized QA dependencies")
 
 
+def historical_fixtures(folder: Path, report: dict) -> dict:
+    """Recover only installations recorded by this run, under its own IQ sibling."""
+    from verify_local_setup_evidence import digest, read_json
+
+    base = folder.parent.parent / "IQ"
+    if not base.exists() or redirected(base) or base.resolve(strict=True) != base:
+        return {}
+    stages = {"windows-zip-lifecycle": "zip-lifecycle", "windows-client-e2e": "client-e2e",
+              "windows-installed-providers": "installed-providers", "windows-setup-lifecycle": "setup-lifecycle",
+              "setup-build": "setup-build"}
+    result = {}
+    for stage, relative in stages.items():
+        try:
+            if report.get("fixture_cleanup", {}).get(stage) == "REMOVED":
+                continue  # Never adopt a recreated directory.
+            evidence = folder / relative
+            if redirected(evidence):
+                raise ValueError("Redirected evidence")
+            if stage == "setup-build":
+                work = Path(read_json(evidence / "build-report.json")["work_directory"])
+                allowed = {MARKER, "staging", "payload"}
+                prefix = "s"
+            else:
+                target = Path(report["windows_test_dirs"][stage])
+                if target.name != "i" or report["artifacts"][stage] != str(evidence):
+                    raise ValueError("Unexpected installation path")
+                work = target.parent
+                allowed = {MARKER, "i"}
+                prefix = "q"
+            if work.parent != base or not re.fullmatch(prefix + r"[a-z0-9_]{8}", work.name):
+                raise ValueError("Unexpected QA directory")
+            if not os.path.lexists(work):
+                continue
+            if redirected(work) or {entry.name for entry in work.iterdir()} != allowed:
+                raise ValueError("Unexpected fixture contents")
+            if stage != "setup-build" and (redirected(work / "i") or
+                    digest(work / "i/summary.json") != digest(evidence / "summary.json")):
+                raise ValueError("Installation summary changed")
+            result.update(cleanup_fixtures(report, {stage: work}, base, folder))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+            result[stage] = "RETAINED_UNVERIFIED"
+    return result
+
+
 def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = False,
-                          completed: Path | None = None) -> dict:
+                          completed: Path | None = None, history_fixtures: dict | None = None) -> dict:
     """Retain every report and artifact, newest success and all failed/legacy runs.
 
     By default only compact fresh successful runs marked after exact handoff.
     Explicit legacy opt-in requires full evidence verification; it never deletes
-    failed, incomplete, newest-success, custom-named or resumed workspaces.
+    failed, incomplete, custom-named or resumed workspaces.
     An explicit completed run is handled alone, even if newest, after checking
-    its marker, matching candidate and both detached worktrees.
+    its marker and candidate. History mode also admits verified legacy runs.
     Git is responsible for unregistering worktrees; never force-remove them.
     """
     import subprocess
@@ -236,20 +280,23 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
             continue
     results = {}
     for folder, report, marked in (eligible if completed is not None else sorted(eligible, reverse=True)[1:]):
-        if not marked and (completed is not None or not reclaim_legacy):
+        if not marked and (not reclaim_legacy or (completed is not None and history_fixtures is None)):
             continue
         try:
             with workspace_lock(folder):
                 if any(folder.glob("resume-*")):
                     continue
-                check_full = completed is not None or (marked and "results" in report)
+                check_full = marked and (completed is not None or "results" in report)
+                if (redirected(folder / "summary.json")
+                        or json.loads((folder / "summary.json").read_text(encoding="utf-8")) != report
+                        or os.path.lexists(folder / READY) != marked):
+                    raise ValueError("Workspace changed")
+                clean = not any(os.path.lexists(folder / key) for key in ("old", "src", "venv", "browsers"))
                 if check_full:
-                    if (redirected(folder / READY) or redirected(folder / "summary.json")
-                            or json.loads((folder / "summary.json").read_text(encoding="utf-8")) != report
-                            or json.loads((folder / READY).read_text(encoding="utf-8")) != {
-                                "workspace": str(folder), "commit": report["commit"]}):
+                    if (redirected(folder / READY) or json.loads((folder / READY).read_text(encoding="utf-8")) != {
+                            "workspace": str(folder), "commit": report["commit"]}):
                         raise ValueError("Workspace changed")
-                    if not any(os.path.lexists(folder / key) for key in ("old", "src", "venv", "browsers")):
+                    if clean and history_fixtures is None:
                         results[folder.name] = "ALREADY_CLEAN"
                         continue
                     try:
@@ -258,6 +305,9 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
                         results[folder.name] = "RETAINED_UNVERIFIED_HANDOFF"
                         continue
                 if not marked:
+                    if os.path.lexists(base / ("handoff-" + folder.name)):
+                        results[folder.name] = "RETAINED_MISSING_MARKER"
+                        continue
                     # Check the retained exact ZIP/Setup, hashes and mandatory summaries.
                     # Refuse old formats that cannot satisfy this verifier.
                     from verify_local_setup_evidence import verify
@@ -265,6 +315,13 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
                         verify(folder, report["commit"], require_expanded=True)
                     except Exception:
                         results[folder.name] = "RETAINED_UNVERIFIED_LEGACY"
+                        continue
+                if history_fixtures is not None and completed is not None:
+                    iq = base.parent / "IQ"
+                    if not repo.is_relative_to(iq) and not iq.is_relative_to(repo):
+                        history_fixtures.update(historical_fixtures(folder, report))
+                    if clean:
+                        results[folder.name] = "ALREADY_CLEAN"
                         continue
                 strict = check_full or not marked
                 if strict:
@@ -281,7 +338,7 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
                     cache = folder / name
                     if cache.exists() or cache.is_symlink():
                         ordinary_tree(cache)
-                if check_full:
+                if check_full or history_fixtures is not None:
                     validate_caches(folder)
                 for name, expected in (("src", report["commit"]), ("old", report["previous_commit"])):
                     path = folder / name
