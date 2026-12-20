@@ -95,7 +95,39 @@ def mark_fixture(folder: Path, owner: Path, stage: str) -> None:
         json.dump({"owner": str(owner.resolve()), "stage": stage}, stream)
 
 
-def remove_fixture(folder: Path, base: Path, owner: Path, stage: str) -> None:
+def verify_offline_payload(payload: Path, build: dict) -> None:
+    from setup_bundle import MANIFEST, digest, verify_bundle
+
+    ordinary_tree(payload)
+    if digest(payload / MANIFEST) != build["bundle_manifest_sha256"]:
+        raise ValueError("W06 manifest mismatch")
+    manifest = verify_bundle(payload)
+    archive = "Dataset_manager-candidate-" + build["commit"][:12] + ".zip"
+    if (manifest["commit"] != build["commit"] or manifest["archive"] != archive
+            or manifest["files"]["release/" + archive] != build["zip_sha256"]):
+        raise ValueError("W06 candidate identity mismatch")
+
+
+def preserve_offline_payload(folder: Path, owner: Path, build: dict) -> None:
+    import errno
+
+    source = folder / "payload"
+    target = owner / "setup-build" / "payload"
+    if (Path(build["work_directory"]) != folder or not re.fullmatch(r"s[a-z0-9_]{8}", folder.name)
+            or os.path.lexists(target) or redirected(target.parent)
+            or {item.name for item in folder.iterdir()} != {MARKER, "staging", "payload"}):
+        raise ValueError("Unsafe W06 payload transfer")
+    verify_offline_payload(source, build)
+    try:
+        source.rename(target)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        shutil.copytree(source, target)
+    verify_offline_payload(target, build)
+
+
+def remove_fixture(folder: Path, base: Path, owner: Path, stage: str, build: dict | None = None) -> None:
     """Never infer ownership from a name or follow junctions/reparse points."""
     if (folder.parent != base or not re.fullmatch(r"[qs][a-z0-9_]{8}", folder.name)
             or base.resolve(strict=True) != base or redirected(folder)):
@@ -106,6 +138,10 @@ def remove_fixture(folder: Path, base: Path, owner: Path, stage: str) -> None:
     if json.loads(marker.read_text(encoding="utf-8")) != {"owner": str(owner.resolve()), "stage": stage}:
         raise ValueError("QA fixture owner mismatch")
     ordinary_tree(folder)
+    if stage == "setup-build":
+        if build is None:
+            raise ValueError("Setup evidence required")
+        preserve_offline_payload(folder, owner, build)
     shutil.rmtree(folder)
 
 
@@ -121,7 +157,8 @@ def cleanup_fixtures(report: dict, owned: dict[str, Path], base: Path, owner: Pa
             continue
         try:
             if name == "setup-build":
-                if report["results"].get("windows-setup-lifecycle", {}).get("status") != "PASS":
+                if (report.get("requested_status") != "PASS" or
+                        report["results"].get("windows-setup-lifecycle", {}).get("status") != "PASS"):
                     result[name] = "RETAINED"
                     continue
                 evidence = owner / "setup-build" / "build-report.json"
@@ -134,7 +171,7 @@ def cleanup_fixtures(report: dict, owned: dict[str, Path], base: Path, owner: Pa
             data = read_json(evidence)
             if data.get("status") != "PASS" or data.get("commit") != report.get("commit"):
                 raise ValueError("Fixture evidence is not passing")
-            remove_fixture(folder, base, owner, name)
+            remove_fixture(folder, base, owner, name, data)
             result[name] = "REMOVED"
         except (OSError, ValueError, KeyError, TypeError):
             result[name] = "RETAINED_UNSAFE_OR_BUSY"

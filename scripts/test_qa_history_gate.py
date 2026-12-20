@@ -39,7 +39,18 @@ class HistoryTests(unittest.TestCase):
         data = json.dumps(dict(status="PASS", commit=commit, work_directory=str(work)))
         if setup:
             (work / "staging").mkdir()
-            (work / "payload").mkdir()
+            import setup_bundle as bundle
+            payload = work / "payload"
+            archive = "Dataset_manager-candidate-" + commit[:12] + ".zip"
+            for name in ["runtime/python.exe", "release/" + archive, "release/" + archive + ".sha256",
+                         "wheels/test.whl", *("bootstrap/" + f for f in bundle.BOOTSTRAP_FILES)]:
+                target = payload / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(name.encode())
+            bundle.write_manifest(payload, archive, commit)
+            data = json.dumps(dict(status="PASS", commit=commit, work_directory=str(work),
+                                   zip_sha256=bundle.digest(payload / "release" / archive),
+                                   bundle_manifest_sha256=bundle.digest(payload / bundle.MANIFEST)))
             (evidence / "build-report.json").write_text(data)
         else:
             (work / "i").mkdir()
@@ -61,10 +72,29 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(result[str(other)]["fixtures"]["setup-build"], "REMOVED")
             self.assertFalse(work.exists())
             self.assertFalse(setup.exists())
+            self.assertEqual((other / "setup-build/payload/wheels/test.whl").read_bytes(), b"wheels/test.whl")
             self.assertTrue(foreign.exists())
             self.assertTrue((run / "zip-lifecycle/summary.json").exists())
             self.assertTrue((other / "setup-build/build-report.json").exists())
             self.assertFalse(any("REMOVED" in r["fixtures"].values() for r in self.scan().values()))
+
+    def test_w06_tampering_blocks_removal(self):
+        run, work = self.fixture(self.local, stage="setup-build")
+        (work / "payload/runtime/python.exe").write_bytes(b"changed")
+        with patch.object(retention, "verify_handoff"):
+            self.scan()
+        self.assertTrue((work / "payload").exists())
+        self.assertFalse((run / "setup-build/payload").exists())
+
+    def test_w06_never_overwrites_prior_payload(self):
+        run, work = self.fixture(self.local, stage="setup-build")
+        target = run / "setup-build/payload"
+        target.mkdir()
+        (target / "retain").touch()
+        with patch.object(retention, "verify_handoff"):
+            self.scan()
+        self.assertTrue((work / "payload").exists())
+        self.assertTrue((target / "retain").exists())
 
     def test_failed_and_untrusted_volume(self):
         _, work = self.fixture(self.local, status="FAIL")

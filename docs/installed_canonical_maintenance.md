@@ -29,7 +29,7 @@ Dry-run проверяет пакет и допустимость цели, не
 
 ## Offline update (только unchanged-schema SQLite)
 
-Доверенный распакованный Setup payload из build_windows_setup.py (work_directory/payload) должен быть доступен локально, содержать release ZIP, runtime и wheels. Проверить источник и заранее известный bundle_manifest_sha256 из build-report.json. Команда для версии с поддержкой этих параметров:
+Доверенный распакованный Setup payload из build_windows_setup.py (`<QA>/setup-build/payload` после успешной очистки или `work_directory/payload` при отдельной сборке) должен быть доступен локально, содержать release ZIP, runtime и wheels. Проверить источник и заранее известный bundle_manifest_sha256 из build-report.json. Команда для версии с поддержкой этих параметров:
 
 ```powershell
 .\update.cmd --archive D:\IDM-bundle\release\Dataset_manager-candidate-EXAMPLE.zip --commit <FULL_SHA> --offline-bundle D:\IDM-bundle --offline-bundle-sha256 <TRUSTED_BUNDLE_MANIFEST_SHA256>

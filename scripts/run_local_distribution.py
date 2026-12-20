@@ -673,6 +673,12 @@ def run(args) -> int:
                                                         "temp": Path(tempfile.gettempdir()),
                                                         "localappdata": Path(os.environ["LOCALAPPDATA"])})
         gate.publish()
+        if result == 0:
+            from qa_retention import verify_offline_payload
+            payload = out / "setup-build" / "payload"
+            build = json.loads((payload.parent / "build-report.json").read_text(encoding="utf-8"))
+            verify_offline_payload(payload, build)
+            print("W06 offline payload verified: " + str(payload), flush=True)
         if result == 0 and args.out is None:
             mark_completed_workspace(out, commit)
             cleanup_completed(out, ROOT)

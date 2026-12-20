@@ -1,7 +1,7 @@
 # CD-02 / CD-06 / CD-07 — приёмка точных артефактов
 
 Статус инструментария: CODE; независимая Windows-приёмка NOT_RUN. Это локальный handoff, не публикация и не замена [плана CD](stage6_5_distribution_plan.md).
-Последний диагностический PASS — `ca9084dcc82eafbaa654830702248344a5e2fe0e`, 17.12.2026 (35/35). Для следующего исходного SHA нужен свежий прогон. Старый кандидат можно проверить отдельно, но нельзя выдавать его за новый.
+По журналу владельца на `8dd381602ff1c2cf8d1b9a75f8f7d4505e771376` получены 35/35 и Evidence PASS, затем удалён временный каталог Setup вместе с payload. Для следующего исходного SHA нужен свежий прогон. Старый кандидат можно проверить отдельно, но нельзя выдавать его за новый.
 
 ## 1. Builder: создание кандидата из уже испытанного ZIP и EXE
 
@@ -30,6 +30,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Candidate preparation failed' }
 `prepare` допускает диагностический режим Node. Для финального `assess` нужен свежий полный прогон с **exact** policy (не передавать --allow-newer-node; при разных закреплённых Node использовать --previous-node-dir). Пройти все требуемые provider, offline-upgrade и recovery проверки: [локальный runner](distribution_local_acceptance.md). Не менять QA отчёты вручную и не дописывать отсутствующие PASS.
 
 При свежем строгом `run_local_distribution.py --full --confirm-disposable` после PASS всех этапов и evidence подготовка выполняется автоматически: соседняя папка `handoff-<QA>` содержит точный `candidate/`, незаполненный `review.json`, отдельный `verify_candidate_windows.ps1` из tested checkout и `handoff.json` с manifest SHA-256 и SHA-256 скрипта. Зафиксируйте контрольные суммы независимо до переноса. Handoff не означает выполненной независимой приёмки и не публикует релиз.
+
+После очистки дождитесь строки `W06 offline payload verified` и успешного завершения команды. Исходный payload переносится из временного work_directory в `<QA>/setup-build/payload` со сверкой манифеста, файлов и ZIP. Для W06 переносите эту папку и предыдущий ZIP из `<QA>/zip-previous` отдельно от candidate. При отсутствии проверенного payload остановитесь. Для нового кандидата нужен новый полный прогон. Не дополняйте старый комплект файлами другой сборки.
 
 ## 2. Независимая машина: проверка без Python, Node и Git
 
@@ -60,7 +62,7 @@ RemoteSigned действует только в новом процессе Powe
 | W04-local-remote-providers-tls | Отдельный сетевой стенд: prepared local и remote PG17/SILO, настоящий TLS и custom CA, ошибочные credentials/cert/hostname, несовместимая схема, CRUD/import/export, сохранность источника при uninstall. Проверить managed restricted identity/recovery в пределах поддержанного контракта. Не вмешиваться в production providers. |
 | W05-acl-registry-shortcuts-ownership | Под исходным Windows-пользователем выполнить audit_state.cmd, проверить backup/recovered state, HKCU и ярлыки, недопустимые ACE только на новой disposable fixture; убедиться в отказе при чужом PID/порте, чужой процесс не остановлен. Не сохранять секреты. |
 | W06-two-release-update-interruption | Две проверенные совместимые версии; сверить prior SHA/ZIP, candidate SHA/ZIP/bundle; успешное обновление, отказ неправильного digest, controlled interruption/error до commit receipt, отказ rollback после новых writes, сравнение live graph и receipt. Не выдавать same-schema update за миграцию новой схемы или external-provider update. |
-| W06-offline-network-isolation | Отдельно повторить same-schema update с проверенным предыдущим релизом, исходным bundle payload из QA build work_directory и доверенным bundle-manifest SHA полностью без сети. Перенести их отдельно, сверить prior ZIP/build identity и хеши всех payload; при отсутствии payload остановиться, не пересобирать. Сохранить pre/post isolation evidence и результат update/rollback. |
+| W06-offline-network-isolation | Отдельно повторить same-schema update с проверенным предыдущим релизом, исходным bundle payload из `<QA>/setup-build/payload` и доверенным bundle-manifest SHA полностью без сети. Перенести их отдельно, сверить prior ZIP/build identity и хеши всех payload; при отсутствии payload остановиться, не пересобирать. Сохранить pre/post isolation evidence и результат update/rollback. |
 | W07-apps-cmd-uninstall-busy-files | Windows Apps и uninstall.cmd в разных fixtures, занятый файл/безопасный повтор, сохранение state, backup и внешних провайдеров; проверить, что чужие файлы/процессы не затронуты. |
 | W08-verified-recovery-graph | Перед удалением сделать verified backup, в новой установке выбрать этот snapshot как recovery, отдельно сверить graph с оригиналом, оригинал не изменён. Проверить повторный запуск/удаление. |
 | W09-regression-and-skips | Fresh 35/35 на согласованном исходном SHA и exact Node, разобрать полный JUnit и журналы, ожидаемые skips отдельно с обоснованием, нет необъяснённых FAIL/BLOCKED/skips, артефакты не пересобраны. |
