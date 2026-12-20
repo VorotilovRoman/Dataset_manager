@@ -163,12 +163,40 @@ def ordinary_tree(folder: Path) -> None:
             raise ValueError("Redirected entry in QA directory")
 
 
-def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = False) -> dict:
+def verify_handoff(folder: Path, commit: str) -> None:
+    from release_candidate import build_manifest, check_candidate, ordinary, read_json
+
+    handoff = ordinary(folder.parent / ("handoff-" + folder.name), directory=True)
+    candidate = ordinary(handoff / "candidate", directory=True)
+    expected, _ = build_manifest(folder, commit)
+    info = read_json(ordinary(handoff / "handoff.json"))
+    actual = check_candidate(candidate, commit, info["manifest_sha256"])
+    if actual != expected or actual["node_policy"] != "exact":
+        raise ValueError("Candidate does not match QA evidence")
+
+
+def validate_caches(folder: Path) -> None:
+    env = folder / "venv"
+    browsers = folder / "browsers"
+    if (not (env / "pyvenv.cfg").is_file() or not (env / "Scripts/python.exe").is_file()
+            or not (browsers / ".links").is_dir()
+            or any(item.name.lower() not in {"include", "lib", "scripts", "share", "pyvenv.cfg", ".gitignore"}
+                   for item in env.iterdir())
+            or any(not item.is_dir() or not re.fullmatch(
+                r"\.links|(?:chromium|chromium_headless_shell|ffmpeg|winldd)-[0-9]+", item.name)
+                for item in browsers.iterdir())):
+        raise ValueError("Unrecognized QA dependencies")
+
+
+def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = False,
+                          completed: Path | None = None) -> dict:
     """Retain every report and artifact, newest success and all failed/legacy runs.
 
     By default only compact fresh successful runs marked after exact handoff.
     Explicit legacy opt-in requires full evidence verification; it never deletes
     failed, incomplete, newest-success, custom-named or resumed workspaces.
+    An explicit completed run is handled alone, even if newest, after checking
+    its marker, matching candidate and both detached worktrees.
     Git is responsible for unregistering worktrees; never force-remove them.
     """
     import subprocess
@@ -177,7 +205,9 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
     if not base.is_dir() or base.resolve() != base or redirected(base):
         return {}
     eligible = []
-    for folder in base.iterdir():
+    if completed is not None and (completed.parent != base or base.name != "IDM-QA"):
+        return {}
+    for folder in ([completed] if completed is not None else base.iterdir()):
         if not STAMP.fullmatch(folder.name):
             continue
         marker, summary = folder / READY, folder / "summary.json"
@@ -205,13 +235,28 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
         except (OSError, ValueError, TypeError, KeyError):
             continue
     results = {}
-    for folder, report, marked in sorted(eligible, reverse=True)[1:]:
-        if not marked and not reclaim_legacy:
+    for folder, report, marked in (eligible if completed is not None else sorted(eligible, reverse=True)[1:]):
+        if not marked and (completed is not None or not reclaim_legacy):
             continue
         try:
             with workspace_lock(folder):
                 if any(folder.glob("resume-*")):
                     continue
+                check_full = completed is not None or (marked and "results" in report)
+                if check_full:
+                    if (redirected(folder / READY) or redirected(folder / "summary.json")
+                            or json.loads((folder / "summary.json").read_text(encoding="utf-8")) != report
+                            or json.loads((folder / READY).read_text(encoding="utf-8")) != {
+                                "workspace": str(folder), "commit": report["commit"]}):
+                        raise ValueError("Workspace changed")
+                    if not any(os.path.lexists(folder / key) for key in ("old", "src", "venv", "browsers")):
+                        results[folder.name] = "ALREADY_CLEAN"
+                        continue
+                    try:
+                        verify_handoff(folder, report["commit"])
+                    except Exception:
+                        results[folder.name] = "RETAINED_UNVERIFIED_HANDOFF"
+                        continue
                 if not marked:
                     # Check the retained exact ZIP/Setup, hashes and mandatory summaries.
                     # Refuse old formats that cannot satisfy this verifier.
@@ -221,20 +266,14 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
                     except Exception:
                         results[folder.name] = "RETAINED_UNVERIFIED_LEGACY"
                         continue
-                    # Require both still registered, matching worktrees before any
-                    # legacy deletion. Never adopt a partially removed workspace.
-                    registered = subprocess.check_output(
+                strict = check_full or not marked
+                if strict:
+                    records = subprocess.check_output(
                         ["git", "-C", str(repo), "worktree", "list", "--porcelain", "-z"],
-                        text=True, timeout=60).split("\0")
-                    registrations = {Path(x.removeprefix("worktree ")).resolve()
-                                     for x in registered if x.startswith("worktree ")}
-                    for name, expected in (("src", report["commit"]), ("old", report["previous_commit"])):
-                        path = folder / name
-                        ordinary_tree(path)
-                        if path not in registrations or subprocess.check_output(
-                                ["git", "-C", str(path), "rev-parse", "HEAD"],
-                                text=True, timeout=60).strip() != expected:
-                            raise ValueError("Legacy QA worktree identity not verified")
+                        encoding="utf-8", timeout=60).split("\0\0")
+                    registrations = {Path(record.split("\0")[0][9:]) for record in records
+                                     if record.startswith("worktree ") and "detached" in record.split("\0")
+                                     and not any(f.startswith("locked") for f in record.split("\0"))}
                 # Validate both checkouts and caches before removing either checkout.
                 # Git worktree remove can silently discard ignored files (.env, databases).
                 checkouts = []
@@ -242,9 +281,15 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
                     cache = folder / name
                     if cache.exists() or cache.is_symlink():
                         ordinary_tree(cache)
+                if check_full:
+                    validate_caches(folder)
                 for name, expected in (("src", report["commit"]), ("old", report["previous_commit"])):
                     path = folder / name
+                    if strict and path not in registrations:
+                        raise ValueError("Expected a registered detached QA worktree")
                     if not path.exists() and not path.is_symlink():
+                        if strict:
+                            raise ValueError("Missing QA worktree")
                         continue
                     ordinary_tree(path)
                     actual = subprocess.check_output(
@@ -275,3 +320,26 @@ def compact_old_successes(base: Path, repo: Path, *, reclaim_legacy: bool = Fals
         except (OSError, ValueError, subprocess.SubprocessError):
             results[folder.name] = "RETAINED_UNSAFE_OR_BUSY"
     return results
+
+
+def cleanup_completed(folder: Path, repo: Path) -> str:
+    try:
+        if not folder.is_absolute() or folder.resolve(strict=True) != folder or ".." in folder.parts:
+            raise ValueError("Expected an absolute ordinary run directory")
+        before = disk_space({"qa": folder})["qa"]
+        result = compact_old_successes(folder.parent, repo, completed=folder)
+        status = result.get(folder.name, "RETAINED_NOT_ELIGIBLE")
+        print(f"QA free GiB: {before} -> {disk_space({'qa': folder})['qa']}", flush=True)
+    except (OSError, ValueError, RuntimeError):
+        status = "RETAINED_UNSAFE_OR_BUSY"
+    print("QA workspace cleanup: " + status, flush=True)
+    return status
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Remove only verified disposable QA worktrees and dependencies")
+    parser.add_argument("--completed", required=True, type=Path)
+    outcome = cleanup_completed(parser.parse_args().completed, Path(__file__).resolve().parents[1])
+    raise SystemExit(0 if outcome in {"COMPACTED", "ALREADY_CLEAN"} else 1)

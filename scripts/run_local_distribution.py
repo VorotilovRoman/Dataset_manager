@@ -17,7 +17,7 @@ import tempfile
 import time
 from urllib.request import urlopen
 
-from qa_retention import (InsufficientSpace, cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
+from qa_retention import (InsufficientSpace, cleanup_completed, cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
                           mark_fixture, redirected, require_space, storage_inventory)
 
 from local_distribution_resume import (
@@ -675,6 +675,7 @@ def run(args) -> int:
         gate.publish()
         if result == 0 and args.out is None:
             mark_completed_workspace(out, commit)
+            cleanup_completed(out, ROOT)
         print("QA fixture cleanup: " + json.dumps(gate.report["fixture_cleanup"], sort_keys=True), flush=True)
     return result
 

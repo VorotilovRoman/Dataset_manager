@@ -2,6 +2,9 @@
 # Git Bash / MSYS2 UCRT64. A full run requires an explicit disposable account.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+if [[ $# == 2 && $1 == --cleanup ]]; then
+    exec powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ./scripts/Start-IDMTests.ps1 -Mode Cleanup -PriorRun "$2"
+fi
 if [[ $# == 3 && $1 == --retry-docker && $2 == --confirm-disposable ]]; then
     exec powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ./scripts/Start-IDMTests.ps1 -Mode RetryDocker -ConfirmDisposable -PriorRun "$3"
 fi
@@ -12,7 +15,7 @@ if [[ $# == 1 && $1 == --enable-wsl-platform ]]; then
     exec powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ./scripts/Enable-IDMPlatform.ps1 -ConfirmEnable
 fi
 if [[ $# != 1 || $1 != --confirm-disposable ]]; then
-    echo 'Usage: bash scripts/check_mvp.sh --confirm-disposable | --retry-docker --confirm-disposable RUN | --diagnose | --enable-wsl-platform' >&2
+    echo 'Usage: bash scripts/check_mvp.sh --confirm-disposable | --retry-docker --confirm-disposable RUN | --cleanup RUN | --diagnose | --enable-wsl-platform' >&2
     exit 2
 fi
 exec powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ./scripts/Start-IDMTests.ps1 -Mode Full -ConfirmDisposable -AutoVolume

@@ -623,6 +623,77 @@ class RetentionAndFailureTests(unittest.TestCase):
             self.assertIn(second.name, listed)
 
 
+    def test_targeted_cleanup_requires_marked_success_without_resume(self):
+        import qa_retention as retention
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            folder = root / "IDM-QA/20261221-011819-459154"
+            folder.mkdir(parents=True)
+            (folder / "venv").mkdir()
+            report = {"commit": "a" * 40, "previous_commit": "b" * 40, "runner_commit": "a" * 40,
+                      "workspace": str(folder), "complete": True, "requested_status": "PASS"}
+            summary = folder / "summary.json"
+            summary.write_text(json.dumps(report))
+            self.assertEqual(retention.cleanup_completed(folder, root), "RETAINED_NOT_ELIGIBLE")
+            retention.mark_completed_workspace(folder, report["commit"])
+            summary.write_text(json.dumps(dict(report, requested_status="FAIL")))
+            self.assertEqual(retention.cleanup_completed(folder, root), "RETAINED_NOT_ELIGIBLE")
+            summary.write_text(json.dumps(report))
+            self.assertEqual(retention.cleanup_completed(folder, root), "RETAINED_UNVERIFIED_HANDOFF")
+            (folder / "resume-001").mkdir()
+            self.assertEqual(retention.cleanup_completed(folder, root), "RETAINED_NOT_ELIGIBLE")
+            self.assertTrue((folder / "venv").is_dir())
+
+    def test_targeted_cleanup_detached_worktrees_and_caches(self):
+        import subprocess
+        import qa_retention as retention
+        from local_distribution_resume import workspace_lock
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(retention, "verify_handoff"):
+            root = Path(temp).resolve()
+            repo = root / "repo"
+            repo.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(repo), *args],
+                                               stderr=subprocess.DEVNULL, text=True).strip()
+
+            git("init")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "--allow-empty", "-m", "fixture")
+            commit = git("rev-parse", "HEAD")
+            folder = root / "IDM-QA/20261221-011819-459154"
+            folder.mkdir(parents=True)
+            for name in ("src", "old"):
+                git("worktree", "add", "--detach", str(folder / name), commit)
+            (folder / "venv/Scripts").mkdir(parents=True)
+            (folder / "venv/Scripts/python.exe").touch()
+            (folder / "venv/pyvenv.cfg").touch()
+            (folder / "browsers/.links").mkdir(parents=True)
+            (folder / "browsers/chromium-1234").mkdir()
+            (folder / "summary.json").write_text(json.dumps({
+                "commit": commit, "previous_commit": commit, "runner_commit": commit,
+                "workspace": str(folder), "complete": True, "requested_status": "PASS"}))
+            retention.mark_completed_workspace(folder, commit)
+            (folder / "evidence.json").write_text("keep")
+            unexpected = folder / "browsers/personal"
+            unexpected.mkdir()
+            self.assertEqual(retention.cleanup_completed(folder, repo), "RETAINED_UNSAFE_OR_BUSY")
+            unexpected.rmdir()
+            with workspace_lock(folder):
+                self.assertEqual(retention.cleanup_completed(folder, repo), "RETAINED_UNSAFE_OR_BUSY")
+            git("worktree", "lock", str(folder / "old"))
+            self.assertEqual(retention.cleanup_completed(folder, repo), "RETAINED_UNSAFE_OR_BUSY")
+            git("worktree", "unlock", str(folder / "old"))
+            self.assertTrue((folder / "src").exists())
+            self.assertEqual(retention.cleanup_completed(folder, repo), "COMPACTED")
+            for name in ("src", "old", "venv", "browsers"):
+                self.assertFalse((folder / name).exists())
+            self.assertEqual((folder / "evidence.json").read_text(), "keep")
+            self.assertEqual(retention.cleanup_completed(folder, repo), "ALREADY_CLEAN")
+
+
 class PreflightRecoveryTests(unittest.TestCase):
     def test_storage_preflight_occurs_before_docker_or_runtime(self):
         args = SimpleNamespace(resume=None, allow_newer_node=False, previous_commit=None,

@@ -238,6 +238,17 @@ class ReleaseCandidateTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             candidate.prepare_handoff(self.qa, self.commit, verifier)
 
+    def test_cleanup_requires_matching_handoff(self):
+        from qa_retention import verify_handoff
+
+        verifier = self.base / "trusted-verifier.ps1"
+        verifier.write_text("fixture")
+        handoff, _ = candidate.prepare_handoff(self.qa, self.commit, verifier)
+        verify_handoff(self.qa, self.commit)
+        (handoff / "candidate" / self.names[1]).write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            verify_handoff(self.qa, self.commit)
+
     def test_prepare_handoff_requires_exact_node_before_copying_candidate(self):
         verifier = self.base / "trusted-verifier.ps1"
         verifier.write_text("fixture")

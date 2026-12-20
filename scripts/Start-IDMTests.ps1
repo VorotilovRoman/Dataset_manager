@@ -2,7 +2,7 @@
 # Standalone: also works from Downloads before Git or Python is present.
 [CmdletBinding()]
 param(
-    [ValidateSet('Full','Portable','Check','Diagnose','RetryDocker')][string]$Mode = 'Check',
+    [ValidateSet('Full','Portable','Check','Diagnose','Cleanup','RetryDocker')][string]$Mode = 'Check',
     [string]$PriorRun,
     [switch]$InstallMissing,
     [switch]$AutoVolume,
@@ -128,6 +128,12 @@ function Start-IDMChecks {
     }
     if ($python) { Write-Host 'Found Python 3.12 x64' } else { Write-Host 'Missing Python 3.12 x64' }
     $ready = $git -and $python
+    if ($Mode -eq 'Cleanup') {
+        if (!$ready -or !$PriorRun) { throw 'Cleanup requires Python 3.12, Git and an explicit completed run.' }
+        & $python -E -s -B (Join-Path $PSScriptRoot 'qa_retention.py') --completed $PriorRun
+        if ($LASTEXITCODE -ne 0) { throw 'QA workspace cleanup incomplete. See the status above.' }
+        return
+    }
     if ($Mode -eq 'Diagnose') {
         if (!$python) { throw 'Python 3.12 required' }
         & $python -E -s -B (Join-Path $PSScriptRoot 'qa_triage.py')
