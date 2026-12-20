@@ -40,6 +40,17 @@ SIGNATURES = {
     "tls-certificate": r"CERTIFICATE_VERIFY_FAILED|certificate signed by unknown authority|certificate verify failed",
     "s3-auth": r"AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch",
     "minio-readiness": r"Disposable S3 server (?:exited before readiness|failed readiness)",
+    "build-metadata": r"failed to (?:resolve source metadata|fetch anonymous token|authorize)|load metadata for .*ERROR",
+    "docker-build-context": r"unable to prepare context|failed to read dockerfile|failed to read dockerfile from",
+    "docker-buildx": r"buildx component is missing|unknown flag: --(?:progress|iidfile)|buildkit is enabled but",
+    "docker-transport": r"rpc error: code = (?:Unavailable|Canceled)|unexpected EOF|connection reset by peer",
+    "go-dependency": r"reading https://proxy.golang.org|go: .*invalid version|go: .*requires go >=|go: updates to go.mod needed",
+    "go-integrity": r"checksum mismatch|SECURITY ERROR|verifying module:|checksum database disabled",
+    "http-rate-limit": r"429 Too Many Requests|pull rate limit",
+    "http-access": r"403 Forbidden|401 Unauthorized",
+    "http-gateway": r"50[234] (?:Bad Gateway|Service Unavailable|Gateway Timeout)",
+    "dns": r"no such host|temporary failure in name resolution|server misbehaving",
+    "build-memory": r"signal: killed|out of memory|cannot allocate memory|exit code: 137",
     "minio-build": r"Cannot build pinned upstream MinIO",
     "docker-engine-unavailable": r"Docker Engine is unavailable|Docker CLI missing",
     "docker-cleanup-unconfirmed": r"Docker cleanup could not be confirmed",
@@ -144,6 +155,21 @@ def log_stage_details(log: Path, name: str) -> dict:
                 for stage, marker in phases.items():
                     if marker in line:
                         result["log_checkpoint"] = stage
+            if name == "windows-installed-providers":
+                match = re.match(r"^\[INSTALLED PROVIDERS FAIL\] (RuntimeError|ValueError|FileNotFoundError|"
+                                 r"UnicodeDecodeError|JSONDecodeError|KeyError|PermissionError|OSError|"
+                                 r"TimeoutExpired|ConnectionError|ImportError|ModuleNotFoundError)\s*$", line)
+                if match:
+                    result["launcher_exception"] = match[1]
+            if name == "upstream-minio":
+                if re.search(r"^#\d+ \[.*\] RUN .*go mod download", line):
+                    result["build_progress"] = "go-step"
+                elif re.search(r"^#\d+ .*go: downloading ", line):
+                    result["build_progress"] = "go-dependencies"
+                elif re.search(r"^#\d+ exporting to image", line):
+                    result["build_progress"] = "export"
+                if match := re.search(r"exit code: (\d{1,3})\b", line):
+                    result["build_exit"] = int(match[1])
             for label, pattern in (("winerror_codes", r"\[WinError (\d{1,5})\]"),
                                    ("errno_codes", r"\[Errno (\d{1,5})\]")):
                 codes[label].update(int(x) for x in re.findall(pattern, line) if int(x) <= 65535)
@@ -173,6 +199,14 @@ def stage_details(root: Path, name: str, commit: str) -> dict:
         value = doc.get(field)
         if type(value) is int and 0 <= value <= 65535:
             result[field] = value
+    if doc.get("provider_step") in ("zip-identity", "port-8000", "local-docker"):
+        result["provider_step"] = doc["provider_step"]
+    if name == "windows-setup-lifecycle" and isinstance(doc.get("managed_setup_checks"), dict):
+        result["managed_passed"] = [mode for mode in ("postgres", "s3")
+                                    if doc["managed_setup_checks"].get(mode) == "PASS"]
+        if doc.get("setup_step") in ("install", "receipt", "privileges", "http", "restart", "uninstall",
+                                     "fixture", "cleanup", "offline-upgrade"):
+            result["setup_step"] = doc["setup_step"]
     checks = doc.get("checks")
     if isinstance(checks, list):
         result["completed_checks"] = len(checks)

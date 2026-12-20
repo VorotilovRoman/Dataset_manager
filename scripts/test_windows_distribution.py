@@ -190,7 +190,7 @@ def remove(root: Path):
     state_of(root)  # The retained receipt and state owner must still be valid.
 
 
-def managed_setup_check(setup, commit, out, report, publish):
+def managed_setup_check(setup, commit, out, report, publish, checkpoint):
     # Imported here to avoid a module cycle; disposable cleanup is shared.
     import managed_provider as managed
     from test_windows_installed_providers import free_loopback_port, cleanup_managed_fixture, fixture_check
@@ -198,21 +198,29 @@ def managed_setup_check(setup, commit, out, report, publish):
         root = out / ("setup-" + mode)
         registry = out / ("registry-" + mode)
         try:
+            checkpoint("install", mode)
             install(setup, root, commit, clients="web", managed_mode=mode,
                     registry=registry, port=free_loopback_port())
+            checkpoint("receipt", mode)
             doc = json.loads((registry / managed.RECEIPT).read_text(encoding="utf-8"))
             if doc["mode"] != mode or managed.manage(registry, "status")["state"] != "running":
                 raise RuntimeError("Managed Setup provider mismatch")
+            checkpoint("privileges", mode)
             if mode == "postgres":
                 managed.verify_postgres_runtime(json.loads((registry / "profile.json").read_text(encoding="utf-8")))
+            checkpoint("http", mode)
             domain = check_http(root)
+            checkpoint("restart", mode)
             managed.manage(registry, "stop", confirm_stop=True)
             managed.manage(registry, "start")
             check_http(root, domain)
+            checkpoint("uninstall", mode)
             remove(root)
             if (state_of(root) / "data" / "idm.sqlite3").exists():
                 raise RuntimeError("Unexpected SQLite fallback")
+            checkpoint("fixture", mode)
             fixture_check(registry / "initialization-state", domain)
+            checkpoint("cleanup", mode)
             cleanup_managed_fixture(registry, doc)
             report[mode] = "PASS"
             publish()
@@ -378,12 +386,20 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
             raise RuntimeError("Original database changed")
         record("recovered-start-stop-uninstall")
         if with_managed:
+            def checkpoint(step, mode):
+                report.update(setup_step=step, active_mode=mode)
+                path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
             report["managed_setup_checks"] = {}
             managed_setup_check(setup, commit, out, report["managed_setup_checks"],
-                                lambda: path.write_text(json.dumps(report, indent=2), encoding="utf-8"))
+                                lambda: path.write_text(json.dumps(report, indent=2), encoding="utf-8"), checkpoint)
+            report.pop("active_mode", None)
+            report.pop("setup_step", None)
         if previous_archive is not None:
+            report["setup_step"] = "offline-upgrade"
             report["offline_upgrade"] = offline_upgrade_check(out, previous_archive, previous_commit,
                                                              setup_build_report, commit, zip_sha)
+        report.pop("setup_step", None)
         report["status"] = "PASS"
     except (Exception, KeyboardInterrupt) as exc:
         report["status"] = "FAIL"

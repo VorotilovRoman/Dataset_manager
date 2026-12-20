@@ -792,6 +792,68 @@ class PreflightRecoveryTests(unittest.TestCase):
                              {"log_checkpoint": "api-acceptance", "errno_codes": [28]})
 
 
+class TriageTests(unittest.TestCase):
+    def test_secondary_drive_failed_run_and_redaction(self):
+        import qa_triage
+        from qa_retention import mark_fixture
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            local = root / "IDMQ-abcdefgh"
+            run = local / "IDM-QA" / "20261220-212129-069869"
+            run.mkdir(parents=True)
+            stage = "windows-setup-lifecycle"
+            failed = ("upstream-minio", "windows-installed-providers", stage)
+            target = local / "IQ" / "q01234567" / "i"
+            registry = target / "registry-postgres"
+            registry.mkdir(parents=True)
+            mark_fixture(target.parent, run, stage)
+            (registry / "pending-profile.json").write_text("PRIVATE")
+            doc = {"complete": True, "requested_status": "FAIL", "workspace": str(run),
+                   "runner_commit": "a" * 40, "commit": "a" * 40,
+                   "windows_test_dirs": {stage: str(target)},
+                   "results": {name: {"status": "FAIL"} for name in failed}}
+            summary = run / "summary.json"
+            summary.write_text(json.dumps(doc))
+            (run / "upstream-minio.log").write_text(
+                "#6 1.22 go: downloading PRIVATE\nPRIVATE unexpected EOF\nexit code: 1\n")
+            (run / "windows-installed-providers.log").write_text("[INSTALLED PROVIDERS FAIL] RuntimeError\n")
+            (run / "setup-lifecycle").mkdir()
+            (run / "setup-lifecycle/summary.json").write_text(json.dumps({
+                "commit": doc["commit"], "managed_setup_checks": {"PRIVATE": "PASS"}, "setup_step": "install"}))
+            self.assertEqual(qa_triage.find_failed(root / "missing", [root]), run)
+            report = qa_triage.summarize(run)
+            self.assertNotIn("PRIVATE", json.dumps(report))
+            rows = report["failures"]
+            self.assertEqual(rows[failed[0]]["build_exit"], 1)
+            self.assertEqual(rows[failed[0]]["build_progress"], "go-dependencies")
+            self.assertIn("docker-transport", rows[failed[0]]["hints"])
+            self.assertEqual(rows[failed[1]]["launcher_exception"], "RuntimeError")
+            self.assertEqual(rows[stage]["managed_passed"], [])
+            self.assertEqual(rows[stage]["retained_markers"]["postgres"], ["registry", "pending"])
+            self.assertEqual(json.loads(summary.read_text()), doc)
+            doc["workspace"] = "foreign"
+            summary.write_text(json.dumps(doc))
+            with self.assertRaises(ValueError):
+                qa_triage.find_failed(root, [root])
+
+    def test_probe_refuses_nonlocal_docker_before_info(self):
+        import qa_triage
+        with patch.object(qa_triage.shutil, "which", return_value="docker.exe"), \
+                patch.object(qa_triage.subprocess, "check_output", side_effect=[
+                    b"desktop-linux", b'[{"Endpoints":{"docker":{"Host":"tcp://foreign"}}}]']) as call:
+            self.assertEqual(qa_triage.engine_probe({}), "endpoint-not-local-pipe")
+            self.assertEqual(call.call_count, 2)
+
+    def test_probe_queries_only_context_and_info(self):
+        import qa_triage
+        with patch.object(qa_triage.shutil, "which", return_value="docker.exe"), \
+                patch.object(qa_triage.subprocess, "check_output", side_effect=[
+                    b"desktop-linux", b'[{"Endpoints":{"docker":{"Host":"npipe:////./pipe/dockerDesktopLinuxEngine"}}}]',
+                    b"linux", b"local-id"]) as call:
+            self.assertEqual(qa_triage.engine_probe({}), "local-linux-ready")
+            self.assertTrue(all("context" in c.args[0] or "info" in c.args[0] for c in call.call_args_list))
+
+
 class VolumeTests(unittest.TestCase):
     def test_windows_drive_filter(self):
         import ctypes

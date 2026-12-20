@@ -284,12 +284,6 @@ def run_managed(archive: Path, commit: str, out: Path, record, record_canonical,
 def run(archive: Path, commit: str, out: Path) -> None:
     if os.name != "nt":
         raise RuntimeError("Windows only")
-    if archive_identity(archive)[1] != commit:
-        raise ValueError("ZIP identity mismatch")
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        listener.bind(("127.0.0.1", 8000))
-    docker = local_docker()
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     report = {"commit": commit, "status": "RUNNING", "checks": {}, "managed_checks": {},
@@ -322,6 +316,16 @@ def run(archive: Path, commit: str, out: Path) -> None:
         print("canonical " + mode + ": PASS", flush=True)
 
     try:
+        report["provider_step"] = "zip-identity"
+        if archive_identity(archive)[1] != commit:
+            raise ValueError("ZIP identity mismatch")
+        report["provider_step"] = "port-8000"
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            listener.bind(("127.0.0.1", 8000))
+        report["provider_step"] = "local-docker"
+        docker = local_docker()
+        report.pop("provider_step")
         for mode in ("postgres", "s3"):
             report["active_mode"] = mode
             atomic_json(summary, report)
@@ -363,6 +367,10 @@ def run(archive: Path, commit: str, out: Path) -> None:
         run_managed(archive, commit, out, record_managed, record_canonical, record_privileges, record_recovery)
     except (Exception, KeyboardInterrupt) as exc:
         report.update(status="FAIL", error_type=type(exc).__name__)
+        if isinstance(exc, OSError):
+            for field in ("errno", "winerror"):
+                if isinstance(getattr(exc, field, None), int):
+                    report[field] = getattr(exc, field)
         acl_failure = safe_acl_failure(exc)
         if acl_failure is not None:
             report["acl_failure"] = acl_failure

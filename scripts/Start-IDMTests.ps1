@@ -2,7 +2,7 @@
 # Standalone: also works from Downloads before Git or Python is present.
 [CmdletBinding()]
 param(
-    [ValidateSet('Full','Portable','Check')][string]$Mode = 'Check',
+    [ValidateSet('Full','Portable','Check','Diagnose')][string]$Mode = 'Check',
     [switch]$InstallMissing,
     [switch]$AutoVolume,
     [switch]$ConfirmDisposable
@@ -127,6 +127,12 @@ function Start-IDMChecks {
     }
     if ($python) { Write-Host 'Found Python 3.12 x64' } else { Write-Host 'Missing Python 3.12 x64' }
     $ready = $git -and $python
+    if ($Mode -eq 'Diagnose') {
+        if (!$python) { throw 'Python 3.12 required' }
+        & $python -E -s -B (Join-Path $PSScriptRoot 'qa_triage.py')
+        if ($LASTEXITCODE -ne 0) { throw 'QA diagnosis incomplete' }
+        return
+    }
     if ($Mode -ne 'Portable') {
         Show-WSLPrerequisite
         $docker = Add-TestTool 'docker.exe' @("$env:ProgramFiles\Docker\Docker\resources\bin\docker.exe",
