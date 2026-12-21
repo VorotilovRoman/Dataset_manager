@@ -1,6 +1,8 @@
 """SQL durable metadata and audit. Snapshot/artifact bytes follow in D.3."""
 from contextlib import contextmanager
 from datetime import timezone
+import sqlite3
+from time import monotonic, sleep
 
 from sqlalchemy import select, update, insert, func, or_
 from sqlalchemy.exc import SQLAlchemyError
@@ -49,13 +51,28 @@ class SQLJobRepository:
     def __init__(self, engine):
         self.engine = engine
 
+    def _read(self, query):
+        """Retry only short SQLite reader contention, never replay mutations."""
+        started = monotonic()
+        for attempt in range(3):
+            try:
+                with self.engine.connect() as conn:
+                    version = conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one()
+                    if version not in ("0008_durable_jobs", "0009_job_blobs", "0010_history_compat"):
+                        raise unavailable()
+                    return query(conn)
+            except (SQLAlchemyError, ValueError) as exc:
+                code = getattr(getattr(exc, "orig", None), "sqlite_errorcode", None)
+                # The driver already waits for busy_timeout. Do not multiply
+                # that timeout when the first attempt has already waited.
+                if (self.engine.dialect.name != "sqlite" or not isinstance(code, int)
+                        or (code & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                        or attempt == 2 or monotonic() - started >= 0.25):
+                    raise unavailable() from exc
+                sleep(0.025 * (attempt + 1))
+
     def check_ready(self):
-        try:
-            with self.engine.connect() as conn:
-                if conn.exec_driver_sql("SELECT version_num FROM schema_migrations").scalar_one() not in ("0008_durable_jobs", "0009_job_blobs", "0010_history_compat"):
-                    raise unavailable()
-        except SQLAlchemyError as exc:
-            raise unavailable() from exc
+        self._read(lambda conn: None)
 
     def initialize(self):
         self.check_ready()
@@ -87,23 +104,13 @@ class SQLJobRepository:
                      action=action, entity_type="job", entity_id=str(job.id),
                      details={"revision": job.revision}, created_at=job.updated_at))
 
-    @contextmanager
-    def _read(self):
-        self.check_ready()
-        try:
-            with self.engine.connect() as conn:
-                yield conn
-        except (SQLAlchemyError, ValueError) as exc:
-            raise unavailable() from exc
-
     def get_job(self, job_id):
-        with self._read() as conn:
-            return from_row(conn.execute(select(J).where(MANAGED, J.c.id == str(job_id))).first())
+        query = select(J).where(MANAGED, J.c.id == str(job_id))
+        return self._read(lambda conn: from_row(conn.execute(query).first()))
 
     def find_job(self, kind, key_sha256):
-        with self._read() as conn:
-            return from_row(conn.execute(select(J).where(MANAGED, J.c.kind == kind,
-                                                         J.c.job_key_sha256 == key_sha256)).first())
+        query = select(J).where(MANAGED, J.c.kind == kind, J.c.job_key_sha256 == key_sha256)
+        return self._read(lambda conn: from_row(conn.execute(query).first()))
 
     def create_job(self, job):
         self.check_ready()
@@ -150,7 +157,10 @@ class SQLJobRepository:
     def list_jobs(self, limit=20, offset=0, state=None):
         check_page(limit, offset, state)
         criteria = MANAGED if state is None else MANAGED & (J.c.state == state)
-        with self._read() as conn:
+
+        def page(conn):
             total = conn.scalar(select(func.count()).select_from(J).where(criteria))
             rows = conn.execute(select(J).where(criteria).order_by(J.c.created_at.desc(), J.c.id).limit(limit).offset(offset))
             return CatalogPage([from_row(row) for row in rows], total, limit, offset)
+
+        return self._read(page)

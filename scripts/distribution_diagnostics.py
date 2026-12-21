@@ -180,6 +180,20 @@ def backend_failures(root: Path) -> dict:
             if re.fullmatch(r"backend\.tests\.(?:[a-zA-Z0-9_]+\.)*test_[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)?", module):
                 item["module"] = module
             text = (detail.text or "")[-65536:].replace("\\", "/")
+            # Tracebacks often include the driver exception before JobError.
+            # Expose fixed categories only, never a SQL statement or its parameters.
+            for signature, category in (
+                ("database is locked", "busy"), ("database table is locked", "locked"),
+                ("database schema is locked", "locked"), ("disk i/o error", "io"),
+                ("unable to open database file", "open"), ("no such table", "missing-table"),
+                ("database or disk is full", "disk-full"), ("readonly database", "read-only"),
+                ("database disk image is malformed", "corrupt"),
+            ):
+                if re.search(r"sqlite3\.\w+Error\)?\s*:?\s*" + re.escape(signature), text, re.I):
+                    item["sqlite_hint"] = category
+                    break
+            if match := re.search(r"(?m)^E\s+assert ([1-5][0-9]{2}) == 422\b", text):
+                item["observed_http_status"] = int(match[1])
             locations = re.findall(r"(?m)^(backend/(?:[a-zA-Z0-9_]+/)+[a-zA-Z0-9_]+\.py):([0-9]{1,6}):", text)
             if locations:
                 item["locations"] = [f"{path}:{line}" for path, line in locations[-4:]]

@@ -173,6 +173,22 @@ class LocalDistributionTests(unittest.TestCase):
             self.assertEqual(summary["backend-evidence"]["blocked_by"], ["backend-regression"])
             self.assertNotIn("SECRET", json.dumps(summary))
 
+    def test_backend_nested_sqlite_and_http_diagnostics_are_redacted(self):
+        from distribution_diagnostics import backend_failures
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "backend.xml").write_text(
+                '<testsuite><testcase name="test_sql"><failure>'
+                'E  sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) database is locked\n'
+                '[SQL: PRIVATE]\nE   app.domain.jobs.JobError: PRIVATE\n</failure></testcase>'
+                '<testcase name="test_export"><failure>E  assert 503 == 422\nPRIVATE</failure></testcase></testsuite>')
+            result = backend_failures(root)
+            self.assertEqual(result["tests"][0]["sqlite_hint"], "busy")
+            self.assertEqual(result["tests"][0]["exception"], "JobError")
+            self.assertEqual(result["tests"][1]["observed_http_status"], 503)
+            self.assertNotIn("PRIVATE", json.dumps(result))
+
     def test_backend_legacy_log_without_pytest_summary(self):
         import distribution_diagnostics as diagnosis
 

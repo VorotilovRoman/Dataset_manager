@@ -73,7 +73,10 @@ def tagged(response, job):
 
 @router.post("/dataset-versions/{version_id}/exports", status_code=202, response_model=JobRead)
 def create_export(version_id: UUID, payload: ExportRequest, request: Request, response: Response,
-                  key: str = Header(..., alias="Idempotency-Key"), worker=Depends(get_executor)):
+                  key: str = Header(..., alias="Idempotency-Key")):
+    # Dependencies run before FastAPI checks missing headers. Only consult
+    # storage once the authenticated export request has passed validation.
+    worker = get_executor(request)
     command = payload.model_dump()
     # Old job keys and snapshot hashes must remain replayable.
     if command["unsupported_format"] == "skip":
