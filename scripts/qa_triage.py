@@ -8,7 +8,7 @@ import socket
 import subprocess
 import sys
 
-from distribution_diagnostics import SHA, read_json, log_stage_details, stage_details, failure_hints
+from distribution_diagnostics import SHA, failures, read_json, log_stage_details, stage_details, failure_hints
 from qa_retention import STAMP, redirected
 from qa_volume import fixed_ntfs_roots
 from run_local_distribution import clean_env, ROOT
@@ -126,6 +126,11 @@ def setup_markers(run, doc):
 def summarize(run):
     doc = read_json(run / "summary.json")
     report = {"run": run.name, "source": doc["commit"], "scope": "diagnostic-only", "failures": {}}
+    if any(doc["results"].get(name, {}).get("status") in {"FAIL", "ERROR", "TIMEOUT", "BLOCKED"}
+           for name in ("backend-regression", "backend-evidence")):
+        for entry in failures(run)["failed_stages"]:
+            if entry["name"] in ("backend-regression", "backend-evidence"):
+                report["failures"][entry.pop("name")] = entry
     for name in ("upstream-minio", "windows-installed-providers", "windows-setup-lifecycle"):
         if doc["results"].get(name, {}).get("status") not in {"FAIL", "ERROR", "TIMEOUT", "BLOCKED"}:
             continue

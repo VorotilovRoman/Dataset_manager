@@ -149,6 +149,58 @@ class LocalDistributionTests(unittest.TestCase):
             self.assertNotIn("PRIVATE", json.dumps(report))
             self.assertEqual(diagnosis.latest_qa(qa.parent), qa)
 
+    def test_backend_junit_and_blocked_evidence_in_triage(self):
+        import qa_triage
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            report = {"commit": "a" * 40, "complete": True, "results": {
+                "backend-regression": {"status": "FAIL", "returncode": 1},
+                "backend-evidence": {"status": "BLOCKED", "requires": ["backend-regression"]}}}
+            (root / "summary.json").write_text(json.dumps(report))
+            (root / "backend.xml").write_text(
+                '<testsuites><testsuite><testcase classname="backend.tests.unit.test_one" name="test_case[SECRET]">'
+                '<failure message="SECRET">E    AssertionError: SECRET\nbackend\\tests\\unit\\test_one.py:42: AssertionError'
+                '</failure></testcase><testcase name="test_setup"><error>SECRET</error></testcase>'
+                '<testcase name="test_other"><skipped/></testcase></testsuite></testsuites>')
+            summary = qa_triage.summarize(root)["failures"]
+            backend = summary["backend-regression"]
+            self.assertEqual(backend["counts"], {"cases": 3, "errors": 1, "failures": 1, "skipped": 1})
+            self.assertEqual(backend["tests"][0], {"test": "test_case", "status": "FAIL",
+                "module": "backend.tests.unit.test_one", "locations": ["backend/tests/unit/test_one.py:42"],
+                "exception": "AssertionError"})
+            self.assertEqual(backend["tests"][1], {"test": "test_setup", "status": "ERROR"})
+            self.assertEqual(summary["backend-evidence"]["blocked_by"], ["backend-regression"])
+            self.assertNotIn("SECRET", json.dumps(summary))
+
+    def test_backend_legacy_log_without_pytest_summary(self):
+        import distribution_diagnostics as diagnosis
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "summary.json").write_text(json.dumps({"commit": "b" * 40,
+                "results": {"backend-regression": {"status": "FAIL"}}}))
+            (root / "backend-regression.log").write_text(
+                "________ test_legacy[PRIVATE] _______\nE    TimeoutError: PRIVATE\nbackend\\tests\\test_x.py:8: TimeoutError\n")
+            for state in ("missing", "unreadable"):
+                entry = diagnosis.failures(root)["failed_stages"][0]
+                self.assertEqual(entry["junit"], state)
+                self.assertEqual(entry["tests"], [{"test": "test_legacy", "exception": "TimeoutError",
+                                 "status": "FAIL", "locations": ["backend/tests/test_x.py:8"]}])
+                self.assertNotIn("PRIVATE", json.dumps(entry))
+                (root / "backend.xml").write_text("<testsuite>")
+
+    def test_backend_xml_does_not_expand_entities_or_print_parameters(self):
+        import distribution_diagnostics as diagnosis
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "backend.xml").write_text('<!DOCTYPE testsuite [<!ENTITY e "SECRET">]><testsuite/>')
+            self.assertEqual(diagnosis.backend_failures(root)["junit"], "unreadable")
+            log = root / "backend-regression.log"
+            log.write_text("ERROR backend\\tests\\test_one.py::test_x[SECRET] - PRIVATE\n")
+            self.assertEqual(diagnosis.read_tests(log), [{"test": "backend/tests/test_one.py::test_x", "status": "ERROR"}])
+
     def test_diagnostics_refuses_portable_report_from_other_commit(self):
         import distribution_diagnostics as diagnosis
 

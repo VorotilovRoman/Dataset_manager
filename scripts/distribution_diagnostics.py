@@ -19,7 +19,7 @@ NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
 SHA = re.compile(r"[a-f0-9]{40}")
 UNIT = re.compile(r"^(?:FAIL|ERROR): (?:test_[A-Za-z0-9_]+|setUpClass|tearDownClass|setUpModule|tearDownModule)"
                   r" \(([A-Za-z_][A-Za-z0-9_.]*)\)")
-PYTEST = re.compile(r"^FAILED ((?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.py(?:::[A-Za-z_][\w]*)+)")
+PYTEST = re.compile(r"^(?:FAILED|ERROR) ((?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.py(?:::[A-Za-z_][\w]*)+)")
 EXCEPTION = re.compile(r"^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*(?:Error|Exception|Failure))(?::|$)")
 LIMIT = 25
 
@@ -101,9 +101,9 @@ def read_tests(log: Path) -> list[dict]:
             if match := UNIT.match(line):
                 name = match[1]
                 current = found.setdefault(name, {"test": name, "status": line.split(":", 1)[0]})
-            elif match := PYTEST.match(line):
+            elif match := PYTEST.match(line.replace("\\", "/")):
                 name = match[1]
-                current = found.setdefault(name, {"test": name, "status": "FAIL"})
+                current = found.setdefault(name, {"test": name, "status": "ERROR" if line.startswith("ERROR ") else "FAIL"})
             elif current is not None and (match := EXCEPTION.match(line)):
                 current["exception"] = match[1]
             elif line.startswith("===="):
@@ -111,6 +111,87 @@ def read_tests(log: Path) -> list[dict]:
             if len(found) >= LIMIT:
                 break
     return list(found.values())
+
+
+def pytest_traceback_ids(log: Path) -> list[dict]:
+    """Legacy -rs runs can contain tracebacks without a FAILED summary."""
+    if log.is_symlink() or not log.is_file() or log.stat().st_size > 64 * 1024 * 1024:
+        return []
+    found = []
+    current = None
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if line.startswith(("====", "____")):
+                current = None
+                match = re.match(r"^_{3,} (?:(ERROR at (?:setup|teardown) of) )?(?:[\w]+\.)*(test_[\w]+)(?:\[| )",
+                                 line, re.ASCII)
+                if match and len(found) < LIMIT:
+                    current = {"test": match[2], "status": "ERROR" if match[1] else "FAIL"}
+                    found.append(current)
+            elif current is not None:
+                match = re.match(r"^(backend/(?:[\w]+/)+[\w]+\.py):(\d{1,6}):", line.replace("\\", "/"), re.ASCII)
+                if match:
+                    current["locations"] = [f"{match[1]}:{match[2]}"]
+                if line.startswith("E ") and (match := EXCEPTION.match(line[2:].lstrip())):
+                    current["exception"] = match[1]
+    return found
+
+
+def backend_failures(root: Path) -> dict:
+    """Read existing pytest evidence only. Never return values, parameters or traceback text."""
+    import xml.etree.ElementTree as ET
+
+    from qa_retention import redirected
+
+    xml = root / "backend.xml"
+    result = {"junit": "missing", "tests": []}
+    try:
+        if redirected(xml) or not xml.is_file() or xml.stat().st_size > 16 * 1024 * 1024:
+            return {"junit": "unsafe-or-oversize", "tests": []}
+        content = xml.read_bytes()
+        if b"<!DOCTYPE" in content or b"\x00" in content:
+            raise ValueError("Unexpected JUnit format")
+        tree = ET.fromstring(content)
+        if tree.tag not in ("testsuite", "testsuites"):
+            raise ValueError("Unexpected JUnit root")
+    except FileNotFoundError:
+        return result
+    except (OSError, ET.ParseError, ValueError, LookupError):
+        return {"junit": "unreadable", "tests": []}
+
+    counts = {"cases": 0, "failures": 0, "errors": 0, "skipped": 0}
+    result.update(junit="parsed", counts=counts)
+    for case in tree.iter("testcase"):
+        counts["cases"] += 1
+        if case.find("skipped") is not None:
+            counts["skipped"] += 1
+        for tag, status in (("failure", "FAIL"), ("error", "ERROR")):
+            detail = case.find(tag)
+            if detail is None:
+                continue
+            counts[tag + "s"] += 1
+            if len(result["tests"]) >= LIMIT:
+                continue
+            name = case.get("name", "").partition("[")[0]
+            module = case.get("classname", "")
+            item = {"status": status}
+            if re.fullmatch(r"test_[a-zA-Z0-9_]{1,240}", name):
+                item["test"] = name
+            if re.fullmatch(r"backend\.tests\.(?:[a-zA-Z0-9_]+\.)*test_[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)?", module):
+                item["module"] = module
+            text = (detail.text or "")[-65536:].replace("\\", "/")
+            locations = re.findall(r"(?m)^(backend/(?:[a-zA-Z0-9_]+/)+[a-zA-Z0-9_]+\.py):([0-9]{1,6}):", text)
+            if locations:
+                item["locations"] = [f"{path}:{line}" for path, line in locations[-4:]]
+            for line in reversed(text.splitlines()):
+                match = EXCEPTION.match(re.sub(r"^E\s+", "", line))
+                if not match:
+                    match = EXCEPTION.match(re.sub(r"^backend/[\w/]+\.py:\d+:\s+", "", line))
+                if match and CLASS_NAME.fullmatch(match[1]):
+                    item["exception"] = match[1]
+                    break
+            result["tests"].append(item)
+    return result
 
 
 def docker_failure_labels(stderr: str) -> str:
@@ -231,6 +312,11 @@ def failures(qa: Path) -> dict:
             # Only the canonical local log name, not a path from JSON.
             entry["tests"] = read_tests(root / (name + ".log")) if name in {
                 "all-script-gates", "backend-regression", "qt-regression"} else []
+            if name == "backend-regression":
+                backend = backend_failures(root)
+                tests = backend.pop("tests")
+                entry.update(backend)
+                entry["tests"] = tests or entry["tests"] or pytest_traceback_ids(root / "backend-regression.log")
             space = item.get("free_gib")
             if isinstance(space, dict):
                 entry["free_gib"] = {

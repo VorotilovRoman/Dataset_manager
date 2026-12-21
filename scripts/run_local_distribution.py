@@ -556,7 +556,7 @@ def run(args) -> int:
     gate.step("all-script-gates", [py, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*gate.py", "-v"],
               src, requires=("dependency-check",), timeout=3600, env=env)
     backend_xml = gate.artifact("backend-regression", "backend.xml", requires=("dependency-check",))
-    gate.step("backend-regression", [py, "-m", "pytest", "backend/tests", "-q", "-rs",
+    gate.step("backend-regression", [py, "-m", "pytest", "backend/tests", "-q", "-rfEs",
                                     "--junitxml=" + str(backend_xml)],
               src, requires=("dependency-check",), timeout=7200, env=env)
     gate.step("backend-evidence", [py, "scripts/ci_checks.py", "offline", backend_xml,
