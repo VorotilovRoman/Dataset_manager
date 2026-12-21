@@ -13,23 +13,32 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError, EndpointConnectionError
 
-from app.core.config import Settings
+from app.core.config import PROJECT_ROOT, STATE_ROOT, Settings, validated_ca_file
 from app.storage.contracts.base import ProbeObject, StorageBackend, StorageStatus, SCHEMA_VERSION
 
 
 class S3Backend(StorageBackend):
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
+        self.allow_initialize = settings.s3_allow_initialize
         self.bucket = settings.s3_bucket
         self.prefix = settings.s3_prefix.strip("/")
         self.region = settings.s3_region
         self.endpoint_url = settings.s3_endpoint_url
+        installed = STATE_ROOT != PROJECT_ROOT
+        trust = {"verify": True} if installed else {}
+        if settings.s3_ca_bundle is not None:
+            from urllib.parse import urlsplit
+            if urlsplit(settings.s3_endpoint_url or "").scheme != "https":
+                raise ValueError("S3 CA bundle requires HTTPS")
+            trust["verify"] = validated_ca_file(settings.s3_ca_bundle)
         self.client = client if client is not None else boto3.client(
             "s3",
-            endpoint_url=settings.s3_endpoint_url,
+            endpoint_url=settings.s3_endpoint_url, **trust,
             region_name=settings.s3_region,
             aws_access_key_id=settings.s3_access_key.get_secret_value() if settings.s3_access_key else None,
             aws_secret_access_key=settings.s3_secret_key.get_secret_value() if settings.s3_secret_key else None,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, retries={"max_attempts": 3}),
+            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, retries={"max_attempts": 3},
+                          **({"proxies": {}} if installed else {})),
         )
 
     def _key(self, suffix: str) -> str:
@@ -40,6 +49,10 @@ class S3Backend(StorageBackend):
         return str(exc.response.get("Error", {}).get("Code", "")) in {"404", "NoSuchBucket", "NoSuchKey", "NotFound"}
 
     def initialize(self) -> None:
+        if not self.allow_initialize:
+            # Attaching existing storage never creates a bucket or schema.
+            self.check_ready()
+            return
         # Docker may start the API before MinIO begins accepting requests.
         for attempt in range(12):
             try:

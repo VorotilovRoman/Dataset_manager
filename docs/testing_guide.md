@@ -4,6 +4,76 @@
 
 Все команды из корня, локальная .venv, Python 3.12, Node/npm/Chromium; Docker Linux Engine для full. После переноса — fix_test_dependencies.cmd, pip check, fix_portability.cmd. Не запускать матрицы одновременно.
 
+## Обязательная проверка версии перед тестированием
+
+Правило действует для **каждого** запуска тестов: unit, focused, regression, GUI, ручной smoke, проверки ZIP/Setup.exe, повторного запуска и resume. До запуска требуется установить точную идентичность проверяемой версии. Сообщение Git «Already up to date» само по себе недостаточно.
+
+- В любой новой инструкции с консольными командами тестирования первым блоком приводить проверку ветки, полного SHA, ожидаемой версии и состояния рабочего дерева. Указать ожидаемый **полный SHA конкретного пакета**, а не только имя ветки, краткий хеш или «последнюю версию». Если пакет ещё не опубликован, сначала определить ожидаемый SHA, не выдавать неподтверждённую версию за готовую к испытаниям.
+- Для тестирования исходников проверять текущий каталог репозитория, ветку (или намеренно выбранный detached HEAD), HEAD и чистоту checkout. Для проверки текущей версии ветки выполнить fetch и сравнить с origin; для исторической версии сверяться с заранее согласованным SHA, не обновлять её автоматически. Pull выполнять только для нужной ветки с --ff-only и после проверки локальных изменений.
+- При несовпадении версии, ошибке Git или незакоммиченных изменениях тестирование остановить. Не использовать reset --hard, clean, автоматическое stash или принудительное переключение ветки для устранения несовпадения.
+- Для тестов готового дистрибутива проверить версию и исходный commit из manifest.json (ZIP), build-report.json (Setup.exe) или доверенного релизного манифеста, а также фактический SHA-256 файла против заранее известной контрольной суммы. После установки сверить version/commit в installation.json с ожидаемым артефактом. Имя файла и версия локального checkout не доказывают идентичность установленного приложения.
+- В журнале тестов сохранять ожидаемую и фактическую версию, полный source SHA, при необходимости runner SHA и previous SHA, состояние checkout, а для ZIP/EXE — SHA-256. При resume сверять именно source SHA исходного прогона, отдельно фиксируя runner SHA; не считать resume проверкой нового кода.
+- PASS относится исключительно к проверенной версии/артефакту. Результаты без подтверждённой идентичности не принимать как доказательство приёмки. Для нового SHA требуется соответствующий новый прогон; исторические PASS остаются в истории.
+
+### PowerShell (PyCharm Terminal)
+
+Пример для текущего CD; перед выполнением заменить EXPECTED_FULL_SHA на полный SHA, указанный в инструкции к конкретному пакету. Для иной ветки заменить и её имя. Блок остановит дальнейшее выполнение при несовпадении; команды запуска тестов следует давать после него, в том же блоке или после подтверждённого PASS.
+
+```powershell
+$expectedBranch = "stage6.5-distribution"
+$expectedSha = "EXPECTED_FULL_SHA"
+if ($expectedSha -notmatch '^[0-9a-f]{40}$') { throw "Specify expected full commit SHA" }
+
+git rev-parse --show-toplevel
+if ($LASTEXITCODE -ne 0) { throw "Not a Git checkout" }
+$branch = git branch --show-current
+if ($LASTEXITCODE -ne 0 -or $branch -ne $expectedBranch) { throw "Wrong branch" }
+$dirty = git status --porcelain
+if ($LASTEXITCODE -ne 0 -or $dirty) { throw "Checkout not clean" }
+
+git fetch origin
+if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }
+git pull --ff-only origin $expectedBranch
+if ($LASTEXITCODE -ne 0) { throw "Pull failed" }
+$head = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw "Cannot read HEAD" }
+$remote = git rev-parse "origin/$expectedBranch"
+if ($LASTEXITCODE -ne 0) { throw "Cannot read remote SHA" }
+$dirty = git status --porcelain
+if ($LASTEXITCODE -ne 0 -or $dirty) { throw "Checkout not clean" }
+Write-Host "BRANCH=$branch EXPECTED=$expectedSha HEAD=$head ORIGIN=$remote"
+git log -1 --format="%H %s"
+if ($LASTEXITCODE -ne 0) { throw "Cannot read commit" }
+if ($head -ne $expectedSha -or $head -ne $remote) { throw "Version mismatch" }
+Write-Host "VERSION CHECK: PASS"
+```
+
+### Git Bash / MINGW64
+
+Для текущей версии ветки действует тот же контракт. Заменить EXPECTED_FULL_SHA на согласованный SHA. Проверки объединены через &&, поэтому запуск теста, добавленный в конец цепочки, невозможен при ошибке.
+
+```bash
+EXPECTED_BRANCH="stage6.5-distribution"
+EXPECTED_SHA="EXPECTED_FULL_SHA"
+git rev-parse --show-toplevel &&
+[[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+BRANCH="$(git branch --show-current)" &&
+[ "$BRANCH" = "$EXPECTED_BRANCH" ] &&
+DIRTY="$(git status --porcelain)" && [ -z "$DIRTY" ] &&
+git fetch origin &&
+git pull --ff-only origin "$EXPECTED_BRANCH" &&
+HEAD_SHA="$(git rev-parse HEAD)" &&
+REMOTE_SHA="$(git rev-parse "origin/$EXPECTED_BRANCH")" &&
+DIRTY="$(git status --porcelain)" && [ -z "$DIRTY" ] &&
+printf 'BRANCH=%s EXPECTED=%s HEAD=%s ORIGIN=%s\n' "$BRANCH" "$EXPECTED_SHA" "$HEAD_SHA" "$REMOTE_SHA" &&
+git log -1 --format="%H %s" &&
+[ "$HEAD_SHA" = "$EXPECTED_SHA" ] &&
+[ "$HEAD_SHA" = "$REMOTE_SHA" ] &&
+echo "VERSION CHECK: PASS"
+```
+
+При отсутствии VERSION CHECK: PASS не запускать тесты. Исторические команды ниже сохраняются для воспроизводимости прежних протоколов; перед их использованием также обязателен этот preflight с соответствующей версией. Правило не разрешает запуск GitHub Actions без отдельного согласия владельца.
+
 | Назначение | Скрипт в scripts/ |
 |---|---|
 | Backend | test_backend.cmd |
@@ -325,3 +395,12 @@ Reviewed full log and JSON summary on `111cfa56c507bcfc5ff455e182b0ecd45c37762a`
 ## Stage 6-K — consolidated final regression prepared (CODE / NOT RUN)
 
 The I/J gate passed 11/11 at 111cfa56c507bcfc5ff455e182b0ecd45c37762a. New mandatory `scripts/test_stage6_full.cmd` runs 71 groups fresh on one clean stage6 SHA: Stage0–5 full regression and all Stage6 A–J leaf gates, C4 real legacy capacity restart/migration/v2 capacity, new K 1000 pinned PNG / >=128MiB verified YOLO export / canonical backup per provider, cancellation and bounds, SQL actual COMMIT then lost caller acknowledgement and exact resume, Git audit. Shared preflight/audit consolidated; S3 legacy capacity is reused in C4, with explicit v1 restart before upgrade. Full log + atomic progress and final JSON, no partial or resume mode. See [stage6_k_final_gate.md](stage6_k_final_gate.md) for exact matrix, requirements coverage, evidence, residual scope and limitations. Static matrix audit: 71 unique groups/commands, correct dependency order and 45 referenced paths verified. Runtime NOT RUN; local GitHub DNS unavailable. Required owner files `stage6_full.log` and `summary.json` from printed directory on PASS/FAIL; if interrupted before summary, log and progress.json if present. No production code, schema, GUI, master or CI/CD changes. Distributed S3 multi-writer excluded by TZ; opaque result_ref and unavailable-target fallback fail closed; physical PG post-COMMIT acknowledgement loss, conversion policy, manual GUI/archived-project scope and remaining bounds not unconditionally accepted. Stage6.5 TARGET/CI/CD/release corpus deferred. No PR/merge until reviewed full gate and residual decisions.
+
+### CD-03/05/06 — восстановление прерванной публикации провайдера и аудит DACL (CODE / NOT_RUN)
+
+Последняя испытанная версия — `999d677ca33aeb175a0efb5d23929a07c9d2693a`, diagnostic/evidence 35/35. Новый пакет не наследует этот PASS.
+
+* Managed PostgreSQL/SILO: `inspect` выводит только identity, mode, port, последний записанный phase/status, состояния engine/container/volume/profile и возможность дальнейшей проверки. Не выводит содержимое профиля или Docker Config.Env. `recover --registry <PRIVATE_REGISTRY> --identity <EXACT_IDENTITY> --confirm-recover` завершает только прерванную публикацию уже инициализированного совместимого провайдера. Точный Docker Engine, immutable container ID, pinned image, mount, port, ownership тома, совпадающий локальный runtime profile и read-only attach обязательны. PG runtime role проверяется отдельно. Не сбрасывает пароль, не запускает миграцию и не пересоздаёт ресурсы; pending profile публикуется только после проверки. Поддержаны этапы container-created (если профиль уже готов и schema существует) и initialized, включая прерывание между rename profile и commit receipt. Для planned/volume-created, отсутствующей схемы, неопределённого container ID, непройденной настройки роли и конфликтов требуется ручное исследование; автоматическое повторение раннего provisioning намеренно запрещено. Не останавливает/запускает контейнеры при recovery. Операции одного registry сериализованы OS lock; legacy код не соблюдает этот новый lock, поэтому не использовать старые и новые команды одновременно.
+* Windows: `audit_state.cmd` (или `installed_dispatch.py audit-state`) — read-only DACL audit выбранных state paths; проверяются защищённый корень, явные и наследуемые ACE по SID, разрешены только текущий пользователь и LocalSystem. JSON содержит статус и число проверенных путей. Не меняет ACL. Не является рекурсивной проверкой всех файлов, owner/SACL, административного доступа или полноценной security attestation.
+* Реальный Windows gate: controlled interruption перед финальной записью ready receipt обоих новых disposable providers, восстановление без смены container ID/credentials, диагностика до/после, проверка приватных ACL registry и profile; затем существующие REST graph/restart/uninstall/canonical gates. Проверки private DACL отдельно на installed Setup state, retained backup и recovered state; portable Windows-specific test добавляет посторонний ACE только к вновь созданному тестовому файлу и требует отказа аудита. Linux: Windows-only проверки явно skipped. Новый evidence flag `--require-recovery` включает все предыдущие `--require-offline-upgrade` проверки и требует `recovery_checks` PG/SILO и `private_acl_checks` (3/3). Число верхнеуровневых stages не изменено. Новый полный gate ещё NOT_RUN.
+* Остаются SILO least-privilege runtime, ранний provisioning recovery, настоящий remote TLS handshake, changed-schema migration, same-schema update PG/SILO, CD-05 autostart/log rotation/reboot/Windows Apps, финальная clean-network-off acceptance и CD-06–08. CI workflows/master/release не изменены.

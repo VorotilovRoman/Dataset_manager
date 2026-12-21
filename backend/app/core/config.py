@@ -1,5 +1,6 @@
 """Application configuration. Only the selected storage mode is required."""
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -9,13 +10,45 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
+def resolve_state_root() -> Path:
+    """Use a stable state directory only when explicitly selected."""
+    value = os.environ.get("IDM_STATE_ROOT")
+    if value is None:
+        return PROJECT_ROOT
+    path = Path(value)
+    if not path.is_absolute() or not path.is_dir():
+        raise ValueError("IDM_STATE_ROOT must name an existing absolute directory")
+    return path.resolve()
+
+
+STATE_ROOT = resolve_state_root()
+
+
+def validated_ca_file(value: str | None) -> str | None:
+    if value is None:
+        return None
+    path = Path(value)
+    if (not path.is_absolute() or not path.is_file() or path.resolve(strict=True) != path
+            or not 0 < path.stat().st_size <= 16 * 1024 * 1024):
+        raise ValueError("Invalid explicit CA file")
+    return str(path)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=PROJECT_ROOT / ".env",
+        env_file=STATE_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
     )
+
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
+                                   dotenv_settings, file_secret_settings):
+        if STATE_ROOT != PROJECT_ROOT:
+            # Installed storage identity must not be redirected by inherited developer variables.
+            return init_settings, dotenv_settings, file_secret_settings
+        return init_settings, env_settings, dotenv_settings, file_secret_settings
 
     app_name: str = "Image Dataset Manager"
     app_log_level: str = "INFO"
@@ -27,7 +60,9 @@ class Settings(BaseSettings):
     local_docker_autostart: bool = True
     local_docker_autocreate: bool = False
     startup_wait_seconds: int = Field(default=30, ge=1, le=180)
+    s3_allow_initialize: bool = True
     s3_endpoint_url: str | None = None
+    s3_ca_bundle: str | None = None
     s3_bucket: str = "image-dataset-manager"
     s3_region: str = "us-east-1"
     s3_access_key: SecretStr | None = None
@@ -53,6 +88,11 @@ class Settings(BaseSettings):
             self.s3_access_key and self.s3_secret_key
         ):
             raise ValueError("S3_ACCESS_KEY and S3_SECRET_KEY are required in s3 mode")
+        if self.storage_mode == "s3" and self.s3_ca_bundle is not None:
+            from urllib.parse import urlsplit
+            if urlsplit(self.s3_endpoint_url or "").scheme != "https":
+                raise ValueError("S3 CA bundle requires HTTPS")
+            validated_ca_file(self.s3_ca_bundle)
         if not self.s3_prefix or any(part in {"", ".", ".."} for part in self.s3_prefix.strip("/").split("/")):
             raise ValueError("S3_PREFIX must be a non-empty safe object prefix")
         return self
@@ -62,7 +102,7 @@ class Settings(BaseSettings):
         return [item.strip() for item in self.app_cors_origins.split(",") if item.strip()]
 
 
-def load_settings(root=PROJECT_ROOT, base=None) -> Settings:
+def load_settings(root=STATE_ROOT, base=None) -> Settings:
     from app.storage.cutover import select_settings
     return select_settings(root, base if base is not None else Settings(_env_file=Path(root)/".env"))
 

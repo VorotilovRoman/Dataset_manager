@@ -9,6 +9,14 @@ on:
         description: 'vX.Y.Z (empty for a CI build)'
         type: string
         required: false
+      windows_distribution:
+        description: Build and test Windows Setup on disposable agents
+        type: boolean
+        default: false
+      commit:
+        description: Full approved SHA (required for Windows distribution)
+        type: string
+        required: false
       publish:
         description: Publish approved master after all checks
         type: boolean
@@ -46,6 +54,16 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-idm
       - run: python -m unittest discover -s scripts -p 'test_*gate.py'
+      - name: Portable distribution gate
+        if: github.event_name == 'workflow_dispatch' && inputs.windows_distribution
+        run: python scripts/run_distribution_full.py --out "$RUNNER_TEMP/portable-distribution"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.windows_distribution
+        with:
+          name: portable-distribution-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/portable-distribution/
+          if-no-files-found: error
+          retention-days: 7
       - run: npm --prefix frontend run build
       - run: python -m pytest backend/tests -q -rs --junitxml=backend.xml
       - run: python scripts/ci_checks.py offline backend.xml test_stage6_sqlite_export_and_completion test_stage6_h22_local
@@ -210,20 +228,116 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  windows_setup:
+    needs: [package, test]
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_distribution && inputs.commit == github.sha && vars.IDM_WINDOWS_GATE == 'enabled'
+    environment: windows-distribution-build
+    runs-on: [self-hosted, Windows, X64, idm-disposable, idm-setup-builder]
+    timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.setup.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v5
+        with:
+          name: idm-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/windows-source-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build Setup from the verified Linux package
+        id: setup
+        shell: powershell
+        env:
+          ZIP_DIGEST: ${{ needs.package.outputs.digest }}
+          RUNTIME_ARCHIVE: ${{ vars.IDM_RUNTIME_ARCHIVE }}
+          RUNTIME_SHA: ${{ vars.IDM_RUNTIME_SHA256 }}
+          ISCC_PATH: ${{ vars.IDM_ISCC_PATH }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Checkout mismatch" }
+          $source = Join-Path $env:RUNNER_TEMP "windows-source-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $archives = @(Get-ChildItem -LiteralPath $source -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw "Expected one ZIP" }
+          if ((Get-FileHash -LiteralPath $archives[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ZIP_DIGEST) { throw "ZIP digest mismatch" }
+          $out = Join-Path $env:RUNNER_TEMP "windows-build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          python scripts/build_windows_setup.py --archive $archives[0].FullName --runtime $env:RUNTIME_ARCHIVE --runtime-sha256 $env:RUNTIME_SHA --commit $env:GITHUB_SHA --iscc $env:ISCC_PATH --out $out
+          if ($LASTEXITCODE -ne 0) { throw "Setup build failed" }
+          $dist = Join-Path $out 'dist'
+          $setups = @(Get-ChildItem -LiteralPath $dist -Filter '*-Setup.exe' -File)
+          if ($setups.Count -ne 1) { throw "Expected one Setup.exe" }
+          $digest = (Get-FileHash -LiteralPath $setups[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "digest=$digest" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idm-setup-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-build-${{ github.run_id }}-${{ github.run_attempt }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows_install:
+    needs: [package, windows_setup]
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_distribution && inputs.commit == github.sha && vars.IDM_WINDOWS_GATE == 'enabled'
+    environment: windows-distribution-install
+    runs-on: [self-hosted, Windows, X64, idm-disposable, idm-setup-test]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v5
+        with:
+          name: idm-setup-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-artifact-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Install, start, backup, uninstall and recover on disposable Windows
+        shell: powershell
+        env:
+          SETUP_DIGEST: ${{ needs.windows_setup.outputs.digest }}
+          ZIP_DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Checkout mismatch" }
+          $source = Join-Path $env:RUNNER_TEMP "windows-artifact-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $setups = @(Get-ChildItem -LiteralPath $source -Filter '*-Setup.exe' -File)
+          if ($setups.Count -ne 1) { throw "Expected one Setup.exe" }
+          $out = Join-Path $env:RUNNER_TEMP "windows-evidence-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          python scripts/test_windows_distribution.py --setup $setups[0].FullName --sha256 $env:SETUP_DIGEST --zip-sha256 $env:ZIP_DIGEST --commit $env:GITHUB_SHA --out $out --confirm-disposable
+          if ($LASTEXITCODE -ne 0) { throw "Windows distribution smoke failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-distribution-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-evidence-${{ github.run_id }}-${{ github.run_attempt }}/summary.json
+          if-no-files-found: error
+          retention-days: 7
+
   required:
     if: always()
-    needs: [quality, test, postgres, compose, upstream, package, install]
+    needs: [quality, test, postgres, compose, upstream, package, install, windows_setup, windows_install]
     runs-on: ubuntu-24.04
     steps:
       - name: Reject missing or failed checks
         env:
           RESULTS: ${{ toJSON(needs) }}
+          WINDOWS: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_distribution }}
           FAST: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && !contains(github.event.head_commit.message, '[extended-ci]') }}
         run: |
           python3 - <<'PY'
           import json, os
-          for job, data in json.loads(os.environ["RESULTS"]).items():
+          results = json.loads(os.environ["RESULTS"])
+          mandatory = {"quality", "test", "postgres", "compose", "upstream", "package",
+                       "install", "windows_setup", "windows_install"}
+          if set(results) != mandatory:
+              raise SystemExit("Missing or unexpected required job")
+          for job, data in results.items():
               expected = "skipped" if job in ("compose","upstream") and os.environ["FAST"]=="true" else "success"
+              if job in ("windows_setup", "windows_install"):
+                  expected = "success" if os.environ["WINDOWS"] == "true" else "skipped"
               if data["result"] != expected:
                   raise SystemExit(f"{job}: {data['result']}, expected {expected}")
           PY
@@ -240,6 +354,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Deliberate fail-closed hold until the full Windows/manual acceptance and
+      # exact EXE publication contract are implemented and approved.
+      - name: Block stable publication pending F.2.16
+        run: exit 1
       - uses: actions/download-artifact@v5
         with:
           name: idm-${{ github.sha }}-${{ github.run_id }}

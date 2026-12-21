@@ -1,10 +1,12 @@
 # Image Dataset Manager
 
-> **12.12.2026.** Владелец принял [master](docs/master_full_gate.md). [Stage 6.5](docs/stage6_5_implementation_plan.md) начат в ветке `stage6.5` от `b2831bfa`. Полную приёмку повторим после слияния. [Аудит ТЗ](docs/master_audit.md).
+[Тестирование на новом ПК](docs/test_pc.md) · PowerShell 5.1, поиск Git и Python, переносимая проверка и полный прогон Windows.
+
+> Stage 6.5 вошёл в master через PR #8. В ветке `stage6.5-distribution` продолжается подготовка Windows-кандидата. [Состав MVP, установка, ограничения и оставшиеся проверки](docs/mvp_candidate.md).
 
 Локально развёртываемый менеджер датасетов изображений. FastAPI backend, основной React/TypeScript web-клиент и независимый Python/PySide6 desktop-клиент. Оба работают через один REST API.
 
-**GitHub Actions приостановлены с 13.12.2026.** Запуск разрешается только по отдельному решению владельца перед MVP. [Порядок паузы и описание CI/CD](docs/github_actions.md) · [Установка из ZIP](docs/distribution.md). Локальная проверка Ruff — `python scripts/ci_checks.py lint`.
+**GitHub Actions приостановлены с 13.12.2026.** Запуск разрешается только по отдельному решению владельца перед MVP. [Порядок паузы и описание CI/CD](docs/github_actions.md) · [Установка из ZIP](docs/distribution.md) · [Актуальный план CD-01–CD-08 / Stage 6.5-F.2](docs/stage6_5_distribution_plan.md). Локальная проверка Ruff — `python scripts/ci_checks.py lint`.
 
 [Версии зависимостей, конвертация в PNG/JPEG, PostgreSQL и отдельный тест MinIO](docs/master_four_checks.md)
 
@@ -56,6 +58,8 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 Backend http://127.0.0.1:8000, Swagger http://127.0.0.1:8000/docs, React http://127.0.0.1:5173, PySide6 — отдельное окно. Локальные PG 5433, S3 API 9000 / console 9001. [Установка](docs/first_run_windows.md), [БД](docs/database_setup.md), [переносимость](docs/portability.md).
 
 ## Проверки
+
+**Обязательное правило:** перед каждым тестированием и в начале каждой инструкции с тестовыми консольными командами проверять ожидаемую версию, полный Git SHA, ветку и чистоту checkout; для ZIP/Setup.exe — также идентичность и SHA-256 артефакта. При несовпадении тесты не запускать. [Обязательный preflight (PowerShell / Git Bash)](docs/testing_guide.md#обязательная-проверка-версии-перед-тестированием).
 
 **Чистая установка и три профиля в ветке stage6.5** (Windows, Docker Desktop)
 

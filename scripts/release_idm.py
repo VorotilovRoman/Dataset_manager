@@ -7,19 +7,31 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from audit_git_history import SIGNATURES, private_path
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = ["backend", "frontend", "frontend_2", "infra", "config", "scripts", ".run",
-          ".env.example", ".python-version", "README.md", "docs", ".gitignore"]
+INPUTS = ["backend", "frontend", "frontend_2", "infra", "config", "scripts", "installer", ".run",
+          ".env.example", ".python-version", "README.md", "docs", ".gitignore", "install.sh", "install.cmd"]
 REQUIRED = {"backend/app/main.py", "backend/constraints.txt", "backend/alembic.ini",
             "backend/migrations/versions/0010_history_compat.py", "frontend/dist/index.html",
             "frontend/package-lock.json", "frontend_2/__main__.py", "infra/compose.yml",
             "scripts/setup_windows.ps1", ".env.example", "docs/distribution.md",
-            "openapi.json", "components.json", "RELEASE.md"}
+            "openapi.json", "components.json", "RELEASE.md",
+            "install.sh", "install.cmd", "installer/DatasetManager.iss",
+            "scripts/install_windows.py", "scripts/bootstrap_setup.py", "scripts/setup_bundle.py",
+            "scripts/build_windows_setup.py", "scripts/installed_manager.py",
+            "scripts/installed_dispatch.py", "scripts/installed_maintenance.py",
+            "scripts/installed_sqlite_backup.py", "scripts/installed_uninstall.py",
+            "scripts/installed_registration.py", "scripts/uninstall_windows.ps1",
+            "scripts/installed_permissions.py", "scripts/installed_profiles.py",
+            "scripts/installed_smoke.py", "scripts/installed_upgrade_smoke.py",
+            "scripts/installed_shortcuts.py", "backend/idm_lifecycle.py",
+            "backend/managed_server.py", "backend/idm_launch_ticket.py",
+            "backend/app/local_launch.py", "backend/app/production_web.py",
+            "backend/app/storage/installed_attach.py"}
 MANIFEST = "manifest.json"
 
 
@@ -38,6 +50,10 @@ def validate(name, data):
             or set(parts) & {".git", ".venv", "node_modules", "__pycache__", "data", "logs"}
             or name.lower().endswith((".log", ".pyc", ".bak", ".zip"))):
         raise ValueError("Unsafe distribution path: " + name)
+    if any(part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+           or any(ord(char) < 32 or char in '<>"|?*' for char in part)
+           for part in parts):
+        raise ValueError("Unsafe Windows distribution path: " + name)
     for issue, pattern in SIGNATURES.items():
         if pattern.search(data):
             raise ValueError(f"{issue} detected in {name}")
@@ -97,12 +113,15 @@ def build(out, version):
     payload["openapi.json"] = encode(create_app().openapi())
     notes = git("log", "-10", "--format=- %h %s", "HEAD")
     payload["RELEASE.md"] = (f"# Image Dataset Manager {version}\n\nCommit `{sha}`\n\n"
-                             "See docs/distribution.md for setup, upgrade and recovery.\n\n"
+                             "Pre-release candidate. See docs/mvp_candidate.md for changes, setup, recovery and limitations.\n\n"
                              "## Recent commits\n\n" + notes + "\n").encode()
     images = sorted({m for key, data in payload.items() if key.endswith(("Dockerfile", "compose.yml"))
                      for m in re.findall(r"[^\s]+@sha256:[0-9a-f]{64}", data.decode())})
-    if not images or not REQUIRED <= payload.keys():
-        raise ValueError(f"Incomplete package: {REQUIRED - payload.keys()}")
+    # Build the current contract; verify() still accepts supported historical ZIPs.
+    required = REQUIRED | {"scripts/installed_state.py", "scripts/installed_components.py",
+                           "scripts/installed_canonical.py", "scripts/managed_provider.py"}
+    if not images or not required <= payload.keys():
+        raise ValueError(f"Incomplete package: {required - payload.keys()}")
     payload[MANIFEST] = encode({"commit": sha, "version": version, "schema": "0010_history_compat",
                                 "images": images, "files": {k: digest(v) for k, v in payload.items()}})
     out.mkdir(exist_ok=True, parents=True)
@@ -119,7 +138,7 @@ def build(out, version):
     print(archive.name, sha, len(payload))
 
 
-def verify(archive, sha, dest):
+def verify(archive, sha, dest, *, require_notes=True):
     expected = f"{digest(archive.read_bytes())}  {archive.name}"
     if archive.with_suffix(".zip.sha256").read_text().strip() != expected:
         raise ValueError("Checksum mismatch")
@@ -143,7 +162,8 @@ def verify(archive, sha, dest):
                 raise ValueError("Unexpected entry type")
             if name != MANIFEST and digest(data) != manifest["files"][name]:
                 raise ValueError("File mismatch: " + name)
-        if (archive.parent / "RELEASE.md").read_bytes() != z.read("RELEASE.md"):
+        notes = archive.parent / "RELEASE.md"
+        if (require_notes or notes.exists()) and notes.read_bytes() != z.read("RELEASE.md"):
             raise ValueError("Release notes mismatch")
         dest.mkdir(parents=True, exist_ok=False)
         z.extractall(dest)

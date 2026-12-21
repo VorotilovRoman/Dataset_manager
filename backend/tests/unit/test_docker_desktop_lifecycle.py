@@ -176,7 +176,7 @@ def test_legacy_cli_missing_uses_installed_gui_and_disables_autostop():
                       side_effect=lifecycle.DockerLifecycleError("CLI unavailable")), \
          patch.object(lifecycle, "_desktop_gui_running", return_value=False), \
          patch.object(lifecycle, "_desktop_executable",
-                      return_value=Path("C:/Program Files/Docker/Docker/Docker Desktop.exe")), \
+                      return_value=Path("C:/") / "Program Files/Docker/Docker/Docker Desktop.exe"), \
          patch.object(lifecycle.subprocess, "Popen") as launch, \
          patch.object(lifecycle, "_command", return_value=result(0, "linux\n")):
         # False means GUI-launched Desktop is never eligible for automatic stop.

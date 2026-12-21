@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { localLaunch } from './localLaunch'
 import { Activity, Boxes, ChevronDown, Database, FolderKanban, Images, Layers3, LogOut, Menu, Settings2, ShieldCheck, Tag, Workflow } from 'lucide-react'
 import StoragePanel from '../features/storage-status/StoragePanel'
 import CatalogPanel from '../features/projects/CatalogPanel'
@@ -20,6 +21,19 @@ export default function App() {
   const [annotationEntry, setAnnotationEntry] = useState<{ projectId: string; asset: Asset } | null>(null)
   const datasetGuard = useRef<() => boolean>(() => true)
   const annotationGuard = useRef<() => boolean>(() => true)
+
+  useEffect(() => {
+    let active = true
+    void localLaunch().then(localToken => {
+      if (active && localToken) {
+        setToken(localToken)
+        setInputToken('')
+        setShowConnect(false)
+        setView('storage')
+      }
+    })
+    return () => { active = false }
+  }, [])
 
   function navigate(next: View) {
     if (next !== view && view === 'datasets' && !datasetGuard.current()) return

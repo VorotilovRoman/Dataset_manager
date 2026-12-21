@@ -13,7 +13,9 @@ def read_local_token(env_file: Path | None = None) -> str:
 
     The value is never cached, saved, printed or added to application settings.
     """
-    source = env_file if env_file is not None else PROJECT_ROOT / ".env"
+    state = os.environ.get("IDM_STATE_ROOT")
+    root = Path(state) if state else PROJECT_ROOT
+    source = env_file if env_file is not None else root / ".env"
     try:
         content = source.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as exc:
@@ -30,7 +32,7 @@ def read_local_token(env_file: Path | None = None) -> str:
         value = raw.strip()
         if value and value[:1] in ('"', "'") and value[-1:] == value[:1]:
             value = value[1:-1]
-        if not value or value == "change-this-api-token-at-least-12-chars":
+        if not value or value in {"change-this-api-token-at-least-12-chars", "change-this-local-api-token"}:
             raise ValueError("Укажите действительный API_TOKEN в корневом .env")
         return value
     raise ValueError("В корневом .env нет API_TOKEN")

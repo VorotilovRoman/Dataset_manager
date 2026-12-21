@@ -190,6 +190,11 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         url, token = dialog.credentials()
+        self.connect_api(url, token)
+
+    def connect_api(self, url: str, token: str) -> None:
+        if self._client:
+            return
         try:
             client = ApiClient(url, token)
         except ValueError as exc:

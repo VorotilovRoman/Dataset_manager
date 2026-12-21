@@ -63,9 +63,12 @@ UPSTREAM_CASES = (
 
 
 def _upstream_image(docker):
-    build = subprocess.run([docker, "build", "--pull", "-q", "infra/minio-check"],
-                           cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=3600, check=False)
-    image = build.stdout.strip()
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="idm-minio-build-") as folder:
+        iid = Path(folder) / "image.id"
+        build = subprocess.run([docker, "build", "--pull", "--progress=plain", "--iidfile", str(iid),
+                                "infra/minio-check"], cwd=ROOT, timeout=3600, check=False)
+        image = iid.read_text(encoding="ascii").strip() if iid.is_file() else ""
     if build.returncode or not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
         raise RuntimeError("Cannot build pinned upstream MinIO")
     print("[UPSTREAM MINIO] 7aac2a2c5b7c " + image, flush=True)
@@ -160,6 +163,11 @@ def main(argv=None) -> int:
             timeout=240,
         )
         if result.returncode:
+            if __package__:
+                from .distribution_diagnostics import docker_failure_labels
+            else:
+                from distribution_diagnostics import docker_failure_labels
+            print("Docker start:", docker_failure_labels(result.stderr or ""), file=sys.stderr)
             raise RuntimeError(
                 "Cannot start disposable S3 image; verify Docker Desktop and disk space"
             )
@@ -229,7 +237,10 @@ def main(argv=None) -> int:
                 [sys.executable, "-m", "pytest", TEST_FILE, "-v", "-s"],
                 env=env, cwd=ROOT, check=False,
             ).returncode
-    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired:
+        # TimeoutExpired.__str__ includes the complete command with credentials.
+        print("[FAIL] IDM Docker command timed out or acceptance timed out", file=sys.stderr, flush=True)
+    except (RuntimeError, OSError) as exc:
         # Do not print generated access/secret keys or Docker command.
         print(f"[STAGE3 MINIO FAIL] {exc}", file=sys.stderr, flush=True)
     finally:

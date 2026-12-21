@@ -32,7 +32,7 @@ class ReportTests(unittest.TestCase):
                 ci_checks.check_report(path, ["ok"], "strict")
 
     def test_private_files_and_unsafe_paths(self):
-        for name in ("../local", "/tmp/x", "C:/Users/x", "a\\b", "a/.env",
+        for name in ("../local", "/tmp/x", "/".join(("C:", "Users", "x")), "a\\b", "a/.env",
                      "data/backup", "config/storage-profiles.local.json", "db.sqlite3", "x.pem"):
             with self.assertRaises(ValueError):
                 release.validate(name, b"")

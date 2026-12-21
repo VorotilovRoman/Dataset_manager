@@ -24,7 +24,7 @@ from app.domain.catalog import CatalogError
 from app.domain.assets import AssetError
 from app.domain.annotations import AnnotationError
 from app.domain.datasets import DatasetError
-from app.core.config import Settings, get_settings, load_settings, PROJECT_ROOT
+from app.core.config import Settings, get_settings, load_settings, STATE_ROOT
 from app.core.logging import configure_logging
 from app.storage.factory import make_storage_backend
 
@@ -33,7 +33,7 @@ logger = logging.getLogger("idm.http")
 
 def create_app(settings: Settings | None = None, *, job_handlers=None, managed_root=None) -> FastAPI:
     if settings is None and managed_root is None:
-        managed_root = PROJECT_ROOT
+        managed_root = STATE_ROOT
     current = (load_settings(managed_root, settings) if managed_root is not None
                else settings if settings is not None else get_settings())
 
