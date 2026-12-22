@@ -1,6 +1,6 @@
 # Перенос и восстановление данных · Stage 6
 
-[CLI](../backend/app/storage/maintenance_cli.py) · [Установленное приложение](installed_canonical_maintenance.md)
+[CLI](../../backend/app/storage/maintenance_cli.py) · [Установленное приложение](installed_canonical_maintenance.md)
 
 Переключение профиля меняет источник данных. Для переноса используется автономное обслуживание. ZIP YOLO содержит выборку для обучения и не подходит для восстановления каталога.
 

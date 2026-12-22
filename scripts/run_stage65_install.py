@@ -8,15 +8,15 @@ from pathlib import Path
 from run_master_full import run_gate
 from stage6_gate import ROOT, git, guarded_sha
 
-BRANCH = "stage6.5"
+BRANCH = "master"
 
 
 def launch(root):
     if git(root, "branch", "--show-current") != BRANCH:
-        raise RuntimeError("stage6.5 branch required")
+        raise RuntimeError("master branch required")
     sha = git(root, "rev-parse", "HEAD")
     if sha != git(root, "rev-parse", "--verify", "refs/remotes/origin/" + BRANCH):
-        raise RuntimeError("sync stage6.5 with origin/stage6.5 before gate")
+        raise RuntimeError("sync master with origin/master before gate")
     shallow = git(root, "rev-parse", "--is-shallow-repository") == "true"
     dirty = bool(git(root, "status", "--porcelain"))
     if not (dirty or shallow):

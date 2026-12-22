@@ -8,4 +8,4 @@
 .\scripts\start_frontend_2.cmd
 .\scripts\test_frontend_2.cmd
 ```
-PyCharm .run/Frontend_2_PySide6.run.xml, локальная .venv; React может работать одновременно. [Руководство](../docs/frontend_2.md), [установка](../docs/first_run_windows.md), [тесты](../docs/testing_guide.md).
+PyCharm .run/Frontend_2_PySide6.run.xml, локальная .venv; React может работать одновременно. [Руководство](../docs/extended/frontend_2.md), [установка](../docs/extended/first_run_windows.md), [тесты](../docs/extended/testing_guide.md).

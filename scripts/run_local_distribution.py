@@ -27,7 +27,7 @@ from local_distribution_resume import (
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "0b4f46af3dc6cf98fc2227e92a832a630b7b84ad"
 SHA = re.compile(r"[a-f0-9]{40}")
-FULL_BRANCH = "stage6.5-distribution"
+FULL_BRANCH = "master"
 FULL_PREVIOUS = "ca9084dcc82eafbaa654830702248344a5e2fe0e"
 FULL_RUNTIME_NAME = "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz"
 FULL_RUNTIME_SHA256 = "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82"
@@ -740,4 +740,3 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

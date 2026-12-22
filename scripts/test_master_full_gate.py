@@ -1,4 +1,4 @@
-"""Offline contracts for the pre-6.5 master baseline wrapper."""
+"""Offline contracts for the master regression."""
 import json
 import os
 import tempfile
@@ -11,6 +11,24 @@ from stage6_gate import guarded_sha
 
 
 class MasterGateTests(unittest.TestCase):
+    def test_master_entry_points_and_full_matrix(self):
+        import run_local_distribution
+        import run_stage65_install
+        from run_stage6_full import plan
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(run_local_distribution.FULL_BRANCH, "master")
+        self.assertEqual(run_stage65_install.BRANCH, "master")
+        launcher = (root / "scripts/Start-IDMTests.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("$branch = 'master'", launcher.splitlines())
+        groups = plan("python", Path("reports"))
+        self.assertEqual(len(groups), 71)
+        self.assertEqual(sum(len(g.get("required", [])) for g in groups), 137)
+        for group in groups:
+            for arg in group["command"]:
+                path = str(arg).replace(chr(92), "/").split("::")[0]
+                if path.startswith(("backend/", "scripts/", "frontend_2/")) and path.endswith((".cmd", ".py")):
+                    self.assertTrue((root / path).is_file(), path)
+
     def test_equal_but_unpinned_environments_are_rejected(self):
         from run_master_full import matches_windows_lock
         with tempfile.TemporaryDirectory() as folder:
@@ -70,12 +88,12 @@ class MasterGateTests(unittest.TestCase):
             write()
             self.assertFalse(verify_full(root, "sha"))
 
-    def test_branch_guard_keeps_stage6_default_and_requires_sync(self):
+    def test_branch_guard_requires_synced_master(self):
         with patch("stage6_gate.git") as git:
             def answer(root, *args):
                 if args[0] == "branch":
                     return "master"
-                if args[0] == "status" or args[0] == "diff":
+                if args[0] in ("status", "diff", "merge-base"):
                     return ""
                 if args == ("rev-parse", "--verify", "refs/remotes/origin/master"):
                     return "sha"
@@ -84,8 +102,9 @@ class MasterGateTests(unittest.TestCase):
                 raise AssertionError(args)
             git.side_effect = answer
             self.assertEqual(guarded_sha(Path("."), branch="master"), "sha")
+            self.assertEqual(guarded_sha(Path(".")), "sha")
             with self.assertRaises(RuntimeError):
-                guarded_sha(Path("."))
+                guarded_sha(Path("."), branch="feature")
             with self.assertRaises(RuntimeError):
                 guarded_sha(Path("."), "other", branch="master")
 

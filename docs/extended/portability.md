@@ -104,4 +104,4 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 ## 7. Где найти XML для React
 
-**[.run/Frontend.run.xml](../.run/Frontend.run.xml)** — файл в корне проекта (скрытая папка `.run`). В PyCharm: **Run → Edit Configurations → Python → Frontend (Vite)**. Script: `$PROJECT_DIR$/scripts/run_frontend.py`, Working directory: `$PROJECT_DIR$`, Project Interpreter — локальная `.venv`. Если конфигурация в `Unknown`, выполните `scripts/fix_portability.cmd` и переоткройте проект. Без IDE: `scripts/start_frontend.cmd`. Порты и безопасный останов: [local_services.md](local_services.md).
+**[.run/Frontend.run.xml](../../.run/Frontend.run.xml)** — файл в корне проекта (скрытая папка `.run`). В PyCharm: **Run → Edit Configurations → Python → Frontend (Vite)**. Script: `$PROJECT_DIR$/scripts/run_frontend.py`, Working directory: `$PROJECT_DIR$`, Project Interpreter — локальная `.venv`. Если конфигурация в `Unknown`, выполните `scripts/fix_portability.cmd` и переоткройте проект. Без IDE: `scripts/start_frontend.cmd`. Порты и безопасный останов: [local_services.md](local_services.md).

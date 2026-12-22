@@ -5,7 +5,7 @@
 Требования: Windows 10/11 x64, Python 3.12 x64, интернет для установки Python-зависимостей. Node.js, Git, PyCharm и Docker не нужны для эксплуатации. Не применять к рабочим данным до приёмки.
 
 1. Получите доверенный новый ZIP, соответствующий .zip.sha256 и, если доступно, RELEASE.md. Проверьте источник. Сумма не доказывает подлинность издателя.
-2. Из распакованного каталога этого нового ZIP или checkout этой ветки выполните из Git Bash:
+2. Из распакованного каталога этого нового ZIP или checkout master выполните из Git Bash:
 
 ```bash
 bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
@@ -51,7 +51,7 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 
 ## Как собрать новый кандидат локально (без GitHub Actions)
 
-Использовать отдельный чистый checkout ветки stage6.5-distribution. Для сборки, в отличие от эксплуатации, нужны Git, Python 3.12 и Node.js/npm подходящих версий. В Git Bash из корня нового checkout:
+Использовать отдельный чистый checkout ветки master. Для сборки, в отличие от эксплуатации, нужны Git, Python 3.12 и Node.js/npm подходящих версий. В Git Bash из корня нового checkout:
 
 ```bash
 py -3.12 -m venv .venv

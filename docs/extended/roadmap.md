@@ -16,4 +16,4 @@
 | 7 | Сегментация, повёрнутые рамки и формат COCO | Не выполнено |
 | 8 | Инструменты машинного обучения | Не выполнено |
 
-[Приёмка](acceptance.md) · [Документация](README.md) · [Журнал разработки](../DEVELOPMENT.log)
+[Приёмка](acceptance.md) · [Документация](README.md) · [Журнал разработки](https://github.com/VorotilovRoman/Dataset_manager/blob/master/docs/extended/DEVELOPMENT.log)

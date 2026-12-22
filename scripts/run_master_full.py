@@ -139,7 +139,7 @@ def main():
 
 
 def run_gate(*, install_only):
-    branch = "stage6.5" if install_only else "master"
+    branch = "master"
     label = "STAGE 6.5 INSTALL" if install_only else "MASTER FULL"
     prefix = "stage65-install" if install_only else "master"
     filename = "stage65_install.log" if install_only else "master_full.log"

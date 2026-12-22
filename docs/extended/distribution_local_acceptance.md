@@ -1,6 +1,6 @@
 # Локальная проверка поставки Windows
 
-Этот сценарий привязан к ветке `stage6.5-distribution`. Для master используйте [отдельную проверку](master_full_gate.md).
+Проверка поставки собирает ZIP и Setup из master. [Регрессия приложения](master_full_gate.md) проверяет установку из исходников и функциональность.
 
 GitHub Actions не включать. Для полного прогона используйте PowerShell 5.1. Исторические команды ниже рассчитаны на Git Bash. Использовать отдельную тестовую Windows VM или disposable учётную запись, без рабочего IDM и подключённых производственных данных. Порт 8000 должен быть свободен. Runner не останавливает чужой backend.
 
@@ -8,7 +8,7 @@ GitHub Actions не включать. Для полного прогона ис�
 
 ## 1. Предпосылки
 
-Windows 10/11 x64, Python 3.12 x64 (py -3.12), Git и Node.js из frontend/.nvmrc (24.19.0 для CD-01; старые коммиты сохраняют 24.15.0), интернет для pip/npm/Chromium и свободное место для двух checkout, wheel/venv и тестовых установок. Текущая .venv не используется. Сборка EXE и Docker требуют дополнительных условий ниже.
+Windows 10/11 x64, Git, Python 3.12 x64, Node.js по `frontend/.nvmrc`, npm, Docker Desktop с Linux Engine и Inno Setup 6. Нужны доступ к зависимостям и место для двух сборок.
 
 ## 2. Одна команда
 
@@ -22,27 +22,7 @@ Windows 10/11 x64, Python 3.12 x64 (py -3.12), Git и Node.js из frontend/.nvm
 
 `--full` проверяет чистую ветку и совпадение полного HEAD с реальным origin, точные Node версии для обеих ревизий, Docker Linux Engine и наличие Inno Setup. Предыдущая совместимая версия фиксирована: `ca9084dcc82eafbaa654830702248344a5e2fe0e`. Автоматически ищет архив из прежнего QA в `%LOCALAPPDATA%/IDM-Tools` и Downloads и сверяет размер и SHA-256; при отсутствии скачивает фиксированный [официальный release asset CPython 3.12.16](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211), проверяет хеш до использования, не заменяет существующий неверный архив. Inno Setup ищет в Program Files и PATH; не устанавливает IDE/системные программы молча. Все три Setup-параметра проверяются до worktree/venv и в ручном режиме. После всех 35 этапов автоматически выполняется `--require-recovery` и сохраняется `evidence.json` рядом с `summary.json`; затем из неизменённых артефактов формируется отдельный `handoff-<QA>` с candidate, пустым review и доверенным Windows verifier. Exit 0 только при успешных тестах, evidence и подготовке handoff. Это не разрешение на публикацию. Не совмещать с resume/allow-newer-node или ручной заменой pinned inputs. Независимая W01–W09 и clean offline acceptance не заменяются этим запуском.
 
-Из локального репозитория:
-
-```bash
-git fetch origin
-git switch stage6.5-distribution
-git pull --ff-only origin stage6.5-distribution
-git status --short
-bash scripts/test_distribution_local.sh --confirm-disposable
-```
-
-Если ветка ещё не создана локально, git switch автоматически создаст tracking branch при наличии origin/stage6.5-distribution. При локальных изменениях сначала сохраните их; runner тестирует только HEAD (не незакоммиченные файлы). По умолчанию отчёт в LOCALAPPDATA/IDM-QA/<уникальная дата-время>. Можно задать новый короткий путь:
-
-```bash
-bash scripts/test_distribution_local.sh --confirm-disposable --out "D:/IDM-QA/run-01"
-```
-
-Не использовать существующий каталог, рабочий каталог проекта или путь с CMD метасимволами. Runner создаёт два detached Git worktree: текущий HEAD и базовый 0b4f46af3dc6cf98fc2227e92a832a630b7b84ad (до добавления этого runner). В исходном checkout не меняются файлы и ветка; Git регистрирует worktree. Старый SHA должен быть доступен локально и являться предком HEAD. При необходимости явно указать --previous-commit <full SHA> с совместимым форматом и одинаковыми миграциями; старый архив должен содержать предыдущий установленный lifecycle.
-
-Проверки: новые локальные зависимости, Ruff, portability, Git history, все 18 portable-групп (включая release-candidate), все script gate tests, backend pytest + обязательный JUnit, Qt unit, две сборки React, два побайтно совпадающих текущих ZIP, ZIP verify, реальная установка предыдущего ZIP, REST CRUD (создание/чтение домена), реальное same-schema обновление до текущего ZIP, стабильные CMD launchers, backup, uninstall, recovery и чтение прежнего домена. Отдельно устанавливается текущий ZIP и Chromium проверяет автоматический вход/отказ replay, Qt offscreen проверяет реальное подключение окна, проверяется HKCU registration/uninstall.
-
-Все независимые группы продолжаются после ошибки; зависящие получают BLOCKED. Exit 0 = все запрошенные проверки PASS, 1 = сбой или блокировка, 2 = ошибка запуска/предпосылок. Локальный сценарий оставляет поле независимой приёмки в состоянии `NOT_RUN`. Незапрошенные Setup и Compose явно NOT_REQUESTED.
+[Команды запуска, диагностики и очистки](test_pc.md). Коды возврата — 0 при успехе, 1 при сбое или блокировке, 2 при ошибке запуска. Независимые испытания проводятся [отдельно](release_candidate_acceptance.md).
 
 ## 3. Дополнительные автоматизированные испытания
 

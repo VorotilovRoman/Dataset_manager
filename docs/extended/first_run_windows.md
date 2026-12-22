@@ -10,7 +10,7 @@
 |---|---|---|
 | Windows 10/11 + PowerShell 5.1+ | Исполнение `.cmd` / `.ps1` | Для приведённых команд |
 | Python **3.12** | FastAPI и PySide6 | Всегда |
-| Node.js **24.19.0** по [версии проекта](../frontend/.nvmrc) и npm | React/Vite/Playwright | Для React и всех E2E-тестов |
+| Node.js **24.19.0** по [версии проекта](../../frontend/.nvmrc) и npm | React/Vite/Playwright | Для React и всех E2E-тестов |
 | PyCharm | Редактирование и конфигурации запуска | Рекомендуется |
 | Docker Desktop, режим Linux Containers | PostgreSQL, S3/SILO и изолированная матрица | Для соответствующих проверок; **не нужен для SQLite** |
 | Git | Клонирование и публикация | Если проект берётся из репозитория |

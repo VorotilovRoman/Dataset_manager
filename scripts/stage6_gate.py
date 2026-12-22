@@ -58,8 +58,8 @@ def git(root, *args):
                           text=True, encoding="utf-8", timeout=60).stdout.strip()
 
 
-def guarded_sha(root, expected=None, *, branch="stage6"):
-    if branch not in {"stage6", "master", "stage6.5"}:
+def guarded_sha(root, expected=None, *, branch="master"):
+    if branch != "master":
         raise RuntimeError("unsupported gate branch")
     if git(root, "branch", "--show-current") != branch:
         raise RuntimeError(f"{branch} branch required")
@@ -70,12 +70,11 @@ def guarded_sha(root, expected=None, *, branch="stage6"):
         raise RuntimeError("HEAD changed")
     if git(root, "status", "--porcelain"):
         raise RuntimeError("dirty worktree")
-    if branch == "stage6.5":
-        baseline = "b2831bfa6d9b798be392a026616102b5b0ceed31"
-        git(root, "merge-base", "--is-ancestor", baseline, "HEAD")
-        git(root, "diff", "--check", baseline + "..HEAD")
-    else:
-        git(root, "diff", "--check", "origin/master...HEAD")
+    # This checkout must include the pre-distribution baseline. Comparing
+    # against origin/master alone would check an empty diff after sync.
+    baseline = "b2831bfa6d9b798be392a026616102b5b0ceed31"
+    git(root, "merge-base", "--is-ancestor", baseline, "HEAD")
+    git(root, "diff", "--check", baseline + "..HEAD")
     return sha
 
 

@@ -97,6 +97,8 @@ def build(out, version):
     version = version_name(version or "candidate-" + sha[:12])
     payload = {}
     for name in git("ls-files", "-z", "--", *INPUTS).rstrip("\0").split("\0"):
+        if name == "docs/extended/DEVELOPMENT.log":
+            continue  # Historical notes stay in Git. Never include logs in distributions.
         source = ROOT / name
         if source.is_symlink() or not source.is_file():
             raise ValueError("Unsupported source: " + name)
@@ -113,7 +115,7 @@ def build(out, version):
     payload["openapi.json"] = encode(create_app().openapi())
     notes = git("log", "-10", "--format=- %h %s", "HEAD")
     payload["RELEASE.md"] = (f"# Image Dataset Manager {version}\n\nCommit `{sha}`\n\n"
-                             "Pre-release candidate. See docs/mvp_candidate.md for changes, setup, recovery and limitations.\n\n"
+                             "Pre-release candidate. See docs/extended/mvp_candidate.md for changes, setup, recovery and limitations.\n\n"
                              "## Recent commits\n\n" + notes + "\n").encode()
     images = sorted({m for key, data in payload.items() if key.endswith(("Dockerfile", "compose.yml"))
                      for m in re.findall(r"[^\s]+@sha256:[0-9a-f]{64}", data.decode())})

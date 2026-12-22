@@ -18,7 +18,7 @@ Python размещается в versions/<версия>/python, venv созда
 
 Потребуются: Python 3.12 x64, Node.js и npm для сборки React, Git, Inno Setup 6.3+ (ISCC.exe), интернет для подготовки wheelhouse, свободное место для staging, распаковки и EXE.
 
-1. Получить доверенный новый ZIP из этой ветки по [инструкции сборки](installation_mingw64.md). Рядом должен быть .zip.sha256. Не использовать исторический ZIP из CI до F.2.10.
+1. Получить доверенный новый ZIP из master по [инструкции сборки](installation_mingw64.md). Рядом должен быть .zip.sha256. Не использовать исторический ZIP из CI до F.2.10.
 2. Скачать совместимый CPython 3.12 x86_64-pc-windows-msvc install_only.tar.gz из [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases). Проверить издателя и контрольную сумму независимым доверенным способом. Не использовать обычный embeddable ZIP: нужен рабочий venv. Указать точный SHA-256, а не произвольное значение.
 3. Установить Inno Setup с [официального сайта](https://jrsoftware.org/isdl.php). Из корня checkout выполнить, заменив пути:
 
@@ -45,7 +45,7 @@ SHA="$(git rev-parse HEAD)"
 ./DatasetManager-candidate-EXAMPLE-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /IDMDIR="D:/IDM Acceptance" /IDMSHORTCUTS=0
 ```
 
-Пример имени EXE заменить реальным. Мастер поддерживает выбор Web-only или Web + Desktop, отдельный data-dir и тип хранилища (новый wizard ещё требует Windows smoke). Встроенные страницы мастера могут быть на русском, пользовательские страницы пока на английском. Регистрация удаления теперь выполняется общим ядром через HKCU, а не встроенным Inno uninstaller. См. [безопасное удаление и повторную установку](uninstall_and_reinstall.md). Запуск — start.cmd, start_both.cmd, start_desktop.cmd. Остановка — stop.cmd.
+Пример имени EXE заменить реальным. Мастер поддерживает выбор Web-only или Web + Desktop, отдельный data-dir и тип хранилища. Встроенные страницы мастера могут быть на русском, пользовательские страницы пока на английском. Регистрация удаления теперь выполняется общим ядром через HKCU, а не встроенным Inno uninstaller. См. [безопасное удаление и повторную установку](uninstall_and_reinstall.md). Запуск — start.cmd, start_both.cmd, start_desktop.cmd. Остановка — stop.cmd.
 
 ## Приёмка
 

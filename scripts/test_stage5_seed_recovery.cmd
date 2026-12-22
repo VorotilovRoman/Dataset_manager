@@ -3,10 +3,16 @@ setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0.."
 if not "%~1"=="" exit /b 2
 if not exist ".venv\Scripts\python.exe" exit /b 1
+set "BRANCH="
+set "START_SHA="
+set "END_SHA="
 for /f "delims=" %%B in ('git branch --show-current') do set "BRANCH=%%B"
-if not "!BRANCH!"=="stage5" exit /b 1
+if not "!BRANCH!"=="master" exit /b 1
 for /f "delims=" %%H in ('git rev-parse HEAD') do set "START_SHA=%%H"
 if not defined START_SHA exit /b 1
+set "REMOTE_SHA="
+for /f "delims=" %%H in ('git rev-parse --verify refs/remotes/origin/master') do set "REMOTE_SHA=%%H"
+if not "!START_SHA!"=="!REMOTE_SHA!" exit /b 1
 echo STAGE5 SEED RECOVERY SHA=!START_SHA!
 git diff --check origin/master...HEAD
 if errorlevel 1 exit /b 1
@@ -25,5 +31,5 @@ if errorlevel 1 exit /b 1
 for /f "delims=" %%G in ('git status --porcelain') do exit /b 1
 for /f "delims=" %%H in ('git rev-parse HEAD') do set "END_SHA=%%H"
 if not "!START_SHA!"=="!END_SHA!" exit /b 1
-echo STAGE5 SEED RECOVERY PASS - PRIOR FINAL EVIDENCE REVIEW REQUIRED
+echo MASTER SEED RECOVERY PASS
 exit /b 0

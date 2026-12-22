@@ -16,15 +16,15 @@ import test_stage1_matrix as matrix
 class InstallTests(unittest.TestCase):
     def test_branch_and_ancestry(self):
         with patch.object(stage6_gate, "git") as git:
-            git.side_effect = ["stage6.5", "sha", "sha", "", "", ""]
-            self.assertEqual(stage6_gate.guarded_sha(".", branch="stage6.5"), "sha")
+            git.side_effect = ["master", "sha", "sha", "", "", ""]
+            self.assertEqual(stage6_gate.guarded_sha(".", branch="master"), "sha")
             self.assertEqual(git.call_args_list[-2].args[1:3], ("merge-base", "--is-ancestor"))
-            git.side_effect = ["master"]
+            git.side_effect = ["feature"]
             with self.assertRaises(RuntimeError):
-                stage6_gate.guarded_sha(".", branch="stage6.5")
-            git.side_effect = ["stage6.5", "sha", "other"]
+                stage6_gate.guarded_sha(".", branch="master")
+            git.side_effect = ["master", "sha", "other"]
             with self.assertRaises(RuntimeError):
-                stage6_gate.guarded_sha(".", branch="stage6.5")
+                stage6_gate.guarded_sha(".", branch="master")
 
     def test_live_head_contract(self):
         with patch.object(matrix, "run") as run:
@@ -38,7 +38,7 @@ class InstallTests(unittest.TestCase):
                     matrix.verify_postgres_head(["docker", "compose"], {})
 
     def simulate(self, install_only=True, missing=None):
-        branch = "stage6.5" if install_only else "master"
+        branch = "master"
         profiles = []
         clones = []
 
@@ -153,14 +153,14 @@ class LockTests(unittest.TestCase):
 class StartupTests(unittest.TestCase):
     def test_clean_runs_directly(self):
         import run_stage65_install as start
-        with (patch.object(start, "git", side_effect=["stage6.5", "sha", "sha", "false", ""]),
+        with (patch.object(start, "git", side_effect=["master", "sha", "sha", "false", ""]),
               patch.object(start, "run_gate", return_value=0) as gate):
             self.assertEqual(start.launch(Path(".")), 0)
             gate.assert_called_once_with(install_only=True)
 
     def test_reject_wrong_branch_or_divergence(self):
         import run_stage65_install as start
-        for responses in (["master"], ["stage6.5", "a", "b"]):
+        for responses in (["feature"], ["master", "a", "b"]):
             with (patch.object(start, "git", side_effect=responses),
                   patch.object(start, "run_gate") as gate,
                   self.assertRaises(RuntimeError)):
@@ -170,7 +170,7 @@ class StartupTests(unittest.TestCase):
     def test_isolated_checkout(self):
         import run_stage65_install as start
         for shallow in (False, True):
-            answers = ["stage6.5", "sha", "sha", "true" if shallow else "false",
+            answers = ["master", "sha", "sha", "true" if shallow else "false",
                        "" if shallow else "?? local.txt"]
             if shallow:
                 answers.append("origin-url")
@@ -183,13 +183,13 @@ class StartupTests(unittest.TestCase):
                 self.assertEqual(start.launch(Path(folder)), 0)
                 clone_cmd = run.call_args_list[0].args[0]
                 self.assertEqual(clone_cmd[-2], "origin-url" if shallow else folder)
-                guard.assert_called_once_with(Path(clone_cmd[-1]), "sha", branch="stage6.5")
+                guard.assert_called_once_with(Path(clone_cmd[-1]), "sha", branch="master")
                 self.assertEqual(run.call_args.kwargs["cwd"], Path(clone_cmd[-1]) / "scripts")
 
     def test_moving_tip_never_executed(self):
         import run_stage65_install as start
         with (tempfile.TemporaryDirectory() as folder,
-              patch.object(start, "git", side_effect=["stage6.5", "sha", "sha", "false", "?? x"]),
+              patch.object(start, "git", side_effect=["master", "sha", "sha", "false", "?? x"]),
               patch.object(start, "guarded_sha", side_effect=RuntimeError("HEAD changed")),
               patch.object(start.subprocess, "run") as run):
             run.return_value.returncode = 0

@@ -9,7 +9,7 @@ param(
     [switch]$ConfirmDisposable
 )
 $ErrorActionPreference = 'Stop'
-$branch = 'stage6.5-distribution'
+$branch = 'master'
 $url = 'https://github.com/VorotilovRoman/Dataset_manager.git'
 
 function Find-ProgramFile([string]$Name, [string[]]$Candidates) {

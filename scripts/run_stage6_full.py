@@ -1,7 +1,6 @@
 """Single fresh Stage0-6 K regression. No historical evidence substitution.
 
-Stage6 leaf commands and exact node lists are retained from accepted packet
-runners. C4 runs the Stage5 S3 near-cap fixture before v2 capacity; avoid
+Exact local JUnit expectations live in stage6_cases. C4 runs the Stage5 S3 near-cap fixture before v2 capacity; avoid
 running that identical expensive v1 fixture twice. All other legacy groups
 are retained. Independent leaves continue, dependencies fail closed.
 """
@@ -13,23 +12,25 @@ from pathlib import Path
 
 from stage6_gate import (ROOT, Log, environment_facts, guarded_sha, make_log_dir,
                          run_groups, run_command, utc, write_summary)
-from run_stage6_a import LOCAL_NAMES as names_a
-from run_stage6_b1 import LOCAL_NAMES as names_b1
-from run_stage6_b2 import LOCAL_NAMES as names_b2
-from run_stage6_b3 import LOCAL_NAMES as names_b3
-from run_stage6_c1 import LOCAL_NAMES as names_c1
-from run_stage6_c2 import LOCAL_NAMES as names_c2
-from run_stage6_c3 import LOCAL_NAMES as names_c3
-from run_stage6_d2 import LOCAL_NAMES as names_d2
-from run_stage6_d3_1 import LOCAL_NAMES as names_d3_1
-from run_stage6_d3_2 import LOCAL_NAMES as names_d3_2
-from run_stage6_d4 import LOCAL_NAMES as names_d4
-from run_stage6_d4_e import LOCAL_NAMES as names_d4_e
-from run_stage6_fg import LOCAL_NAMES as names_fg
-from run_stage6_h import LOCAL_NAMES as names_h
-from run_stage6_h2 import LOCAL_NAMES as names_h2
-from run_stage6_h22 import LOCAL_NAMES as names_h22
-from run_stage6_ij import LOCAL_NAMES as names_ij
+from stage6_cases import (
+    NAMES_A,
+    NAMES_B1,
+    NAMES_B2,
+    NAMES_B3,
+    NAMES_C1,
+    NAMES_C2,
+    NAMES_C3,
+    NAMES_D2,
+    NAMES_D3_1,
+    NAMES_D3_2,
+    NAMES_D4,
+    NAMES_D4_E,
+    NAMES_FG,
+    NAMES_H,
+    NAMES_H2,
+    NAMES_H22,
+    NAMES_IJ,
+)
 
 EXPECTED=71
 
@@ -54,7 +55,7 @@ def plan(py, folder):
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/unit/test_stage6_gate.py",
              "backend/tests/integration/test_stage6_baseline.py",
-             "--junitxml", str(folder / "a.xml")], timeout=300, junit=folder / "a.xml", required=names_a),
+             "--junitxml", str(folder / "a.xml")], timeout=300, junit=folder / "a.xml", required=NAMES_A),
         dict(name="A / real PostgreSQL17 golden", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-baseline"],
              timeout=600, marker="STAGE6 REAL POSTGRESQL GOLDEN PASS"),
@@ -64,7 +65,7 @@ def plan(py, folder):
         dict(name="B1 / local v2 document primitive", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/unit/test_stage6_v2_documents.py",
-             "--junitxml", str(folder / "b1.xml")], timeout=300, junit=folder / "b1.xml", required=names_b1),
+             "--junitxml", str(folder / "b1.xml")], timeout=300, junit=folder / "b1.xml", required=NAMES_B1),
         dict(name="B1 / real SILO v2 documents and SDK faults", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_minio_acceptance.py", "--stage6-v2-documents"],
              timeout=600, marker="STAGE6 REAL SILO V2 DOCUMENTS PASS"),
@@ -73,7 +74,7 @@ def plan(py, folder):
              "backend/tests/integration/test_stage6_v2_repository.py",
              "backend/tests/integration/test_stage6_baseline.py::test_stage6_fake_s3_golden",
              "backend/tests/integration/test_dataset_s3.py::test_s3_dataset_catalog_parity_restart_and_races",
-             "--junitxml", str(folder / "b2.xml")], timeout=600, junit=folder / "b2.xml", required=names_b2),
+             "--junitxml", str(folder / "b2.xml")], timeout=600, junit=folder / "b2.xml", required=NAMES_B2),
         dict(name="B2 / real SILO v2 REST and recovery", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_minio_acceptance.py", "--stage6-v2-repository"],
              timeout=600, marker="STAGE6 REAL SILO V2 REPOSITORY PASS"),
@@ -82,7 +83,7 @@ def plan(py, folder):
              "backend/tests/integration/test_stage6_layout.py",
              "backend/tests/integration/test_stage6_baseline.py::test_stage6_sqlite_golden",
              "backend/tests/integration/test_dataset_s3.py::test_s3_dataset_catalog_parity_restart_and_races",
-             "--junitxml", str(folder / "b3.xml")], timeout=600, junit=folder / "b3.xml", required=names_b3),
+             "--junitxml", str(folder / "b3.xml")], timeout=600, junit=folder / "b3.xml", required=NAMES_B3),
         dict(name="B3 / real SILO v2 layout and corruption", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_minio_acceptance.py", "--stage6-v2-layout"],
              timeout=600, marker="STAGE6 REAL SILO V2 LAYOUT PASS"),
@@ -92,7 +93,7 @@ def plan(py, folder):
         dict(name="C1 / local legacy preflight", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_upgrade.py",
-             "--junitxml", str(folder / "c1.xml")], timeout=600, junit=folder / "c1.xml", required=names_c1),
+             "--junitxml", str(folder / "c1.xml")], timeout=600, junit=folder / "c1.xml", required=NAMES_C1),
         dict(name="C1 / real SILO legacy preflight", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_minio_acceptance.py", "--stage6-legacy-preflight"],
              timeout=600, marker="STAGE6 REAL SILO LEGACY PREFLIGHT PASS"),
@@ -100,7 +101,7 @@ def plan(py, folder):
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_upgrade.py",
              "backend/tests/integration/test_stage6_upgrade_copy.py",
-             "--junitxml", str(folder / "c2.xml")], timeout=600, junit=folder / "c2.xml", required=names_c2),
+             "--junitxml", str(folder / "c2.xml")], timeout=600, junit=folder / "c2.xml", required=NAMES_C2),
         dict(name="C2 / real SILO legacy backup and copy", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_minio_acceptance.py", "--stage6-legacy-copy"],
              timeout=600, marker="STAGE6 REAL SILO LEGACY COPY PASS"),
@@ -112,7 +113,7 @@ def plan(py, folder):
              "backend/tests/integration/test_stage6_layout.py",
              "backend/tests/integration/test_stage6_v2_repository.py::test_v2_rest_parity",
              "backend/tests/integration/test_stage6_v2_repository.py::test_v2_refuses_legacy_without_upgrade",
-             "--junitxml", str(folder / "c3.xml")], timeout=600, junit=folder / "c3.xml", required=names_c3),
+             "--junitxml", str(folder / "c3.xml")], timeout=600, junit=folder / "c3.xml", required=NAMES_C3),
         dict(name="C3 / real SILO legacy cutover and rollback", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_minio_acceptance.py", "--stage6-legacy-cutover"],
              timeout=600, marker="STAGE6 REAL SILO LEGACY CUTOVER PASS"),
@@ -129,7 +130,7 @@ def plan(py, folder):
              "backend/tests/integration/test_dataset_closeout.py::test_sqlite_stage5_populated_upgrade",
              "backend/tests/integration/test_annotation_migration.py",
              "backend/tests/integration/test_stage6_baseline.py::test_stage6_fake_s3_golden",
-             "--junitxml", str(folder / "d2.xml")], timeout=600, junit=folder / "d2.xml", required=names_d2),
+             "--junitxml", str(folder / "d2.xml")], timeout=600, junit=folder / "d2.xml", required=NAMES_D2),
         dict(name="D2 / real PostgreSQL17 job migration and CAS", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-jobs"],
              timeout=600, marker="STAGE6 REAL POSTGRESQL JOBS PASS"),
@@ -147,7 +148,7 @@ def plan(py, folder):
              "backend/tests/integration/test_dataset_closeout.py::test_sqlite_stage5_populated_upgrade",
              "backend/tests/integration/test_annotation_migration.py",
              "backend/tests/integration/test_stage6_baseline.py::test_stage6_fake_s3_golden",
-             "--junitxml", str(folder / "d3_1.xml")], timeout=600, junit=folder / "d3_1.xml", required=names_d3_1),
+             "--junitxml", str(folder / "d3_1.xml")], timeout=600, junit=folder / "d3_1.xml", required=NAMES_D3_1),
         dict(name="D3_1 / real PostgreSQL17 job blobs", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-job-blobs"],
              timeout=600, marker="STAGE6 REAL POSTGRESQL JOB BLOBS PASS"),
@@ -157,7 +158,7 @@ def plan(py, folder):
         dict(name="D3_2 / local SQLite and fake S3 executor", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_executor.py",
-             "--junitxml", str(folder / "d3_2.xml")], timeout=600, junit=folder / "d3_2.xml", required=names_d3_2),
+             "--junitxml", str(folder / "d3_2.xml")], timeout=600, junit=folder / "d3_2.xml", required=NAMES_D3_2),
         dict(name="D3_2 / real PostgreSQL17 executor", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-executor"],
              timeout=600, marker="STAGE6 REAL POSTGRESQL EXECUTOR PASS"),
@@ -167,7 +168,7 @@ def plan(py, folder):
         dict(name="D4 / local SQLite and fake S3 jobs API", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_jobs_api.py",
-             "--junitxml", str(folder / "d4.xml")], timeout=600, junit=folder / "d4.xml", required=names_d4),
+             "--junitxml", str(folder / "d4.xml")], timeout=600, junit=folder / "d4.xml", required=NAMES_D4),
         dict(name="D4 / real PostgreSQL17 jobs API", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-jobs-api"],
              timeout=600, marker="STAGE6 REAL POSTGRESQL JOBS API PASS"),
@@ -177,7 +178,7 @@ def plan(py, folder):
         dict(name="D4_E / local SQLite and fake S3 D4-E", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_d4_e.py",
-             "--junitxml", str(folder / "d4_e.xml")], timeout=600, junit=folder / "d4_e.xml", required=names_d4_e),
+             "--junitxml", str(folder / "d4_e.xml")], timeout=600, junit=folder / "d4_e.xml", required=NAMES_D4_E),
         dict(name="D4_E / real PostgreSQL17 D4-E", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-d4-e"],
              timeout=1800, marker="STAGE6 REAL POSTGRESQL D4-E PASS"),
@@ -187,7 +188,7 @@ def plan(py, folder):
         dict(name="FG / local SQLite and fake S3 F-G", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_fg.py",
-             "--junitxml", str(folder / "fg.xml")], timeout=1800, junit=folder / "fg.xml", required=names_fg),
+             "--junitxml", str(folder / "fg.xml")], timeout=1800, junit=folder / "fg.xml", required=NAMES_FG),
         dict(name="FG / real PostgreSQL17 F-G", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-fg"],
              timeout=1800, marker="STAGE6 REAL POSTGRESQL F-G PASS"),
@@ -197,7 +198,7 @@ def plan(py, folder):
         dict(name="H / local SQLite and fake S3 H", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_h.py",
-             "--junitxml", str(folder / "h.xml")], timeout=1800, junit=folder / "h.xml", required=names_h),
+             "--junitxml", str(folder / "h.xml")], timeout=1800, junit=folder / "h.xml", required=NAMES_H),
         dict(name="H / real PostgreSQL17 H", requires=["dependencies", "docker preflight","H / local SQLite and fake S3 H"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-h"],
              timeout=1800, marker="STAGE6 REAL POSTGRESQL H PASS"),
@@ -210,7 +211,7 @@ def plan(py, folder):
         dict(name="H2 / local SQLite H2", requires=["dependencies"],
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "backend/tests/integration/test_stage6_h2.py",
-             "--junitxml", str(folder / "h2.xml")], timeout=1800, junit=folder / "h2.xml", required=names_h2),
+             "--junitxml", str(folder / "h2.xml")], timeout=1800, junit=folder / "h2.xml", required=NAMES_H2),
         dict(name="H2 / real PostgreSQL17 H2", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-h2"],
              timeout=1800, marker="STAGE6 REAL POSTGRESQL H2 PASS"),
@@ -224,7 +225,7 @@ def plan(py, folder):
              "backend/tests/unit/test_frozen_initial_migration.py",
              "backend/tests/integration/test_stage6_h2.py",
              "backend/tests/integration/test_annotation_migration.py",
-             "--junitxml", str(folder / "h22.xml")], timeout=1800, junit=folder / "h22.xml", required=names_h22),
+             "--junitxml", str(folder / "h22.xml")], timeout=1800, junit=folder / "h22.xml", required=NAMES_H22),
         dict(name="H22 / real PostgreSQL17 H22", requires=["dependencies", "docker preflight"],
              command=[py, "scripts/run_stage3_postgres_acceptance.py", "--stage6-h22"],
              timeout=1800, marker="STAGE6 REAL POSTGRESQL H22 PASS"),
@@ -238,7 +239,7 @@ def plan(py, folder):
              command=[py, "-m", "pytest", "-q", "-s", "-rs",
              "frontend_2/tests/test_ui.py", "frontend_2/tests/test_assets_api.py",
              "frontend_2/tests/test_api_client.py", "frontend_2/tests/test_qt_runtime.py",
-             "--junitxml", str(folder / "ij.xml")], timeout=600, junit=folder / "ij.xml", required=names_ij),
+             "--junitxml", str(folder / "ij.xml")], timeout=600, junit=folder / "ij.xml", required=NAMES_IJ),
         dict(name="IJ / React SQLite", requires=["IJ / React production build"],
              command=[py, "scripts/run_stage3_react_e2e.py", "--jobs"],
              timeout=600, marker="STAGE 6 REACT SQLITE JOBS E2E PASSED"),
@@ -275,9 +276,9 @@ def plan(py, folder):
 
 def main():
     if sys.argv[1:] not in ([], ["--master"]):
-        print("Stage6 FULL supports only --master or default stage6; no partial, skip or resume modes")
+        print("Stage6 FULL supports only master; no partial, skip or resume modes")
         return 2
-    branch = "master" if sys.argv[1:] else "stage6"
+    branch = "master"
     directory=make_log_dir()
     env={**os.environ,"PYTHONNOUSERSITE":"1","PYTHONUNBUFFERED":"1",
          "PYTHONIOENCODING":"utf-8","QT_QPA_PLATFORM":"offscreen"}
