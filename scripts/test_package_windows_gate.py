@@ -1,5 +1,6 @@
 """Offline checks for Windows installer publication."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -84,7 +85,26 @@ class PackageTest(unittest.TestCase):
         path = package.DEST + "/Setup.exe"
         self.assertIn("oid sha256:" + package.digest(self.exe), git(remote, "show", "master:" + path))
         checkout = self.root / "checkout"
-        subprocess.run(["git", "clone", str(remote), checkout], check=True)
+        template = self.root / "template"
+        hook = template / "hooks/post-checkout"
+        hook.parent.mkdir(parents=True)
+        hook.write_bytes(b"#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        config = self.root / "gitconfig"
+        git(self.root, "config", "--file", str(config), "filter.lfs.process", "git-lfs filter-process")
+        with patch.dict(os.environ, GIT_TEMPLATE_DIR=str(template), GIT_CONFIG_GLOBAL=str(config)):
+            package.clone_sources(remote, checkout, "master", cwd=self.root)
+        self.assertEqual(git(checkout, "status", "--porcelain"), "")
+        self.assertEqual((checkout / path).read_text().strip(), git(remote, "show", "master:" + path))
+        # Repeat publication from a checkout containing only the previous pointer.
+        git(checkout, "config", "user.name", "Test")
+        git(checkout, "config", "user.email", "test@example.org")
+        _, inventory, hashes = self.verified()
+        self.exe.write_bytes(b"MZ second fixture")
+        hashes.update(commit=git(checkout, "rev-parse", "HEAD"), setup_sha256=package.digest(self.exe))
+        package.publish(checkout, str(remote), self.exe, inventory, hashes)
+        checkout = self.root / "download"
+        package.clone_sources(remote, checkout, "master", cwd=self.root)
         git(checkout, "lfs", "install", "--local")
         git(checkout, "lfs", "pull")
         self.assertEqual((checkout / path).read_bytes(), self.exe.read_bytes())

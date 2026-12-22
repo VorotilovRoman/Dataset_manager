@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+from build_checkout import clone_sources
 from build_windows_setup import validate_setup_root
 from run_local_distribution import (
     FULL_RUNTIME_SHA256, check_windows_host, checked_sha, digest, full_iscc, full_runtime, git,
@@ -120,20 +121,19 @@ def main():
     runtime = full_runtime(local / "IDM-Tools", Path.home() / "Downloads")
     builds = local / "IDM-Builds"
     builds.mkdir(exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix=sha[:12] + "-", dir=builds))
-    print("Build output:", out, flush=True)
     base = Path.home() / ".idm-iq"
     base.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base, prefix="b") as folder:
         work = Path(folder)
         repo = work / "src"
-        subprocess.run(["git", "clone", "--no-hardlinks", "--single-branch", "-b", "master", ROOT, repo],
-                       check=True, env=dict(os.environ, GIT_LFS_SKIP_SMUDGE="1"))
+        clone_sources(ROOT, repo, "master", cwd=ROOT)
         if git(repo, "rev-parse", "HEAD") != sha:
             raise ValueError("Source changed during clone")
         if url:
             for key in ("user.name", "user.email"):
                 git(repo, "config", "--local", key, git(ROOT, "config", "--get", key))
+        out = Path(tempfile.mkdtemp(prefix=sha[:12] + "-", dir=builds))
+        print("Build output:", out, flush=True)
         archive = build(repo, work, out, sha, compiler, runtime)
         files = verify(out, sha, archive, compiler)
         print("Verified:", files[0], flush=True)

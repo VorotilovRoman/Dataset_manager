@@ -13,6 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from build_checkout import clone_commands
 from stage6_gate import ROOT, Log, git, guarded_sha, run_command, utc, write_summary
 
 EXPECTED = 9
@@ -215,9 +216,9 @@ def run_gate(*, install_only):
 
         for index, (clone, env) in enumerate(zip(clones, envs, strict=True), 1):
             def clone_step(clone=clone, env=env):
-                if not command(["git", "clone", "--no-hardlinks", "--branch", branch,
-                                str(ROOT), str(clone)], ROOT, env, timeout=900):
-                    return False
+                for argv in clone_commands(ROOT, clone, branch):
+                    if not command(argv, ROOT, dict(env, GIT_LFS_SKIP_SMUDGE="1"), timeout=900):
+                        return False
                 check_clone(clone, sha, branch)
                 return True
             if not group(f"fresh clone {index}", clone_step):

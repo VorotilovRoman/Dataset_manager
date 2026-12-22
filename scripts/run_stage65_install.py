@@ -5,6 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from build_checkout import clone_sources
 from run_master_full import run_gate
 from stage6_gate import ROOT, git, guarded_sha
 
@@ -32,11 +33,7 @@ def launch(root):
         clone = Path(folder) / "src"
         # A shallow repository cannot supply missing history. Never run a newer tip.
         source = git(root, "remote", "get-url", "origin") if shallow else str(root)
-        result = subprocess.run(
-            ["git", "clone", "--no-hardlinks", "--single-branch", "--branch", BRANCH,
-             "--", source, str(clone)], cwd=root, capture_output=True, timeout=900, check=False)
-        if result.returncode:
-            raise RuntimeError(f"isolated git clone failed (exit {result.returncode})")
+        clone_sources(source, clone, BRANCH, cwd=root)
         guarded_sha(clone, sha, branch=BRANCH)
         if git(clone, "rev-parse", "--is-shallow-repository") != "false":
             raise RuntimeError("full Git history required in isolated clone")

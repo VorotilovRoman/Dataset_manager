@@ -195,4 +195,5 @@ class StartupTests(unittest.TestCase):
             run.return_value.returncode = 0
             with self.assertRaisesRegex(RuntimeError, "HEAD changed"):
                 start.launch(Path(folder))
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 2)
+            self.assertIn("restore", run.call_args.args[0])
