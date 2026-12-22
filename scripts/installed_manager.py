@@ -257,7 +257,7 @@ def main(argv=None) -> int:
                 from installed_uninstall import deactivate
 
                 stop_backend(APP, runtime)
-                deactivate(APP, state, runtime)
+                deactivate(APP, state, runtime, fallback=True)
                 print("[DEACTIVATE PASS] State retained")
             elif args.action == "restore-copy":
                 from installed_maintenance import restore_copy

@@ -16,4 +16,4 @@
 
 Перед обновлением сделайте копию и проверьте [совместимость версий](extended/upgrade_and_rollback.md). Для удаления используйте «Установленные приложения» Windows или `uninstall.cmd`. Каталог данных сохраняется.
 
-[Восстановление из ZIP](extended/uninstall_and_reinstall.md) · [К началу](README.md)
+[Удаление и чистая переустановка](extended/uninstall_and_reinstall.md) · [К началу](README.md)

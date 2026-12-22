@@ -117,12 +117,9 @@ def publish(repo, url, exe, inventory, hashes):
     print("Pushed", head)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--push", action="store_true", help="Commit Setup and push to origin/master")
-    args = parser.parse_args()
+def package(push=False):
     check_windows_host()
-    sha, url = source(args.push)
+    sha, url = source(push)
     compiler = full_iscc()
     local = Path(os.environ["LOCALAPPDATA"])
     runtime = full_runtime(local / "IDM-Tools", Path.home() / "Downloads")
@@ -148,6 +145,14 @@ def main():
             if source(True) != (sha, url):
                 raise ValueError("Source changed during build")
             publish(repo, url, *files)
+        return archive, files[0], files[2]["setup_sha256"], sha
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--push", action="store_true", help="Commit Setup and push to origin/master")
+    args = parser.parse_args()
+    package(args.push)
 
 
 if __name__ == "__main__":

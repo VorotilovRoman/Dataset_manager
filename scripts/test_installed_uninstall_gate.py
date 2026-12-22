@@ -102,6 +102,43 @@ class UninstallTests(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         self.assert_preserved()
 
+    def test_panel_cleanup_checks_registration_and_preserves_data(self):
+        import reinstall_windows as wizard
+        import errno
+        import installed_maintenance as maintenance
+        import shutil
+
+        expected = wizard.expected_launchers(self.doc)
+        self.assertIn("start_desktop.cmd", expected)
+        (self.root / "stop.cmd").write_bytes(b"modified")
+        script = self.root / "uninstall_windows.ps1"
+        shutil.copyfile(Path(wizard.__file__).with_name(script.name), script)
+        with self.assertRaises(ValueError):
+            wizard.clean_launchers(self.root, expected)
+        with patch.object(maintenance, "bind_listener", side_effect=[
+                PermissionError(errno.EACCES, "httpd"), bind_listener(0)]):
+            uninstall.deactivate(self.app, self.state, self.runtime, fallback=True)
+        with patch.object(wizard, "registered", return_value=False):
+            self.assertFalse(wizard.removed(self.root, self.state, self.doc))
+        shutil.rmtree(self.root / "versions")
+        with patch.object(wizard, "registered", return_value=True):
+            self.assertFalse(wizard.removed(self.root, self.state, self.doc))
+        with patch.object(wizard, "registered", return_value=False):
+            self.assertTrue(wizard.removed(self.root, self.state, self.doc))
+            with self.assertRaises(ValueError):
+                wizard.removed(self.root, self.state, dict(self.doc, commit="c" * 40))
+        wizard.clean_launchers(self.root, expected)
+        self.assertFalse(script.exists())
+        self.assertEqual((self.root / "stop.cmd").read_bytes(), b"modified")
+        self.assert_preserved()
+
+    def test_panel_busy_does_not_deactivate(self):
+        for lock in ("installed-backend.lock", "storage-maintenance.lock"):
+            with exclusive(self.runtime / lock), self.assertRaises(Busy):
+                uninstall.deactivate(self.app, self.state, self.runtime, fallback=True)
+        self.assertEqual(active_app(self.root), self.app)
+        self.assert_preserved()
+
     def test_existing_marker_refuses(self):
         self.marker.write_bytes(b"previous")
         with self.assertRaisesRegex(LifecycleError, "deactivation"):

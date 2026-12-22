@@ -13,12 +13,14 @@ from idm_lifecycle import exclusive, bind_listener, LifecycleError
 from installed_state import deactivation_marker, resolve_state
 
 
-def deactivate(app: Path, state: Path, runtime: Path) -> None:
+def deactivate(app: Path, state: Path, runtime: Path, *, fallback=False) -> None:
     root = app.parents[1]
     receipt = root / "installation.json"
     with exclusive(runtime / "installed-backend.lock"):
         with exclusive(runtime / "storage-maintenance.lock"):
-            with bind_listener():
+            from installed_maintenance import maintenance_listener
+
+            with (maintenance_listener(runtime) if fallback else bind_listener()):
                 if receipt.is_symlink():
                     raise LifecycleError("Invalid deactivation state")
                 doc = json.loads(receipt.read_text(encoding="utf-8"))
