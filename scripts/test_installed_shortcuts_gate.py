@@ -31,6 +31,21 @@ class ShortcutTests(unittest.TestCase):
                 path.write_text("Traceback (most recent call last):\nRuntimeError: private text")
             self.assertEqual(startup_errors(logs, {old}), [new.name + ": RuntimeError"])
 
+    def test_port_diagnostics_only_read_process_metadata(self):
+        import open_installed as launcher
+        from contextlib import redirect_stdout
+        from io import StringIO
+        with patch.dict(launcher.os.environ, SystemRoot="Windows"), \
+                patch.object(launcher, "bind_listener", side_effect=OSError(10048, "busy")), \
+                patch.object(launcher.subprocess, "run") as run, redirect_stdout(StringIO()) as output:
+            run.return_value.stdout = b"[Port] PID=123 Process=test"
+            launcher.diagnose_port()
+            self.assertIn("PID=123", output.getvalue())
+            query = run.call_args.args[0][-1]
+            self.assertIn("Get-NetTCPConnection", query)
+            self.assertNotIn("Stop-Process", query)
+            self.assertNotIn("CommandLine", query)
+
     def test_existing_install_launch(self):
         import open_installed as launcher
         with tempfile.TemporaryDirectory() as folder:

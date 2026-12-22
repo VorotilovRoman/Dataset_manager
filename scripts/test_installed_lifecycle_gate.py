@@ -99,6 +99,23 @@ class LifecycleTests(unittest.TestCase):
                 spawn.assert_not_called()
             self.assertEqual(listener.getsockname()[1], port)
 
+    def test_fallback_clients_share_selected_port(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(manager, "spawn") as spawn, \
+                patch.object(manager, "wait_ready"), patch.object(manager, "bind_listener") as bind, \
+                patch.object(manager.webbrowser, "open", return_value=True) as browser:
+            state = Path(folder).resolve()
+            runtime = runtime_dir(state)
+            bind.side_effect = [OSError("occupied"), bind_listener(0)]
+            nonce = manager.ensure_backend(APP, state, runtime, fallback=True)
+            args = spawn.call_args.args[0]
+            self.assertEqual(args[args.index("--managed-port") + 1], "8001")
+            spawn.return_value.wait.side_effect = subprocess.TimeoutExpired("desktop", 3)
+            manager.launch_clients("both", state, runtime, nonce, 8001)
+            self.assertTrue(browser.call_args.args[0].startswith("http://127.0.0.1:8001/#idm-launch="))
+            self.assertEqual(spawn.call_args.kwargs["port"], 8001)
+            with self.assertRaises(LifecycleError):
+                manager.launch_clients("web", state, runtime, nonce, 8011)
+
     def test_active_other_version_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder).resolve()

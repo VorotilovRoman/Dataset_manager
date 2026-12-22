@@ -321,6 +321,17 @@ class TicketTests(unittest.TestCase):
             self.assertFalse(consume(self.runtime, NONCE, ticket))
         self.assertFalse(consume(self.runtime, OTHER, issue(self.runtime, NONCE)))
 
+    def test_alternate_port_requires_exact_origin_and_host(self):
+        app = FastAPI()
+        app.state.settings = type("Settings", (), {"api_token": SecretStr(TOKEN)})()
+        install_local_launch(app, self.state, NONCE, port=8001)
+        origin = "http://127.0.0.1:8001"
+        body = {"ticket": issue(self.runtime, NONCE)}
+        with TestClient(app, base_url=origin, client=("127.0.0.1", 12345)) as client:
+            for headers in ({"Origin": ORIGIN}, {"Origin": origin, "Host": "127.0.0.1:8000"}):
+                self.assertEqual(client.post(EXCHANGE, json=body, headers=headers).status_code, 403)
+            self.assertEqual(client.post(EXCHANGE, json=body, headers={"Origin": origin}).status_code, 200)
+
     def test_exchange_success_replay_and_openapi(self):
         ticket = issue(self.runtime, NONCE)
         with self.client() as client:

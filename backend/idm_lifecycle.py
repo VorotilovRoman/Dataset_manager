@@ -12,6 +12,7 @@ import tempfile
 
 HOST = "127.0.0.1"
 PORT = 8000
+MANAGED_PORTS = range(PORT, PORT + 11)
 INSTANCE_HEADER = "X-IDM-Instance"
 NONCE = re.compile(r"[a-f0-9]{32}")
 
@@ -78,7 +79,7 @@ def record_path(runtime: Path) -> Path:
     return runtime / "installed-backend.json"
 
 
-def write_record(runtime: Path, nonce: str, app_root: Path) -> None:
+def write_record(runtime: Path, nonce: str, app_root: Path, port: int = PORT) -> None:
     validate_nonce(nonce)
     path = record_path(runtime)
     if path.is_symlink():
@@ -86,7 +87,7 @@ def write_record(runtime: Path, nonce: str, app_root: Path) -> None:
     fd, name = tempfile.mkstemp(prefix=".instance-", dir=runtime)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump({"instance": nonce, "app": str(app_root), "pid": os.getpid()}, stream)
+            json.dump({"instance": nonce, "app": str(app_root), "pid": os.getpid(), "port": port}, stream)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(name, path)
@@ -104,10 +105,12 @@ def read_record(runtime: Path) -> dict | None:
         return None
     except (UnicodeError, ValueError) as exc:
         raise LifecycleError("Invalid instance record") from exc
-    if (not isinstance(doc, dict) or set(doc) != {"instance", "app", "pid"}
+    if (not isinstance(doc, dict) or set(doc) - {"port"} != {"instance", "app", "pid"}
+            or type(doc.get("port", PORT)) is not int or not 1024 <= doc.get("port", PORT) <= 65535
             or not isinstance(doc["app"], str) or not isinstance(doc["pid"], int)
             or doc["pid"] <= 0):
         raise LifecycleError("Invalid instance record")
+    doc.setdefault("port", PORT)
     validate_nonce(doc["instance"])
     return doc
 

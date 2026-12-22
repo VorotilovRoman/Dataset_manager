@@ -31,7 +31,7 @@ from app.storage.factory import make_storage_backend
 logger = logging.getLogger("idm.http")
 
 
-def create_app(settings: Settings | None = None, *, job_handlers=None, managed_root=None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, job_handlers=None, managed_root=None, local_origin: str | None = None) -> FastAPI:
     if settings is None and managed_root is None:
         managed_root = STATE_ROOT
     current = (load_settings(managed_root, settings) if managed_root is not None
@@ -151,7 +151,7 @@ def create_app(settings: Settings | None = None, *, job_handlers=None, managed_r
     )
     api.add_middleware(
         CORSMiddleware,
-        allow_origins=current.cors_origins,
+        allow_origins=current.cors_origins if local_origin is None else [local_origin],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-Match", "Idempotency-Key"],

@@ -4,7 +4,7 @@ let exchange: Promise<string | null> | undefined
 export function localLaunch(): Promise<string | null> {
   if (exchange) return exchange
   const match = /^#idm-launch=([a-f0-9]{64})$/.exec(window.location.hash)
-  if (!match || window.location.origin !== 'http://127.0.0.1:8000') {
+  if (!match || !/^http:\/\/127\.0\.0\.1:80(?:0[0-9]|10)$/.test(window.location.origin)) {
     return Promise.resolve(null)
   }
   window.history.replaceState(null, '', window.location.pathname + window.location.search)

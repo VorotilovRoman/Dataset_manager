@@ -38,7 +38,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--production", action="store_true", help="Serve compiled React without reload")
     parser.add_argument("--state-root", type=Path, help="Persistent state directory (production only)")
     parser.add_argument("--managed-instance", help=argparse.SUPPRESS)
+    parser.add_argument("--managed-port", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.managed_port is not None and not args.managed_instance:
+        parser.error("A managed port requires a managed instance")
+    if args.managed_instance:
+        from idm_lifecycle import MANAGED_PORTS, PORT, HOST
+        port = PORT if args.managed_port is None else args.managed_port
+        if port not in MANAGED_PORTS:
+            parser.error("Invalid local port")
     if args.managed_instance and (not args.production or args.preflight_only):
         parser.error("Managed instance requires production server mode")
 
@@ -106,14 +114,18 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.managed_instance:
                     raise RuntimeError("Installed versions require the managed launcher")
                 verify_installed_state(ROOT, state_root)
-            from app.main import app
+            if args.managed_instance:
+                from app.main import create_app
+                app = create_app(local_origin=f"http://{HOST}:{port}")
+            else:
+                from app.main import app
             from app.production_web import mount_production_web
 
             mount_production_web(app, ROOT / "frontend" / "dist")
             if args.managed_instance:
                 from app.local_launch import install_local_launch
 
-                install_local_launch(app, state_root, args.managed_instance)
+                install_local_launch(app, state_root, args.managed_instance, port)
             return app
 
         if args.managed_instance:
@@ -121,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             from managed_server import serve_managed
 
             try:
-                return serve_managed(production_app, state_root, ROOT, args.managed_instance)
+                return serve_managed(production_app, state_root, ROOT, args.managed_instance, port=port)
             except (LifecycleError, OSError):
                 print("[Lifecycle] Cannot acquire backend ownership or bind port", file=sys.stderr)
                 return 2

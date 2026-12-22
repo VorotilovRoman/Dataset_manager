@@ -15,6 +15,39 @@ from installed_shortcuts import create_shortcuts
 from installed_state import resolve_state
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from idm_lifecycle import bind_listener  # noqa: E402
+
+
+def diagnose_port():
+
+    try:
+        with bind_listener():
+            print("[Port] 127.0.0.1:8000 available")
+        return
+    except OSError as exc:
+        print("[Port] 127.0.0.1:8000 unavailable. OS error", getattr(exc, "winerror", exc.errno))
+    # Do not expose command lines, contact the listener or terminate it.
+    ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    query = """
+    Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue |
+      Where-Object { $_.LocalAddress -in '0.0.0.0','127.0.0.1','::' } |
+      ForEach-Object {
+        $owner = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+        Write-Output ('[Port] PID={0} Process={1}' -f $_.OwningProcess, $owner.ProcessName)
+      }
+    """
+    try:
+        result = subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", query],
+                                capture_output=True, timeout=15, check=False)
+        if result.stdout.strip():
+            print(result.stdout.decode(errors="replace").strip())
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    print("[Port] No visible listener. Windows may reserve or restrict this port.")
+
+
 def find_install():
     import winreg
 
@@ -105,6 +138,9 @@ if __name__ == "__main__":
     if os.name != "nt":
         parser.error("Windows required")
     try:
-        sys.exit(launch(args.root or find_install(), args.action, args.shortcuts))
+        result = launch(args.root or find_install(), args.action, args.shortcuts)
+        if result:
+            diagnose_port()
+        sys.exit(result)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         sys.exit(str(exc))

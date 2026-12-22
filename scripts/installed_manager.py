@@ -20,13 +20,18 @@ from installed_permissions import PrivateACLError, safe_acl_failure
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP / "backend"))
 from idm_lifecycle import (  # noqa: E402
-    HOST, PORT, INSTANCE_HEADER, Busy, LifecycleError, backend_busy, bind_listener,
+    HOST, PORT, MANAGED_PORTS, INSTANCE_HEADER, Busy, LifecycleError, backend_busy, bind_listener,
     exclusive, read_record, request_stop, runtime_dir, stop_path,
 )
 
 START_TIMEOUT = 90
 STOP_TIMEOUT = 90
-URL = f"http://{HOST}:{PORT}/"
+
+
+def server_url(port: int) -> str:
+    if port not in MANAGED_PORTS:
+        raise LifecycleError("Invalid managed port")
+    return f"http://{HOST}:{port}/"
 
 
 def installation_state(app: Path) -> Path:
@@ -46,7 +51,8 @@ def installation_state(app: Path) -> Path:
 def child_env(state: Path) -> dict[str, str]:
     env = {k: v for k, v in clean_environment(state).items()
            if k.upper() not in {"IDM_API_URL", "IDM_LOCAL_LAUNCH_TICKET"}}
-    env["IDM_API_URL"] = URL.rstrip("/")
+    env.pop("IDM_LOCAL_PORT", None)
+    env["IDM_API_URL"] = server_url(PORT).rstrip("/")
     return env
 
 
@@ -64,12 +70,14 @@ def ready(nonce: str, port: int = PORT) -> bool:
         connection.close()
 
 
-def spawn(args: list[str], cwd: Path, state: Path, log: Path, *, ticket: str | None = None):
+def spawn(args: list[str], cwd: Path, state: Path, log: Path, *, ticket: str | None = None, port: int = PORT):
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} \
         if os.name == "nt" else {"start_new_session": True}
     env = child_env(state)
     env.pop("IDM_LOCAL_LAUNCH_TICKET", None)
     if ticket is not None:
+        env["IDM_API_URL"] = server_url(port).rstrip("/")
+        env["IDM_LOCAL_PORT"] = str(port)
         env["IDM_LOCAL_LAUNCH_TICKET"] = ticket
     with log.open("ab") as stream:
         return subprocess.Popen(args, cwd=cwd, env=env,
@@ -95,24 +103,29 @@ def wait_ready(runtime: Path, app: Path, nonce: str, process=None) -> None:
         if record is not None and record["instance"] == nonce and record["app"] == str(app):
             if stop_path(runtime, nonce).exists():
                 raise LifecycleError("Backend shutdown already requested")
-            if backend_busy(runtime) and ready(nonce):
+            server_url(record["port"])
+            if backend_busy(runtime) and ready(nonce, record["port"]):
                 return
         time.sleep(0.2)
     raise LifecycleError("Backend readiness timed out; inspect backend log")
 
 
-def ensure_backend(app: Path, state: Path, runtime: Path) -> str:
+def ensure_backend(app: Path, state: Path, runtime: Path, *, fallback=False) -> str:
     if backend_busy(runtime):
         record = owned_record(runtime, app)
         nonce = record["instance"]
         wait_ready(runtime, app, nonce)
         return nonce
 
-    try:
-        with bind_listener():
-            pass
-    except OSError as exc:
-        raise LifecycleError("Port 8000 is occupied; no foreign process was stopped") from exc
+    for port in MANAGED_PORTS if fallback else (PORT,):
+        try:
+            with (bind_listener() if port == PORT else bind_listener(port)):
+                break
+        except OSError:
+            continue
+    else:
+        raise LifecycleError("Local port(s) occupied or unavailable; no foreign process was stopped")
+    print("[Server] Starting " + server_url(port), flush=True)
 
     nonce = secrets.token_hex(16)
     logs = state / "logs"
@@ -122,7 +135,7 @@ def ensure_backend(app: Path, state: Path, runtime: Path) -> str:
     log = logs / ("backend-" + nonce + ".log")
     process = spawn([sys.executable, str(app / "backend" / "run.py"),
                      "--production", "--state-root", str(state),
-                     "--managed-instance", nonce, "--no-docker"], app, state, log)
+                     "--managed-instance", nonce, "--managed-port", str(port), "--no-docker"], app, state, log)
     try:
         wait_ready(runtime, app, nonce, process)
     except (LifecycleError, OSError, KeyboardInterrupt):
@@ -152,23 +165,26 @@ def status(app: Path, runtime: Path) -> int:
     if not backend_busy(runtime):
         print("[Status] No managed backend running")
         return 0
-    nonce = owned_record(runtime, app)["instance"]
-    if not stop_path(runtime, nonce).exists() and ready(nonce):
-        print("[Status] Backend ready at " + URL)
+    record = owned_record(runtime, app)
+    nonce, port = record["instance"], record["port"]
+    url = server_url(port)
+    if not stop_path(runtime, nonce).exists() and ready(nonce, port):
+        print("[Status] Backend ready at " + url)
         return 0
     print("[Status] Backend starting, stopping, or not ready")
     return 2
 
 
-def launch_clients(action: str, state: Path, runtime: Path, instance: str) -> None:
+def launch_clients(action: str, state: Path, runtime: Path, instance: str, port: int = PORT) -> None:
     from idm_launch_ticket import issue
 
+    url = server_url(port)
     errors = []
     if action in ("web", "both"):
-        print("[Web] Opening " + URL, flush=True)
+        print("[Web] Opening " + url, flush=True)
         # Keep the one-use ticket out of logs and HTTP requests.
         try:
-            opened = webbrowser.open(URL + "#idm-launch=" + issue(runtime, instance))
+            opened = webbrowser.open(url + "#idm-launch=" + issue(runtime, instance))
         except (webbrowser.Error, OSError):
             opened = False
         if not opened:
@@ -178,7 +194,7 @@ def launch_clients(action: str, state: Path, runtime: Path, instance: str) -> No
         log = state / "logs" / ("desktop-" + secrets.token_hex(16) + ".log")
         try:
             process = spawn([sys.executable, "-m", "frontend_2"], APP, state, log,
-                            ticket=issue(runtime, instance))
+                            ticket=issue(runtime, instance), port=port)
             code = process.wait(timeout=3)
         except subprocess.TimeoutExpired:
             pass  # Still running. Do not wait for the user to close the GUI.
@@ -309,11 +325,15 @@ def main(argv=None) -> int:
             elif args.action == "status":
                 return status(APP, runtime)
             else:
-                print("[Server] Starting or checking " + URL, flush=True)
+                print("[Server] Checking local service...", flush=True)
                 print("[Logs]", state / "logs", flush=True)
-                instance = ensure_backend(APP, state, runtime)
-                launch_clients(args.action, state, runtime, instance)
-                print("[START PASS] Backend ready at " + URL)
+                instance = ensure_backend(APP, state, runtime, fallback=args.action != "server")
+                record = owned_record(runtime, APP)
+                url = server_url(record["port"])
+                if record["instance"] != instance or not ready(instance, record["port"]):
+                    raise LifecycleError("Server identity changed before launch")
+                launch_clients(args.action, state, runtime, instance, record["port"])
+                print("[START PASS] Backend ready at " + url)
         return 0
     except Busy:
         print("[Lifecycle] Another command is running; retry later", file=sys.stderr)

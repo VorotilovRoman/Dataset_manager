@@ -12,7 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 ORIGIN = f"http://{HOST}:{PORT}"
 
 
-def install_local_launch(app: FastAPI, state: Path, instance: str) -> None:
+def install_local_launch(app: FastAPI, state: Path, instance: str, port: int = PORT) -> None:
     runtime = runtime_dir(state)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[HOST])
 
@@ -21,8 +21,8 @@ def install_local_launch(app: FastAPI, state: Path, instance: str) -> None:
         headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
         denied = JSONResponse({"error": "Launch ticket rejected"}, status_code=403, headers=headers)
         if (request.client is None or request.client.host != HOST
-                or request.headers.get("host") != f"{HOST}:{PORT}"
-                or request.headers.get("origin") != ORIGIN
+                or request.headers.get("host") != f"{HOST}:{port}"
+                or request.headers.get("origin") != f"http://{HOST}:{port}"
                 or request.headers.get("content-type") != "application/json"):
             return denied
         raw = bytearray()

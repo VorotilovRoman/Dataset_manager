@@ -27,7 +27,7 @@ def serve_managed(app_factory, state: Path, app_root: Path, nonce: str, *, port:
     with exclusive(runtime / "installed-backend.lock"):
         # Bind before importing/initializing storage. Never adopt an unrelated port.
         with bind_listener(port) as listener:
-            write_record(runtime, nonce, app_root)
+            write_record(runtime, nonce, app_root, listener.getsockname()[1])
             try:
                 if stop_file.exists():
                     return 2
