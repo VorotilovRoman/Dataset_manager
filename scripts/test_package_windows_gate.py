@@ -5,7 +5,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import build_windows_setup as setup
 import package_windows as package
 from release_idm import INPUTS
 
@@ -41,6 +43,24 @@ class PackageTest(unittest.TestCase):
 
     def verified(self):
         return package.verify(self.root, self.sha, self.exe, self.exe)
+
+    def test_setup_command_uses_isolated_sibling(self):
+        work = self.root.resolve()
+        repo = work / "src"
+        budget = len(str(work / "w/s12345678").encode("utf-16-le")) // 2
+        self.enterContext(patch.object(setup, "MAX_BUILD_WORK_UNITS", budget))
+        with patch.object(package, "ensure_node"), patch.object(shutil, "which", return_value="npm.cmd"), \
+                patch.object(subprocess, "run") as run:
+            package.build(repo, work, work / "out", self.sha, "ISCC.exe", "python.tar.gz")
+        command = run.call_args.args[0]
+        self.assertEqual(command[1], "scripts/build_windows_setup.py")
+        base = command[command.index("--work-root") + 1]
+        with patch.object(setup, "ROOT", repo):
+            with self.assertRaisesRegex(ValueError, "outside"):
+                setup.setup_workspace(work)
+            scratch = setup.setup_workspace(base)
+        self.assertEqual(scratch.parent.parent, work)
+        self.assertTrue(scratch.is_dir())
 
     def test_changed_setup(self):
         self.exe.write_bytes(b"MZ changed")

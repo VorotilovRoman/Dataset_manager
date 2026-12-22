@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+from build_windows_setup import validate_setup_root
 from run_local_distribution import (
     FULL_RUNTIME_SHA256, check_windows_host, checked_sha, digest, full_iscc, full_runtime, git,
 )
@@ -39,6 +40,8 @@ def build(repo, work, out, sha, compiler, runtime):
     def run(*args):
         subprocess.run(args, cwd=repo, check=True)
 
+    setup_root = (work / "w").resolve()
+    validate_setup_root(setup_root, repo.resolve())
     ensure_node(work)
     npm = shutil.which("npm.cmd")
     if not npm:
@@ -54,7 +57,7 @@ def build(repo, work, out, sha, compiler, runtime):
     run(py, "scripts/release_idm.py", "build", out / "zip")
     archive = out / "zip" / f"Dataset_manager-candidate-{sha[:12]}.zip"
     run(py, "scripts/build_windows_setup.py", "--archive", archive, "--commit", sha,
-        "--out", out / "setup", "--work-root", work, "--iscc", compiler,
+        "--out", out / "setup", "--work-root", setup_root, "--iscc", compiler,
         "--runtime", runtime, "--runtime-sha256", FULL_RUNTIME_SHA256)
     return archive
 

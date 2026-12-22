@@ -27,15 +27,19 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_BUILD_WORK_UNITS = 55
 
 
-def setup_workspace(base: Path) -> Path:
-    """Keep the runtime, verified ZIP and trial venv out of long report paths."""
-    base = base.resolve()
-    if base == ROOT or base.is_relative_to(ROOT) or ROOT.is_relative_to(base):
+def validate_setup_root(base: Path, repo: Path) -> None:
+    """Check resolved paths before allocating the workspace."""
+    if base.is_relative_to(repo) or repo.is_relative_to(base):
         raise ValueError("Setup work root must be outside the source repository")
     if any(char in str(base) for char in '%!&|<>^'):
         raise ValueError("Unsafe Setup work root")
     if len(str(base / 's12345678').encode('utf-16-le')) // 2 > MAX_BUILD_WORK_UNITS:
         raise ValueError("Setup work root too long; use --work-root with a short local directory")
+
+
+def setup_workspace(base: Path) -> Path:
+    base = base.resolve()
+    validate_setup_root(base, ROOT)
     base.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix='s', dir=base))
 
