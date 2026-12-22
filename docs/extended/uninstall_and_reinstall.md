@@ -25,6 +25,14 @@ git fetch --no-tags --refmap= https://github.com/VorotilovRoman/Dataset_manager.
 
 Скрипт создаёт временную копию master и убирает её при выходе. Рабочие файлы, индекс и локальная ветка остаются как были. Для публикации проверенного Setup через Git LFS добавьте в конец команды `--push`.
 
+## Обновить SQLite без удаления при сбое Git
+
+Закройте Web и Desktop, запустите `stop.cmd` из папки установки. В Git Bash выполните команду ниже. Она соберёт обновление из временной копии master и откроет Web. Понадобятся инструменты сборки.
+
+```bash
+git fetch --no-tags --refmap= https://github.com/VorotilovRoman/Dataset_manager.git master && git show FETCH_HEAD:scripts/reinstall_from_master.py | py -3.12 -I - --update
+```
+
 ## Безопасное удаление
 
 Закрыть окна PySide6 и браузер, прекратить все другие операции с хранилищем. Для SQLite предварительно выполнить backup.cmd и скопировать проверенный snapshot в отдельный защищённый каталог (backup содержит секреты).

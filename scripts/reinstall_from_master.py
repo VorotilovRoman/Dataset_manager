@@ -9,7 +9,7 @@ import tempfile
 ORIGIN = "https://github.com/VorotilovRoman/Dataset_manager.git"
 
 
-def reinstall(push=False, check=None):
+def reinstall(push=False, check=None, update=False):
     base = Path.home() / ".idm-iq"
     base.mkdir(exist_ok=True)
     env = {k: v for k, v in os.environ.items() if k.upper() not in {
@@ -35,7 +35,11 @@ def reinstall(push=False, check=None):
                     raise ValueError("Missing Git setting: " + key)
                 git("config", "--local", key, identity)
         print("Isolated master:", git("rev-parse", "HEAD"), flush=True)
-        command = [sys.executable, "-E", "-s", "-B", "scripts/reinstall_windows.py"]
+        command = [sys.executable, "-E", "-s", "-B"]
+        if update:
+            command.extend(["scripts/open_installed.py", "web", "--update"])
+        else:
+            command.append("scripts/reinstall_windows.py")
         if check is not None:
             command.extend(["--check", check])
         elif push:
@@ -46,12 +50,13 @@ def reinstall(push=False, check=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--update", action="store_true", help="Update SQLite in place and open Web")
     mode.add_argument("--check", metavar="SHA", help="Verify only, without building or uninstalling")
     mode.add_argument("--push", action="store_true", help="Publish verified Setup to master via Git LFS")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("Windows required")
     try:
-        reinstall(args.push, args.check)
+        reinstall(args.push, args.check, args.update)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit("[Isolated reinstall] " + str(exc))

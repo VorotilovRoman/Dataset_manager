@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, LoaderCircle, Maximize2, RefreshCw, Search, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { allProjects, allClasses } from '../../shared/api/catalog'
 import { assetBinary, listAssets, uploadAssets, verifiedAssetOriginal, listMemberships, attachAsset, detachAsset, checkAssetIntegrity, getAssetMetadata, saveAssetMetadata } from '../../shared/api/assets'
@@ -38,8 +38,8 @@ function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const downloadControl = useRef<AbortController | null>(null)
-  const [zoom, setZoom] = useState(1)
-  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const stage = useRef<HTMLDivElement>(null)
+  const [{ zoom, x, y }, setView] = useState({ zoom: 1, x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const [memberships, setMemberships] = useState<AssetMembership[]>([])
   const [membershipReady, setMembershipReady] = useState(false)
@@ -140,7 +140,7 @@ function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
     const abort = new AbortController()
     let blobUrl: string | null = null
     setUrl(null)
-    setZoom(1); setPan({ x: 0, y: 0 }); setError('')
+    setView({ zoom: 1, x: 0, y: 0 }); setError('')
     assetBinary(token, asset.id, 'display', abort.signal)
       .then(blob => {
         if (abort.signal.aborted) return
@@ -164,23 +164,46 @@ function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
-  const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }) }
-  const increase = () => setZoom(current => Math.min(8, Math.round((current + 0.25) * 100) / 100))
-  const decrease = () => setZoom(current => Math.max(1, Math.round((current - 0.25) * 100) / 100))
+  const reset = useCallback(() => {
+    drag.current = null
+    setView({ zoom: 1, x: 0, y: 0 })
+  }, [])
+  const zoomAt = useCallback((step: number, px = 0, py = 0) => {
+    setView(old => {
+      const next = Math.max(1, Math.min(8, old.zoom + step))
+      if (next === 1) return { zoom: 1, x: 0, y: 0 }
+      const ratio = next / old.zoom
+      return { zoom: next, x: px + (old.x - px) * ratio, y: py + (old.y - py) * ratio }
+    })
+  }, [])
 
-  function onWheel(event: WheelEvent<HTMLDivElement>) {
-    event.preventDefault()
-    setZoom(current => Math.max(1, Math.min(8, current + (event.deltaY < 0 ? 0.25 : -0.25))))
-  }
+  useEffect(() => {
+    const el = stage.current!
+    function wheel(event: WheelEvent) {
+      event.preventDefault()
+      if (!event.deltaY || drag.current) return
+      const rect = el.getBoundingClientRect()
+      zoomAt(event.deltaY < 0 ? .25 : -.25,
+        event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2)
+    }
+    el.addEventListener('wheel', wheel, { passive: false })
+    return () => el.removeEventListener('wheel', wheel)
+  }, [zoomAt])
+
   function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (event.button === 1) {
+      event.preventDefault()
+      reset()
+      return
+    }
     if (event.button !== 0 || zoom <= 1) return
-    drag.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }
+    drag.current = { x: event.clientX, y: event.clientY, panX: x, panY: y }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
   function dragImage(event: PointerEvent<HTMLDivElement>) {
     if (!drag.current) return
     const d = drag.current
-    setPan({ x: d.panX + event.clientX - d.x, y: d.panY + event.clientY - d.y })
+    setView({ zoom, x: d.panX + event.clientX - d.x, y: d.panY + event.clientY - d.y })
   }
 
   function cancelDownload() {
@@ -231,13 +254,13 @@ function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
   }}>
     <section className="gallery-viewer" role="dialog" aria-modal="true" aria-label={`Просмотр ${asset.original_filename}`}>
       <header className="gallery-viewer-header">
-        <div><h2>{asset.original_filename}</h2>
+        <div className="gallery-file"><h2 title={asset.original_filename}>{asset.original_filename}</h2>
           <p>{asset.width} × {asset.height} · {asset.bit_depth} бит · {fileSize(asset.byte_size)}</p></div>
         <div className="gallery-viewer-controls">
-          <button className="button subtle" onClick={decrease} aria-label="Уменьшить масштаб"><ZoomOut size={17}/></button>
-          <span aria-live="polite">{Math.round(zoom * 100)}%</span>
-          <button className="button subtle" onClick={increase} aria-label="Увеличить масштаб"><ZoomIn size={17}/></button>
-          <button className="button subtle" onClick={reset} aria-label="Сбросить масштаб"><Maximize2 size={17}/></button>
+          <button className="button subtle" onClick={() => zoomAt(-.25)} aria-label="Уменьшить масштаб"><ZoomOut size={17}/></button>
+          <span title="100% — снимок целиком" aria-live="polite">{Math.round(zoom * 100)}%</span>
+          <button className="button subtle" onClick={() => zoomAt(.25)} aria-label="Увеличить масштаб"><ZoomIn size={17}/></button>
+          <button className="button subtle" onClick={reset} title="Вписать в окно" aria-label="Сбросить масштаб"><Maximize2 size={17}/></button>
           <button className="button primary" onClick={() => void download()} disabled={busy}>
             <Download size={17}/> Скачать оригинал
           </button>
@@ -245,53 +268,59 @@ function Viewer({ token, asset, onClose, projects, onChanged, onAnnotate }: {
             <X size={17}/> Отменить скачивание
           </button>}
           {onAnnotate && <button className="button subtle" disabled={metadataBusy || busy} onClick={onAnnotate}>Разметить</button>}
-          <button className="button subtle" onClick={onClose} aria-label="Закрыть просмотр"><X size={18}/></button>
+          <button className="button subtle gallery-close" onClick={onClose} aria-label="Закрыть просмотр"><X size={18}/></button>
         </div>
       </header>
-      <div className="gallery-tip">Полное разрешение первого кадра, без изменения исходных байтов. Высокая разрядность нормализуется только для отображения.</div>
-      <details className="gallery-tip gallery-memberships" open>
-        <summary>Принадлежность к проектам</summary>
-        {membershipError && <p role="status">{membershipError}</p>}
-        {!membershipReady && <p>Список принадлежностей пока недоступен.</p>}
-        {memberships.map(item => <div key={item.project_id}>
-          <span>{item.project_name}{item.display_name ? ' — ' + item.display_name : ''} </span>
-          <button className="button subtle" type="button" disabled={membershipBusy || !membershipReady}
-            aria-label={`Отвязать от ${item.project_name}`}
-            onClick={() => void changeMembership(item.project_id, true)}>Отвязать</button>
-        </div>)}
-        <label>Добавить в проект <select aria-label="Добавить в проект" value={targetProject}
-          disabled={membershipBusy || !membershipReady} onChange={event => setTargetProject(event.target.value)}>
-          <option value="">Выберите проект</option>
-          {projects.filter(p => !memberships.some(m => m.project_id === p.id))
-            .map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select></label>
-        <button className="button subtle" type="button" disabled={membershipBusy || !membershipReady || !targetProject}
-          onClick={() => void changeMembership(targetProject, false)}>Привязать изображение</button>
-        <button className="button subtle" type="button" disabled={membershipBusy}
-          onClick={() => void verifyIntegrity()}>Проверить целостность</button>
-        {integrity && <p role="status">{integrity}</p>}
-      </details>
-      <details className="gallery-tip gallery-metadata">
-        <summary>Пользовательское описание</summary>
-        <label>Описание изображения <textarea aria-label="Описание изображения" maxLength={4000}
-          value={description} disabled={metadataBusy || metadataRevision === null}
-          onChange={event => setDescription(event.target.value)}/></label>
-        <button className="button subtle" type="button" disabled={metadataBusy || metadataRevision === null}
-          onClick={() => void updateDescription(false)}>Сохранить описание</button>
-        <button className="button subtle" type="button" disabled={metadataBusy}
-          onClick={() => void updateDescription(true)}>Обновить описание</button>
-        {metadataNotice && <p role="status">{metadataNotice}</p>}
-      </details>
       {error && <div className="alert" role="alert"><AlertCircle size={16}/>{error}</div>}
-      <div className="gallery-image-stage" onWheel={onWheel} onPointerDown={startDrag}
-           onPointerMove={dragImage} onPointerUp={() => { drag.current = null }}
-           onPointerCancel={() => { drag.current = null }} onDoubleClick={reset}
-           style={{ cursor: zoom > 1 ? 'grab' : 'default' }}>
-        {url ? <img src={url} alt={asset.original_filename} draggable={false}
-          style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }} /> :
-          <span>{error ? 'Не удалось открыть изображение' : 'Загрузка изображения…'}</span>}
+      <div className="gallery-viewer-body">
+        <div className="gallery-image-stage" ref={stage} onAuxClick={e => e.preventDefault()} onPointerDown={startDrag}
+             onPointerMove={dragImage} onPointerUp={() => { drag.current = null }}
+             onPointerCancel={() => { drag.current = null }} onDoubleClick={reset}
+             style={{ cursor: zoom > 1 ? 'grab' : 'default' }}>
+          {url ? <img src={url} alt={asset.original_filename} draggable={false}
+            style={{ transform: `translate(${x}px, ${y}px) scale(${zoom})` }} /> :
+            <span>{error ? 'Не удалось открыть изображение' : 'Загрузка изображения…'}</span>}
+        </div>
+        <aside className="gallery-properties" aria-label="Свойства изображения">
+          <details className="gallery-memberships" open>
+            <summary>Принадлежность к проектам</summary>
+            {membershipError && <p role="status">{membershipError}</p>}
+            {!membershipReady && <p>Список принадлежностей пока недоступен.</p>}
+            {memberships.map(item => <div className="gallery-project-row" key={item.project_id}>
+              <span>{item.project_name}{item.display_name ? ' — ' + item.display_name : ''} </span>
+              <button className="button subtle" type="button" disabled={membershipBusy || !membershipReady}
+                aria-label={`Отвязать от ${item.project_name}`}
+                onClick={() => void changeMembership(item.project_id, true)}>Отвязать</button>
+            </div>)}
+            <label>Добавить в проект <select aria-label="Добавить в проект" value={targetProject}
+              disabled={membershipBusy || !membershipReady} onChange={event => setTargetProject(event.target.value)}>
+              <option value="">Выберите проект</option>
+              {projects.filter(p => !memberships.some(m => m.project_id === p.id))
+                .map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></label>
+            <button className="button subtle" type="button" disabled={membershipBusy || !membershipReady || !targetProject}
+              onClick={() => void changeMembership(targetProject, false)}>Привязать изображение</button>
+          </details>
+          <div className="gallery-integrity">
+            <button className="button subtle" type="button" disabled={membershipBusy}
+              onClick={() => void verifyIntegrity()}>Проверить целостность</button>
+            {integrity && <p role="status">{integrity}</p>}
+          </div>
+          <details className="gallery-metadata">
+            <summary>Пользовательское описание</summary>
+            <label>Описание изображения <textarea aria-label="Описание изображения" maxLength={4000}
+              value={description} disabled={metadataBusy || metadataRevision === null}
+              onChange={event => setDescription(event.target.value)}/></label>
+            <button className="button subtle" type="button" disabled={metadataBusy || metadataRevision === null}
+              onClick={() => void updateDescription(false)}>Сохранить описание</button>
+            <button className="button subtle" type="button" disabled={metadataBusy}
+              onClick={() => void updateDescription(true)}>Обновить описание</button>
+            {metadataNotice && <p role="status">{metadataNotice}</p>}
+          </details>
+          <p className="gallery-display-note">Показан первый кадр. Высокая разрядность нормализуется только для просмотра. Оригинал не изменён.</p>
+        </aside>
       </div>
-      <footer className="gallery-viewer-footer">Колесо мыши — масштаб · Перетаскивание — панорамирование · Двойной щелчок — сброс · Esc — закрыть</footer>
+      <footer className="gallery-viewer-footer">Колесо — масштаб у курсора · Перетаскивание — панорама · Средняя кнопка или двойной щелчок — сброс · Esc — закрыть</footer>
     </section>
   </div>
 }

@@ -86,6 +86,8 @@ class PackageTest(unittest.TestCase):
         runner.write_text("from pathlib import Path\nimport sys\n"
                           "if len(sys.argv) == 1: sys.exit(2)\n"
                           f"Path({str(marker)!r}).write_text(sys.argv[1])\n", encoding="utf-8")
+        (scripts / "open_installed.py").write_text("from pathlib import Path\nimport sys\n"
+                                                  f"Path({str(marker)!r}).write_text(' '.join(sys.argv[1:]))\n")
         git(self.repo, "add", "scripts")
         git(self.repo, "commit", "-m", "runner")
         git(self.repo, "push", str(remote), "master")
@@ -100,6 +102,8 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(marker.read_text(), "--push")
             isolated.reinstall(check=self.sha)
             self.assertEqual(marker.read_text(), "--check")
+            isolated.reinstall(update=True)
+            self.assertEqual(marker.read_text(), "web --update")
             self.assertEqual(git(self.repo, "status", "--porcelain"), before)
             self.assertEqual(runner.read_text(), "local untracked work")
             self.assertEqual((self.repo / ".gitattributes").read_text(), "local edit")

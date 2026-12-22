@@ -37,14 +37,13 @@ function pngChunk(kind: string, body: Buffer): Buffer {
   return Buffer.concat([size, bytes, checksum])
 }
 
-function physicalTransferPng(seed = 0x13579bdf): Buffer {
-  const width = 512
-  const height = 512
+function physicalTransferPng(seed = 0x13579bdf, width = 512, height = 512): Buffer {
+  // Keep the random patch fixed so the full-size portrait also transfers ~0.75 MiB.
   const scanlines = Buffer.alloc(height * (1 + width * 3))
   let state = seed
-  for (let y = 0; y < height; y++) {
+  for (let y = 0; y < 512; y++) {
     const row = y * (1 + width * 3)
-    for (let i = 0; i < width * 3; i++) {
+    for (let i = 0; i < 512 * 3; i++) {
       state ^= state << 13
       state ^= state >>> 17
       state ^= state << 5
@@ -267,7 +266,7 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     // travels from the live isolated provider via its backend and Vite.
     // Chromium throttles the actual connection, CDP observes response body
     // bytes, and the user-facing Cancel button interrupts the in-flight GET.
-    const largePng = physicalTransferPng()
+    const largePng = physicalTransferPng(undefined, 1812, 2280)
     expect(largePng.length).toBeGreaterThan(700 * 1024)
     const largeName = `real-tcp-cancel-${suffix}.png`
     await page.getByLabel('Файлы для загрузки').setInputFiles({
@@ -301,7 +300,39 @@ test('Stage 3 React gallery uploads, previews, searches, zooms and downloads', a
     // Viewer may fetch the original for display; do so BEFORE throttling.
     await expect.poll(async () => largeDialog.locator('img').evaluate(
       element => (element as HTMLImageElement).naturalWidth,
-    )).toBe(512)
+    )).toBe(1812)
+    const originalViewport = page.viewportSize()!
+    const stage = largeDialog.locator('.gallery-image-stage')
+    const preview = largeDialog.locator('img')
+    for (const [width,height] of [[2048,1024],[1366,668],[390,750]]) {
+      await page.setViewportSize({width,height})
+      const { bounds, image } = await stage.evaluate(el => ({
+        bounds: el.getBoundingClientRect().toJSON(),
+        image: el.querySelector('img')!.getBoundingClientRect().toJSON(),
+      }))
+      expect(bounds.height).toBeGreaterThan(height * .35)
+      expect(image.width).toBeCloseTo(Math.min(bounds.width, bounds.height * 1812 / 2280), 0)
+      expect(image.height).toBeCloseTo(image.width * 2280 / 1812, 0)
+      expect(image.x + image.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0)
+      expect(image.y + image.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0)
+      expect(await largeDialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await page.setViewportSize(originalViewport)
+    const fitted = (await preview.boundingBox())!
+    const x = fitted.x + fitted.width / 4, y = fitted.y + fitted.height / 4
+    await page.mouse.move(x,y)
+    await page.mouse.wheel(0,-100)
+    await expect(largeDialog.getByText('125%')).toBeVisible()
+    const enlarged = (await preview.boundingBox())!
+    expect(Math.abs(enlarged.x + enlarged.width / 4 - x)).toBeLessThan(1)
+    expect(Math.abs(enlarged.y + enlarged.height / 4 - y)).toBeLessThan(1)
+    await page.mouse.down()
+    await page.mouse.move(x+40,y+30)
+    await page.mouse.up()
+    await expect.poll(async () => (await preview.boundingBox())!.x).toBeCloseTo(enlarged.x+40,0)
+    await page.mouse.click(x,y,{button:'middle'})
+    await expect(largeDialog.getByText('100%')).toBeVisible()
+    expect(await preview.boundingBox()).toEqual(fitted)
 
     const cdp = await page.context().newCDPSession(page)
     const realPath = `/api/v1/assets/${largeId}/file`
