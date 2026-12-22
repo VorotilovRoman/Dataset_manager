@@ -1,5 +1,3 @@
-> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/startup_preflight.md).
-
 # Предварительная проверка хранилища (preflight)
 
 **Этап 1, дополнение v1.3.3.** Этот документ относится к локальному запуску через PyCharm/`backend/run.py`, `scripts/start_backend.cmd` и скрипты `switch_*.cmd`. Для Docker Compose зависимости сервисов определены в `infra/compose.yml`; контейнерный backend запускается непосредственно через ASGI и не управляет Docker.
