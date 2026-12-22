@@ -1,0 +1,71 @@
+"""Offline checks for Windows installer publication."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import package_windows as package
+from release_idm import INPUTS
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.repo = self.root / "src"
+        self.repo.mkdir()
+        git = package.git
+        git(self.repo, "init", "-b", "master")
+        git(self.repo, "config", "user.name", "Test")
+        git(self.repo, "config", "user.email", "test@example.org")
+        shutil.copyfile(package.ROOT / ".gitattributes", self.repo / ".gitattributes")
+        git(self.repo, "add", ".gitattributes")
+        git(self.repo, "commit", "-m", "source")
+        self.sha = git(self.repo, "rev-parse", "HEAD")
+        dist = self.root / "setup/dist"
+        dist.mkdir(parents=True)
+        self.exe = dist / f"DatasetManager-candidate-{self.sha[:12]}-Setup.exe"
+        self.exe.write_bytes(b"MZ fixture")
+        self.inventory = dist / "license-inventory.json"
+        self.inventory.write_bytes(b"{}\r\n")
+        checksum = package.digest(self.exe)
+        self.exe.with_suffix(".exe.sha256").write_text(f"{checksum}  {self.exe.name}\n")
+        report = dict(commit=self.sha, setup=self.exe.name, status="PASS", stage="complete",
+                      setup_sha256=checksum, zip_sha256=checksum, iscc_sha256=checksum,
+                      license_inventory_sha256=package.digest(self.inventory),
+                      runtime_archive_sha256=package.FULL_RUNTIME_SHA256)
+        (self.root / "setup/build-report.json").write_text(json.dumps(report))
+
+    def verified(self):
+        return package.verify(self.root, self.sha, self.exe, self.exe)
+
+    def test_changed_setup(self):
+        self.exe.write_bytes(b"MZ changed")
+        with self.assertRaisesRegex(ValueError, "report mismatch"):
+            self.verified()
+
+    def test_wrong_sidecar(self):
+        self.exe.with_suffix(".exe.sha256").write_text("wrong")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            self.verified()
+
+    @unittest.skipUnless(shutil.which("git-lfs"), "requires Git LFS")
+    def test_lfs_round_trip(self):
+        self.assertNotIn("installers", INPUTS)
+        git = package.git
+        remote = self.root / "remote.git"
+        git(self.root, "init", "--bare", "-b", "master", str(remote))
+        git(self.repo, "remote", "add", "origin", str(remote))
+        package.publish(self.repo, str(remote), *self.verified())
+        self.assertEqual(git(remote, "rev-parse", "master^"), self.sha)
+        path = package.DEST + "/Setup.exe"
+        self.assertIn("oid sha256:" + package.digest(self.exe), git(remote, "show", "master:" + path))
+        checkout = self.root / "checkout"
+        subprocess.run(["git", "clone", str(remote), checkout], check=True)
+        git(checkout, "lfs", "install", "--local")
+        git(checkout, "lfs", "pull")
+        self.assertEqual((checkout / path).read_bytes(), self.exe.read_bytes())
+        self.assertEqual((checkout / package.DEST / self.inventory.name).read_bytes(), self.inventory.read_bytes())

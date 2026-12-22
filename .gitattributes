@@ -1,1 +1,4 @@
 scripts/check_mvp.sh text eol=lf
+installers/windows/Setup.exe filter=lfs diff=lfs merge=lfs -text
+installers/windows/*.json -text
+installers/windows/*.sha256 text eol=lf

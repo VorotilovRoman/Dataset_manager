@@ -129,6 +129,8 @@ def full_runtime(cache: Path, downloads: Path) -> Path:
 def full_iscc() -> Path:
     candidates = [Path(p) / "Inno Setup 6" / "ISCC.exe"
                   for key in ("ProgramFiles(x86)", "ProgramFiles") if (p := os.environ.get(key))]
+    if local := os.getenv("LOCALAPPDATA"):
+        candidates.append(Path(local) / "Programs/Inno Setup 6/ISCC.exe")
     if found := shutil.which("ISCC.exe"):
         candidates.append(Path(found))
     for item in candidates:

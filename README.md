@@ -8,7 +8,7 @@
 
 ## Для разработчиков
 
-[Запуск из исходников](docs/extended/first_run_windows.md) · [Тестирование master](docs/extended/testing_guide.md) · [Расширенная документация](docs/extended/README.md)
+[Сборка Setup.exe](docs/distribution.md#сборка-установщика) · [Запуск из исходников](docs/extended/first_run_windows.md) · [Тестирование master](docs/extended/testing_guide.md) · [Расширенная документация](docs/extended/README.md)
 
 Для демонстрации используйте [seed](docs/extended/seed.md) на тестовом профиле. Из корня проекта выполните `scripts\seed.cmd --namespace stage2-demo --projects 10 --dry-run`. Для проверки backend служит `scripts\test_backend.cmd`. [GitHub Actions](docs/extended/github_actions.md) и автоматическая публикация отключены.
 
