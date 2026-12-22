@@ -1,5 +1,6 @@
 """Portable offline payload gates; no Windows compiler or real pip invocation."""
 import io
+import re
 import subprocess
 import tempfile
 import tarfile
@@ -12,6 +13,34 @@ from setup_bundle import BOOTSTRAP_FILES, digest, safe_name, verify_bundle, writ
 
 
 class SetupBundleTests(unittest.TestCase):
+    def test_wizard_translations(self):
+        script = (Path(__file__).resolve().parents[1] / "installer/DatasetManager.iss").read_bytes()
+        self.assertTrue(script.startswith(b"\xef\xbb\xbf"))
+        header, code = script.decode("utf-8-sig").split("[Code]")
+        self.assertIn("ShowLanguageDialog=yes", header)
+        keys = set(re.findall(r"CustomMessage\('([A-Za-z]+)'\)", code))
+        self.assertIn("DockerTitle", keys)
+        for lang in ("russian", "english"):
+            entries = re.findall(rf"^{lang}\.([A-Za-z]+)=(.+)$", header, re.M)
+            self.assertCountEqual([k for k, _ in entries], keys)
+            self.assertTrue(all(v.strip() for _, v in entries))
+        self.assertNotRegex(code, r"(?:Result := |Page\.Add\()'[A-Z]")
+
+    def test_interactive_storage_defaults(self):
+        code = (Path(__file__).resolve().parents[1] / "installer/DatasetManager.iss").read_text("utf-8-sig")
+        navigation = code.split("function NextButtonClick")[1].split("procedure InitializeWizard")[0]
+        self.assertIn("PageID = ManagedPage.ID then Result := not IsDocker(Mode)", code)
+        self.assertIn("PageID = StoragePage.ID then Result := not UsesProfile(Mode)", code)
+        self.assertIn("PageID = RecoveryPage.ID then Result := Mode <> 0", code)
+        self.assertLess(navigation.index("if WizardSilent then exit"), navigation.index("if IsDocker(Mode)"))
+        changed = navigation.split("if Mode <> LastMode then")[1].split("LastMode := Mode")[0]
+        for field in ("OptionsPage.Values[0]", "OptionsPage.Values[2]"):
+            self.assertIn(field + " := False", changed)
+            self.assertNotIn(field + " := True", code)
+        self.assertIn("if ManagedPage.Values[0] = '' then", navigation)
+        self.assertIn("if ManagedPage.Values[1] = '' then", navigation)
+        self.assertEqual(re.findall(r"DefaultPort := '(\d+)'", navigation), ["15432", "19000"])
+
     def fixture(self, root):
         root.mkdir()
         names = ["runtime/python.exe", "release/Dataset_manager-v1.2.3.zip",
