@@ -102,6 +102,26 @@ class UninstallTests(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         self.assert_preserved()
 
+    def test_verify_reinstall_requires_new_registration_matching_build_and_files(self):
+        import reinstall_windows as wizard
+        from installed_maintenance import SCHEMA
+
+        (self.app / "manifest.json").write_text(json.dumps(dict(self.doc, schema=SCHEMA)))
+        for path in (self.app / "scripts/installed_dispatch.py", self.app / ".venv/Scripts/python.exe",
+                     self.root / "start.cmd", self.root / "uninstall.cmd"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        with patch.object(wizard, "registered_roots", return_value={self.root}):
+            wizard.verify_install(self.doc["commit"])
+            with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                wizard.verify_install(self.doc["commit"], {self.root})
+            with self.assertRaisesRegex(ValueError, "differs"):
+                wizard.verify_install("b" * 40)
+            (self.root / "start.cmd").unlink()
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                wizard.verify_install(self.doc["commit"])
+        self.assert_preserved()
+
     def test_panel_cleanup_checks_registration_and_preserves_data(self):
         import reinstall_windows as wizard
         import errno

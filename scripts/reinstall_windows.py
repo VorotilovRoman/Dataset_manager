@@ -14,7 +14,8 @@ from installed_components import receipt_client_mode
 from installed_dispatch import active_app
 from installed_registration import BASE, key_name, register
 from installed_state import deactivation_marker, resolve_state
-from open_installed import find_install
+from open_installed import find_install, registered_roots
+from run_local_distribution import checked_sha
 from package_windows import check_windows_host, digest, package
 from release_idm import version_name
 from update_installed import apply_update
@@ -115,6 +116,23 @@ def removed(root, state, doc):
     return True
 
 
+def verify_install(sha, previous=()):
+    checked_sha(sha)
+    roots = registered_roots().difference(previous)
+    if len(roots) != 1:
+        raise ValueError(f"Expected one registered installation, found {len(roots)}. Installation unconfirmed.")
+    root = roots.pop()
+    app = active_app(root)
+    doc = checked_receipt(app)
+    if doc["commit"] != sha:
+        raise ValueError(f"Installed commit {doc['commit']} differs from expected {sha}")
+    for path in (app / ".venv/Scripts/python.exe", root / "start.cmd", root / "uninstall.cmd"):
+        if not path.is_file() or path.resolve(strict=True) != path:
+            raise ValueError(f"Missing or redirected installation file: {path}")
+    print("[Installation verified]", app.name, receipt_client_mode(doc), flush=True)
+    print("Installation:", root, "\nActive data:", resolve_state(root, doc), flush=True)
+
+
 def reinstall(root, push):
     app = active_app(root)
     doc = checked_receipt(app)
@@ -158,16 +176,23 @@ def reinstall(root, push):
     print("Removal confirmed. Retained data:", state, flush=True)
     if digest(exe) != checksum:
         raise ValueError("Setup changed during removal")
+    previous = registered_roots()
+    print("Starting Setup. Waiting for installation to finish...", flush=True)
     subprocess.run([str(exe), "/LANG=russian"], cwd=exe.parent, check=True)
+    verify_install(sha, previous)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", metavar="SHA", help="Only verify the registered SQLite installation")
     parser.add_argument("--root", type=Path)
     parser.add_argument("--push", action="store_true", help="Also publish the verified installer to master")
     parser.add_argument("--prepare", nargs=3, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
+        if args.check is not None:
+            verify_install(args.check)
+            sys.exit(0)
         check_windows_host()
         if args.prepare:
             folder, archive, sha = args.prepare

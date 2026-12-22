@@ -98,6 +98,8 @@ class PackageTest(unittest.TestCase):
                 patch.object(Path, "cwd", return_value=self.repo):
             isolated.reinstall(True)
             self.assertEqual(marker.read_text(), "--push")
+            isolated.reinstall(check=self.sha)
+            self.assertEqual(marker.read_text(), "--check")
             self.assertEqual(git(self.repo, "status", "--porcelain"), before)
             self.assertEqual(runner.read_text(), "local untracked work")
             self.assertEqual((self.repo / ".gitattributes").read_text(), "local edit")

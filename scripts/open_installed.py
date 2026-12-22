@@ -48,7 +48,7 @@ def diagnose_port():
     print("[Port] No visible listener. Windows may reserve or restrict this port.")
 
 
-def find_install():
+def registered_roots():
     import winreg
 
     roots = set()
@@ -64,6 +64,11 @@ def find_install():
                     roots.add(root)
             except OSError:
                 continue
+    return roots
+
+
+def find_install():
+    roots = registered_roots()
     if not roots:
         raise ValueError("No registered installation found. Use --root with the installation directory.")
     if len(roots) > 1:

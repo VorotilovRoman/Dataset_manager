@@ -9,7 +9,7 @@ import tempfile
 ORIGIN = "https://github.com/VorotilovRoman/Dataset_manager.git"
 
 
-def reinstall(push=False):
+def reinstall(push=False, check=None):
     base = Path.home() / ".idm-iq"
     base.mkdir(exist_ok=True)
     env = {k: v for k, v in os.environ.items() if k.upper() not in {
@@ -36,18 +36,22 @@ def reinstall(push=False):
                 git("config", "--local", key, identity)
         print("Isolated master:", git("rev-parse", "HEAD"), flush=True)
         command = [sys.executable, "-E", "-s", "-B", "scripts/reinstall_windows.py"]
-        if push:
+        if check is not None:
+            command.extend(["--check", check])
+        elif push:
             command.append("--push")
         subprocess.run(command, cwd=repo, env=env, check=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--push", action="store_true", help="Publish verified Setup to master via Git LFS")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", metavar="SHA", help="Verify only, without building or uninstalling")
+    mode.add_argument("--push", action="store_true", help="Publish verified Setup to master via Git LFS")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("Windows required")
     try:
-        reinstall(args.push)
+        reinstall(args.push, args.check)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit("[Isolated reinstall] " + str(exc))
