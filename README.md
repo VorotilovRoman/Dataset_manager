@@ -4,11 +4,11 @@
 
 **Этапы 0–6.5 выполнены.** Владелец принял MVP. Публичный выпуск не выполнен.
 
-[Установка](docs/distribution.md) · [Первый проект](docs/README.md) · [Резервные копии](docs/backup.md)
+[Установка](docs/distribution.md) · [Первый проект](docs/README.md) · [Резервные копии](docs/backup.md) · [План разработки](docs/roadmap.md)
 
 ## Для разработчиков
 
-[Запуск из исходников](docs/extended/first_run_windows.md) · [Тестирование master](docs/extended/testing_guide.md) · [Дорожная карта](docs/extended/roadmap.md) · [Расширенная документация](docs/extended/README.md)
+[Запуск из исходников](docs/extended/first_run_windows.md) · [Тестирование master](docs/extended/testing_guide.md) · [Расширенная документация](docs/extended/README.md)
 
 Для демонстрации используйте [seed](docs/extended/seed.md) на тестовом профиле. Из корня проекта выполните `scripts\seed.cmd --namespace stage2-demo --projects 10 --dry-run`. Для проверки backend служит `scripts\test_backend.cmd`. [GitHub Actions](docs/extended/github_actions.md) и автоматическая публикация отключены.
 

@@ -1,6 +1,6 @@
 # Как пользоваться Image Dataset Manager
 
-[Установка на Windows](distribution.md) · [Сохранение и восстановление данных](backup.md)
+[Установка на Windows](distribution.md) · [Сохранение и восстановление данных](backup.md) · [План разработки](roadmap.md)
 
 ## Первая выборка
 
