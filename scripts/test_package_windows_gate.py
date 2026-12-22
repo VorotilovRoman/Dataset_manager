@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import build_windows_setup as setup
 import package_windows as package
+import reinstall_from_master as isolated
 from release_idm import INPUTS
 
 
@@ -74,6 +75,37 @@ class PackageTest(unittest.TestCase):
             self.verified()
 
     @unittest.skipUnless(shutil.which("git-lfs"), "requires Git LFS")
+    def test_isolated_reinstall_preserves_failed_pull(self):
+        git = package.git
+        remote = self.root / "origin.git"
+        git(self.root, "init", "--bare", "-b", "master", str(remote))
+        scripts = self.repo / "scripts"
+        scripts.mkdir()
+        runner = scripts / "reinstall_windows.py"
+        marker = self.root / "invoked"
+        runner.write_text("from pathlib import Path\nimport sys\n"
+                          "if len(sys.argv) == 1: sys.exit(2)\n"
+                          f"Path({str(marker)!r}).write_text(sys.argv[1])\n", encoding="utf-8")
+        git(self.repo, "add", "scripts")
+        git(self.repo, "commit", "-m", "runner")
+        git(self.repo, "push", str(remote), "master")
+        # HEAD advanced while the index and working files still refer to the old checkout.
+        git(self.repo, "read-tree", self.sha)
+        runner.write_text("local untracked work", encoding="utf-8")
+        (self.repo / ".gitattributes").write_text("local edit", encoding="utf-8")
+        before = git(self.repo, "status", "--porcelain")
+        with patch.object(isolated, "ORIGIN", str(remote)), patch.object(Path, "home", return_value=self.root), \
+                patch.object(Path, "cwd", return_value=self.repo):
+            isolated.reinstall(True)
+            self.assertEqual(marker.read_text(), "--push")
+            self.assertEqual(git(self.repo, "status", "--porcelain"), before)
+            self.assertEqual(runner.read_text(), "local untracked work")
+            self.assertEqual((self.repo / ".gitattributes").read_text(), "local edit")
+            self.assertFalse(list((self.root / ".idm-iq").iterdir()))
+            with self.assertRaises(subprocess.CalledProcessError):
+                isolated.reinstall(False)
+            self.assertFalse(list((self.root / ".idm-iq").iterdir()))
+
     def test_lfs_round_trip(self):
         self.assertNotIn("installers", INPUTS)
         git = package.git
