@@ -1,5 +1,3 @@
-> **Актуально 04.12.2026:** Stage 0–5 ACCEPTED / MERGED на рабочем ПК. PR #6 merged, master `ff7da5f2f502f1cabcdd3855cec827dd3a0400ab`; fresh 14/14 на `d762679495908a8fab2b7e30a4d7fbfe5583df1e`. [Приёмка](stage5_acceptance.md). Stage6 [план](stage6_implementation_plan.md) — PLANNED / NOT RUN. TARGET/CI/CD Stage6.5 NOT RUN.
-
 # Управление локальными хранилищами и проверка
 
 ## Назначение
@@ -119,7 +117,6 @@ docker exec idm-postgres psql -U idm -d idm -c "\dt"
 
 Не путайте этот дефект с настоящей коллизией порта 5173: если порт занят другим приложением, скрипт должен по-прежнему завершаться ошибкой, не останавливая чужой процесс.
 
-
 ## Тестовая матрица Compose без смены рабочего режима
 
 Для полного подтверждения автономности S3/SQL, работы Compose и обоих frontend используйте **отдельный** скрипт:
@@ -135,5 +132,3 @@ docker exec idm-postgres psql -U idm -d idm -c "\dt"
 Скрипт `switch_storage.ps1` теперь вызывает **тот же Python-модуль preflight**, что и `backend/run.py`. Целевой профиль проверяется **до** замены `.env`; при ошибке новый профиль не применяется. `switch_*.cmd` может создавать отсутствующий локальный контейнер, а запуск из PyCharm по умолчанию запускает только уже созданный проверенный контейнер. Для SQLite Docker не используется.
 
 Управление Docker запрещено для удалённых или несовпадающих с приватным локальным профилем endpoint. Подробности: [startup_preflight.md](startup_preflight.md).
-
-> Текущий статус: PR #6 merged; Stage5 [приёмка](stage5_acceptance.md) 14/14; Stage6 [план](stage6_implementation_plan.md), [матрица](stage6_test_matrix.md), [handoff](stage6_handoff.md) PLANNED. Промежуточные статусы прежних прогонов исторические. TARGET/CI/CD 6.5 NOT RUN.

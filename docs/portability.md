@@ -1,5 +1,3 @@
-> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/portability.md).
-
 # Переносимость Image Dataset Manager между компьютерами
 
 **Редакция:** 22.11.2026. Полный порядок новой установки: [first_run_windows.md](first_run_windows.md). Перечень проверок: [testing_guide.md](testing_guide.md).
@@ -100,11 +98,9 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
 
 **Актуальная проверка:** на втором Windows-компьютере `fix_portability.cmd` вернул `PORTABILITY PASS`, пользователь подтвердил запуск React/Vite из исправленной конфигурации PyCharm. Новые скрипты управления сервисами и очисткой локальных баз требуют отдельной проверки Windows на этапе 2.7.
 
-
 ## Диагностика занятых портов и остановка сервисов
 
 Из корня проекта выполняйте `scripts\manage_services.cmd -Action status`; подробный порядок определения PID, командной строки и безопасной остановки/рестарта описан в [local_services.md](local_services.md). Сброс локальных тестовых баз не связан с обычным перезапуском и требует отдельного dry-run и `--apply --confirm`.
-
 
 ## 7. Где найти XML для React
 

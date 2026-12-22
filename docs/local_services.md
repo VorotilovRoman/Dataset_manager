@@ -1,5 +1,3 @@
-> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/local_services.md).
-
 # Локальные сервисы: порты, безопасный рестарт и очистка тестовых баз
 
 Инструкция для Windows PowerShell в корне `Dataset_manager`. Команды диагностики ничего не останавливают и не удаляют. Конфигурация запуска React/Vite в PyCharm — **`.run/Frontend.run.xml`**, раздел **Python → Frontend (Vite)**. [Переносимость](portability.md).
@@ -99,7 +97,6 @@ PyCharm: остановите соответствующую Run/Debug конф�
 
 Оформление `frontend_2/app/ui/theme.py` — пользовательский QSS, использующий фиксированные цвета, отступы и стили виджетов для визуального сходства с React. Это не системная палитра Windows. Но выбор цвета класса выполнен стандартным Qt `QColorDialog.getColor()` в `frontend_2/app/ui/catalog_page.py`: отдельной самописной палитры цветов нет. Глобальный QSS может визуально влиять на Qt-виджеты, включая цветовой диалог. Штатный диалог QColorDialog сохранён.
 
-
 ## 6. Автозапуск Docker Desktop только для тестовой матрицы
 
 Официальная утилита Docker Desktop поддерживает `docker desktop status`, `docker desktop start` и `docker desktop stop` (Windows). Для матрицы реализованы отдельные **необязательные** параметры:
@@ -123,7 +120,6 @@ docker ps
 ```
 
 Документация команд: https://docs.docker.com/desktop/features/desktop-cli/
-
 
 ## 7. Долгий первый запуск Docker Desktop
 

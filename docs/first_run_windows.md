@@ -1,11 +1,4 @@
-> **12.12.2026.** [Четыре проверки master](master_four_checks.md) описывает текущие версии зависимостей, политику экспорта и проверки провайдеров. Ранние результаты относятся к указанным в них коммитам.
-
-> **Актуально 02.12.2026:** Stage 0–3 приняты на рабочем ПК, Closeout 9/9 на `6e33d7ef8d5a022ddbbba7669fe87748dfbf86c4`; PR #4 MERGED 02.12.2026 (`f35746ed4efc965c013a22035f121eb29989d331`). TARGET и CI/CD — обязательный Stage 6.5, NOT RUN. [Прежняя редакция](https://github.com/VorotilovRoman/Dataset_manager/blob/f35746ed4efc965c013a22035f121eb29989d331/docs/first_run_windows.md).
-
 # Установка и первый запуск Image Dataset Manager на Windows
-
-
-**Редакция:** 02.12.2026 · master после PR #4; Stage 0–3 приняты. CI/CD отложены до Stage 6.5.
 
 **Кому предназначено:** разработчику, который впервые клонирует проект в PyCharm на новом ПК или переносит исходники в другую папку.
 
@@ -16,8 +9,8 @@
 | Компонент | Для чего | Когда обязателен |
 |---|---|---|
 | Windows 10/11 + PowerShell 5.1+ | Исполнение `.cmd` / `.ps1` | Для приведённых команд |
-| Python **3.12** (поддерживается кодом 3.11+) | FastAPI и PySide6 | Всегда |
-| Node.js + npm (**Node 20.19+ или 22.12+**) | React/Vite/Playwright | Для React и всех E2E-тестов |
+| Python **3.12** | FastAPI и PySide6 | Всегда |
+| Node.js **24.19.0** по [версии проекта](../frontend/.nvmrc) и npm | React/Vite/Playwright | Для React и всех E2E-тестов |
 | PyCharm | Редактирование и конфигурации запуска | Рекомендуется |
 | Docker Desktop, режим Linux Containers | PostgreSQL, S3/SILO и изолированная матрица | Для соответствующих проверок; **не нужен для SQLite** |
 | Git | Клонирование и публикация | Если проект берётся из репозитория |
@@ -41,11 +34,11 @@ docker compose version
 Вариант A — клонировать исходный код:
 
 ```powershell
-git clone <адрес-вашего-репозитория> Dataset_manager
+git clone https://github.com/VorotilovRoman/Dataset_manager.git Dataset_manager
 cd Dataset_manager
 ```
 
-Замените `<адрес-вашего-репозитория>` реальным URL своего репозитория. Вариант B — скопировать **только исходники** или распаковать архив. Откройте корневой каталог через **PyCharm → File → Open**.
+Вариант B — скопировать **только исходники** или распаковать архив. Откройте корневой каталог через **PyCharm → File → Open**.
 
 **Не переносить между ПК:** `.venv/`, `.idea/`, `node_modules/`, `.env`, `data/`, `config/storage-profiles.local.json`, Docker volumes. Эти папки и файлы зависят от конкретного ПК или содержат секреты/данные. Общие `.run/`, `scripts/`, `backend/`, `frontend/`, `frontend_2/` копируются.
 
@@ -242,11 +235,8 @@ Swagger / документация API: **http://127.0.0.1:8000/docs**.
 | Проверить Python backend | `.\scripts\test_backend.cmd` | Python-зависимости |
 | Проверить PySide6 на тестовом API | `.\scripts\test_frontend_2.cmd` | PySide6; Docker/backend не нужны |
 | Проверить текущее хранилище + React | `.\scripts\test_storage.cmd` | Предварительно `switch_*.cmd`, Node/Chromium; Vite стартует автоматически |
-| Историческая инфраструктурная матрица этапа 1 | `.\scripts\test_stage1_matrix.cmd` | Docker Desktop, Node/Chromium, Python, PySide6 |
-| Регрессия Stage 2 catalog/seed | `.\scripts\test_stage2_catalog.cmd` | Docker Desktop, Node/Chromium, Python, PySide6; используются одноразовые базы |
-| Полная регрессия Stage 0–3 Closeout | `.\scripts\test_stage3_closeout.cmd --full` | Docker, Python, Node/Chromium, PySide6; одноразовые хранилища |
 
-**Для полной регрессии Stage 0–3 используйте `scripts/test_stage3_closeout.cmd --full`.** Для исторической регрессии этапа 1 используйте `test_stage1_matrix.cmd` без `--skip-*`. Процесс может требовать загрузки Docker-образов и сборки. Отличие обычного теста от полной матрицы, ожидаемые PASS, признаки ошибок и очистка данных подробно описаны в [testing_guide.md](testing_guide.md).
+Для полной проверки используйте [регрессию master](master_full_gate.md).
 
 ## 9. Если что-то пошло не так
 
@@ -269,7 +259,7 @@ Swagger / документация API: **http://127.0.0.1:8000/docs**.
 
 - Для ежедневной работы: `switch_<нужный_режим>.cmd` → запустить нужный frontend.
 - Для быстрой регрессии: `test_storage.cmd`.
-- Для повторной регрессии уже принятого по Windows этапа 2: `test_stage2_catalog.cmd` + [план этапа 2](stage2_implementation_plan.md). GitHub Actions отложен в [Issue № 3](https://github.com/VorotilovRoman/Dataset_manager/issues/3) и отдельно потребует проверки.
+
 - Для переноса на другой ПК: клонировать исходники, выполнить **свой** `setup_windows.ps1`, задать **свой** `.env` и `.venv`.
 
 **Актуальный статус master:** Stage 3 Closeout ACCEPTED, PR #4 MERGED. [Приёмка](acceptance.md), [тестирование](testing_guide.md).
@@ -285,7 +275,6 @@ Swagger / документация API: **http://127.0.0.1:8000/docs**.
 ```
 
 Старый `.env` продолжает работать; опциональные параметры: `LOCAL_DOCKER_AUTOSTART=true`, `LOCAL_DOCKER_AUTOCREATE=false`, `STARTUP_WAIT_SECONDS=30`. Полные правила, ограничения для удалённых подключений и таблица ошибок: [startup_preflight.md](startup_preflight.md).
-
 
 ## 12. Управление локальными сервисами
 
