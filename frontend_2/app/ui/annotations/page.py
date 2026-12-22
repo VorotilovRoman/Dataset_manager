@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from frontend_2.app.ui.workflow import suggest
 from uuid import uuid4
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
@@ -657,6 +658,18 @@ class AnnotationPage(QWidget):
         self.save_btn.setEnabled(self._connected and not self._busy and bool(self._set and self._set["is_editable"])
                                  and not self._historical and bool(self._pending is not None or
                                       self.canvas.width_px and self._geometry_valid and self._compatible()))
+
+        target = None
+        if self._dirty or self._pending:
+            target = self.save_btn
+        elif self._revision and pos >= 0 and pos + 1 < len(self._queue):
+            target = self.next_image
+        elif self._picked and not self._queue:
+            target = self.series_btn
+        elif not self._set and not self._picked:
+            target = self.create_btn
+        for button in (self.save_btn, self.next_image, self.series_btn, self.create_btn):
+            suggest(button, button is target)
 
     def _label_changed(self, item):
         if not self._edit():

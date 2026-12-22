@@ -1,5 +1,6 @@
 """Embedded dataset editor; all durable rules and writes are REST v1 operations."""
 from copy import deepcopy
+from frontend_2.app.ui.workflow import suggest
 from threading import Event
 from uuid import uuid4
 
@@ -117,11 +118,17 @@ class DatasetPage(QWidget):
         gl.addLayout(line)
         line = QHBoxLayout()
         self.series_name = QLineEdit()
-        self.series_name.setPlaceholderText("Имя серии (необязательно)")
+        self.series_name.setPlaceholderText("Имя серии")
+        self.series_name.setToolTip("Оставьте пустым для автоматического выбора единственного набора детекции или смешанного типа.")
         line.addWidget(self.series_name)
         self.pin_many = self._button(line, "Закрепить разметку YOLO", self._pin_missing)
         self.pin_many.setToolTip("Последняя сохранённая ревизия единственного подходящего набора. Существующие привязки сохраняются.")
-        gl.addLayout(line)
+        self.save_btn = self._button(line, "Сохранить состав", self._save)
+        self.next_action = QLabel()
+        self.next_action.setWordWrap(True)
+        self.next_action.setStyleSheet("color:#244374;font-weight:600")
+        line.insertWidget(0, self.next_action, 2)
+        root.insertLayout(root.indexOf(self.tabs), line)
         self.tabs.addTab(gallery_tab, "Галерея проекта")
 
         item_tab = QWidget()
@@ -147,7 +154,6 @@ class DatasetPage(QWidget):
             self.split.addItem(value, value)
         line.addWidget(self.split)
         self.split_btn = self._button(line, "Назначить split", self._manual_split)
-        self.save_btn = self._button(line, "Сохранить состав", self._save)
         il.addLayout(line)
         self.pin_info = QLabel("Выберите изображение для закрепления ревизии")
         il.addWidget(self.pin_info)
@@ -177,7 +183,7 @@ class DatasetPage(QWidget):
         line.addWidget(self.seed)
         self.auto_btn = self._button(line, "Авто split", self._auto)
         cl.addLayout(line)
-        self.allow = QCheckBox("Разрешить неразмеченные (allow_unannotated)")
+        self.allow = QCheckBox("Разрешить снимки без ревизий (YOLO их пропустит)")
         self.allow.toggled.connect(self._policy_changed)
         cl.addWidget(self.allow)
         line = QHBoxLayout()
@@ -264,7 +270,26 @@ class DatasetPage(QWidget):
         self.search.clear()
         self._render()
 
-    def activate(self):
+    def activate(self, target=None):
+        if target and self._connected and not self._busy:
+            pid, did, vid = target
+            def read(client, cancel):
+                projects = client.all_projects()
+                snapshot = api.snapshot(client, pid, did, False, vid, cancel)
+                if (snapshot["version"] or {}).get("id") != vid:
+                    raise ValueError("Версия изменилась. Выберите её заново.")
+                return projects, snapshot, self._gallery_read(client, pid, "", 0, cancel)
+            def opened(value):
+                projects, snapshot, gallery = value
+                self._loaded = True
+                self._pid = pid
+                self._fill(self.project, [(r["name"], r["id"]) for r in projects], pid, "Выберите проект")
+                self.series_name.clear()
+                self._apply_gallery(gallery)
+                self._apply_snapshot(snapshot)
+                self.tabs.setCurrentIndex(1 if self._items else 0)
+            self._run(read, opened)
+            return
         if self._connected and not self._loaded and not self._busy:
             def done(rows):
                 self._loaded = True
@@ -564,24 +589,34 @@ class DatasetPage(QWidget):
         pid, name = self._pid, self.series_name.text().strip()
         missing = [i["asset_id"] for i in self._items if not i["annotation_revision_id"]]
         def work(client, cancel):
-            pins = {}
+            pins, ambiguous = {}, 0
             for aid in missing:
                 if cancel.is_set():
-                    return {}
+                    return {}, 0
                 rows = [s for s in annotations.list_sets(client, pid, aid)
                         if s["latest_revision_id"] and s["task_kind"] != "classification"
                         and (not name or s["name"] == name)]
                 if len(rows) == 1:
                     pins[aid] = rows[0]["latest_revision_id"]
-            return pins
-        def done(pins):
+                elif len(rows) > 1:
+                    ambiguous += 1
+            return pins, ambiguous
+        def done(result):
+            pins, ambiguous = result
             if pins:
                 for item in self._items:
                     if item["asset_id"] in pins:
                         item["annotation_revision_id"] = pins[item["asset_id"]]
                 self._change()
-            self.status.setText(f"Закреплено: {len(pins)}. Без ревизии: {len(missing)-len(pins)}. "
-                                "Уточните имя серии при нескольких наборах. Сохраните состав.")
+            unmatched = len(missing) - len(pins) - ambiguous
+            parts = [f"Закреплено {len(pins)} из {len(missing)}."]
+            if unmatched:
+                parts.append(f"Нет подходящей ревизии у {unmatched}. Проверьте имя серии и сохраните разметку детекции в «Аннотациях».")
+            if ambiguous:
+                parts.append(f"Несколько наборов у {ambiguous}. Уточните имя серии или выберите ревизию вручную.")
+            if pins:
+                parts.append("Сохраните состав.")
+            self.status.setText(" ".join(parts))
         self._run(work, done)
 
     def _add(self):
@@ -725,11 +760,30 @@ class DatasetPage(QWidget):
     def _render_report(self):
         self.issues.clear()
         report = self._report
-        self.validation.setText(("Проверка пройдена" if report["valid"] else "Есть блокирующие ошибки")
-            + " · " + str(report["split_counts"]) + " · " + str(report["annotation_counts"]) if report else "")
-        if report:
-            for issue in report["issues"]:
-                self.issues.addItem(" · ".join(str(issue[k]) for k in ("severity","code","asset_id","class_id","split") if issue.get(k) is not None))
+        self.validation.clear()
+        if not report:
+            return
+        state = "Проверка пройдена" if report["valid"] else "Есть блокирующие ошибки"
+        splits, counts = report["split_counts"], report["annotation_counts"]
+        self.validation.setText(f"{state} · Train {splits['train']} · Val {splits['val']} · Test {splits['test']} "
+                                f"· Без ревизии {counts['unstarted']} · Размечено {counts['annotated']} · Пустых {counts['empty']}")
+        descriptions = {
+            "UNANNOTATED_IMAGE": "Нет закреплённой ревизии",
+            "UNASSIGNED_SPLIT": "Снимок не распределён по выборкам",
+            "EMPTY_SPLIT": "Пустая выборка",
+            "NO_CLASSES": "В закреплённых ревизиях нет классов",
+            "NO_OBJECTS": "В закреплённых ревизиях нет рамок",
+        }
+        names = {r["asset"]["id"]:r.get("display_name") or r["asset"]["original_filename"]
+                 for r in (self._gallery or {}).get("items", [])}
+        for issue in report["issues"]:
+            code = issue["code"]
+            aid = issue.get("asset_id")
+            level = "Ошибка" if issue["severity"] == "error" else "Предупреждение"
+            data = (level, descriptions.get(code,code), names.get(aid,aid), issue.get("class_id"), issue.get("split"))
+            item = QListWidgetItem(" · ".join(str(v) for v in data if v))
+            item.setToolTip(code + (" · " + aid if aid else ""))
+            self.issues.addItem(item)
 
     def _render_stats(self):
         summary = self._stats
@@ -755,10 +809,11 @@ class DatasetPage(QWidget):
                    v["id"] if v else "", "Нет версии")
         self.name.setText(d["name"] if d else "")
         self.description.setText((d["description"] or "") if d else "")
+        spec = (v or {}).get("split_provenance")
         self.info.setText((f'Датасет rev {d["revision"]}' + (" · архив" if d["deleted_at"] else "") if d else "") +
                           (f' | Версия {v["version_no"]} · {v["state"]} · rev {v["revision"]}' if v else "") +
                           (f' | SHA-256: {v["publication"]["content_sha256"]}' if v and v.get("publication") else "") +
-                          (f' | Split: {v["split_provenance"]}' if v and v.get("split_provenance") else ""))
+                          (f' | Train {spec["train"]}% · Val {spec["val"]}% · Test {spec["test"]}%' if spec else ""))
         if not self._gallery:
             self._apply_gallery((None, {}))
         self._clear_pin()
@@ -794,7 +849,6 @@ class DatasetPage(QWidget):
         self.add_picked.setEnabled(editable and bool(self._picked))
         self.clear_picked.setEnabled(editable and bool(self._picked))
         self.add_all.setEnabled(editable)
-        self.series_name.setEnabled(editable)
         self.pin_many.setEnabled(editable and any(not i["annotation_revision_id"] for i in self._items))
         self.add_btn.setEnabled(editable and current is not None and not any(r["asset_id"]==current.data(USER) for r in self._items))
         self.item_prev.setEnabled(ready and self._offset>0)
@@ -812,3 +866,35 @@ class DatasetPage(QWidget):
         for widget in (self.reconcile_btn,self.retry_btn,self.abandon_btn):
             widget.setEnabled(ready and self._pending is not None)
         self.cancel_read.setEnabled(self._busy and self._cancel is not None and not self._cancel.is_set())
+        missing = sum(not row["annotation_revision_id"] for row in self._items)
+        target, hint = None, ""
+        if editable:
+            if not self._items and not self._dirty:
+                target = self.add_picked if self._picked else self.add_all
+                hint = "Добавьте снимки из галереи проекта."
+            elif missing < len(self._items) and missing and self.allow.isChecked() and not self._dirty:
+                target = self.auto_btn if any(row["split"] == "unassigned" for row in self._items) else self.validate_btn
+                hint = f"Без ревизий {missing}. Для частичного экспорта разрешите пропуск и в YOLO."
+                if self._report and self._report["valid"]:
+                    target = self.publish_btn
+            elif missing and not self._dirty:
+                target, hint = self.pin_many, f"Без ревизий {missing} из {len(self._items)}. Закрепите разметку."
+            elif self._dirty:
+                target, hint = self.save_btn, "Сохраните изменения состава."
+                if missing == len(self._items) and missing:
+                    target, hint = self.pin_many, "Для YOLO закрепите разметку перед сохранением."
+            elif any(row["split"] == "unassigned" for row in self._items):
+                target, hint = self.auto_btn, "На вкладке Split распределите снимки."
+            elif not self._report:
+                target, hint = self.validate_btn, "На вкладке Split нажмите «Валидировать»."
+            elif self._report["valid"]:
+                target, hint = self.publish_btn, "Можно опубликовать версию или экспортировать черновик."
+        elif active and not v:
+            target, hint = self.draft_btn, "Создайте черновик."
+        elif catalog and not d and not self._datasets:
+            target, hint = self.create_btn, "Введите имя и создайте датасет."
+        self.next_action.setText(hint)
+        self.series_name.setEnabled(editable)
+        for button in (self.add_picked, self.add_all, self.pin_many, self.save_btn, self.auto_btn,
+                       self.validate_btn, self.publish_btn, self.draft_btn, self.create_btn):
+            suggest(button, button is target)

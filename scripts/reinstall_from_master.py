@@ -9,7 +9,7 @@ import tempfile
 ORIGIN = "https://github.com/VorotilovRoman/Dataset_manager.git"
 
 
-def reinstall(push=False, check=None, update=False):
+def reinstall(push=False, check=None, update=False, desktop=False):
     base = Path.home() / ".idm-iq"
     base.mkdir(exist_ok=True)
     env = {k: v for k, v in os.environ.items() if k.upper() not in {
@@ -36,8 +36,8 @@ def reinstall(push=False, check=None, update=False):
                 git("config", "--local", key, identity)
         print("Isolated master:", git("rev-parse", "HEAD"), flush=True)
         command = [sys.executable, "-E", "-s", "-B"]
-        if update:
-            command.extend(["scripts/open_installed.py", "web", "--update"])
+        if update or desktop:
+            command.extend(["scripts/open_installed.py", "desktop" if desktop else "web", "--update"])
         else:
             command.append("scripts/reinstall_windows.py")
         if check is not None:
@@ -50,6 +50,7 @@ def reinstall(push=False, check=None, update=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--update-desktop", action="store_true", help="Update SQLite in place and open PySide6")
     mode.add_argument("--update", action="store_true", help="Update SQLite in place and open Web")
     mode.add_argument("--check", metavar="SHA", help="Verify only, without building or uninstalling")
     mode.add_argument("--push", action="store_true", help="Publish verified Setup to master via Git LFS")
@@ -57,6 +58,6 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         parser.error("Windows required")
     try:
-        reinstall(args.push, args.check, args.update)
+        reinstall(args.push, args.check, args.update, args.update_desktop)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit("[Isolated reinstall] " + str(exc))

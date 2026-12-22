@@ -1,7 +1,6 @@
 """Native jobs workspace. All HTTP runs through MainWindow's queued workers."""
 from uuid import uuid4
 from pathlib import Path
-import json
 
 from PySide6.QtCore import Signal, QTimer, QSignalBlocker, Qt
 from PySide6.QtWidgets import (QWidget, QScrollArea, QVBoxLayout, QHBoxLayout, QLabel,
@@ -10,12 +9,41 @@ from PySide6.QtWidgets import (QWidget, QScrollArea, QVBoxLayout, QHBoxLayout, Q
 
 from frontend_2.app.api import jobs as api, datasets as ds
 from frontend_2.app.api.transfer import TransferControl
+from frontend_2.app.ui.workflow import suggest
 
 STATES = ("queued","running","completed","failed","cancelled")
 NAMES = dict(queued="В очереди",running="Выполняется",completed="Завершено",failed="Ошибка",cancelled="Отменено")
 
 
+def export_version(client, vid):
+    version = ds.get_version(client, vid)
+    stats = ds.stats(client, vid)
+    if (stats["version_id"], stats["revision"], stats["state"]) != (vid, version["revision"], version["state"]):
+        raise ValueError("Версия изменилась. Обновите версию экспорта.")
+    return dict(version, totals=stats["totals"], unassigned=stats["splits"]["unassigned"]["images"])
+
+
+def export_hint(version, allow_missing):
+    totals = version["totals"]
+    count, missing = totals["images"], totals["unstarted"]
+    summary = f'Закреплено {count-missing} из {count} · Рамок {totals["bboxes"]}'
+    draft = version["state"] == "draft"
+    if not count:
+        return False, "В версии нет снимков. Добавьте их в черновик и сохраните состав."
+    if missing == count or (missing and not allow_missing):
+        action = "Откройте состав" if draft else "Создайте новый черновик"
+        return False, f"{summary}. {action}, закрепите разметку YOLO и сохраните состав."
+    if version["unassigned"]:
+        return False, f"{summary}. Распределите снимки по выборкам в разделе «Авто split»."
+    if missing:
+        summary += f" · Будет пропущено без ревизии {missing}"
+    if not totals["bboxes"]:
+        summary += ". Рамок нет. Проверьте, что выбраны ревизии детекции, если нужны объекты."
+    return True, summary
+
+
 class JobsPage(QScrollArea):
+    edit_requested = Signal(str, str, str)
     requested = Signal(object, object, object)
 
     def __init__(self, parent=None):
@@ -42,53 +70,72 @@ class JobsPage(QScrollArea):
     def _build(self):
         root=QWidget()
         layout=QVBoxLayout(root)
-        layout.setContentsMargins(28,24,28,24)
-        layout.setSpacing(10)
+        layout.setContentsMargins(16,12,16,12)
+        layout.setSpacing(7)
+        root.setStyleSheet("QWidget#jobsRoot {background:#f5f7fb;} QFrame#jobCard {background:white; border:1px solid #dae3f2; border-radius:9px;}")
+        root.setObjectName("jobsRoot")
         self.setWidget(root)
+        line=QHBoxLayout()
         heading=QLabel("Экспорт и задания")
         heading.setObjectName("pageTitle")
-        layout.addWidget(heading)
-        self.provider=self._label(layout)
-        self._label(layout,"Резервное копирование, перенос и переключение — только offline CLI.")
+        line.addWidget(heading)
+        line.addStretch()
+        self.provider=self._label(line)
+        self.integrity_btn=self._button(line,"Запустить глубокую диагностику",self.submit_integrity)
+        self.integrity_btn.setToolTip("Проверяет хранилище отдельно от экспорта. Откройте сводку для просмотра нарушений.")
+        layout.addLayout(line)
         self.error=self._label(layout)
         self.error.setObjectName("errorText")
         self.notice=self._label(layout)
-        self._label(layout,"Экспорт YOLO Detect")
-        self.project=self._combo(layout,"Проект экспорта",self._project_changed)
-        self.dataset=self._combo(layout,"Датасет экспорта",self._dataset_changed)
-        self.version=self._combo(layout,"Версия экспорта",self._version_changed)
+        panels=QHBoxLayout()
+        layout.addLayout(panels)
+        def card(title):
+            frame=QFrame()
+            frame.setObjectName("jobCard")
+            column=QVBoxLayout(frame)
+            column.setContentsMargins(14,10,14,10)
+            self._label(column,title).setStyleSheet("font-weight:700;color:#244374")
+            panels.addWidget(frame,1)
+            return column
+        source=card("1. Сохранённая версия")
+        settings=card("2. Экспорт YOLO Detect")
+        self.project=self._combo(source,"Проект экспорта",self._project_changed)
+        self.dataset=self._combo(source,"Датасет экспорта",self._dataset_changed)
+        self.version=self._combo(source,"Версия экспорта",self._version_changed)
         self.archived=QCheckBox("Архивные датасеты")
         self.archived.toggled.connect(self._project_changed)
-        layout.addWidget(self.archived)
-        self.version_info=self._label(layout)
-        self.draft=QCheckBox("Разрешить экспорт черновика (точная ревизия)")
-        self.nulls=QCheckBox("Разрешить изображения без закреплённой разметки (пропускаются)")
+        source.addWidget(self.archived)
+        line=QHBoxLayout()
+        self.catalog_btn=self._button(line,"Обновить каталог",self.load_catalog)
+        self.version_refresh=self._button(line,"Обновить версию",self._version_changed)
+        source.addLayout(line)
+        self.version_info=self._label(settings)
+        self.version_info.setMinimumHeight(3 * self.version_info.fontMetrics().lineSpacing() + 6)
+        self.draft=QCheckBox("Разрешить экспорт черновика")
+        self.nulls=QCheckBox("Пропускать снимки без закреплённой ревизии")
         for item in (self.draft,self.nulls):
-            layout.addWidget(item)
+            settings.addWidget(item)
             item.toggled.connect(self._buttons)
-        self._label(layout,"Несовместимые изображения")
+        self._label(settings,"Несовместимые изображения")
         self.format_policy=QComboBox()
         self.format_policy.setAccessibleName("Несовместимые изображения")
         self.format_policy.addItem("Пропустить с предупреждением","skip")
         self.format_policy.addItem("Преобразовать в PNG","png")
         self.format_policy.addItem("Преобразовать в JPEG (с потерями)","jpeg")
-        layout.addWidget(self.format_policy)
-        self._label(layout,"Только для копий в ZIP. 16 бит → 8 бит, фон белый. Многостраничные снимки и нестандартная ориентация пропускаются.")
+        settings.addWidget(self.format_policy)
+        self.format_policy.setToolTip("Только для копий в ZIP. 16 бит → 8 бит, фон белый. Многостраничные снимки и нестандартная ориентация пропускаются.")
         line=QHBoxLayout()
-        self.catalog_btn=self._button(line,"Обновить каталог экспорта",self.load_catalog)
-        self.version_refresh=self._button(line,"Обновить версию экспорта",self._version_changed)
+        self.edit_btn=self._button(line,"Открыть состав",self._open_items)
         self.export_btn=self._button(line,"Создать экспорт",self.submit_export)
-        layout.addLayout(line)
-        self._label(layout,"Глубокая диагностика: завершение задания не означает PASS отчёта.")
+        settings.addLayout(line)
         line=QHBoxLayout()
-        self.integrity_btn=self._button(line,"Запустить глубокую диагностику",self.submit_integrity)
         self.replay_btn=self._button(line,"Повторить тот же запрос",self.replay)
         self.abandon_btn=self._button(line,"Отказаться от повтора",self.abandon)
         layout.addLayout(line)
         self.pending_info=self._label(layout)
-        self.filter=self._combo(layout,"Состояние заданий",self._filter_changed)
-        self._fill(self.filter,[("Все","")]+[(NAMES[s],s) for s in STATES],"")
         line=QHBoxLayout()
+        self.filter=self._combo(line,"Состояние заданий",self._filter_changed)
+        self._fill(self.filter,[("Все","")]+[(NAMES[s],s) for s in STATES],"")
         self.refresh_btn=self._button(line,"Обновить задания",self.refresh)
         self.prev_btn=self._button(line,"Предыдущие задания",lambda:self._move(-20))
         self.next_btn=self._button(line,"Следующие задания",lambda:self._move(20))
@@ -96,13 +143,14 @@ class JobsPage(QScrollArea):
         line.addWidget(self.page_info)
         layout.addLayout(line)
         self.table=self._table(["UUID","Вид","Состояние","Прогресс","Попытка / rev"])
-        self.table.setMinimumHeight(210)
+        self.table.setMinimumHeight(115)
         self.table.currentCellChanged.connect(self._select)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table,1)
         self.job_info=self._label(layout)
-        self.job_info.setWordWrap(True)
+        self.job_info.setMinimumHeight(3 * self.job_info.fontMetrics().lineSpacing() + 18)
         self.progress=QProgressBar()
         self.progress.setRange(0,1000)
+        self.progress.setFormat("Обработано %p%")
         layout.addWidget(self.progress)
         line=QHBoxLayout()
         self.cancel_btn=self._button(line,"Отменить задание",lambda:self.mutate("cancel"))
@@ -121,7 +169,7 @@ class JobsPage(QScrollArea):
         self.detail_table=self._table(["Код / индекс","Важность / класс","Тип / UUID","Ревизия / ID"])
         self.detail_table.setMinimumHeight(150)
         layout.addWidget(self.detail_table)
-        layout.addStretch()
+
 
     @staticmethod
     def _label(layout,text=""):
@@ -151,8 +199,10 @@ class JobsPage(QScrollArea):
     @staticmethod
     def _combo(layout,title,callback):
         row=QHBoxLayout()
-        row.addWidget(QLabel(title))
+        caption=QLabel(title)
+        row.addWidget(caption)
         combo=QComboBox()
+        combo.caption=caption
         combo.setAccessibleName(title)
         combo.currentIndexChanged.connect(callback)
         row.addWidget(combo,1)
@@ -243,12 +293,17 @@ class JobsPage(QScrollArea):
     def load_catalog(self):
         # Capture all Qt state on GUI thread, not worker.
         offset,state=self._offset,self.filter.currentData() or ""
+        vid = self.version.currentData() if self._pending is None else None
         def operation(client):
-            return {"projects":client.all_projects(),"provider":client.storage_status(),
+            return {"version":export_version(client, vid) if vid else None,
+                    "projects":client.all_projects(),"provider":client.storage_status(),
                     "page":api.list_jobs(client,offset,state)}
         def done(value):
             self._fill(self.project,[("Выберите проект","")]+[(p["name"],p["id"]) for p in value["projects"]],self.project.currentData())
             self.provider.setText(value["provider"]["provider"]+" · "+value["provider"]["state"])
+            if vid and value["version"] != self._version:
+                refreshed=value["version"]
+                self._set_version(refreshed)
             self._page=value["page"]
             self._render_jobs()
         self._request(operation,done)
@@ -272,6 +327,11 @@ class JobsPage(QScrollArea):
         self.nulls.setChecked(False)
         self.version_info.clear()
 
+    @staticmethod
+    def _version_label(row):
+        state = "черновик" if row["state"] == "draft" else "опубликована"
+        return f'v{row["version_no"]} · {state} · ревизия {row["revision"]}'
+
     def _dataset_changed(self,*_):
         if self._busy:
             return
@@ -281,20 +341,27 @@ class JobsPage(QScrollArea):
             def operation(c):
                 versions=ds.list_versions(c,did)
                 published=sorted((r for r in versions if r["state"]=="published"),key=lambda x:x["version_no"],reverse=True)
-                return versions,ds.get_version(c,published[0]["id"]) if published else None
+                default = published[0] if published else (versions[0] if len(versions) == 1 else None)
+                return versions, export_version(c, default["id"]) if default else None
             def done(value):
                 rows,v=value
-                self._fill(self.version,[("Выберите версию","")]+[(f'v{r["version_no"]} · {r["state"]} · rev {r["revision"]}',r["id"]) for r in rows],v["id"] if v else "")
+                self._fill(self.version,[("Выберите версию","")]+[(self._version_label(r),r["id"]) for r in rows],v["id"] if v else "")
                 self._set_version(v)
             self._request(operation,done)
         self._buttons()
 
     def _set_version(self,v):
         self._version=v
+        if v and self.version.currentData() == v["id"]:
+            self.version.setItemText(self.version.currentIndex(), self._version_label(v))
         self.draft.setChecked(False)
         self.nulls.setChecked(False)
         self.format_policy.setCurrentIndex(0)
-        self.version_info.setText(f'{v["id"]} · rev {v["revision"]} · {v["state"]}' if v else "")
+        self._buttons()
+
+    def _open_items(self):
+        if self._version and self.edit_btn.isEnabled():
+            self.edit_requested.emit(self.project.currentData(),self.dataset.currentData(),self._version["id"])
 
     def _version_changed(self,*_):
         if self._busy:
@@ -302,12 +369,12 @@ class JobsPage(QScrollArea):
         vid=self.version.currentData()
         self._set_version(None)
         if vid:
-            self._request(lambda c:ds.get_version(c,vid),self._set_version)
+            self._request(lambda c:export_version(c,vid),self._set_version)
         self._buttons()
 
     def submit_export(self):
         v=self._version
-        if not v or self._pending or self._busy or (v["state"]=="draft" and not self.draft.isChecked()):
+        if not self.export_btn.isEnabled() or not v or self._pending or self._busy or (v["state"]=="draft" and not self.draft.isChecked()):
             return
         self._pending={"key":str(uuid4()),"version_id":v["id"],"command":{"expected_revision":v["revision"],
             "unsupported_format":self.format_policy.currentData(),
@@ -380,10 +447,12 @@ class JobsPage(QScrollArea):
                     NAMES[j["state"]]+(" · отмена запрошена" if j["cancel_requested"] else ""),
                     f'{j["progress"]*100:.0f}% ({j["done"]}/{j["total"]})',f'{j["attempt"]} / {j["revision"]}')
                 for col,value in enumerate(values):
-                    self.table.setItem(i,col,QTableWidgetItem(str(value)))
+                    cell = QTableWidgetItem(str(value))
+                    cell.setToolTip(str(value))
+                    self.table.setItem(i,col,cell)
                 if self._job and j["id"]==self._job["id"]:
                     self.table.selectRow(i)
-        self.page_info.setText(f'{self._offset} / {self._page["total"] if self._page else 0}')
+        self.page_info.setText(f'{self._offset+1 if rows else 0}–{self._offset+len(rows)} / {self._page["total"] if self._page else 0}')
 
     def _select(self,row,*_):
         if self._busy or row<0 or not self._page or row>=len(self._page["items"]):
@@ -448,6 +517,7 @@ class JobsPage(QScrollArea):
         d=self._detail
         self.detail_table.setRowCount(0)
         self.detail_info.clear()
+        self.detail_info.setToolTip("")
         if not d:
             return
         if "status" in d:
@@ -455,9 +525,13 @@ class JobsPage(QScrollArea):
             rows=[(r["code"],r["severity"],r["entity_type"],r["entity_id"] or "—") for r in d["items"]
                   if not self.severity.currentData() or r["severity"]==self.severity.currentData()]
         else:
+            self.detail_info.setToolTip("\n".join(
+                f"{code} · {count}" for key in ("exported_counts","skipped_counts","warning_counts")
+                for code,count in d[key].items()))
             self.detail_info.setText(f'YOLO Detect · {d["version_id"]} · rev {d["revision"]}\n'+
                   "Snapshot SHA-256: "+d["snapshot_sha256"]+"\n"+
-                  json.dumps({k:d[k] for k in ("exported_counts","skipped_counts","warning_counts")},ensure_ascii=False))
+                  " · ".join(f"{label} {sum(d[key].values())}" for key,label in (
+                      ("exported_counts","В ZIP"),("skipped_counts","Пропущено"),("warning_counts","Предупреждений"))))
             rows=[(r["index"],r["name"],r["id"],r["class_revision"]) for r in d["items"]]
         self.detail_table.setRowCount(len(rows))
         for i,row in enumerate(rows):
@@ -476,7 +550,8 @@ class JobsPage(QScrollArea):
         if self._busy or not self._connected or not self._job:
             return
         if Path(path).exists() or Path(path).is_symlink():
-            self.error.setText("Файл уже существует; выберите другое имя")
+            self.error.setText("Файл уже существует. Выберите другое имя.")
+            self.error.show()
             return
         control=TransferControl()
         self._transfer=control
@@ -507,7 +582,21 @@ class JobsPage(QScrollArea):
         self.nulls.setEnabled(form and bool(v))
         self.format_policy.setEnabled(form and bool(v))
         self.version_refresh.setEnabled(form and bool(self.version.currentData()))
-        self.export_btn.setEnabled(form and bool(v) and (v.get("state")!="draft" or self.draft.isChecked()))
+        ready, hint = export_hint(v, self.nulls.isChecked()) if v else (False, "Выберите проект, датасет и версию.")
+        self.version_info.setText(hint)
+        self.version_info.setToolTip(hint)
+        self.version_info.setStyleSheet("color:#a34612;font-weight:600" if v and not ready else "color:#244374")
+        self.edit_btn.setEnabled(form and bool(v))
+        consent = v.get("state") != "draft" or self.draft.isChecked()
+        self.export_btn.setEnabled(form and ready and consent)
+        suggest(self.edit_btn, bool(v) and not ready)
+        if v:
+            total = v["totals"]
+            partial = 0 < total["unstarted"] < total["images"]
+            self.nulls.setToolTip("Пропуск разрешён, только если остаются снимки с ревизиями." if not partial else
+                                  "YOLO исключит снимки без ревизий. Состав версии сохранится.")
+        suggest(self.draft, ready and not consent)
+        suggest(self.export_btn, ready and consent)
         self.integrity_btn.setEnabled(form)
         self.replay_btn.setEnabled(free and self._pending is not None)
         self.abandon_btn.setEnabled(free and self._pending is not None)
@@ -520,8 +609,22 @@ class JobsPage(QScrollArea):
         self.retry_btn.setEnabled(free and j.get("state")=="failed" and j.get("retryable",False))
         artifact=free and j.get("state")=="completed" and bool(j.get("artifact"))
         self.download_btn.setEnabled(artifact)
+        suggest(self.download_btn, bool(artifact) and j.get("kind") == "yolo_detect_export")
+        self.progress.setVisible(j.get("state") in ("running","queued"))
+        self.job_info.setStyleSheet("color:#ab301e;background:#fff0ec;padding:8px" if j.get("state")=="failed" else "")
+        for label in (self.notice, self.error, self.pending_info, self.job_info, self.detail_info):
+            label.setVisible(bool(label.text()))
+        for button in (self.replay_btn,self.abandon_btn):
+            button.setVisible(self._pending is not None)
+        self.stop_btn.setVisible(self._transfer is not None)
+        self.detail_table.setVisible(bool(d.get("total")))
+        for widget in (self.detail_prev,self.detail_next):
+            widget.setVisible(d.get("total",0) > 20)
+        self.severity.setVisible(bool(d.get("total")) and "status" in d)
         self.detail_btn.setEnabled(artifact)
+        self.detail_btn.setVisible(bool(j.get("artifact")))
         self.stop_btn.setEnabled(self._transfer is not None)
         self.detail_prev.setEnabled(free and d.get("offset",0)>0)
         self.detail_next.setEnabled(free and d.get("offset",0)+len(d.get("items",[]))<d.get("total",0))
-        self.severity.setEnabled(bool(d) and "status" in d)
+        self.severity.caption.setVisible(bool(d.get("total")) and "status" in d)
+        self.severity.setEnabled(bool(d.get("total")) and "status" in d)

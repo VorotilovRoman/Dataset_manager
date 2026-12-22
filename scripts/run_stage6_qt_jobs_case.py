@@ -19,6 +19,8 @@ def main():
     base, token, provider, root=get_env()
     configure_font_directory()
     app=QApplication.instance() or QApplication(["stage6-jobs"])
+    from frontend_2.app.ui.theme import STYLE
+    app.setStyleSheet(STYLE)
     client=ApiClient(base,token,timeout=8)
     check(client.storage_status()["provider"]=={"sqlite":"sqlite","postgres":"postgresql","s3":"s3-compatible"}[provider],"Wrong provider")
     pid=client.create_project({"name":"GUI jobs","slug":"gui-"+uuid4().hex})["id"]
@@ -147,6 +149,77 @@ def main():
         wait(lambda:page._detail and page._detail.get("status")=="pass","Reopened integrity report")
         check(api.list_jobs(client)["total"]==4,"Unexpected job count")
         check(not list(root.glob(".idm-job-*.part")),"Temporary download leaked")
+        # Reproduce a 2/1/0 split where every saved item is missing its pin.
+        corpus = ds.create_dataset(client, pid, "Pin recovery", None)
+        rows, pins = [], {}
+        for i in range(3):
+            image = root/f"recovery-{i}.png"
+            Image.new("RGB",(32,24),(50+i,60,70)).save(image)
+            aid = assets.upload(client,pid,[str(image)])["asset"]["id"]
+            group = annotations.create_set(client,pid,aid,"Recovery","detection")
+            revision = annotations.save_revision(client,group["id"],{
+                "base_revision_id":None,"operation_id":str(uuid4()),"image_labels":[],
+                "objects":[{"id":str(uuid4()),"class_id":cls["id"],"kind":"bbox",
+                            "geometry":{"x":3,"y":2,"width":10,"height":12}}]})
+            pins[aid] = revision["id"]
+            rows.append({"asset_id":aid,"annotation_revision_id":None,"split":"train" if i < 2 else "val"})
+        blank = ds.save_items(client,ds.create_draft(client,corpus),rows)
+        select(page.project,pid)
+        wait(lambda: page.dataset.findData(corpus["id"]) >= 0, "Recovery dataset")
+        select(page.dataset,corpus["id"])
+        wait(lambda: page.version.findData(blank["id"]) >= 0, "Recovery version")
+        select(page.version,blank["id"])
+        wait(lambda: page._version and page._version["id"] == blank["id"], "Recovery stats")
+        page.draft.setChecked(True)
+        page.nulls.setChecked(True)
+        check(not page.export_btn.isEnabled() and "0 из 3" in page.version_info.text(), "Empty YOLO export enabled")
+        page.submit_export()
+        check(api.list_jobs(client)["total"]==4, "Empty job submitted")
+        check(page.version_info.height() >= page.version_info.heightForWidth(page.version_info.width()),
+              "Export hint is clipped")
+        click(page.edit_btn)
+        editor = window.datasets
+        def loaded(predicate, reason):
+            await_ui(app,lambda:not editor._busy and predicate(),reason,timeout=45)
+        loaded(lambda:editor._version and editor._version["id"]==blank["id"], "Open exact draft")
+        editor.tabs.setCurrentIndex(2)
+        editor.validate_btn.click()
+        loaded(lambda:editor._report and not editor._report["valid"],"Unpinned validation")
+        check(editor.pin_many.isVisible() and editor.pin_many.property("suggested"),"Missing pin suggestion")
+        check(editor.validation.isVisible() and "Без ревизии 3" in editor.validation.text(),"Missing validation counts")
+        editor.pin_many.click()
+        loaded(lambda:editor._dirty,"Pin items")
+        check(editor.save_btn.property("suggested"),"Missing save suggestion")
+        editor.save_btn.click()
+        loaded(lambda:not editor._dirty and editor._version["revision"] > blank["revision"],"Save pins")
+        saved = ds.read_items(client,editor._version)
+        expected = sorted((dict(row,annotation_revision_id=pins[row["asset_id"]]) for row in rows),
+                          key=lambda row:row["asset_id"])
+        check(saved == expected,"Split or pins changed")
+        saved_version = editor._version
+        editor.validate_btn.click()
+        loaded(lambda:editor._report and editor._report["valid"],"Empty test split must only warn")
+        window.jobs_nav.click()
+        wait(lambda:"3 из 3" in page.version_info.text(), "Refresh pinned version after return")
+        check(not page.draft.isChecked(), "Draft consent survived revision change")
+        page.draft.setChecked(True)
+        check(page.export_btn.isEnabled() and page.export_btn.property("suggested"), "Missing export suggestion")
+        ds.publish(client,blank["id"],{"expected_revision":saved_version["revision"],
+                   "operation_id":str(uuid4()),"allow_unannotated":False})
+        click(page.version_refresh)
+        wait(lambda:page._version and page._version["state"]=="published", "Select corrected publication")
+        click(page.export_btn)
+        wait(lambda:page._job and page._job["id"]!=jid and page._job["state"]=="completed","Recovery export")
+        recovered = root/"recovered.zip"
+        page.save(str(recovered))
+        wait(recovered.exists, "Recovery download")
+        with ZipFile(recovered) as archive:
+            result = json.loads(archive.read("manifest.json"))
+            check(result["exported_counts"] == {"train":2,"val":1,"test":0}, "Wrong recovery split")
+            check(len(result["items"]) == 3, "Missing exported images")
+            for item, expected_item in zip(sorted(result["items"],key=lambda row:row["asset_id"]), expected):
+                check(all(item[k] == value for k,value in expected_item.items()),"Exported pin or split changed")
+                check(archive.read(item["label_path"]).startswith(b"0 "), "Missing recovered bbox")
         print("STAGE6 PYSIDE6 JOBS FLOW PASS - verified ZIP/pins, same-key replay, actual cancel/retry, integrity and reopen",flush=True)
     finally:
         if window is not None:

@@ -27,7 +27,7 @@ git fetch --no-tags --refmap= https://github.com/VorotilovRoman/Dataset_manager.
 
 ## Обновить SQLite без удаления при сбое Git
 
-Закройте Web и Desktop, запустите `stop.cmd` из папки установки. В Git Bash выполните команду ниже. Она соберёт обновление из временной копии master и откроет Web. Понадобятся инструменты сборки.
+Закройте Web и Desktop, запустите `stop.cmd` из папки установки. В Git Bash выполните команду ниже. Она соберёт обновление из временной копии master и откроет Web. Для запуска Desktop после обновления замените параметр `--update` на `--update-desktop`. Понадобятся инструменты сборки.
 
 ```bash
 git fetch --no-tags --refmap= https://github.com/VorotilovRoman/Dataset_manager.git master && git show FETCH_HEAD:scripts/reinstall_from_master.py | py -3.12 -I - --update

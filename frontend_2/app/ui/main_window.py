@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.datasets)
         self.stack.addWidget(self.jobs)
         self.jobs.requested.connect(self._catalog_request)
+        self.jobs.edit_requested.connect(lambda pid,did,vid: self._show_page(5, (pid,did,vid)))
         self.storage.deep_requested.connect(lambda: self._show_page(6))
         self.datasets.requested.connect(self._catalog_request)
         self.annotations.requested.connect(self._catalog_request)
@@ -144,7 +145,7 @@ class MainWindow(QMainWindow):
         row.addWidget(content, 1)
         self._show_page(0)
 
-    def _show_page(self, index: int) -> None:
+    def _show_page(self, index: int, dataset_target=None) -> None:
         previous = self.stack.currentIndex()
         if ((previous == 4 and index != 4 and not self.annotations.leave())
                 or (previous == 5 and index != 5 and not self.datasets.leave())):
@@ -165,7 +166,7 @@ class MainWindow(QMainWindow):
         if index == 4:
             self.annotations.activate()
         elif index == 5:
-            self.datasets.activate()
+            self.datasets.activate(dataset_target)
         elif index == 6:
             self.jobs.activate()
         elif index == 3 and previous in (4, 5):

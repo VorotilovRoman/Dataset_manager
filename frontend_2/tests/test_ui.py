@@ -34,6 +34,33 @@ class DesktopWidgetTests(unittest.TestCase):
             time.sleep(0.015)
         self.fail("Async UI did not update within timeout")
 
+    def test_export_eligibility_and_failed_job_display(self):
+        from frontend_2.app.ui.jobs_page import JobsPage, export_hint
+        page = JobsPage()
+        self.addCleanup(page.close)
+        page.set_connected(True)
+        version = dict(id="v", state="draft", revision=5, version_no=1, unassigned=0,
+                       totals=dict(images=3, unstarted=3, bboxes=0))
+        page._set_version(version)
+        page.draft.setChecked(True)
+        page.nulls.setChecked(True)
+        self.assertFalse(page.export_btn.isEnabled())
+        self.assertIn("0 из 3", page.version_info.text())
+        self.assertTrue(page.edit_btn.property("suggested"))
+        version["totals"].update(unstarted=1, bboxes=2)
+        for state in ("draft","published"):
+            partial = dict(version,state=state)
+            self.assertFalse(export_hint(partial,False)[0])
+            self.assertTrue(export_hint(partial,True)[0])
+            self.assertFalse(export_hint(dict(partial,unassigned=1),True)[0])
+        page._job = dict(id="failed",kind="yolo_detect_export",state="failed",attempt=1,
+                         revision=6,error_code="JOB_NO_PINNED_ANNOTATIONS",progress=1)
+        page._render_job()
+        page._buttons()
+        self.assertTrue(page.progress.isHidden())
+        self.assertIn("Закрепить разметку YOLO", page.job_info.text())
+        self.assertFalse(page.download_btn.isEnabled())
+
     def test_storage_status_and_diagnostic_button(self):
         with fake_server() as (url, calls):
             window = MainWindow(show_connect_dialog=False)

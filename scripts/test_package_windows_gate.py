@@ -104,6 +104,8 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(marker.read_text(), "--check")
             isolated.reinstall(update=True)
             self.assertEqual(marker.read_text(), "web --update")
+            isolated.reinstall(desktop=True)
+            self.assertEqual(marker.read_text(), "desktop --update")
             self.assertEqual(git(self.repo, "status", "--porcelain"), before)
             self.assertEqual(runner.read_text(), "local untracked work")
             self.assertEqual((self.repo / ".gitattributes").read_text(), "local edit")
