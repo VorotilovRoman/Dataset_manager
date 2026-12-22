@@ -1,6 +1,8 @@
 """Entrypoint for the independent desktop client."""
+from pathlib import Path
 import sys
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 from frontend_2.app.ui.main_window import MainWindow
 from frontend_2.app.ui.theme import STYLE
@@ -13,6 +15,7 @@ def main(argv: list[str] | None = None) -> int:
     configure_font_directory()
     app = QApplication.instance() or QApplication(["Image Dataset Manager"])
     app.setApplicationName("Image Dataset Manager · PySide6")
+    app.setWindowIcon(QIcon(str(Path(__file__).resolve().parents[2] / "installer/idm.ico")))
     app.setStyleSheet(STYLE)
     from frontend_2.app.local_launch import take_local_ticket, URL
 

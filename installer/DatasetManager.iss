@@ -13,6 +13,7 @@ AppId=ImageDatasetManager.Experimental
 AppName=Image Dataset Manager
 AppVersion={#IDMVersion}
 AppPublisher=Image Dataset Manager
+SetupIconFile=idm.ico
 OutputDir={#IDMOutput}
 OutputBaseFilename=DatasetManager-{#IDMVersion}-Setup
 DefaultDirName={localappdata}\DatasetManager

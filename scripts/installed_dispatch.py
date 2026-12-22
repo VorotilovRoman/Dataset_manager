@@ -45,4 +45,11 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    result = main()
+    if (result and len(sys.argv) > 1 and sys.argv[1] in ("web", "desktop", "both")
+            and sys.stdin and sys.stdin.isatty() and sys.stdout.isatty()):
+        try:
+            input("Launch failed. Press Enter to close...")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    raise SystemExit(result)

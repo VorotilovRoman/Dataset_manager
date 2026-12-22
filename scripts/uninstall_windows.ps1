@@ -70,6 +70,7 @@ function Remove-OwnedShortcuts {
         @{ Folder=$programs; Name='Image Dataset Manager - Desktop.lnk'; Target='start_desktop.cmd' },
         @{ Folder=$programs; Name='Image Dataset Manager - Both.lnk'; Target='start_both.cmd' },
         @{ Folder=$programs; Name='Image Dataset Manager - Stop.lnk'; Target='stop.cmd' },
+        @{ Folder=$desktop; Name='Image Dataset Manager - Desktop.lnk'; Target='start_desktop.cmd' },
         @{ Folder=$desktop; Name='Image Dataset Manager.lnk'; Target='start_both.cmd' },
         @{ Folder=$desktop; Name='Image Dataset Manager - Web.lnk'; Target='start_web.cmd' }
     )

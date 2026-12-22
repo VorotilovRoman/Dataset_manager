@@ -160,6 +160,37 @@ def status(app: Path, runtime: Path) -> int:
     return 2
 
 
+def launch_clients(action: str, state: Path, runtime: Path, instance: str) -> None:
+    from idm_launch_ticket import issue
+
+    errors = []
+    if action in ("web", "both"):
+        print("[Web] Opening " + URL, flush=True)
+        # Keep the one-use ticket out of logs and HTTP requests.
+        try:
+            opened = webbrowser.open(URL + "#idm-launch=" + issue(runtime, instance))
+        except (webbrowser.Error, OSError):
+            opened = False
+        if not opened:
+            errors.append("Browser did not open. Check your default browser and retry start_web.cmd")
+    if action in ("desktop", "both"):
+        print("[Desktop] Starting PySide6...", flush=True)
+        log = state / "logs" / ("desktop-" + secrets.token_hex(16) + ".log")
+        try:
+            process = spawn([sys.executable, "-m", "frontend_2"], APP, state, log,
+                            ticket=issue(runtime, instance))
+            code = process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass  # Still running. Do not wait for the user to close the GUI.
+        except OSError:
+            errors.append(f"Could not start Desktop. Check {log}")
+        else:
+            if code:
+                errors.append(f"Desktop exited with code {code}. Check {log}")
+    if errors:
+        raise LifecycleError(" ".join(errors))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("web", "desktop", "both", "server", "stop", "status", "shortcuts", "audit-state", "backup", "update", "rollback", "restore-copy", "deactivate",
@@ -278,18 +309,10 @@ def main(argv=None) -> int:
             elif args.action == "status":
                 return status(APP, runtime)
             else:
-                from idm_launch_ticket import issue
-
+                print("[Server] Starting or checking " + URL, flush=True)
+                print("[Logs]", state / "logs", flush=True)
                 instance = ensure_backend(APP, state, runtime)
-                if args.action in ("desktop", "both"):
-                    spawn([sys.executable, "-m", "frontend_2"], APP, state,
-                          state / "logs" / ("desktop-" + secrets.token_hex(16) + ".log"),
-                          ticket=issue(runtime, instance))
-                if args.action in ("web", "both"):
-                    # Fragment is not sent in the HTTP request or recorded by
-                    # the server. It holds only an expiring one-use ticket.
-                    if not webbrowser.open(URL + "#idm-launch=" + issue(runtime, instance)):
-                        print("Open manually: " + URL)
+                launch_clients(args.action, state, runtime, instance)
                 print("[START PASS] Backend ready at " + URL)
         return 0
     except Busy:

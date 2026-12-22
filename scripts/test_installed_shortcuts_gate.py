@@ -9,6 +9,54 @@ import installed_shortcuts as shortcuts
 
 
 class ShortcutTests(unittest.TestCase):
+    def test_icon_and_desktop_links(self):
+        icon = shortcuts.ICON.read_bytes()
+        self.assertEqual(icon[:4], b"\x00\x00\x01\x00")
+        sizes = {icon[6 + 16 * i] or 256 for i in range(int.from_bytes(icon[4:6], "little"))}
+        self.assertTrue({16, 32, 48, 256} <= sizes)
+        self.assertIn("$shortcut.IconLocation", shortcuts.SCRIPT)
+        cleanup = Path(shortcuts.__file__).with_name("uninstall_windows.ps1").read_text()
+        for name, target in (("Web", "start_web.cmd"), ("Desktop", "start_desktop.cmd")):
+            entry = f"Folder=$desktop; Name='Image Dataset Manager - {name}.lnk'; Target='{target}'"
+            self.assertIn(entry, shortcuts.SCRIPT)
+            self.assertIn(entry, cleanup)
+
+    def test_startup_errors_ignore_old_logs_and_hide_contents(self):
+        from open_installed import startup_errors
+        with tempfile.TemporaryDirectory() as folder:
+            logs = Path(folder).resolve()
+            old = logs / ("backend-" + "a" * 32 + ".log")
+            new = logs / ("desktop-" + "b" * 32 + ".log")
+            for path in (old, new):
+                path.write_text("Traceback (most recent call last):\nRuntimeError: private text")
+            self.assertEqual(startup_errors(logs, {old}), [new.name + ": RuntimeError"])
+
+    def test_existing_install_launch(self):
+        import open_installed as launcher
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            app = root / "versions/v1.0.0"
+            app.mkdir(parents=True)
+            (root / "state").mkdir()
+            (root / "state/.env").touch()
+            (app / "manifest.json").write_text('{"version":"v1.0.0","commit":"test"}')
+            receipt = root / "installation.json"
+            for clients, expected in (("web", "start_web.cmd"), ("both", "start_both.cmd")):
+                receipt.write_text('{"format":1,"state":"state","version":"v1.0.0","commit":"test",'
+                                   '"client_mode":"' + clients + '"}')
+                (root / expected).touch()
+                with patch.dict(launcher.os.environ, SystemRoot="Windows"), \
+                        patch.object(launcher.subprocess, "run") as run, patch.object(launcher, "create_shortcuts") as links:
+                    run.return_value.returncode = 2
+                    self.assertEqual(launcher.launch(root, "auto", True), 2)
+                    self.assertEqual(run.call_args.args[0][-1], expected)
+                    self.assertEqual(run.call_args.kwargs["cwd"], root)
+                    links.assert_called_once_with(root, clients)
+                    if clients == "web":
+                        with self.assertRaisesRegex(ValueError, "not installed"):
+                            launcher.launch(root, "desktop", False)
+                    run.assert_called_once()
+
     def test_missing_launcher_refused_before_shell(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()

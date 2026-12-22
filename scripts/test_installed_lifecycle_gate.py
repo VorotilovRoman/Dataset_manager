@@ -36,6 +36,26 @@ raise SystemExit(serve_managed(lambda: app, Path(sys.argv[1]), Path(sys.argv[2])
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_desktop_early_failure_reported_after_browser_launch(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(manager, "spawn") as spawn, \
+                patch.object(manager.webbrowser, "open", return_value=True) as browser:
+            root = Path(folder)
+            spawn.return_value.wait.return_value = 1
+            with self.assertRaisesRegex(LifecycleError, "Desktop exited with code 1"):
+                manager.launch_clients("both", root, root, "a" * 32)
+            browser.assert_called_once()
+            self.assertNotIn(spawn.call_args.kwargs["ticket"], browser.call_args.args[0])
+
+    def test_browser_failure_does_not_skip_desktop(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(manager, "spawn") as spawn, \
+                patch.object(manager.webbrowser, "open", return_value=False):
+            root = Path(folder)
+            spawn.return_value.wait.side_effect = subprocess.TimeoutExpired("desktop", 3)
+            with self.assertRaisesRegex(LifecycleError, "Browser did not open"):
+                manager.launch_clients("both", root, root, "b" * 32)
+            spawn.assert_called_once()
+            spawn.return_value.kill.assert_not_called()
+
     def test_installed_children_ignore_libpq_overrides(self):
         overrides = {"PGHOSTADDR": "192.0.2.10", "pgservice": "other", "PGOPTIONS": "other",
                      "PATH": "fixture-path", "KEEP": "fixture", "AWS_CA_BUNDLE": "other.pem",

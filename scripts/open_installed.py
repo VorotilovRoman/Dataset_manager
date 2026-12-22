@@ -1,0 +1,110 @@
+"""Locate and launch an existing per-user installation from a visible terminal."""
+import argparse
+import json
+import os
+import re
+import time
+from pathlib import Path
+import subprocess
+import sys
+
+from installed_components import receipt_client_mode, require_action
+from installed_dispatch import active_app
+from installed_registration import BASE, key_name
+from installed_shortcuts import create_shortcuts
+from installed_state import resolve_state
+
+
+def find_install():
+    import winreg
+
+    roots = set()
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, BASE) as parent:
+        for i in range(winreg.QueryInfoKey(parent)[0]):
+            name = winreg.EnumKey(parent, i)
+            if not name.startswith("ImageDatasetManager-"):
+                continue
+            try:
+                with winreg.OpenKey(parent, name) as key:
+                    root = Path(winreg.QueryValueEx(key, "InstallLocation")[0])
+                if root.is_absolute() and key_name(root) == name and (root / "installation.json").is_file():
+                    roots.add(root)
+            except OSError:
+                continue
+    if not roots:
+        raise ValueError("No registered installation found. Use --root with the installation directory.")
+    if len(roots) > 1:
+        raise ValueError("Choose one installation with --root: " + ", ".join(map(str, sorted(roots))))
+    return roots.pop()
+
+
+def startup_errors(logs, previous):
+    """Report only error types from new logs, never credentials or raw tracebacks."""
+    if logs.resolve() != logs:
+        return []
+    errors = []
+    for path in logs.glob("*.log"):
+        if path in previous or not re.fullmatch(r"(backend|desktop)-[0-9a-f]{32}\.log", path.name):
+            continue
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            with path.open("rb") as stream:
+                stream.seek(max(0, path.stat().st_size - 16384))
+                data = stream.read(16384).decode("utf-8", "replace")
+        except OSError:
+            continue
+        matches = re.findall(r"(?m)^([A-Za-z]{1,60}(?:Error|Exception)):", data)
+        if matches and "Traceback (most recent call last)" in data:
+            errors.append(f"{path.name}: {matches[-1]}")
+        elif "no Qt platform plugin could be initialized" in data:
+            errors.append(f"{path.name}: Qt platform plugin error")
+    return errors
+
+
+def launch(root, action, shortcuts):
+    root = root.resolve(strict=True)
+    active_app(root)
+    receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+    state = resolve_state(root, receipt)
+    clients = receipt_client_mode(receipt)
+    if action == "auto":
+        action = clients
+    require_action(clients, action)
+    print("Installation:", root, "\nComponents:", clients, "\nLogs:", state / "logs", flush=True)
+    if shortcuts:
+        try:
+            create_shortcuts(root, clients)
+            print("Shortcuts updated.", flush=True)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            print("Shortcut update failed. Check for conflicting links. Continuing launch.", file=sys.stderr)
+    name = {"web": "start_web.cmd", "desktop": "start_desktop.cmd", "both": "start_both.cmd",
+            "status": "status.cmd"}[action]
+    script = root / name
+    if not script.is_file() or script.resolve() != script:
+        raise ValueError("Missing or redirected launcher: " + name)
+    print("Running", name, flush=True)
+    logs = state / "logs"
+    previous = set(logs.glob("*.log")) if logs.resolve() == logs else set()
+    command = Path(os.environ["SystemRoot"]) / "System32/cmd.exe"
+    code = subprocess.run([str(command), "/d", "/c", name], cwd=root,
+                          stdin=subprocess.DEVNULL, check=False).returncode
+    if not code and action in ("desktop", "both"):
+        time.sleep(3)
+    for error in startup_errors(logs, previous):
+        print("[Startup log]", error, file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", nargs="?", default="auto", choices=["auto", "web", "desktop", "both", "status"])
+    parser.add_argument("--root", type=Path)
+    parser.add_argument("--shortcuts", action="store_true", help="Refresh current-user shortcuts and icons")
+    args = parser.parse_args()
+    if os.name != "nt":
+        parser.error("Windows required")
+    try:
+        sys.exit(launch(args.root or find_install(), args.action, args.shortcuts))
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        sys.exit(str(exc))

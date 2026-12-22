@@ -8,6 +8,8 @@ import subprocess
 
 from installed_components import client_mode
 
+ICON = Path(__file__).resolve().parents[1] / "installer/idm.ico"
+
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $root = $env:IDM_SHORTCUT_ROOT
@@ -20,6 +22,8 @@ $entries = @(
     @{ Folder=$programs; Name='Image Dataset Manager - Desktop.lnk'; Target='start_desktop.cmd' },
     @{ Folder=$programs; Name='Image Dataset Manager - Both.lnk'; Target='start_both.cmd' },
     @{ Folder=$programs; Name='Image Dataset Manager - Stop.lnk'; Target='stop.cmd' },
+    @{ Folder=$desktop; Name='Image Dataset Manager - Web.lnk'; Target='start_web.cmd' },
+    @{ Folder=$desktop; Name='Image Dataset Manager - Desktop.lnk'; Target='start_desktop.cmd' },
     @{ Folder=$desktop; Name='Image Dataset Manager.lnk'; Target='start_both.cmd' }
 )
 if ($env:IDM_SHORTCUT_CLIENTS -eq 'web') {
@@ -49,11 +53,16 @@ foreach ($entry in $entries) {
 }
 foreach ($entry in $entries) {
     $link = Join-Path $entry.Folder $entry.Name
-    if (Test-Path -LiteralPath $link) { continue }
     $shortcut = $shell.CreateShortcut($link)
     $shortcut.TargetPath = Join-Path $root $entry.Target
     $shortcut.WorkingDirectory = $root
-    $shortcut.Description = 'Image Dataset Manager'
+    $shortcut.IconLocation = $env:IDM_SHORTCUT_ICON + ',0'
+    $shortcut.Description = switch ($entry.Target) {
+        'start_web.cmd' { 'Image Dataset Manager - Web (browser)' }
+        'start_desktop.cmd' { 'Image Dataset Manager - Desktop (PySide6)' }
+        'start_both.cmd' { 'Image Dataset Manager - Web + Desktop' }
+        'stop.cmd' { 'Image Dataset Manager - Stop server' }
+    }
     $shortcut.Save()
 }
 """
@@ -70,7 +79,10 @@ def create_shortcuts(root: Path, clients: str = "both") -> None:
         path = root / name
         if path.is_symlink() or not path.is_file():
             raise RuntimeError("Installed launcher missing or unsafe")
+    if not ICON.is_file() or ICON.resolve() != ICON:
+        raise RuntimeError("Application icon missing or redirected")
     env = os.environ.copy()
+    env["IDM_SHORTCUT_ICON"] = str(ICON)
     env["IDM_SHORTCUT_ROOT"] = str(root)
     env["IDM_SHORTCUT_CLIENTS"] = clients
     # PowerShell is an internal Windows API bridge; the user invokes a CMD
