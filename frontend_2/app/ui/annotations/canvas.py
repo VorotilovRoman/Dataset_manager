@@ -3,7 +3,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView
 
-from frontend_2.app.ui.annotations.geometry import clamp, move, rectangle, valid
+from frontend_2.app.ui.annotations.geometry import move, rectangle, valid
 
 
 class AnnotationCanvas(QGraphicsView):
@@ -32,7 +32,10 @@ class AnnotationCanvas(QGraphicsView):
         self._gesture = None
         self._fitted = True
         self._fitting = False
-        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._factor = 1.0
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     def clear_image(self):
@@ -59,19 +62,43 @@ class AnnotationCanvas(QGraphicsView):
         try:
             self.resetTransform()
             if self.width_px and self.height_px:
-                self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+                image = self.pixmap_item.boundingRect()
+                self.fitInView(image, Qt.AspectRatioMode.KeepAspectRatio)
+                self._factor = 1.0
+                self._pad_scene()
+                self.centerOn(image.center())
+                self.render(self.boxes, self.colors, self.selected_id)
             self._fitted = True
         finally:
             self._fitting = False
 
-    def zoom(self, factor):
+    def _pad_scene(self):
+        # Allow panning even when one image dimension fits inside the viewport.
+        scale = self.transform().m11()
+        x, y = self.viewport().width()/scale, self.viewport().height()/scale
+        self.setSceneRect(self.pixmap_item.boundingRect().adjusted(-x, -y, x, y))
+
+    def zoom(self, factor, position=None):
         if not self.width_px:
             return
-        current = self.transform().m11()
-        if 0.005 <= current * factor <= 300:
-            self.scale(factor, factor)
-            self._fitted = False
-            self.render(self.boxes, self.colors, self.selected_id)
+        position = self.viewport().rect().center() if position is None else position
+        anchor = self.mapToScene(position)
+        target = min(8, max(.2, self._factor * factor))
+        ratio = target / self._factor
+        self.scale(ratio, ratio)
+        self._factor = target
+        self._fitted = False
+        self._pad_scene()
+        delta = self.mapFromScene(anchor) - position
+        for bar, step in ((self.horizontalScrollBar(), delta.x()), (self.verticalScrollBar(), delta.y())):
+            bar.setValue(bar.value() + step)
+        self.render(self.boxes, self.colors, self.selected_id)
+
+    @staticmethod
+    def _corners(g):
+        for x in (0, 1):
+            for y in (0, 1):
+                yield (x, y), QPointF(g["x"] + x*g["width"], g["y"] + y*g["height"])
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -103,49 +130,60 @@ class AnnotationCanvas(QGraphicsView):
                 label.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
                 self._overlays.append(label)
             if box["id"] == selected and self.editable:
-                size = 8 / max(self.transform().m11(), .0001)
-                handle = self.scene().addRect(g["x"] + g["width"] - size/2,
-                                              g["y"] + g["height"] - size/2, size, size, pen, QBrush(color))
-                self._overlays.append(handle)
+                size = 10 / self.transform().m11()
+                for _, corner in self._corners(g):
+                    handle = self.scene().addRect(corner.x()-size/2, corner.y()-size/2,
+                                                  size, size, pen, QBrush(Qt.GlobalColor.white))
+                    handle.setZValue(5)
+                    self._overlays.append(handle)
 
     def _point(self, event):
         p = self.mapToScene(event.position().toPoint())
         return (p.x(), p.y())
 
     def wheelEvent(self, event):
-        if self._gesture is None:
-            self.zoom(1.2 if event.angleDelta().y() > 0 else 1/1.2)
+        if self._gesture is None and event.angleDelta().y():
+            self.zoom(1.25 if event.angleDelta().y() > 0 else .8, event.position().toPoint())
         event.accept()
 
     def mousePressEvent(self, event):
-        if not self.width_px:
+        if not self.width_px or self._gesture:
             return
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self.fit()
+            event.accept()
+            return
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        event.accept()
         pos = event.position().toPoint()
         pt = self._point(event)
-        if event.button() == Qt.MouseButton.MiddleButton or self.mode == "pan":
+        if self.mode == "pan":
             self._gesture = ("pan", pt, pos, None, None)
-        elif event.button() == Qt.MouseButton.LeftButton:
-            if self.mode == "draw" and self.editable and self.can_draw:
-                self._gesture = ("draw", pt, pos, None, None)
-            else:
-                hit = None
-                resize = False
-                if self.show_boxes:
-                    for box in reversed(self.boxes):
-                        g = box["geometry"]
-                        if not valid(g, self.width_px, self.height_px):
-                            continue
-                        corner = self.mapFromScene(QPointF(g["x"]+g["width"], g["y"]+g["height"]))
-                        if box["id"] == self.selected_id and (corner-pos).manhattanLength() <= 12:
-                            hit, resize = box, True
-                            break
-                        if g["x"] <= pt[0] <= g["x"]+g["width"] and g["y"] <= pt[1] <= g["y"]+g["height"]:
-                            hit = box
-                            break
-                self.selected.emit(hit["id"] if hit else "")
-                if hit and self.editable:
-                    self._gesture = ("resize" if resize else "move", pt, pos, hit["id"], dict(hit["geometry"]))
-        event.accept()
+            return
+        draw = self.mode == "draw" and self.editable and self.can_draw
+        if self.show_boxes and not (draw and event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            hits = []
+            for box in reversed(self.boxes):
+                g = box["geometry"]
+                if not valid(g, self.width_px, self.height_px):
+                    continue
+                if self.editable and box["id"] == self.selected_id:
+                    for corner, point in self._corners(g):
+                        if (self.mapFromScene(point) - pos).manhattanLength() <= 10:
+                            self._gesture = (corner, pt, pos, box["id"], dict(g))
+                            return
+                if g["x"] <= pt[0] <= g["x"]+g["width"] and g["y"] <= pt[1] <= g["y"]+g["height"]:
+                    hits.append(box)
+            if hits:
+                hit = hits[0]
+                self.selected.emit(hit["id"])
+                if self.editable:
+                    self._gesture = ("move", pt, pos, hit["id"], dict(hit["geometry"]))
+                return
+        if not draw:
+            self.selected.emit("")
+        self._gesture = ("draw" if draw else "pan", pt, pos, None, None)
 
     def _geometry(self, gesture, point):
         mode, start, _, _, old = gesture
@@ -155,8 +193,10 @@ class AnnotationCanvas(QGraphicsView):
         dx, dy = point[0]-start[0], point[1]-start[1]
         if mode == "move":
             return move(old, dx, dy, w, h)
-        return {**old, "width": clamp(old["width"]+dx, 0, w-old["x"]),
-                "height": clamp(old["height"]+dy, 0, h-old["y"])}
+        x, y = mode
+        fixed = old["x"] + (1-x)*old["width"], old["y"] + (1-y)*old["height"]
+        moving = old["x"] + x*old["width"] + dx, old["y"] + y*old["height"] + dy
+        return rectangle(fixed, moving, w, h)
 
     def mouseMoveEvent(self, event):
         g = self._gesture
@@ -179,7 +219,7 @@ class AnnotationCanvas(QGraphicsView):
         g = self._gesture
         self._gesture = None
         self.ghost.hide()
-        if g and g[0] != "pan" and self.editable:
+        if g and g[0] != "pan" and self.editable and (event.position().toPoint()-g[2]).manhattanLength() >= 3:
             value = self._geometry(g, self._point(event))
             if valid(value, self.width_px, self.height_px):
                 if g[0] == "draw":

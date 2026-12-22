@@ -17,6 +17,9 @@ const PAGE = 20
 
 export default function AnnotationsPanel({ token, initial, guard }: Props) {
   const [projects, setProjects] = useState<Project[]>([])
+  type Step = { asset: Asset, sid: string }
+  const [picked, setPicked] = useState<Asset[]>([])
+  const [queue, setQueue] = useState<Step[]>([])
   const [pid, setPid] = useState(initial?.projectId || '')
   const [asset, setAsset] = useState<Asset | null>(initial?.asset || null)
   const [classes, setClasses] = useState<CatalogClass[]>([])
@@ -151,7 +154,7 @@ export default function AnnotationsPanel({ token, initial, guard }: Props) {
   }
   function changeProject(next: string) {
     if (!mayLeave()) return
-    resetSelection(); setAsset(null); setPid(next); setClasses([]); setClassFilter(''); setOffset(0); setNotice('')
+    setPicked([]); setQueue([]); resetSelection(); setAsset(null); setPid(next); setClasses([]); setClassFilter(''); setOffset(0); setNotice('')
   }
   function changeSet(next: string) {
     if (!mayLeave()) return
@@ -162,6 +165,26 @@ export default function AnnotationsPanel({ token, initial, guard }: Props) {
     mutation.current = true; setBusy(true); setNotice('')
     try { await operation() } catch (err) { if (live.current) setNotice(errorText(err)) }
     finally { mutation.current = false; if (live.current) setBusy(false) }
+  }
+  const position = queue.findIndex(step => step.sid === sid)
+  function openStep(step: Step) {
+    resetSelection(); setAsset(step.asset); setSid(step.sid); setRefresh(n => n + 1)
+  }
+  async function series() {
+    if (!picked.length || !name.trim() || !mayLeave()) return
+    await execute(async () => {
+      const steps: Step[] = []
+      for (const image of picked) {
+        if (!live.current) return
+        setNotice(`Серия · ${steps.length + 1} / ${picked.length}`)
+        const matches = (await listSets(token, pid, image.id)).filter(s => s.name === name.trim() && s.task_kind === kind)
+        if (!live.current) return
+        if (matches.length > 1) throw new Error('Несколько одноимённых наборов. Укажите другое имя.')
+        const row = matches[0] ?? await createSet(token, pid, image.id, name.trim(), kind)
+        steps.push({ asset: image, sid: row.id })
+      }
+      if (live.current) { setQueue(steps); openStep(steps[0]); setNotice('Сохраняйте ревизию перед переходом к следующему снимку.') }
+    })
   }
   async function addSet() {
     if (!asset || !pid || !name.trim() || !mayLeave()) return
@@ -240,7 +263,7 @@ export default function AnnotationsPanel({ token, initial, guard }: Props) {
   return <div className="annotation-page" onKeyDown={e => {
     if (e.key === 'Delete' && editable && selected && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) removeBox()
   }}>
-    <div className="page-heading"><h1>Аннотации</h1><p>Независимые наборы, классификация и Bounding Box. Координаты первого кадра оригинала.</p></div>
+    <div className="page-heading"><h1>Аннотации</h1><p>Отметьте снимки, задайте имя и тип серии. Для каждого снимка откроется или создастся одноимённый набор со своей историей.</p></div>
     {!token ? <p>Подключитесь к backend</p> : <>
       <div className="annotation-toolbar">
         <select aria-label="Проект аннотаций" value={pid} disabled={disabled} onChange={e => changeProject(e.target.value)}>
@@ -257,20 +280,33 @@ export default function AnnotationsPanel({ token, initial, guard }: Props) {
       <div className="annotation-workspace">
         <aside className="annotation-side">
           <h3>Изображения</h3>
-          {page?.items.map(row => <button className="annotation-choice" aria-pressed={asset?.id === row.asset.id} disabled={disabled} key={row.asset.id} onClick={() => changeAsset(row.asset)}>
+          <div className="annotation-toolbar">
+            <button disabled={disabled} onClick={() => setPicked([...new Map([...picked, ...(page?.items.map(r => r.asset) || [])].map(a => [a.id,a])).values()])}>Вся страница</button>
+            <button disabled={disabled} onClick={() => setPicked([])}>Снять отметки</button>
+          </div>
+          {page?.items.map(row => <div key={row.asset.id} style={{display:'flex'}}>
+            <input type="checkbox" aria-label={'В серию ' + row.asset.original_filename} disabled={disabled} checked={picked.some(a => a.id === row.asset.id)}
+              onChange={e => setPicked(e.target.checked ? [...picked,row.asset] : picked.filter(a => a.id !== row.asset.id))}/>
+            <button className="annotation-choice" aria-pressed={asset?.id === row.asset.id} disabled={disabled} key={row.asset.id} onClick={() => changeAsset(row.asset)}>
             {row.display_name || row.asset.original_filename}<small>{row.annotation_summary && states[row.annotation_summary.state]}</small>
-          </button>)}
+          </button></div>)}
           <div className="annotation-toolbar"><button disabled={disabled || offset === 0} onClick={() => setOffset(n => Math.max(0,n-PAGE))}>Назад</button>
             <span>{page?.total ?? 0}</span><button disabled={disabled || !page || offset+PAGE >= page.total} onClick={() => setOffset(n => n+PAGE)}>Далее</button></div>
           <h3>Наборы</h3>
           <select aria-label="Набор разметки" disabled={disabled || !sets.length} value={sid} onChange={e => changeSet(e.target.value)}>
             <option value="">Выберите набор</option>{sets.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <input aria-label="Имя набора" value={name} disabled={disabled || !asset} onChange={e => setName(e.target.value)} maxLength={200}/>
+          <input aria-label="Имя набора" placeholder="Имя набора или серии" value={name} disabled={disabled} onChange={e => setName(e.target.value)} maxLength={200}/>
           <select aria-label="Тип набора" value={kind} disabled={disabled} onChange={e => setKind(e.target.value as TaskKind)}>
             <option value="mixed">Смешанный</option><option value="classification">Классификация</option><option value="detection">Детекция</option>
           </select>
           <button className="button subtle" disabled={disabled || !asset || !name.trim()} onClick={addSet}>Создать набор</button>
+          <button className="button primary" disabled={disabled || !picked.length || !name.trim()} onClick={series}>Открыть серию ({picked.length})</button>
+          {queue.length > 0 && <div className="annotation-toolbar">
+            <button disabled={disabled || position <= 0} onClick={() => mayLeave() && openStep(queue[position-1])}>← Назад</button>
+            {position+1} / {queue.length}
+            <button disabled={disabled || position+1 >= queue.length} onClick={() => mayLeave() && openStep(queue[position+1])}>Далее →</button>
+          </div>}
           <h3>Ревизии</h3>
           {history.map(rev => <button key={rev.id} className="annotation-choice" aria-pressed={loaded?.id === rev.id} disabled={disabled} onClick={() => chooseRevision(rev.id)}>Ревизия {rev.revision_no}{rev.id === current?.latest_revision_id ? ' · актуальная' : ''}</button>)}
         </aside>

@@ -100,6 +100,7 @@ class JobsPage(QScrollArea):
         self.table.currentCellChanged.connect(self._select)
         layout.addWidget(self.table)
         self.job_info=self._label(layout)
+        self.job_info.setWordWrap(True)
         self.progress=QProgressBar()
         self.progress.setRange(0,1000)
         layout.addWidget(self.progress)
@@ -428,6 +429,15 @@ class JobsPage(QScrollArea):
             a=j.get("artifact")
             self.job_info.setText(f'{j["id"]} · {NAMES[j["state"]]} · rev {j["revision"]} · попытка {j["attempt"]} · {j["error_code"] or "—"}'+
                (f'\n{a["byte_size"]} байт · SHA-256 {a["sha256"]}' if a else ""))
+            if j["kind"] == "yolo_detect_export":
+                hints = {
+                    'JOB_NO_PINNED_ANNOTATIONS': 'Нет закреплённых ревизий. В черновике нажмите «Закрепить разметку YOLO», сохраните состав и создайте новый экспорт.',
+                    'JOB_NO_DETECTION_ANNOTATIONS': 'Закреплена только классификация. Выберите ревизии детекции или смешанного типа и создайте новый экспорт.',
+                    'JOB_NO_SUPPORTED_IMAGES': 'Все снимки с разметкой детекции пропущены. Проверьте формат и ориентацию. Используйте однокадровые 8-битные PNG/JPEG без альфа-канала или разрешите конвертацию подходящих снимков.',
+                    'JOB_INVALID_INPUT': 'Проверьте версию, закреплённые ревизии, классы и форматы изображений. После исправлений создайте новое задание.',
+                }
+                if j["error_code"] in hints:
+                    self.job_info.setText(self.job_info.text() + "\n" + hints[j["error_code"]])
             self.progress.setValue(round(j["progress"]*1000))
         else:
             self.job_info.clear()

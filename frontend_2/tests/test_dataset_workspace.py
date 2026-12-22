@@ -78,6 +78,21 @@ class DatasetUiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication(["dataset-tests"])
 
+    def test_project_pages_and_unique_revision_pins(self):
+        page = DatasetPage()
+        self.addCleanup(self.dispose, page)
+        page._run = lambda op, done: done(op(None, Event()))
+        page._items = [dict(asset_id="a", split="train", annotation_revision_id="old")]
+        pages = [{"total": 3, "items": [{"asset":{"id":i}} for i in ids]} for ids in ["ab", "c"]]
+        with patch("frontend_2.app.api.assets.list_assets", side_effect=pages):
+            page._bulk(True)
+        self.assertEqual([i["asset_id"] for i in page._items], ["a","b","c"])
+        row = dict(latest_revision_id="new", name="series", task_kind="detection")
+        with patch("frontend_2.app.api.annotations.list_sets", side_effect=[[row], [row, dict(row,name="other")]]):
+            page._pin_missing()
+        self.assertEqual([i["annotation_revision_id"] for i in page._items], ["old","new",None])
+        self.assertEqual(page._items[0]["split"], "train")
+
     def dispose(self, widget):
         if isinstance(widget, MainWindow):
             widget.datasets.reset()

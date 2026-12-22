@@ -115,3 +115,23 @@ def test_job_progress_and_invalid_persisted_record():
         Snapshot(uuid4(), "invalid")
     zero = start(q, 1, NOW, 0)
     assert complete(zero, 2, NOW, artifact()).progress == 1
+
+
+@pytest.mark.parametrize("kind, code", [
+    (None, "JOB_NO_PINNED_ANNOTATIONS"),
+    ("classification", "JOB_NO_DETECTION_ANNOTATIONS"),
+    ("detection", "JOB_NO_SUPPORTED_IMAGES"),
+])
+def test_empty_export_persists_specific_reason(kind, code):
+    from io import BytesIO
+    from app.jobs.yolo_export import YoloExport
+    skipped = {"original": {}, "annotation_revision_id": None, "asset_id": "a"}
+    items = [skipped]
+    if kind:
+        items.append(dict(asset_id="b", annotation_revision_id="r", task_kind=kind,
+                          original={"mime_type": "image/tiff"}))
+    doc = dict(policy={}, classes_snapshot=[], items=items, validation_warnings=[])
+    running = start(queued(), 1, NOW, len(items))
+    with pytest.raises(JobError) as exc:
+        YoloExport(None).run((doc, "hash"), BytesIO(), lambda *_: None)
+    assert fail(running, running.revision, LATER, exc.value.code, retryable=False).error_code == code

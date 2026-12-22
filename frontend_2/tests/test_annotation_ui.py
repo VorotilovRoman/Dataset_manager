@@ -70,6 +70,57 @@ class AnnotationPageTests(unittest.TestCase):
         self.assertFalse(canvas._overlays)
 
 
+    def test_bbox_handles_zoom_and_reset(self):
+        from PySide6.QtCore import Qt, QPoint
+        from PySide6.QtTest import QTest
+        from frontend_2.app.ui.annotations.canvas import AnnotationCanvas
+        canvas = AnnotationCanvas()
+        self.addCleanup(canvas.close)
+        canvas.resize(640, 480)
+        canvas.show()
+        self.app.processEvents()
+        with Image.new("RGB", (640, 480)) as image, BytesIO() as stream:
+            image.save(stream, format="PNG")
+            canvas.set_image(stream.getvalue(), 640, 480)
+        canvas.editable = canvas.can_draw = True
+        canvas.mode = "draw"
+        geo = dict(x=160, y=120, width=200, height=100)
+        canvas.render([dict(id="box", class_id="a", geometry=geo)], {}, "box")
+        changes, created = [], []
+        canvas.changed.connect(lambda _, g: changes.append(g))
+        canvas.created.connect(created.append)
+        anchor = QPoint(145, 117)
+        original = canvas.mapToScene(anchor)
+        canvas.zoom(1.25, anchor)
+        self.assertLessEqual((canvas.mapFromScene(original)-anchor).manhattanLength(), 2)
+        QTest.mouseClick(canvas.viewport(), Qt.MiddleButton, pos=anchor)
+        self.assertEqual(canvas._factor, 1)
+        for (x, y), point in canvas._corners(geo):
+            start = canvas.mapFromScene(point)
+            QTest.mousePress(canvas.viewport(), Qt.LeftButton, pos=start)
+            QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, pos=start+QPoint(12, 12))
+            self.assertAlmostEqual(changes[-1]["width"], 212 if x else 188, delta=1)
+            self.assertAlmostEqual(changes[-1]["height"], 112 if y else 88, delta=1)
+        self.assertEqual(len(changes), 4)
+        self.assertFalse(created)
+
+    def test_series_reuses_matching_set(self):
+        page = AnnotationPage()
+        self.addCleanup(self._dispose, page)
+        page._picked = {"a": {"id": "a"}, "b": {"id": "b"}}
+        page.name.setText("Series")
+        existing = dict(id="first", name="Series", task_kind=page.kind.currentData())
+        page._run = lambda op, done: done(op(None))
+        with patch("frontend_2.app.api.annotations.list_sets", side_effect=[[existing], []]), \
+             patch("frontend_2.app.api.annotations.create_set", return_value={"id":"second"}) as create, \
+             patch.object(page, "_load_asset") as open_image:
+            page._series()
+            create.assert_called_once()
+            open_image.assert_called_once_with({"id": "a"})
+            page._sid = "first"
+            page._step(1)
+            open_image.assert_called_with({"id": "b"})
+
     def test_invalid_display_and_late_worker_result(self):
         page = AnnotationPage()
         self.addCleanup(self._dispose, page)

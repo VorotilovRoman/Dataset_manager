@@ -158,6 +158,15 @@ def member(path):
     return info
 
 
+def empty_export_code(rows):
+    reasons = {row["skipped_reason"] for row in rows}
+    if reasons == {"UNANNOTATED_SKIPPED"}:
+        return "JOB_NO_PINNED_ANNOTATIONS"
+    if reasons and reasons <= {"UNANNOTATED_SKIPPED", "CLASSIFICATION_ONLY_SKIPPED"}:
+        return "JOB_NO_DETECTION_ANNOTATIONS"
+    return "JOB_NO_SUPPORTED_IMAGES"
+
+
 def skip_reason(item):
     if item["annotation_revision_id"] is None:
         return "UNANNOTATED_SKIPPED"
@@ -310,7 +319,7 @@ class YoloExport:
                     rows.append(row)
                     checkpoint(index)
                 if not sum(counts.values()):
-                    raise invalid("No eligible detection images in export")
+                    raise JobError(422, empty_export_code(rows), "No eligible detection images in export")
                 if not counts["train"]:
                     warnings.append({"code": "NO_EXPORTED_TRAIN_IMAGES"})
                 if not mapping:

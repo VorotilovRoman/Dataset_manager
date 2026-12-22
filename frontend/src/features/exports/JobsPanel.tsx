@@ -9,6 +9,12 @@ import './jobs.css'
 
 const states = ['queued','running','completed','failed','cancelled']
 const labels: Record<string,string> = { queued:'В очереди', running:'Выполняется', completed:'Завершено', failed:'Ошибка', cancelled:'Отменено' }
+const exportErrors: Record<string,string> = {
+  "JOB_NO_PINNED_ANNOTATIONS": "Нет закреплённых ревизий. В черновике нажмите «Закрепить разметку YOLO», сохраните состав и создайте новый экспорт.",
+  "JOB_NO_DETECTION_ANNOTATIONS": "Закреплена только классификация. Выберите ревизии детекции или смешанного типа и создайте новый экспорт.",
+  "JOB_NO_SUPPORTED_IMAGES": "Все снимки с разметкой детекции пропущены. Проверьте формат и ориентацию. Используйте однокадровые 8-битные PNG/JPEG без альфа-канала или разрешите конвертацию подходящих снимков.",
+  "JOB_INVALID_INPUT": "Проверьте версию, закреплённые ревизии, классы и форматы изображений. После исправлений создайте новое задание."
+}
 const kind = (j: api.Job) => j.kind === 'integrity_check' ? 'Диагностика' : 'YOLO Detect'
 const message = (e: unknown) => e instanceof Error ? e.message : 'Ошибка API'
 type Detail = api.IssuePage | api.ExportSummary
@@ -179,7 +185,7 @@ export default function JobsPanel({ token, active }: {token: string; active: boo
       </tbody></table></div>
       <div className="jobs-actions">{button('Предыдущие задания',()=>void work(s=>refresh(s,Math.max(0,(page?.offset||0)-20))),!page?.offset)}<span>{page?.offset||0} / {page?.total||0}</span>{button('Следующие задания',()=>void work(s=>refresh(s,(page?.offset||0)+20)),!page || page.offset+page.items.length>=page.total)}</div>
     </section>
-    {selected && <section className="panel" data-testid="selected-job" data-job-id={selected.id} data-state={selected.state}><h3>Выбранное задание</h3><code>{selected.id}</code><p>{kind(selected)} · {labels[selected.state]} · rev {selected.revision} · попытка {selected.attempt}</p><progress max={1} value={selected.progress}/><p>{selected.done}/{selected.total??'—'} · {selected.error_code||'—'}{selected.cancel_requested?' · отмена запрошена':''}</p>
+    {selected && <section className="panel" data-testid="selected-job" data-job-id={selected.id} data-state={selected.state}><h3>Выбранное задание</h3>{selected.kind === 'yolo_detect_export' && selected.error_code && exportErrors[selected.error_code] && <p role="alert">{exportErrors[selected.error_code]}</p>}<code>{selected.id}</code><p>{kind(selected)} · {labels[selected.state]} · rev {selected.revision} · попытка {selected.attempt}</p><progress max={1} value={selected.progress}/><p>{selected.done}/{selected.total??'—'} · {selected.error_code||'—'}{selected.cancel_requested?' · отмена запрошена':''}</p>
       <div className="jobs-actions">
         {button('Отменить задание',()=>action(selected,'cancel'),!['queued','running'].includes(selected.state)||selected.cancel_requested)}
         {button('Повторить задание',()=>action(selected,'retry'),selected.state!=='failed'||!selected.retryable)}

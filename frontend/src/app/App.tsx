@@ -12,7 +12,18 @@ import type { Asset } from '../shared/types/assets'
 type View = 'overview' | 'storage' | 'catalog' | 'assets' | 'annotations' | 'datasets' | 'jobs'
 
 
+const help = {
+  "overview": "Подключитесь к серверу. Создайте проект и классы, добавьте изображения в галерее. Затем разметьте снимки, соберите версию датасета и создайте экспорт.",
+  "storage": "Проверьте доступность базы и хранилища оригиналов. Если есть ошибка, проверьте подключение и настройки сервера перед загрузкой снимков.",
+  "catalog": "Создайте или выберите проект. Добавьте классы объектов и задайте им цвета. Для новых рамок нужны активные классы.",
+  "assets": "Выберите проект, загрузите снимки и откройте предпросмотр. Колесо меняет масштаб, средняя кнопка сбрасывает его. Для серии перейдите в «Аннотации».",
+  "annotations": "Отметьте снимки на одной или нескольких страницах, задайте имя и тип «Детекция». Нажмите «Открыть серию». Повторный выбор с тем же именем и типом открывает существующие наборы. У каждого снимка своя история.\n\nВыберите класс и BBox. Тяните по пустому месту для новой рамки, за рамку для перемещения, за угол для изменения размера. Shift позволяет рисовать поверх. Рука перемещает вид. Сохраняйте ревизию каждого снимка перед переходом стрелкой.",
+  "datasets": "Выберите проект и создайте черновик версии датасета. В галерее отметьте часть снимков или добавьте весь проект независимо от поиска. Для YOLO нажмите «Закрепить разметку YOLO». При нескольких наборах укажите имя серии.\n\nСохраните состав, распределите снимки по выборкам, проверьте версию. Для изменения опубликованной версии создайте новый черновик.",
+  "jobs": "Выберите датасет и версию. Для черновика явно разрешите экспорт. YOLO использует закреплённые ревизии детекции или смешанного типа и пропускает снимки без ревизии. Проверьте разбиение и формат изображений. После исправлений создайте новое задание, затем скачайте ZIP."
+}
+
 export default function App() {
+  const guide = useRef<HTMLDialogElement>(null)
   const [view, setView] = useState<View>('overview')
   const [inputToken, setInputToken] = useState('')
   const [token, setToken] = useState('')
@@ -77,7 +88,12 @@ export default function App() {
         <header className="topbar">
           <button className="mobile-menu icon-button" onClick={() => setMobileNav(!mobileNav)} aria-label="Открыть меню"><Menu size={20}/></button>
           <div className="breadcrumb"><span>Рабочая область</span><span className="slash">/</span><b>{view === 'overview' ? 'Обзор' : view === 'catalog' ? 'Каталог' : view === 'assets' ? 'Галерея' : view === 'annotations' ? 'Аннотации' : view === 'datasets' ? 'Датасеты и версии' : view === 'jobs' ? 'Экспорт и задания' : 'Хранилище'}</b></div>
-          <div className="top-actions"><div className="environment"><span className="env-dot"/> Локальная среда</div>
+          <div className="top-actions">
+            <button className="button subtle" aria-label="Помощь по разделу" title="Помощь по разделу" onClick={() => guide.current?.showModal()}>?</button>
+            <dialog ref={guide} aria-label="Помощь по разделу" style={{maxWidth:'min(480px,90vw)',border:'none',borderRadius:12,padding:24}}>
+              <h3>Как пользоваться разделом</h3><p style={{whiteSpace:'pre-line',lineHeight:1.6}}>{help[view]}</p>
+              <button className="button primary" onClick={() => guide.current?.close()}>Закрыть</button>
+            </dialog><div className="environment"><span className="env-dot"/> Локальная среда</div>
             {token && <button className="button subtle" onClick={disconnect}><LogOut size={16}/> Отключиться</button>}
             {!token && <button className="button primary small" onClick={() => setShowConnect(true)}><ShieldCheck size={16}/> Подключиться</button>}
           </div>

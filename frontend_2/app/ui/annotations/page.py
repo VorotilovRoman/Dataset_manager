@@ -37,6 +37,7 @@ class AnnotationPage(QWidget):
         self._offset = self._total = 0
         self._rows, self._classes, self._sets, self._history = [], [], [], []
         self._labels, self._boxes = [], []
+        self._picked, self._queue = {}, []
         self._setup()
         self._sync()
 
@@ -81,8 +82,15 @@ class AnnotationPage(QWidget):
         ll.addWidget(QLabel("Изображения"))
         self.images = QListWidget()
         self.images.setObjectName("annotationImages")
+        self.images.itemChanged.connect(self._pick)
+        self._pressed_check = None
+        self.images.itemPressed.connect(lambda item: setattr(self, "_pressed_check", item.checkState()))
         self.images.itemClicked.connect(self._choose_asset)
         ll.addWidget(self.images, 3)
+        checks = QHBoxLayout()
+        self.pick_page = self._button("Вся страница", lambda: self._mark_page(True), checks)
+        self.unpick = self._button("Снять отметки", lambda: self._mark_page(False), checks)
+        ll.addLayout(checks)
         pager = QHBoxLayout()
         self.prev = self._button("Назад", lambda: self._page(-PAGE), pager)
         self.count = QLabel("0")
@@ -103,6 +111,14 @@ class AnnotationPage(QWidget):
         for label, key in (("Смешанный", "mixed"), ("Классификация", "classification"), ("Детекция", "detection")):
             self.kind.addItem(label, key)
         ll.addWidget(self.kind)
+        self.series_btn = self._button("Открыть серию", self._series, ll)
+        self.series_btn.setToolTip("Отметьте снимки и задайте имя. Одноимённые наборы того же типа откроются, недостающие будут созданы.")
+        nav = QHBoxLayout()
+        self.back_image = self._button("← Назад", lambda: self._step(-1), nav)
+        self.progress = QLabel()
+        nav.addWidget(self.progress)
+        self.next_image = self._button("Далее →", lambda: self._step(1), nav)
+        ll.addLayout(nav)
         self.create_btn = self._button("Создать набор", self._create, ll)
         ll.addWidget(QLabel("Ревизии"))
         self.history = QListWidget()
@@ -122,10 +138,13 @@ class AnnotationPage(QWidget):
             self.mode.addItem(label, key)
         self.mode.currentIndexChanged.connect(lambda: setattr(self.canvas, "mode", self.mode.currentData()))
         tools.addWidget(self.mode)
-        self._button("−", lambda: self.canvas.zoom(1/1.2), tools)
-        self._button("+", lambda: self.canvas.zoom(1.2), tools)
+        self._button("−", lambda: self.canvas.zoom(.8), tools)
+        self._button("+", lambda: self.canvas.zoom(1.25), tools)
         self._button("Fit", lambda: self.canvas.fit(), tools)
         cl.addLayout(tools)
+        hint = QLabel("Колесо — зум к курсору, средняя кнопка — сброс. Тяните рамку или её угол. Рука — панорама. Shift + BBox — рисовать поверх.")
+        hint.setWordWrap(True)
+        cl.addWidget(hint)
         self.canvas = AnnotationCanvas()
         self.canvas.created.connect(self._new_box)
         self.canvas.changed.connect(self._change_box)
@@ -193,6 +212,8 @@ class AnnotationPage(QWidget):
             self._sync()
 
     def reset(self):
+        self._picked.clear()
+        self._queue.clear()
         self._generation += 1
         self._connected = self._busy = False
         self._projects_loaded = False
@@ -332,6 +353,8 @@ class AnnotationPage(QWidget):
         self._load_project()
 
     def _load_project(self, entry_asset=None):
+        self._picked.clear()
+        self._queue.clear()
         self.images.clear()
         self._rows = []
         self._classes = []
@@ -373,6 +396,7 @@ class AnnotationPage(QWidget):
                 item = QListWidgetItem((row.get("display_name") or asset["original_filename"]) +
                                        " · " + STATES.get(row.get("annotation_summary", {}).get("state"), ""))
                 item.setData(USER, asset["id"])
+                item.setCheckState(Qt.Checked if asset["id"] in self._picked else Qt.Unchecked)
                 self.images.addItem(item)
                 if self._asset and self._asset["id"] == asset["id"]:
                     self.images.setCurrentItem(item)
@@ -382,7 +406,53 @@ class AnnotationPage(QWidget):
         self._run(lambda client: assets.list_assets(client, project_id=pid, q=q, offset=offset,
                       class_id=cid or "", annotation_state=state or "", include_annotation_summary=True), done)
 
+    def _pick(self, item):
+        aid = item.data(USER)
+        if item.checkState() == Qt.Checked:
+            self._picked[aid] = next(r["asset"] for r in self._rows if r["asset"]["id"] == aid)
+        else:
+            self._picked.pop(aid, None)
+        self._sync()
+
+    def _mark_page(self, checked):
+        if not checked:
+            self._picked.clear()
+        for i in range(self.images.count()):
+            self.images.item(i).setCheckState(Qt.Checked if checked else Qt.Unchecked)
+        self._sync()
+
+    def _series(self):
+        if not self._picked or not self.may_leave():
+            return
+        pid, name, kind = self._pid, self.name.text().strip(), self.kind.currentData()
+        images = list(self._picked.values())
+        def work(client):
+            queue = []
+            for image in images:
+                aid = image["id"]
+                matches = [s for s in api.list_sets(client, pid, aid)
+                           if s["name"] == name and s["task_kind"] == kind]
+                if len(matches) > 1:
+                    raise ValueError("Несколько одноимённых наборов. Укажите другое имя.")
+                row = matches[0] if matches else api.create_set(client, pid, aid, name, kind)
+                queue.append((image, row["id"]))
+            return queue
+        def done(queue):
+            self._queue = queue
+            self._load_asset(queue[0][0])
+        self._run(work, done)
+
+    def _position(self):
+        return next((i for i, (_, sid) in enumerate(self._queue) if sid == self._sid), -1)
+
+    def _step(self, delta):
+        index = self._position() + delta
+        if 0 <= index < len(self._queue) and self.may_leave():
+            self._load_asset(self._queue[index][0])
+
     def _choose_asset(self, item):
+        if self._pressed_check is not None and item.checkState() != self._pressed_check:
+            return
         if not self.may_leave():
             return
         aid = item.data(USER)
@@ -399,7 +469,9 @@ class AnnotationPage(QWidget):
             raw, sets = result
             self.canvas.set_image(raw, asset["width"], asset["height"])
             self._sets = sets
-            self._populate_sets(sets[0]["id"] if sets else "")
+            selected = next((sid for image, sid in self._queue if image["id"] == aid
+                             and any(s["id"] == sid for s in sets)), None)
+            self._populate_sets(selected or (sets[0]["id"] if sets else ""))
         self._run(lambda client: (assets.display(client, asset), api.list_sets(client, pid, aid)), done)
 
     def _populate_sets(self, selected):
@@ -560,6 +632,14 @@ class AnnotationPage(QWidget):
             widget.setEnabled(available)
         self.prev.setEnabled(available and self._offset > 0)
         self.next.setEnabled(available and self._offset + PAGE < self._total)
+        self.pick_page.setEnabled(available and bool(self._rows))
+        self.unpick.setEnabled(available and bool(self._picked))
+        self.series_btn.setText(f"Открыть серию ({len(self._picked)})")
+        self.series_btn.setEnabled(available and bool(self._picked and self.name.text().strip()))
+        pos = self._position()
+        self.progress.setText(f"{pos+1} / {len(self._queue)}")
+        self.back_image.setEnabled(available and pos > 0)
+        self.next_image.setEnabled(available and pos+1 < len(self._queue))
         self.create_btn.setEnabled(available and bool(self._asset and self.name.text().strip() and self.canvas.width_px))
         edit = self._edit()
         self.canvas.editable = edit

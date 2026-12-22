@@ -16,6 +16,8 @@ const pageSize = 20
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 const button = 'button subtle'
 export default function DatasetsPanel({ token, guard }: Props) {
+  const [picked, setPicked] = useState<string[]>([])
+  const [seriesName, setSeriesName] = useState('')
   const [projects, setProjects] = useState<Project[]>([])
   const [project, setProject] = useState('')
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -83,6 +85,7 @@ export default function DatasetsPanel({ token, guard }: Props) {
     } finally { read.current = null; lock.current = false; setBusy(false) }
   }
   function resetVersion() {
+    setPicked([]); setSeriesName('')
     setVersion(null); setItems([]); setDirty(false); setReport(null); setStats(null); setPending(null)
     setAllow(false); setOffset(0); setPinAsset(''); setSets([]); setRevisions([]); setSetId(''); setPin('')
   }
@@ -101,7 +104,7 @@ export default function DatasetsPanel({ token, guard }: Props) {
     return { v, rows, summary }
   }
   function applyVersion({ v, rows, summary }: Awaited<ReturnType<typeof readVersion>>) {
-    setVersion(v); setItems(rows); setDirty(false); setReport(null); setStats(summary); setOffset(0)
+    setPicked([]); setVersion(v); setItems(rows); setDirty(false); setReport(null); setStats(summary); setOffset(0)
     setPinAsset(''); setSetId(''); setSets([]); setRevisions([]); setPin('')
     setAllow(v.publication?.allow_unannotated ?? false)
     const s = v.split_provenance
@@ -126,7 +129,47 @@ export default function DatasetsPanel({ token, guard }: Props) {
     setItems(old => old.map(i => i.asset_id === id ? { ...i, ...patch } : i))
     setDirty(true); setReport(null)
   }
+  async function addMany(signal: AbortSignal, all: boolean) {
+    const ids = new Set(all ? [] : picked)
+    if (all) {
+      let total: number | undefined
+      do {
+        const result = await listAssets(token,{project_id:project,limit:100,offset:ids.size},signal)
+        total ??= result.total
+        if (total > 10000) throw Error('Лимит версии — 10 000 снимков. Выберите часть проекта.')
+        const before = ids.size
+        result.items.forEach(row => ids.add(row.asset.id))
+        if (total !== result.total || ids.size !== before + result.items.length || ids.size > total || (before === ids.size && total > before))
+          throw Error('Состав проекта изменился. Повторите загрузку.')
+      } while (ids.size < total)
+    }
+    if (signal.aborted) return
+    items.forEach(i => ids.delete(i.asset_id))
+    if (ids.size + items.length > 10000) throw Error('Лимит версии — 10 000 снимков.')
+    if (ids.size) {
+      setItems([...items, ...Array.from(ids, (asset_id): Item => ({asset_id, annotation_revision_id:null, split:'unassigned'}))])
+      setDirty(true); setReport(null)
+    }
+    setPicked([]); setStatus('Добавлено снимков: ' + ids.size + '. Для YOLO закрепите ревизии и сохраните состав.')
+  }
+  async function pinMissing(signal: AbortSignal) {
+    const updated = [...items]
+    let count = 0, missing = 0
+    for (const [index, item] of items.entries()) {
+      if (item.annotation_revision_id) continue
+      setStatus(`Проверка разметки · ${index+1} / ${items.length}`)
+      const rows = (await listSets(token,project,item.asset_id,signal)).filter(s => s.latest_revision_id && s.task_kind !== 'classification'
+        && (!seriesName.trim() || s.name === seriesName.trim()))
+      if (signal.aborted) return
+      if (rows.length !== 1) { missing++; continue }
+      updated[index] = {...item, annotation_revision_id: rows[0].latest_revision_id}
+      count++
+    }
+    if (count) { setItems(updated); setDirty(true); setReport(null) }
+    setStatus(`Закреплено: ${count}. Без ревизии: ${missing}. Уточните имя серии при нескольких наборах. Сохраните состав.`)
+  }
   function add(id: string) {
+    setPicked(old => old.filter(value => value !== id))
     setItems(old => old.some(i => i.asset_id === id) ? old : [...old, { asset_id: id, annotation_revision_id: null, split: 'unassigned' }])
     setDirty(true); setReport(null)
   }
@@ -187,7 +230,18 @@ export default function DatasetsPanel({ token, guard }: Props) {
       {version.publication && <p>Опубликовано: {version.published_at} · SHA-256: <code>{version.publication.content_sha256}</code> · allow_unannotated: {String(version.publication.allow_unannotated)}</p>}
       {pending && <div className="dataset-controls"><p>Операция публикации {pending.operation_id}</p><button className={button} disabled={busy} onClick={() => void run(s => reconcilePublish(s, false))}>Сверить публикацию</button><button className={button} disabled={busy} onClick={() => void run(s => reconcilePublish(s, true), true)}>Повторить публикацию</button><button className={button} disabled={busy} onClick={() => { if (window.confirm('Отменить намерение? Серверная публикация не отменяется.')) void run(async s => { await selectDataset(version.dataset_id, s, version.id); setPending(null) }) }}>Обновить и отменить намерение</button></div>}
       {canEdit && <><h3>Галерея проекта</h3><div className="dataset-controls"><label>Поиск изображения<input value={query} disabled={busy} onChange={e => setQuery(e.target.value)}/></label><button className={button} disabled={busy} onClick={() => void run(async s => { const g = await listAssets(token, { project_id: project, q: query, limit: pageSize, offset: 0 }, s); s.throwIfAborted(); setGallery(g); setActiveQuery(query) })}>Найти</button></div>
-        <ul className="dataset-gallery">{gallery?.items.map(g => <li key={g.asset.id}><div className="dataset-thumb"><AssetPreview token={token} asset={g.asset}/></div><span>{g.display_name || g.asset.original_filename}<small>{g.asset.width} × {g.asset.height} · {g.asset.mime_type}</small></span><button className={button} disabled={busy || items.some(i => i.asset_id === g.asset.id)} onClick={() => add(g.asset.id)}>Добавить {g.asset.original_filename}</button></li>)}</ul>
+        <div className="dataset-controls">
+          <button className={button} disabled={busy || !picked.length} onClick={() => run(s => addMany(s,false))}>Добавить выбранные ({picked.length})</button>
+          <button className={button} disabled={busy} onClick={() => run(s => addMany(s,true))}>Добавить весь проект</button>
+          <button className={button} disabled={busy || !picked.length} onClick={() => setPicked([])}>Снять отметки</button>
+          <label>Имя серии (необязательно)<input disabled={busy} value={seriesName} onChange={e => setSeriesName(e.target.value)}/></label>
+          <button className={button} disabled={busy || !items.some(i => !i.annotation_revision_id)} onClick={() => run(pinMissing)}>Закрепить разметку YOLO</button>
+        </div>
+        <small>Весь проект включает снимки вне поиска. Закрепляется последняя сохранённая ревизия единственного подходящего набора детекции или смешанного типа. Затем сохраните состав.</small>
+        <ul className="dataset-gallery">{gallery?.items.map(g => <li key={g.asset.id}>
+          <input type="checkbox" aria-label={'Выбрать ' + g.asset.original_filename} disabled={busy || items.some(i => i.asset_id === g.asset.id)}
+            checked={picked.includes(g.asset.id)} onChange={e => setPicked(e.target.checked ? [...picked,g.asset.id] : picked.filter(id => id !== g.asset.id))}/>
+          <div className="dataset-thumb"><AssetPreview token={token} asset={g.asset}/></div><span>{g.display_name || g.asset.original_filename}<small>{g.asset.width} × {g.asset.height} · {g.asset.mime_type}</small></span><button className={button} disabled={busy || items.some(i => i.asset_id === g.asset.id)} onClick={() => add(g.asset.id)}>Добавить {g.asset.original_filename}</button></li>)}</ul>
         {gallery && <div className="dataset-controls"><span>{gallery.items.length ? gallery.offset + 1 : 0}–{gallery.offset + gallery.items.length} / {gallery.total}</span>{[-1, 1].map(dir => <button key={dir} className={button} disabled={busy || (dir < 0 ? gallery.offset === 0 : gallery.offset + pageSize >= gallery.total)} onClick={() => void run(async s => { const g = await listAssets(token, { project_id: project, q: activeQuery, limit: pageSize, offset: Math.max(0, gallery.offset + dir * pageSize) }, s); s.throwIfAborted(); setGallery(g) })}>{dir < 0 ? 'Предыдущие изображения' : 'Следующие изображения'}</button>)}</div>}</>}
       <h3>Состав ({items.length}) {dirty && '· не сохранён'}</h3>
       <div className="dataset-table"><table><thead><tr><th>Изображение</th><th>Закреплённая ревизия</th><th>Split</th><th>Действия</th></tr></thead><tbody>{items.slice(offset, offset + pageSize).map(i => <tr key={i.asset_id}><td>{names.get(i.asset_id) || i.asset_id}</td><td>{i.annotation_revision_id ?? 'null — без разметки'}</td><td><select aria-label={'Split ' + i.asset_id} value={i.split} disabled={!canEdit || busy} onChange={e => changeItem(i.asset_id, { split: e.target.value as Split })}>{splits.map(s => <option key={s}>{s}</option>)}</select></td><td>{canEdit && <><button className={button} disabled={busy} onClick={() => void run(s => openPin(i.asset_id, s))}>Выбрать ревизию</button><button className={button} disabled={busy} onClick={() => { setItems(old => old.filter(x => x.asset_id !== i.asset_id)); setOffset(0); setDirty(true); setReport(null); setPinAsset('') }}>Исключить</button></>}</td></tr>)}</tbody></table></div>

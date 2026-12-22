@@ -29,6 +29,7 @@ class DatasetPage(QWidget):
         self._pid = ""
         self._dataset = self._version = self._pending = self._report = self._stats = None
         self._datasets, self._versions, self._items = [], [], []
+        self._picked = set()
         self._gallery = None
         self._query = ""
         self._offset = 0
@@ -98,6 +99,7 @@ class DatasetPage(QWidget):
         gl.addLayout(line)
         self.gallery = QListWidget()
         self.gallery.setIconSize(QSize(80, 60))
+        self.gallery.itemChanged.connect(self._pick)
         self.gallery.currentRowChanged.connect(lambda *_: self._sync())
         gl.addWidget(self.gallery, 1)
         line = QHBoxLayout()
@@ -106,6 +108,19 @@ class DatasetPage(QWidget):
         line.addWidget(self.gallery_count)
         self.gallery_next = self._button(line, "Далее", lambda: self._gallery_move(PAGE))
         self.add_btn = self._button(line, "Добавить изображение", self._add)
+        gl.addLayout(line)
+        line = QHBoxLayout()
+        self.add_picked = self._button(line, "Добавить выбранные", lambda: self._bulk(False))
+        self.add_all = self._button(line, "Добавить весь проект", lambda: self._bulk(True))
+        self.add_all.setToolTip("Включая все страницы и снимки вне поиска")
+        self.clear_picked = self._button(line, "Снять отметки", self._clear_picks)
+        gl.addLayout(line)
+        line = QHBoxLayout()
+        self.series_name = QLineEdit()
+        self.series_name.setPlaceholderText("Имя серии (необязательно)")
+        line.addWidget(self.series_name)
+        self.pin_many = self._button(line, "Закрепить разметку YOLO", self._pin_missing)
+        self.pin_many.setToolTip("Последняя сохранённая ревизия единственного подходящего набора. Существующие привязки сохраняются.")
         gl.addLayout(line)
         self.tabs.addTab(gallery_tab, "Галерея проекта")
 
@@ -358,6 +373,8 @@ class DatasetPage(QWidget):
             return rows, self._gallery_read(client, pid, "", 0, cancel)
         def done(result):
             rows, gallery = result
+            self._clear_picks()
+            self.series_name.clear()
             self._pid = pid
             self._datasets = rows
             self._dataset = self._version = self._report = self._stats = None
@@ -400,6 +417,7 @@ class DatasetPage(QWidget):
         self._run(lambda c, e: api.snapshot(c, pid, did, include, vid, e), self._apply_snapshot)
 
     def _apply_snapshot(self, result):
+        self._clear_picks()
         self._dataset, self._version = result["dataset"], result["version"]
         self._datasets, self._versions = result["datasets"], result["versions"]
         self._items, self._stats = result["items"], result["stats"]
@@ -463,6 +481,7 @@ class DatasetPage(QWidget):
                 pixmap = QPixmap()
                 if pixmap.loadFromData(icons.get(asset["id"], b"")):
                     item.setIcon(QIcon(pixmap))
+                item.setCheckState(Qt.Checked if asset["id"] in self._picked else Qt.Unchecked)
                 self.gallery.addItem(item)
         g = self._gallery or {"offset":0,"items":[],"total":0}
         self.gallery_count.setText(f'{g["offset"]+1 if g["items"] else 0}–{g["offset"]+len(g["items"])} / {g["total"]}')
@@ -493,6 +512,77 @@ class DatasetPage(QWidget):
         self._render_items()
         self._render_report()
         self._sync()
+
+    def _pick(self, item):
+        if item.checkState() == Qt.Checked:
+            self._picked.add(item.data(USER))
+        else:
+            self._picked.discard(item.data(USER))
+        self._sync()
+
+    def _clear_picks(self):
+        self._picked.clear()
+        with QSignalBlocker(self.gallery):
+            for i in range(self.gallery.count()):
+                self.gallery.item(i).setCheckState(Qt.Unchecked)
+        self._sync()
+
+    def _bulk(self, all_images):
+        pid, picked = self._pid, sorted(self._picked)
+        def work(client, cancel):
+            if not all_images:
+                return picked
+            ids, total = {}, None
+            while total is None or len(ids) < total:
+                if cancel.is_set():
+                    return []
+                before = len(ids)
+                page = assets.list_assets(client, project_id=pid, offset=before, limit=100)
+                if total is None:
+                    total = page["total"]
+                if total > 10000:
+                    raise ValueError("Лимит версии — 10 000 снимков. Выберите часть проекта.")
+                ids.update((r["asset"]["id"], None) for r in page["items"])
+                if (page["total"] != total or len(ids) != before + len(page["items"])
+                        or len(ids) > total or (before == len(ids) and before < total)):
+                    raise ValueError("Состав проекта изменился. Повторите загрузку.")
+            return list(ids)
+        def done(ids):
+            present = {i["asset_id"] for i in self._items}
+            new = [aid for aid in ids if aid not in present]
+            if len(new) + len(present) > 10000:
+                self.status.setText("Лимит версии — 10 000 снимков.")
+                return
+            if new:
+                self._items.extend({"asset_id": aid, "annotation_revision_id": None, "split": "unassigned"} for aid in new)
+                self._change()
+            self._clear_picks()
+            self.status.setText(f"Добавлено снимков: {len(new)}. Для YOLO закрепите ревизии и сохраните состав.")
+        self._run(work, done)
+
+    def _pin_missing(self):
+        pid, name = self._pid, self.series_name.text().strip()
+        missing = [i["asset_id"] for i in self._items if not i["annotation_revision_id"]]
+        def work(client, cancel):
+            pins = {}
+            for aid in missing:
+                if cancel.is_set():
+                    return {}
+                rows = [s for s in annotations.list_sets(client, pid, aid)
+                        if s["latest_revision_id"] and s["task_kind"] != "classification"
+                        and (not name or s["name"] == name)]
+                if len(rows) == 1:
+                    pins[aid] = rows[0]["latest_revision_id"]
+            return pins
+        def done(pins):
+            if pins:
+                for item in self._items:
+                    if item["asset_id"] in pins:
+                        item["annotation_revision_id"] = pins[item["asset_id"]]
+                self._change()
+            self.status.setText(f"Закреплено: {len(pins)}. Без ревизии: {len(missing)-len(pins)}. "
+                                "Уточните имя серии при нескольких наборах. Сохраните состав.")
+        self._run(work, done)
 
     def _add(self):
         item = self.gallery.currentItem()
@@ -700,6 +790,12 @@ class DatasetPage(QWidget):
         self.gallery_prev.setEnabled(editable and g["offset"]>0)
         self.gallery_next.setEnabled(editable and g["offset"]+PAGE<g["total"])
         current = self.gallery.currentItem()
+        self.add_picked.setText(f"Добавить выбранные ({len(self._picked)})")
+        self.add_picked.setEnabled(editable and bool(self._picked))
+        self.clear_picked.setEnabled(editable and bool(self._picked))
+        self.add_all.setEnabled(editable)
+        self.series_name.setEnabled(editable)
+        self.pin_many.setEnabled(editable and any(not i["annotation_revision_id"] for i in self._items))
         self.add_btn.setEnabled(editable and current is not None and not any(r["asset_id"]==current.data(USER) for r in self._items))
         self.item_prev.setEnabled(ready and self._offset>0)
         self.item_next.setEnabled(ready and self._offset+PAGE<len(self._items))

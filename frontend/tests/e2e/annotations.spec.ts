@@ -56,6 +56,18 @@ test('Stage 4 embedded annotation workspace', async ({ page, request }) => {
   await page.mouse.move(coords[0].x, coords[0].y, { steps: 8 })
   await page.mouse.up()
   await expect(page.getByLabel('width', { exact: true })).toBeVisible()
+  await expect(canvas.locator('[data-resize]')).toHaveCount(4)
+  await page.mouse.move(coords[0].x, coords[0].y)
+  await page.mouse.wheel(0,-100)
+  await expect.poll(() => canvas.evaluate(el => (el as SVGSVGElement).viewBox.baseVal.width)).toBeCloseTo(9.6)
+  const anchored = await canvas.evaluate(el => {
+    const p = new DOMPoint(2,2).matrixTransform((el as SVGSVGElement).getScreenCTM()!)
+    return {x:p.x,y:p.y}
+  })
+  expect(Math.abs(anchored.x-coords[0].x)).toBeLessThan(2)
+  expect(Math.abs(anchored.y-coords[0].y)).toBeLessThan(2)
+  await page.mouse.click(coords[0].x,coords[0].y,{button:'middle'})
+  await expect(canvas).toHaveAttribute('viewBox','0 0 12 9')
   await page.getByLabel('x', { exact: true }).fill('2')
   await page.getByLabel('y', { exact: true }).fill('2')
   await page.getByLabel('width', { exact: true }).fill('5')
