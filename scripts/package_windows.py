@@ -37,26 +37,33 @@ def source(push):
     return sha, url
 
 
+def build_archive(repo, work, out, sha, py):
+    def run(*args):
+        subprocess.run(args, cwd=repo, check=True)
+
+    ensure_node(work)
+    npm = shutil.which("npm.cmd")
+    if not npm:
+        raise ValueError("npm.cmd missing")
+    run(npm, "--prefix", "frontend", "ci", "--no-audit", "--no-fund")
+    run(npm, "--prefix", "frontend", "run", "build")
+    run(py, "scripts/release_idm.py", "build", out / "zip")
+    return out / "zip" / f"Dataset_manager-candidate-{sha[:12]}.zip"
+
+
 def build(repo, work, out, sha, compiler, runtime):
     def run(*args):
         subprocess.run(args, cwd=repo, check=True)
 
     setup_root = (work / "w").resolve()
     validate_setup_root(setup_root, repo.resolve())
-    ensure_node(work)
-    npm = shutil.which("npm.cmd")
-    if not npm:
-        raise ValueError("npm.cmd missing")
     py = work / "v/Scripts/python.exe"
     run(sys.executable, "-m", "venv", work / "v")
     pip = (py, "-m", "pip", "--isolated")
     run(*pip, "install", "pip==26.3.1")
     run(*pip, "install", "-r", "backend/requirements-dev.txt", "-r", "frontend_2/requirements.txt")
     run(*pip, "check")
-    run(npm, "--prefix", "frontend", "ci", "--no-audit", "--no-fund")
-    run(npm, "--prefix", "frontend", "run", "build")
-    run(py, "scripts/release_idm.py", "build", out / "zip")
-    archive = out / "zip" / f"Dataset_manager-candidate-{sha[:12]}.zip"
+    archive = build_archive(repo, work, out, sha, py)
     run(py, "scripts/build_windows_setup.py", "--archive", archive, "--commit", sha,
         "--out", out / "setup", "--work-root", setup_root, "--iscc", compiler,
         "--runtime", runtime, "--runtime-sha256", FULL_RUNTIME_SHA256)

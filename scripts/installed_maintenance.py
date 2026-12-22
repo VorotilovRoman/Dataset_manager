@@ -6,6 +6,7 @@ external provider mutation is supported by this increment.
 """
 from __future__ import annotations
 
+import errno
 import json
 import re
 from pathlib import Path
@@ -20,7 +21,7 @@ from installed_sqlite_backup import SCHEMA, atomic_json, check_db, sha256, snaps
 from installed_permissions import protect_state
 from installed_state import resolve_state
 from installed_components import receipt_client_mode, requirement_args
-from idm_lifecycle import exclusive, bind_listener, LifecycleError
+from idm_lifecycle import MANAGED_PORTS, exclusive, bind_listener, read_record, LifecycleError
 
 
 def checked_receipt(app: Path) -> dict:
@@ -327,6 +328,19 @@ def rollback(app: Path, state: Path, runtime: Path, backup: Path, commit: str, *
     return recovery
 
 
+def maintenance_listener(runtime: Path):
+    """Called only under both state locks. Never contact or stop the listener."""
+    for port in MANAGED_PORTS:
+        try:
+            return bind_listener(port)
+        except OSError as exc:
+            if exc.errno not in (errno.EADDRINUSE, errno.EACCES) and getattr(exc, "winerror", None) not in (10013, 10048):
+                raise
+            if read_record(runtime) is not None:
+                raise LifecycleError("Unresolved backend record. Start and stop the managed backend first.") from exc
+    raise LifecycleError("No local port available for maintenance (8000-8010)")
+
+
 def perform(app: Path, state: Path, runtime: Path, action: str,
             archive: Path | None = None, commit: str | None = None,
             *, offline_bundle: Path | None = None, offline_bundle_sha256: str | None = None,
@@ -335,7 +349,7 @@ def perform(app: Path, state: Path, runtime: Path, action: str,
     # use different locks, and both must be excluded.
     with exclusive(runtime / "installed-backend.lock"):
         with exclusive(runtime / "storage-maintenance.lock"):
-            with bind_listener():
+            with maintenance_listener(runtime):
                 if action == "backup":
                     return make_backup(app, state, runtime)
                 if action == "update" and archive is not None and commit is not None:

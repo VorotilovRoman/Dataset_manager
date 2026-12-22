@@ -166,6 +166,51 @@ class UpgradeTests(unittest.TestCase):
     def candidate_result(self):
         return self.candidate, dict(self.receipt, version=self.candidate.name, commit="b" * 40)
 
+    def test_update_with_foreign_port_preserves_database_and_backup(self):
+        import errno
+        import update_installed
+        from idm_lifecycle import bind_listener
+
+        archive = self.root / "candidate.zip"
+        archive.touch()
+        before = sha256(self.db), sha256(self.state / ".env")
+        calls = []
+
+        def bind(port):
+            calls.append(port)
+            if port == 8000:
+                raise PermissionError(errno.EACCES, "Windows exclusive listener")
+            return bind_listener(0)
+
+        with patch.object(maintenance, "bind_listener", side_effect=bind), \
+                patch.object(maintenance, "prepare_candidate", return_value=self.candidate_result()), \
+                patch.object(maintenance, "run_step") as trial, patch.object(update_installed, "register"):
+            update_installed.apply_update(self.root, self.app, self.state, self.runtime, archive, "b" * 40)
+        trial.assert_called_once()
+        self.assertEqual(calls, [8000, 8001])
+        self.assertEqual(active_app(self.root), self.candidate)
+        self.assertEqual(before, (sha256(self.db), sha256(self.state / ".env")))
+        backup, = (self.state / "backups").glob("snapshot-*")
+        self.assertEqual(verify_snapshot(backup)["commit"], "a" * 40)
+
+    def test_update_stops_before_changes_if_busy_or_ports_exhausted(self):
+        import errno
+        import update_installed
+        from idm_lifecycle import Busy, LifecycleError, exclusive
+
+        def attempt():
+            update_installed.apply_update(self.root, self.app, self.state, self.runtime,
+                                          self.root / "candidate.zip", "b" * 40)
+
+        for name in ("installed-command.lock", "installed-backend.lock", "storage-maintenance.lock"):
+            with exclusive(self.runtime / name), self.assertRaises(Busy):
+                attempt()
+        with patch.object(maintenance, "bind_listener", side_effect=OSError(errno.EADDRINUSE, "busy")), \
+                self.assertRaisesRegex(LifecycleError, "No local port"):
+            attempt()
+        self.assertEqual(active_app(self.root), self.app)
+        self.assertFalse((self.state / "backups").exists())
+
     def test_candidate_preparation_failure_leaves_state_and_no_backup(self):
         before = sha256(self.db)
         config = sha256(self.state / ".env")

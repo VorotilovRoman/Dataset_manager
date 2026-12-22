@@ -41,7 +41,7 @@ def diagnose_port():
         result = subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", query],
                                 capture_output=True, timeout=15, check=False)
         if result.stdout.strip():
-            print(result.stdout.decode(errors="replace").strip())
+            print("\n".join(dict.fromkeys(result.stdout.decode(errors="replace").splitlines())))
             return
     except (OSError, subprocess.TimeoutExpired):
         pass
@@ -134,11 +134,27 @@ if __name__ == "__main__":
     parser.add_argument("action", nargs="?", default="auto", choices=["auto", "web", "desktop", "both", "status"])
     parser.add_argument("--root", type=Path)
     parser.add_argument("--shortcuts", action="store_true", help="Refresh current-user shortcuts and icons")
+    parser.add_argument("--update", action="store_true", help="Update standard SQLite from clean master before launch")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Windows required")
     try:
-        result = launch(args.root or find_install(), args.action, args.shortcuts)
+        root = (args.root or find_install()).resolve(strict=True)
+        if args.update:
+            app = active_app(root)
+            receipt = json.loads((root / "installation.json").read_text(encoding="utf-8"))
+            if receipt.get("storage") != "sqlite":
+                sys.exit("Only standard SQLite installations support this update. No changes made.")
+            if args.action != "auto":
+                require_action(receipt_client_mode(receipt), args.action)
+            python = app / ".venv/Scripts/python.exe"
+            if python.resolve(strict=True) != python:
+                sys.exit("Redirected installation interpreter")
+            worker = Path(__file__).resolve().with_name("update_installed.py")
+            result = subprocess.run([str(python), "-E", "-s", "-B", str(worker), str(root)], check=False)
+            if result.returncode:
+                sys.exit(result.returncode)
+        result = launch(root, args.action, args.shortcuts)
         if result:
             diagnose_port()
         sys.exit(result)
