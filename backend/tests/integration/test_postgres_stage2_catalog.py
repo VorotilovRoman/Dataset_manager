@@ -810,3 +810,9 @@ def test_postgres_stage6_k(pg_schema,tmp_path,monkeypatch):
         exercise_large_export(settings,lambda:SQLBackend(settings),tmp_path,monkeypatch)
         with fresh_pg(pg_schema) as (_,target):
             ambiguous_commit(target,tmp_path/"large-backup",monkeypatch)
+
+
+def test_postgres_page_budget(pg_schema):
+    from tests.support.page_budget import exercise_pages
+    exercise_pages(Settings(_env_file=None, storage_mode="sql", auto_migrate=True,
+                            database_url=pg_schema.database_url, api_token="test-token-change-me-123"))

@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
-MAX_BYTES = 8 * 1024 * 1024
+
 SIGNATURES = {
     "private-key header": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
     "GitHub access token": re.compile(
@@ -19,6 +19,21 @@ SIGNATURES = {
     "AWS access key": re.compile(rb"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     "Yandex OAuth token": re.compile(rb"\by0__[A-Za-z0-9_-]{18,}"),
 }
+
+
+def scan_chunk(payload: bytes) -> set[str]:
+    issues = set()
+    prefixes = (b"-----BEGIN ", b"ghp_", b"gho_", b"ghu_", b"ghs_", b"ghr_",
+                b"github_pat_", b"AKIA", b"ASIA", b"y0__")
+    for data in (payload, payload.replace(b"\0", b"")):
+        if not any(prefix in data for prefix in prefixes):
+            continue
+        for issue, pattern in SIGNATURES.items():
+            if pattern.search(data):
+                issues.add(issue)
+        if len(data) == len(payload) and b"\0" not in payload:
+            break
+    return issues
 
 
 def git(*args: str, input_data: bytes | None = None) -> bytes:
@@ -40,6 +55,9 @@ def private_path(path: str) -> bool:
 
 def main() -> int:
     try:
+        if git("rev-parse", "--is-shallow-repository").strip() != b"false":
+            print("[AUDIT ERROR] Full history required")
+            return 2
         mapping: dict[str, set[str]] = {}
         for line in git("rev-list", "--objects", "--all").decode().splitlines():
             sha, _, path = line.partition(" ")
@@ -62,22 +80,25 @@ def main() -> int:
             for path in paths:
                 if private_path(path):
                     findings.add((sha[:12], path, "private path"))
-            if int(size) > MAX_BYTES:
-                continue
             payload = git("cat-file", "blob", sha)
-            if b"\x00" in payload[:512]:
-                continue
             checked += 1
-            for issue, pattern in SIGNATURES.items():
-                if pattern.search(payload):
-                    for path in paths:
-                        findings.add((sha[:12], path, issue))
+            for issue in scan_chunk(payload):
+                for path in paths:
+                    findings.add((sha[:12], path, issue))
+        # A blob may have several names over time. rev-list emits only one.
+        names = git("log", "--all", "--format=", "--name-only", "-z", "--no-renames").split(b"\0")
+        for name in names:
+            path = name.decode(errors="replace")
+            if path and private_path(path):
+                findings.add(("history", path, "private path"))
+        for issue in scan_chunk(git("log", "--all", "--format=%B")):
+            findings.add(("history", "commit message", issue))
         if findings:
             for sha, path, issue in sorted(findings):
                 print(f"[AUDIT FAIL] {sha} {path}: {issue}")
             print("No credential values were printed. Inspect before publishing.")
             return 1
-        print(f"[AUDIT PASS] {checked} tracked text blobs; no known secret patterns/private files")
+        print(f"[AUDIT PASS] {checked} tracked blobs; no known secret patterns/private files")
         return 0
     except (OSError, ValueError, UnicodeDecodeError, subprocess.CalledProcessError):
         print("[AUDIT ERROR] Git history unavailable or scan failed", file=sys.stderr)

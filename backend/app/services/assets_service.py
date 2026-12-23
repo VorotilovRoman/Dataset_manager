@@ -69,6 +69,10 @@ class AssetService:
     def check_ready(self) -> None:
         self._repository.check_ready()
 
+    def membership_page(self, asset_id: UUID, limit: int, offset: int):
+        self.require_asset(asset_id)
+        return self._repository.membership_page(asset_id, limit, offset)
+
     def list_memberships(self, asset_id: UUID):
         self.require_asset(asset_id)
         return self._repository.list_memberships(asset_id)

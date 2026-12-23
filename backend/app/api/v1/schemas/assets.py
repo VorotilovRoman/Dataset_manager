@@ -58,6 +58,9 @@ class AssetMembershipRead(BaseModel):
 
 
 class AssetMemberships(BaseModel):
+    total: int
+    limit: int
+    offset: int
     items: list[AssetMembershipRead]
 
 

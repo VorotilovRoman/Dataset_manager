@@ -107,11 +107,15 @@ def display(client: ApiClient, asset: dict) -> bytes:
 
 
 def memberships(client: ApiClient, asset_id: str) -> list[dict]:
-    result = client._request(f"/assets/{valid_id(asset_id)}/memberships")
-    rows = result.get("items")
-    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-        raise ApiError("Некорректный список принадлежностей")
-    return rows
+    items = []
+    while True:
+        result = client._request(f"/assets/{valid_id(asset_id)}/memberships?limit=100&offset={len(items)}")
+        rows = result.get("items")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ApiError("Некорректный список принадлежностей")
+        items.extend(rows)
+        if not rows or len(items) >= result.get("total", len(items)):
+            return items
 
 
 def attach(client: ApiClient, project_id: str, asset_id: str) -> dict:

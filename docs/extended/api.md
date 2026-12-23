@@ -34,7 +34,7 @@
 | GET | `/assets/{asset_id}/file` |
 | GET | `/assets/{asset_id}/metadata` |
 | GET | `/admin/assets/integrity` |
-| GET | `/assets/{asset_id}/memberships` |
+| GET | `/assets/{asset_id}/memberships?limit=100&offset=0` |
 | GET | `/assets/{asset_id}/integrity` |
 | GET | `/assets/{asset_id}/display` |
 | GET | `/assets/{asset_id}/thumbnail` |

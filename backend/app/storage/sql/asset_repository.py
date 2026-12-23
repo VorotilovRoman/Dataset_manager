@@ -253,15 +253,23 @@ class SQLAssetRepository:
         pass
 
     def list_memberships(self, asset_id: UUID) -> list[AssetMembership]:
+        return self.membership_page(asset_id, None, 0).items
+
+    def membership_page(self, asset_id: UUID, limit: int | None, offset: int) -> CatalogPage[AssetMembership]:
         links, projects = models.project_assets, models.projects
+        source = links.join(projects, links.c.project_id == projects.c.id)
+        criteria = and_(links.c.asset_id == str(asset_id), projects.c.deleted_at.is_(None))
+        query = select(links.c.project_id, projects.c.name, links.c.display_name,
+                       links.c.added_at).select_from(source).where(criteria).order_by(links.c.project_id)
         with self.engine.connect() as conn:
-            rows = conn.execute(select(
-                links.c.project_id, projects.c.name, links.c.display_name, links.c.added_at,
-            ).select_from(links.join(projects, links.c.project_id == projects.c.id)).where(
-                links.c.asset_id == str(asset_id), projects.c.deleted_at.is_(None),
-            ).order_by(links.c.project_id)).all()
-        return [AssetMembership(UUID(row.project_id), row.name, row.display_name, row.added_at)
-                for row in rows]
+            total = None
+            if limit is not None:
+                total = conn.scalar(select(func.count()).select_from(source).where(criteria))
+                query = query.limit(limit).offset(offset)
+            rows = conn.execute(query).all()
+        items = [AssetMembership(UUID(row.project_id), row.name, row.display_name, row.added_at)
+                 for row in rows]
+        return CatalogPage(items, len(items) if total is None else total, limit or len(items), offset)
 
     def get_user_metadata(self, asset_id: UUID) -> AssetUserMetadata:
         with self.engine.connect() as conn:

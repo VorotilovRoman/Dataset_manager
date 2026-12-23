@@ -205,19 +205,22 @@ class SQLDatasetRepository:
 
 
     def list_items(self, version_id, limit, offset):
-        # One statement: the version revision and all rows are from the same
-        # statement snapshot (including empty versions). Bounded by the write cap.
-        items_table = models.dataset_items
+        # Keep revision, total and page in one snapshot, even past the last item.
+        t = models.dataset_items
+        criterion = t.c.version_id == str(version_id)
+        total = select(func.count()).select_from(t).where(criterion).scalar_subquery()
+        page = (select(t.c.version_id, t.c.asset_id, t.c.annotation_revision_id, t.c.split)
+                .where(criterion).order_by(t.c.asset_id).limit(limit).offset(offset).subquery())
         with self.engine.connect() as conn:
-            rows = conn.execute(select(V.c.revision, items_table.c.asset_id, items_table.c.annotation_revision_id, items_table.c.split)
-                                .select_from(V.outerjoin(items_table, items_table.c.version_id == V.c.id))
-                                .where(V.c.id == str(version_id)).order_by(items_table.c.asset_id)).all()
+            rows = conn.execute(select(V.c.revision, total.label("total"), page)
+                                .select_from(V.outerjoin(page, page.c.version_id == V.c.id))
+                                .where(V.c.id == str(version_id)).order_by(page.c.asset_id)).all()
             if not rows:
                 raise _missing("Dataset version")
             items = [DraftItem(UUID(row.asset_id), UUID(row.annotation_revision_id)
                                if row.annotation_revision_id else None, row.split)
                      for row in rows if row.asset_id is not None]
-            return rows[0].revision, CatalogPage(items[offset:offset+limit], len(items), limit, offset)
+            return rows[0].revision, CatalogPage(items, rows[0].total, limit, offset)
 
     def _draft_for_write(self, conn, version_id, expected):
         require_revision(expected)

@@ -663,5 +663,18 @@ class AssetApiTests(unittest.TestCase):
             self.assertFalse(any(x[0] in ("upload", "batch") for x in server.calls))
 
 
+class MembershipPages(unittest.TestCase):
+    def test_all_pages_and_legacy_response(self):
+        from unittest.mock import Mock
+        client = Mock()
+        first = [{"project_id": str(i)} for i in range(100)]
+        last = [{"project_id": "100"}]
+        client._request.side_effect = [{"items": first, "total": 101}, {"items": last, "total": 101},
+                                       {"items": first}]
+        self.assertEqual(api.memberships(client, ASSET), first + last)
+        client._request.assert_called_with(f"/assets/{ASSET}/memberships?limit=100&offset=100")
+        self.assertEqual(api.memberships(client, ASSET), first)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -96,8 +96,15 @@ export async function verifiedAssetOriginal(
   return blob
 }
 
-export const listMemberships = (token: string, assetId: string, signal?: AbortSignal) =>
-  apiRequest<{ items: AssetMembership[] }>(`/assets/${assetId}/memberships`, token, { signal })
+export async function listMemberships(token: string, assetId: string, signal?: AbortSignal) {
+  const items: AssetMembership[] = []
+  for (;;) {
+    const page = await apiRequest<{ items: AssetMembership[], total?: number }>(
+      `/assets/${assetId}/memberships?limit=100&offset=${items.length}`, token, { signal })
+    items.push(...page.items)
+    if (!page.items.length || page.total === undefined || items.length >= page.total) return { items }
+  }
+}
 
 export const attachAsset = (token: string, projectId: string, assetId: string) =>
   apiRequest<AssetUploadResponse>(`/projects/${projectId}/assets/${assetId}`, token, {

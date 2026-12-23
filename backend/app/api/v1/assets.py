@@ -307,10 +307,11 @@ def integrity_page(limit: int = Query(5, ge=1, le=10), offset: int = Query(0, ge
 
 
 @router.get("/assets/{asset_id}/memberships", response_model=AssetMemberships)
-def memberships(asset_id: UUID, service: AssetService = Depends(get_asset_service)):
-    return AssetMemberships(items=[
-        AssetMembershipRead(**asdict(item)) for item in service.list_memberships(asset_id)
-    ])
+def memberships(asset_id: UUID, limit: int = Query(100, ge=1, le=100), offset: int = Query(0, ge=0),
+                service: AssetService = Depends(get_asset_service)):
+    page = service.membership_page(asset_id, limit, offset)
+    return AssetMemberships(items=[AssetMembershipRead(**asdict(item)) for item in page.items],
+                            total=page.total, limit=page.limit, offset=page.offset)
 
 
 @router.get("/assets/{asset_id}/integrity", response_model=AssetIntegrityRead)

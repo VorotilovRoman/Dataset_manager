@@ -97,6 +97,10 @@ def exercise_asset_rest_parity(client) -> None:
     membership_response = client.get(f"{API}/assets/{aid}/memberships", headers=AUTH)
     assert membership_response.status_code == 200
     assert {item["project_id"] for item in membership_response.json()["items"]} == {p1, p2}
+    for offset in range(3):
+        page = client.get(f"{API}/assets/{aid}/memberships?limit=1&offset={offset}", headers=AUTH).json()
+        assert (page["total"], page["limit"], page["offset"]) == (2, 1, offset)
+        assert page["items"] == membership_response.json()["items"][offset:offset + 1]
     assert client.get(f"{API}/assets/{aid}/memberships").status_code == 401
     integrity = client.get(f"{API}/assets/{aid}/integrity", headers=AUTH)
     assert integrity.status_code == 200 and integrity.json()["ok"]

@@ -543,6 +543,10 @@ class S3AssetRepository:
             asset=self._assets.get(str(asset_id))
             return bool(asset and asset.get("deleted_at") is None and link and link["active"])
 
+    def membership_page(self, asset_id: UUID, limit: int, offset: int) -> CatalogPage[AssetMembership]:
+        rows = self.list_memberships(asset_id)
+        return CatalogPage(rows[offset:offset + limit], len(rows), limit, offset)
+
     def list_memberships(self, asset_id: UUID) -> list[AssetMembership]:
         with self._lock:
             self._check_available()
