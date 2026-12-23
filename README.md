@@ -1,5 +1,7 @@
 # Image Dataset Manager
 
+[![CI и поставка master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master&event=push)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
+
 Приложение для разметки изображений и подготовки датасетов YOLO. Веб-клиент и настольная программа работают с общими проектами, классами и версиями разметки.
 
 **Этапы 0–6.5 выполнены.** Владелец принял MVP. Публичный выпуск не выполнен.
@@ -10,7 +12,7 @@
 
 [Сборка Setup.exe](docs/distribution.md#сборка-установщика) · [Запуск из исходников](docs/extended/first_run_windows.md) · [Тестирование master](docs/extended/testing_guide.md) · [Расширенная документация](docs/extended/README.md)
 
-[Соответствие требованиям курса](docs/course_requirements.md) · [GitHub Actions](docs/extended/github_actions.md). Сценарии проверок при push и pull request отключены. Автоматической публикации нет.
+[Соответствие требованиям курса](docs/course_requirements.md) · [GitHub Actions](docs/extended/github_actions.md). При каждом push и pull request CI устанавливает зависимости, запускает Ruff, миграции на пустой PostgreSQL 17, тесты и проверку установки из ZIP. После успешных проверок push в `master`, включая слияние PR, задание `deliver` публикует проверенный ZIP и SHA-256 на 30 дней в **Actions → запуск → Artifacts → Dataset_manager-master-…**.
 
 ## Хранилище и модель данных
 
