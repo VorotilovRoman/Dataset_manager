@@ -16,6 +16,16 @@ Windows, Python 3.12 (py launcher или python), Git, Docker Desktop Linux Engi
 
 Скрипт ищет Node.js 24.19.0 с npm и Docker CLI в PATH и стандартных каталогах Windows. Если нужной версии Node.js нет, используется ZIP из `%LOCALAPPDATA%\IDM-Tools` или загрузка с nodejs.org. После проверки SHA-256 Node.js распаковывается во временный каталог. Системный PATH не меняется.
 
+### Если Docker Desktop ещё не запущен
+
+В Git Bash можно разрешить запуск локального Docker Desktop на время проверки. После проверки Desktop останется запущенным.
+
+```bash
+IDM_MASTER_START_DOCKER=1 ./scripts/test_master_full.cmd && bash scripts/check_mvp.sh --confirm-disposable
+```
+
+Без параметра проверка ожидает готовности движка и сообщает, если Desktop остановлен. Работающий Desktop не перезапускается. Нужны локальный контекст Docker Desktop и режим Linux containers. При заданных DOCKER_HOST, DOCKER_CONTEXT или DOCKER_TLS_VERIFY проверка останавливается до обращения к движку. При ошибке сохраните строки с `[Docker]` и `[STAGE3-I DOCKER FAIL]`.
+
 ## Девять обязательных внешних групп
 
 1. Preflight и автономные тесты сценария, Node/npm, Docker Compose и Linux Engine.

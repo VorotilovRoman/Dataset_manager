@@ -75,6 +75,16 @@ class MasterGateTests(unittest.TestCase):
                     prepare_tools(base / "other", envs, Mock())
                 self.assertEqual(archive.read_bytes(), b"invalid")
 
+    def test_desktop_start_is_opt_in_and_local_only(self):
+        from run_master_full import desktop_mode
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(desktop_mode(), "--wait-desktop")
+            os.environ["IDM_MASTER_START_DOCKER"] = "1"
+            self.assertEqual(desktop_mode(), "--start-desktop")
+            for key in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY"):
+                with patch.dict(os.environ, {key: "override"}), self.assertRaises(RuntimeError):
+                    desktop_mode()
+
     def test_environment_isolation(self):
         with patch.dict(os.environ, {"PATH": "test", "API_TOKEN": "secret",
                                     "DATABASE_URL": "production", "PYTEST_ADDOPTS": "-k x",

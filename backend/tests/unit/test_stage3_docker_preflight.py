@@ -70,3 +70,49 @@ def test_preflight_reports_cli_execution_failure() -> None:
         which=lambda name: "docker-test-cli", run=broken,
     )
     assert not outcome.ok and outcome.code == "CLI_EXEC_ERROR"
+
+
+def test_engine_hint_does_not_expose_credentials():
+    from scripts.stage3_docker_preflight import engine_hint
+    for error, category in (("Access is denied", "ACCESS_DENIED"), ("WSL error", "WSL"),
+                            ("Virtual Machine Platform", "VIRTUALIZATION"),
+                            ("cannot find the file", "PIPE_UNAVAILABLE"),
+                            ("Internal Server Error", "ENGINE_API")):
+        hint = engine_hint(error + " https://user:secret@example.invalid/")
+        assert category in hint and "secret" not in hint
+
+
+def test_windows_master_preflight(monkeypatch):
+    from unittest.mock import Mock
+    from scripts import docker_desktop_lifecycle as desktop, stage3_docker_preflight as gate
+
+    monkeypatch.setattr(desktop, "_is_windows", lambda: True)
+    context = Mock()
+    monkeypatch.setattr(desktop, "_assert_local_desktop_context", context)
+    state = Mock(return_value="starting")
+    monkeypatch.setattr(desktop, "_desktop_status", state)
+    start = Mock()
+    monkeypatch.setattr(desktop, "start_desktop_if_stopped", start)
+    monkeypatch.setattr(gate.time, "sleep", lambda seconds: None)
+    ready = gate.DockerPreflight(True, "READY", "linux")
+    down = gate.DockerPreflight(False, "ENGINE_UNAVAILABLE", "pipe")
+    slow = gate.DockerPreflight(False, "ENGINE_TIMEOUT", "timeout")
+    windows = gate.DockerPreflight(False, "WINDOWS_CONTAINER_MODE", "windows")
+    probe = Mock(side_effect=[down, slow, ready])
+    monkeypatch.setattr(gate, "check_docker_linux", probe)
+    assert gate.desktop_ready(start=True) == ready
+    start.assert_not_called()
+    state.return_value = "running"
+    probe.side_effect = [slow] * 12
+    assert gate.desktop_ready(start=True) == slow
+    start.assert_not_called()
+    state.return_value = "stopped"
+    probe.side_effect = [down, windows, down, ready]
+    assert gate.desktop_ready(start=False).code == "DESKTOP_STOPPED"
+    assert gate.desktop_ready(start=True) == windows
+    start.assert_not_called()
+    assert gate.desktop_ready(start=True) == ready
+    start.assert_called_once_with(wait_seconds=120)
+    context.side_effect = desktop.DockerLifecycleError("remote")
+    assert gate.desktop_ready(start=True).code == "CONTEXT"
+    assert start.call_count == 1

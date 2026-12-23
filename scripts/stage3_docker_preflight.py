@@ -6,7 +6,9 @@ explain what *kind* of prerequisite is missing. No containers are created.
 """
 from __future__ import annotations
 
+import argparse
 import shutil
+import time
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -18,6 +20,25 @@ class DockerPreflight:
     ok: bool
     code: str
     explanation: str
+
+
+def engine_hint(stderr: str) -> str:
+    # Docker errors may include private endpoint URLs. Log only known categories.
+    message = stderr.casefold()
+    for keywords, hint in (
+        (("access is denied", "permission denied", "отказано в доступе"),
+         "ACCESS_DENIED: check Docker Desktop access for this Windows account."),
+        (("virtual machine platform", "virtualmachineplatform", "0x80370102"),
+         "VIRTUALIZATION: check Virtual Machine Platform, virtualization and reboot status."),
+        (("wsl",), "WSL: check Docker Desktop diagnostics and wsl --status."),
+        (("cannot find the file", "no such file", "не удается найти", "pipe/dockerdesktoplinuxengine"),
+         "PIPE_UNAVAILABLE: local Docker endpoint not available yet."),
+        (("internal server error", "bad gateway", "service unavailable"),
+         "ENGINE_API: Docker backend is not responding normally."),
+    ):
+        if any(key in message for key in keywords):
+            return hint
+    return "Check Docker Desktop and the selected context."
 
 
 def check_docker_linux(
@@ -41,7 +62,7 @@ def check_docker_linux(
     try:
         result = run(
             [executable, "info", "--format", "{{.OSType}}"],
-            capture_output=True, text=True, check=False, timeout=timeout,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
         return DockerPreflight(
@@ -57,8 +78,7 @@ def check_docker_linux(
     if result.returncode != 0:
         return DockerPreflight(
             False, "ENGINE_UNAVAILABLE",
-            f"Docker info failed (exit {result.returncode}); inspect the "
-            "daemon/context using the commands below.",
+            f"Docker info failed (exit {result.returncode}). " + engine_hint(result.stderr or ""),
         )
 
     kind = result.stdout.strip().lower()
@@ -75,8 +95,53 @@ def check_docker_linux(
     )
 
 
+def desktop_ready(*, start: bool) -> DockerPreflight:
+    from scripts import docker_desktop_lifecycle as desktop
+
+    if not desktop._is_windows():
+        return DockerPreflight(False, "HOST", "Windows Docker Desktop required.")
+    try:
+        desktop._assert_local_desktop_context()
+    except desktop.DockerLifecycleError as exc:
+        return DockerPreflight(False, "CONTEXT", str(exc))
+
+    for attempt in range(1, 13):
+        result = check_docker_linux(timeout=6)
+        if result.code not in ("ENGINE_UNAVAILABLE", "ENGINE_TIMEOUT"):
+            return result
+        if attempt == 1:
+            print(f"[Docker] {result.explanation}", flush=True)
+            if "ACCESS_DENIED:" in result.explanation or "VIRTUALIZATION:" in result.explanation:
+                return result
+            try:
+                state = desktop._desktop_status()
+            except desktop.DockerLifecycleError:
+                state = "unknown"
+            print(f"[Docker] local context, Desktop={state}", flush=True)
+            if state == "stopped" and not start:
+                return DockerPreflight(False, "DESKTOP_STOPPED",
+                                       "Start Docker Desktop or use IDM_MASTER_START_DOCKER=1.")
+            if start and state in ("stopped", "unknown"):
+                try:
+                    desktop.start_desktop_if_stopped(wait_seconds=120)
+                    desktop._assert_local_desktop_context()
+                except desktop.DockerLifecycleError as exc:
+                    return DockerPreflight(False, "DESKTOP_START", str(exc))
+                return check_docker_linux(timeout=15)
+        if attempt < 12:
+            print(f"[Docker] Waiting for Linux Engine ({attempt}/12): {result.code}", flush=True)
+            time.sleep(4)
+    return result
+
+
 def main() -> int:
-    result = check_docker_linux()
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--wait-desktop", action="store_true")
+    mode.add_argument("--start-desktop", action="store_true")
+    args = parser.parse_args()
+    result = (desktop_ready(start=args.start_desktop) if args.wait_desktop or args.start_desktop
+              else check_docker_linux())
     if result.ok:
         print("[STAGE3-I DOCKER PASS] Linux Engine READY", flush=True)
         return 0
@@ -85,11 +150,11 @@ def main() -> int:
           file=sys.stderr, flush=True)
     print(
         "[STAGE3-I DOCKER] Diagnostics from PowerShell:\n"
+        "  docker desktop status\n"
         "  docker context show\n"
         "  docker version\n"
         "  docker info --format '{{.OSType}}'\n"
-        "[STAGE3-I DOCKER] Start Docker Desktop, wait for Linux Engine, "
-        "or run --local for a Docker-free partial regression.",
+        "[STAGE3-I DOCKER] Check Docker Desktop and wait for Linux Engine.",
         file=sys.stderr, flush=True,
     )
     return 1

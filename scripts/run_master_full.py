@@ -61,6 +61,14 @@ def isolated_env(runtime):
     return env
 
 
+def desktop_mode():
+    # Check the original environment before isolated_env drops Docker overrides.
+    if any(os.getenv(key) for key in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY")):
+        raise RuntimeError("Explicit Docker override detected. Use a local Docker Desktop terminal "
+                           "without DOCKER_HOST, DOCKER_CONTEXT or DOCKER_TLS_VERIFY.")
+    return "--start-desktop" if os.getenv("IDM_MASTER_START_DOCKER") == "1" else "--wait-desktop"
+
+
 def prepare_tools(work, envs, log):
     # Windows CreateProcess resolves bare executable names with the parent PATH.
     # Keep the same tools first in the isolated setup and regression environments.
@@ -244,7 +252,8 @@ def run_gate(*, install_only):
                      command(["node", "--version"], ROOT, envs[0]) and
                      command(["cmd.exe", "/d", "/c", "npm.cmd", "--version"], ROOT, envs[0]) and
                      command(["docker", "compose", "version"], ROOT, envs[0]) and
-                     command([sys.executable, "-m", "scripts.stage3_docker_preflight"], ROOT, envs[0])):
+                     command([sys.executable, "-m", "scripts.stage3_docker_preflight", desktop_mode()],
+                             ROOT, envs[0], timeout=420)):
             raise RuntimeError("preflight failed")
 
         for index, (clone, env) in enumerate(zip(clones, envs, strict=True), 1):
