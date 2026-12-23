@@ -73,6 +73,7 @@ class InstallTests(unittest.TestCase):
               patch.object(runner.sys, "argv", ["runner"]),
               patch.object(runner, "git", return_value="false"),
               patch.object(runner, "guarded_sha", return_value="sha") as guard,
+              patch.object(runner, "prepare_tools", return_value=True) as tools,
               patch.object(runner, "run_command", side_effect=command),
               patch.object(runner, "install_snapshot", side_effect=snapshot),
               patch.object(runner, "verify_full", return_value=True) as full,
@@ -81,6 +82,7 @@ class InstallTests(unittest.TestCase):
             system.environ = {}
             system.devnull = os.devnull
             code = runner.run_gate(install_only=install_only)
+            tools.assert_called_once()
             report = next(Path(folder).glob("idm-*/summary.json"))
             data = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(len(set(clones)), 2)

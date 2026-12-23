@@ -55,7 +55,7 @@ def node_archive(cache: Path) -> Path:
     return target
 
 
-def ensure_node(work: Path):
+def ensure_node(work: Path) -> Path:
     if (ROOT / "frontend/.nvmrc").read_text().strip().lstrip("v") != "24.19.0":
         raise ValueError("Node pin changed; update the verified archive before QA")
     candidates = []
@@ -63,6 +63,8 @@ def ensure_node(work: Path):
     if found:
         candidates.append(Path(found).resolve().parent)
     candidates.extend(Path(os.environ[key]) / "nodejs" for key in ("ProgramFiles", "LOCALAPPDATA") if os.getenv(key))
+    if os.getenv("LOCALAPPDATA"):
+        candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Programs/nodejs")
     folder = next((p for p in candidates if node_ready(p)), None)
     if folder is None:
         archive = node_archive(Path(os.environ["LOCALAPPDATA"]) / "IDM-Tools")
@@ -72,6 +74,7 @@ def ensure_node(work: Path):
         if not node_ready(folder):
             raise ValueError("Extracted Node/npm unavailable")
     os.environ["PATH"] = str(folder) + os.pathsep + os.environ["PATH"]
+    return folder
 
 
 def fixture_root(local: Path, home: Path) -> Path:

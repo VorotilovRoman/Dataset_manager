@@ -12,7 +12,9 @@ git status --short
 .\scripts\test_master_full.cmd
 ```
 
-Windows, Python 3.12 (py launcher или python), Node/npm, Git, Docker Desktop Linux Engine, доступ к пакетным репозиториям и registry, достаточно свободного места в TEMP и Docker disk. Не нужны существующая .venv, node_modules или рабочая БД. Не запускать другие тесты одновременно. Проверка выполняется в отдельных клонах. Требует чистый master, origin/master совпадает с HEAD, полную Git history. Остановка/ошибка не считается PASS.
+Windows, Python 3.12 (py launcher или python), Git, Docker Desktop Linux Engine, доступ к пакетным репозиториям и registry, достаточно свободного места в TEMP и Docker disk. Не нужны существующая .venv, node_modules или рабочая БД. Не запускать другие тесты одновременно. Проверка выполняется в отдельных клонах. Требует чистый master, origin/master совпадает с HEAD, полную Git history. Остановка/ошибка не считается PASS.
+
+Скрипт ищет Node.js 24.19.0 с npm и Docker CLI в PATH и стандартных каталогах Windows. Если нужной версии Node.js нет, используется ZIP из `%LOCALAPPDATA%\IDM-Tools` или загрузка с nodejs.org. После проверки SHA-256 Node.js распаковывается во временный каталог. Системный PATH не меняется.
 
 ## Девять обязательных внешних групп
 

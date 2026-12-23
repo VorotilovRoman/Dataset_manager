@@ -84,3 +84,16 @@ def test_summary_atomic(tmp_path):
     gate.write_summary(path, {"passed": True})
     assert json.loads(path.read_text()) == {"passed": True}
     assert not path.with_suffix(".tmp").exists()
+
+
+def test_launch_error_identifies_tool_without_arguments(tmp_path):
+    log = gate.Log(tmp_path / "error.log", {})
+    try:
+        result = gate.run_command([str(tmp_path / "missing.exe"), "sensitive-argument"],
+                                  log, env=os.environ.copy(), cwd=tmp_path, timeout=5)
+    finally:
+        log.close()
+    message = (tmp_path / "error.log").read_text(encoding="utf-8")
+    assert not result["passed"]
+    assert "missing.exe" in message and "FileNotFoundError" in message
+    assert "sensitive-argument" not in message

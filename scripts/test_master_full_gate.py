@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from run_master_full import isolated_env, snapshots_match, verify_full
 from stage6_gate import guarded_sha
@@ -39,6 +39,41 @@ class MasterGateTests(unittest.TestCase):
             self.assertFalse(matches_windows_lock({"pkg": "2.0"}, path))
             self.assertFalse(matches_windows_lock({"pkg": "1.0", "other": "3"}, path))
             self.assertFalse(matches_windows_lock({}, path))
+
+    def test_prepare_tools_without_path_uses_verified_node_and_docker_desktop(self):
+        import hashlib
+        from zipfile import ZipFile
+        import test_pc
+        from run_master_full import prepare_tools
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            docker = base / "Docker/Docker/resources/bin"
+            docker.mkdir(parents=True)
+            (docker / "docker.exe").touch()
+            cache = base / "IDM-Tools"
+            cache.mkdir()
+            archive = cache / (test_pc.NODE + ".zip")
+            with ZipFile(archive, "w") as z:
+                for name in ("node.exe", "npm.cmd"):
+                    z.writestr(test_pc.NODE + "/" + name, b"fixture")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            with (patch.dict(os.environ, {"LOCALAPPDATA": folder, "ProgramFiles": folder,
+                                         "PATH": "unused"}, clear=True),
+                  patch.object(test_pc.shutil, "which", return_value=None),
+                  patch.object(test_pc, "NODE_SHA256", digest),
+                  patch.object(test_pc, "urlopen") as download,
+                  patch.object(test_pc.subprocess, "check_output", return_value="v24.19.0")):
+                envs = [{"PATH": "first"}, {"PATH": "second"}]
+                self.assertTrue(prepare_tools(base / "work", envs, Mock()))
+                download.assert_not_called()
+                for env in [os.environ, *envs]:
+                    self.assertEqual(env["PATH"].split(os.pathsep)[:2],
+                                     [str(base / "work" / test_pc.NODE), str(docker)])
+                archive.write_bytes(b"invalid")
+                with self.assertRaisesRegex(RuntimeError, "SHA256|Invalid cached Node"):
+                    prepare_tools(base / "other", envs, Mock())
+                self.assertEqual(archive.read_bytes(), b"invalid")
 
     def test_environment_isolation(self):
         with patch.dict(os.environ, {"PATH": "test", "API_TOKEN": "secret",

@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from build_checkout import clone_commands
+from test_pc import ensure_node
 from stage6_gate import ROOT, Log, git, guarded_sha, run_command, utc, write_summary
 
 EXPECTED = 9
@@ -58,6 +59,32 @@ def isolated_env(runtime):
     # Never allow the local service launcher to create/start developer containers.
     env.update(LOCAL_DOCKER_AUTOSTART="false", LOCAL_DOCKER_AUTOCREATE="false")
     return env
+
+
+def prepare_tools(work, envs, log):
+    # Windows CreateProcess resolves bare executable names with the parent PATH.
+    # Keep the same tools first in the isolated setup and regression environments.
+    log.write("[Tools] Checking Node.js 24.19.0 and npm.cmd")
+    try:
+        node_dir = ensure_node(work)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"Node.js preparation failed ({type(exc).__name__}): {exc}") from exc
+    paths = [str(node_dir)]
+    if not shutil.which("docker.exe", path=envs[0].get("PATH", "")):
+        for key, relative in (("ProgramFiles", "Docker/Docker/resources/bin"),
+                              ("LOCALAPPDATA", "Programs/DockerDesktop/resources/bin")):
+            if os.getenv(key):
+                folder = Path(os.environ[key]) / relative
+                if (folder / "docker.exe").is_file():
+                    paths.append(str(folder))
+                    break
+        else:
+            raise RuntimeError("docker.exe not found. Install Docker Desktop and start its Linux engine.")
+    for env in envs:
+        env["PATH"] = os.pathsep.join([*paths, env["PATH"]])
+    os.environ["PATH"] = envs[0]["PATH"]
+    log.write("[Tools] Node.js and Docker CLI found")
+    return True
 
 
 def check_clone(clone, sha, branch="master"):
@@ -162,6 +189,7 @@ def run_gate(*, install_only):
                "start_utc": utc(), "groups": {}, "passed": False}
     work = directory / "work"
     work.mkdir()
+    original_path = os.environ.get("PATH")
     print("LOG DIRECTORY=" + str(directory), flush=True)
 
     def failure(exc):
@@ -188,7 +216,11 @@ def run_gate(*, install_only):
         return passed
 
     def command(argv, cwd, env, timeout=180, marker=None):
-        return run_command(argv, log, env=env, cwd=cwd, timeout=timeout, marker=marker)["passed"]
+        result = run_command(argv, log, env=env, cwd=cwd, timeout=timeout, marker=marker)
+        if not result["passed"]:
+            tool = "npm.cmd" if "npm.cmd" in argv else Path(argv[0]).name
+            log.write(f"[MASTER ERROR] {tool} failed (exit {result.get('exit_code')}, see previous output)")
+        return result["passed"]
 
     try:
         sha = guarded_sha(ROOT, branch=branch)
@@ -208,6 +240,7 @@ def run_gate(*, install_only):
                      (not install_only or command(
                          [sys.executable, "-m", "unittest", "discover", "-s", "scripts",
                           "-p", "test_stage65_install_gate.py"], ROOT, envs[0])) and
+                     prepare_tools(work, envs, log) and
                      command(["node", "--version"], ROOT, envs[0]) and
                      command(["cmd.exe", "/d", "/c", "npm.cmd", "--version"], ROOT, envs[0]) and
                      command(["docker", "compose", "version"], ROOT, envs[0]) and
@@ -276,6 +309,8 @@ def run_gate(*, install_only):
         summary["error"] = failure(exc)
         log.write(label + " FAIL - " + summary["error"])
     finally:
+        if original_path is not None:
+            os.environ["PATH"] = original_path
         # Retain disposable clones on failure for diagnosis; never delete user data.
         # On success remove only the two clones we created, retaining logs/evidence.
         if summary["passed"]:

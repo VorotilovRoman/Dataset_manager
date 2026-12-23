@@ -172,7 +172,9 @@ def run_command(command, log, *, env, cwd, timeout, marker=None):
         result["timed_out"] = True
         log.write("[GATE ERROR] timeout; stopping test process tree; inspect disposable resource cleanup")
     except OSError as exc:
-        log.write("[GATE ERROR] process launch/read failed: " + type(exc).__name__)
+        code = getattr(exc, "winerror", None) or exc.errno
+        log.write(f"[GATE ERROR] {Path(command[0]).name} launch/read failed: "
+                  f"{type(exc).__name__} (OS error {code})")
     finally:
         if process is not None and (result["timed_out"] or process.poll() is None):
             stop_tree(process)
