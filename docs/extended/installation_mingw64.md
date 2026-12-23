@@ -47,7 +47,7 @@ bash install.sh --archive "/c/path/Dataset_manager-vX.Y.Z.zip" \
 ./.venv/Scripts/python.exe -m pytest backend/tests/unit/test_production_web.py backend/tests/unit/test_distribution_state_root.py -q
 ```
 
-Эти сценарии не заменяют установку нового ZIP на чистой Windows. Для сборки кандидата нужен отдельный чистый checkout, зависимости сборки и npm build; см. release_idm.py и существующий workflow. Actions не включать.
+Эти сценарии не заменяют установку нового ZIP на чистой Windows. Для сборки кандидата нужен отдельный чистый checkout, зависимости сборки и npm build; см. release_idm.py и существующий workflow.
 
 ## Как собрать новый кандидат локально (без GitHub Actions)
 

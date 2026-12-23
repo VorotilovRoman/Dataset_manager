@@ -82,12 +82,14 @@ def test_react_live_browser_download_cancel_has_real_network_body_gate():
     # deliberate filter reset, the new PNG is correctly hidden by React
     # and the physical cancellation phase is never entered.
     reset = text.index("await page.getByRole('textbox', { name: 'Поиск изображений' }).fill('')")
-    real_image = text.index("const largePng = physicalTransferPng()")
+    real_image = text.index("const largePng = physicalTransferPng(undefined, 1812, 2280)")
     assert reset < real_image
     assert "expect(largePage.items).toHaveLength(2)" in text
     assert "expect(page.locator('.gallery-grid .gallery-tile')).toHaveCount(2)" in text
     for marker in (
-        "function physicalTransferPng(seed = 0x13579bdf)",
+        "function physicalTransferPng(seed = 0x13579bdf, width = 512, height = 512)",
+        "expect(largePng.length).toBeGreaterThan(700 * 1024)",
+        "expect(image.height).toBeCloseTo(image.width * 2280 / 1812, 0)",
         "downloadThroughput: 32 * 1024",
         "Network.dataReceived",
         "Network.loadingFailed",

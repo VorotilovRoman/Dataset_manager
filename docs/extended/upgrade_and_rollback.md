@@ -26,7 +26,7 @@ update разрешает только новую версию с идентич
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_installed_upgrade_gate.py' -v
 ```
 
-Нужны реальные Windows-тесты двух release ZIP и установленного runtime, отказов, перезагрузки и полноценного CRUD. GitHub Actions не включать.
+Нужны реальные Windows-тесты двух release ZIP и установленного runtime, отказов, перезагрузки и полноценного CRUD.
 
 ## Проверенное извлечение резервной копии
 

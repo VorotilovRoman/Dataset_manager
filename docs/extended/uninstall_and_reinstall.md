@@ -71,7 +71,7 @@ bash install.sh --archive "D:/Releases/Dataset_manager-vX.Y.Z.zip" \
 ./.venv/Scripts/python.exe -m unittest discover -s scripts -p 'test_windows_install_gate.py' -v
 ```
 
-Обязательны испытания Windows: Apps registration/uninstall, закрытие Qt, занятый файл, повтор cleanup, сохранность state, чужие ярлыки, ACL, повторная установка из snapshot, перезагрузка и CRUD. GitHub Actions не включать.
+Обязательны испытания Windows: Apps registration/uninstall, закрытие Qt, занятый файл, повтор cleanup, сохранность state, чужие ярлыки, ACL, повторная установка из snapshot, перезагрузка и CRUD.
 
 ### Format 2: отдельный state
 
