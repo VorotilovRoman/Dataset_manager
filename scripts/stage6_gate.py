@@ -73,8 +73,18 @@ def guarded_sha(root, expected=None, *, branch="master"):
     # This checkout must include the pre-distribution baseline. Comparing
     # against origin/master alone would check an empty diff after sync.
     baseline = "b2831bfa6d9b798be392a026616102b5b0ceed31"
-    git(root, "merge-base", "--is-ancestor", baseline, "HEAD")
-    git(root, "diff", "--check", baseline + "..HEAD")
+    try:
+        git(root, "merge-base", "--is-ancestor", baseline, "HEAD")
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"git merge-base --is-ancestor failed (exit {exc.returncode}), "
+                           f"check full history and baseline {baseline}") from exc
+    try:
+        git(root, "diff", "--check", baseline + "..HEAD")
+    except subprocess.CalledProcessError as exc:
+        # Never echo source lines from the diff into logs or summary.json.
+        locations = re.findall(r"^([^+\r\n][^\r\n]*?:[0-9]+): ", exc.stdout or "", re.MULTILINE)
+        detail = f", {len(locations)} issue(s), first at {locations[0]}" if locations else ""
+        raise RuntimeError(f"git diff --check {baseline}..HEAD failed (exit {exc.returncode}){detail}") from exc
     return sha
 
 

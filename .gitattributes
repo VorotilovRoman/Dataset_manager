@@ -2,3 +2,5 @@ scripts/check_mvp.sh text eol=lf
 installers/windows/Setup.exe filter=lfs diff=lfs merge=lfs -text
 installers/windows/*.json -text
 installers/windows/*.sha256 text eol=lf
+# Preserve the hashed Inno Setup inventory byte-for-byte, including Windows CRLF.
+installers/windows/license-inventory.json whitespace=trailing-space,space-before-tab,cr-at-eol

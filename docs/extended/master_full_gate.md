@@ -16,7 +16,7 @@ Windows, Python 3.12 (py launcher или python), Node/npm, Git, Docker Desktop 
 
 ## Девять обязательных внешних групп
 
-1. Preflight и 5 автономных тестов сценария, Node/npm, Docker Compose и Linux Engine.
+1. Preflight и автономные тесты сценария, Node/npm, Docker Compose и Linux Engine.
 2. Чистый checkout 1 (из local Git objects текущего master, не копирование рабочей папки).
 3. Установка 1 штатным setup_windows.ps1.
 4. Проверка установки 1: isolated .venv, pip check, portability, npm build, npm ls, actual headless Chromium, Qt offscreen widget, полный список Python versions.

@@ -1,6 +1,7 @@
 """Offline contracts for the master regression."""
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,6 +88,35 @@ class MasterGateTests(unittest.TestCase):
             data["groups"].pop("0")
             write()
             self.assertFalse(verify_full(root, "sha"))
+
+    def test_inventory_crlf_and_real_whitespace_errors(self):
+        root = Path(__file__).resolve().parents[1]
+        if not (root / ".git").exists() and (root / "manifest.json").is_file():
+            self.skipTest("Distribution excludes Git attributes")
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+            def run(*args):
+                return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True)
+
+            self.assertEqual(run("init", "--template=").returncode, 0)
+            (repo / ".gitattributes").write_bytes((root / ".gitattributes").read_bytes())
+            target = repo / "installers/windows/license-inventory.json"
+            target.parent.mkdir(parents=True)
+            for data, expected in [(b"{}\r\n", 0), (b"{} \r\n", 2), (b"{} \n", 2)]:
+                with self.subTest(data=data):
+                    target.write_bytes(data)
+                    self.assertEqual(run("add", ".").returncode, 0)
+                    self.assertEqual(run("diff", "--cached", "--check").returncode, expected)
+
+    def test_diff_error_reports_location_without_source(self):
+        failure = subprocess.CalledProcessError(2, ["git", "diff", "--check"],
+                                                output="example.json:17: trailing whitespace.\n+secret \n")
+        with patch("stage6_gate.git", side_effect=["master", "sha", "sha", "", "", failure]):
+            with self.assertRaisesRegex(RuntimeError, r"git diff --check .*exit 2.*example.json:17") as caught:
+                guarded_sha(Path("."))
+            self.assertNotIn("secret", str(caught.exception))
 
     def test_branch_guard_requires_synced_master(self):
         with patch("stage6_gate.git") as git:
