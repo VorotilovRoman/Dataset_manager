@@ -101,14 +101,24 @@ class MasterGateTests(unittest.TestCase):
                 return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True)
 
             self.assertEqual(run("init", "--template=").returncode, 0)
-            (repo / ".gitattributes").write_bytes((root / ".gitattributes").read_bytes())
-            target = repo / "installers/windows/license-inventory.json"
+            rules = (root / ".gitattributes").read_text(encoding="utf-8")
+            relative = "installers/windows/license-inventory.json"
+            target = repo / relative
             target.parent.mkdir(parents=True)
-            for data, expected in [(b"{}\r\n", 0), (b"{} \r\n", 2), (b"{} \n", 2)]:
-                with self.subTest(data=data):
-                    target.write_bytes(data)
-                    self.assertEqual(run("add", ".").returncode, 0)
-                    self.assertEqual(run("diff", "--cached", "--check").returncode, expected)
+            # Simulate both checkout styles. Only the inventory is under test:
+            # staging the rules themselves would also check their line endings.
+            for newline in ("\n", "\r\n"):
+                (repo / ".gitattributes").write_text(rules, encoding="utf-8", newline=newline)
+                for data, expected in [(b"{}\r\n", 0), (b"{}\n", 0), (b"{} \r\n", 2), (b"{} \n", 2)]:
+                    with self.subTest(newline=newline, data=data):
+                        target.write_bytes(data)
+                        added = run("add", "--", relative)
+                        self.assertEqual(added.returncode, 0, added.stderr)
+                        self.assertEqual(run("show", ":" + relative).stdout, data)
+                        diff = run("diff", "--cached", "--check")
+                        self.assertEqual(diff.returncode, expected, diff.stdout + diff.stderr)
+                        if expected:
+                            self.assertIn(relative.encode() + b":1:", diff.stdout)
 
     def test_diff_error_reports_location_without_source(self):
         failure = subprocess.CalledProcessError(2, ["git", "diff", "--check"],
