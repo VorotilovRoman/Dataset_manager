@@ -371,8 +371,9 @@ jobs:
           [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
           printf '%s  %s\n' "$DIGEST" "$file" | cmp - "$file.sha256"
           sha256sum --strict --check "$file.sha256"
+          python3 -c 'from zipfile import ZipFile; import sys; sys.stdout.buffer.write(ZipFile(sys.argv[1]).read("RELEASE.md"))' "$file" | cmp - RELEASE.md
           mkdir ../verified
-          cp "$file" "$file.sha256" ../verified/
+          cp "$file" "$file.sha256" RELEASE.md ../verified/
       - uses: actions/upload-artifact@v4
         id: delivery
         with:

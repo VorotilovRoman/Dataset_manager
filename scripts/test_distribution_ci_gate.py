@@ -1,5 +1,7 @@
 """Portable checks for exact artifact handoff and disabled release workflow."""
 import hashlib
+from io import BytesIO
+from zipfile import ZipFile
 import json
 import os
 import shutil
@@ -79,12 +81,18 @@ class DistributionCITests(unittest.TestCase):
         shell = textwrap.dedent(job.split("        run: |\n")[1].split("      - uses:")[0])
         sha = "a" * 40
         name = f"Dataset_manager-candidate-{sha[:12]}.zip"
-        digest = hashlib.sha256(b"tested").hexdigest()
-        for case in ("ok", "tampered", "sidecar", "different-commit", "missing-digest"):
+        buffer = BytesIO()
+        with ZipFile(buffer, "w") as z:
+            z.writestr("RELEASE.md", b"notes")
+        payload = buffer.getvalue()
+        digest = hashlib.sha256(payload).hexdigest()
+        for case in ("ok", "tampered", "sidecar", "different-commit", "missing-digest", "notes", "missing-notes"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
                 cwd = Path(root) / "package"
                 cwd.mkdir()
-                (cwd / name).write_bytes(b"modified" if case == "tampered" else b"tested")
+                (cwd / name).write_bytes(b"modified" if case == "tampered" else payload)
+                if case != "missing-notes":
+                    (cwd / "RELEASE.md").write_bytes(b"other" if case == "notes" else b"notes")
                 sidecar = "0" * 64 if case == "sidecar" else digest
                 (cwd / (name + ".sha256")).write_text(f"{sidecar}  {name}\n")
                 (cwd / "extra").write_text("must not be published")
@@ -93,7 +101,7 @@ class DistributionCITests(unittest.TestCase):
                                                           "DIGEST": "" if case == "missing-digest" else digest})
                 self.assertEqual(result.returncode == 0, case == "ok", result.stderr)
                 files = {f.name for f in (Path(root) / "verified").glob("*")}
-                self.assertEqual(files, {name, name + ".sha256"} if case == "ok" else set())
+                self.assertEqual(files, {name, name + ".sha256", "RELEASE.md"} if case == "ok" else set())
 
     def test_required_gate_actual_python_block(self):
         workflow = ROOT / ".github" / "workflows" / "stage1.yml.disabled"
