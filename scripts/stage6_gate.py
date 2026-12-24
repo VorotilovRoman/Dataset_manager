@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -41,16 +42,25 @@ def redactor(env):
     return clean
 
 
-def exact_junit(path, required):
-    """Require exactly the declared named nodes, each executed once and PASS."""
+def junit_issues(path, required):
+    """Report multiplicity as well as failures without exposing test payloads."""
     try:
         cases = list(ET.parse(path).iter("testcase"))
-    except (OSError, ET.ParseError):
-        return False
-    names = [case.get("name") for case in cases]
-    return (sorted(names, key=str) == sorted(required)
-            and all(not any(child.tag in {"failure", "error", "skipped"} for child in case)
-                    for case in cases))
+    except (OSError, ET.ParseError) as exc:
+        return {"unreadable": type(exc).__name__}
+    actual = Counter(case.get("name", "<unnamed>") for case in cases)
+    expected = Counter(required)
+    failed = [case.get("name", "<unnamed>") for case in cases
+              if any(child.tag in {"failure", "error", "skipped"} for child in case)]
+    return {key: values for key, values in (
+        ("missing", list((expected - actual).elements())),
+        ("unexpected", list((actual - expected).elements())),
+        ("not_passed", failed),
+    ) if values}
+
+
+def exact_junit(path, required):
+    return not junit_issues(path, required)
 
 
 def git(root, *args):
@@ -209,7 +219,11 @@ def run_groups(groups, log, *, env, cwd, execute=run_command):
         result = execute(group["command"], log, env=env, cwd=cwd,
                          timeout=group["timeout"], marker=group.get("marker"))
         if result["passed"] and "junit" in group:
-            result["passed"] = exact_junit(group["junit"], group["required"])
+            issues = junit_issues(group["junit"], group["required"])
+            if issues:
+                result["junit_issues"] = issues
+                log.write("[GATE JUNIT] " + json.dumps(issues))
+            result["passed"] = not issues
             result["junit_verified"] = result["passed"]
         outcomes[name] = result
         log.write("[GATE " + ("PASS" if result["passed"] else "FAIL") + "] " + name)

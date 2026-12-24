@@ -60,6 +60,9 @@ def test_junit_exact_nodes(tmp_path):
                  '<testcase name="x"/><testcase name="x"/>'):
         write(body)
         assert not gate.exact_junit(path, ["x"])
+    assert gate.junit_issues(path, ["x", "y"]) == {"missing": ["y"], "unexpected": ["x"]}
+    write('<testcase name="x"><skipped/></testcase>')
+    assert gate.junit_issues(path, ["x"]) == {"not_passed": ["x"]}
 
 
 def test_groups_continue_and_block(tmp_path):

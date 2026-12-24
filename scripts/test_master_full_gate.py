@@ -23,7 +23,7 @@ class MasterGateTests(unittest.TestCase):
         self.assertIn("$branch = 'master'", launcher.splitlines())
         groups = plan("python", Path("reports"))
         self.assertEqual(len(groups), 71)
-        self.assertEqual(sum(len(g.get("required", [])) for g in groups), 137)
+        self.assertEqual(sum(len(g.get("required", [])) for g in groups), 146)
         for group in groups:
             for arg in group["command"]:
                 path = str(arg).replace(chr(92), "/").split("::")[0]

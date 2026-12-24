@@ -7,7 +7,9 @@ from tests.support.stage6_h import fresh_sqlite,compare,s3_target
 from tests.support.stage6_h22 import sqlite_source,historical_roundtrip,repeated_cutover,verify_visibility
 
 
-def test_stage6_h22_local(tmp_path,monkeypatch):
+def test_stage6_h22_local(tmp_path_factory,monkeypatch):
+    # Keep UUID/SHA256 snapshot paths below MAX_PATH in nested Windows runs.
+    tmp_path = tmp_path_factory.mktemp("h22")
     settings,package=sqlite_source(tmp_path)
     source=SQLBackend(settings)
     try:

@@ -804,7 +804,9 @@ def test_real_minio_stage6_h2(settings,tmp_path,monkeypatch):
         target.close()
     tcp_restore(settings,tmp_path/"package",monkeypatch)
 
-def test_real_minio_stage6_h22(settings,tmp_path,monkeypatch):
+def test_real_minio_stage6_h22(settings,tmp_path_factory,monkeypatch):
+    # Keep UUID/SHA256 snapshot paths below MAX_PATH in nested Windows runs.
+    tmp_path = tmp_path_factory.mktemp("h22")
     from urllib.parse import urlsplit
     from app.storage.s3.backend import S3Backend
     from app.storage.sql.backend import SQLBackend

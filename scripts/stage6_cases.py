@@ -1,6 +1,7 @@
 """Exact JUnit case names for the master regression. A missing or skipped case fails the group."""
 
 UNIT_NAMES = [
+    "test_launch_error_identifies_tool_without_arguments",
     "test_redacts_known_values_and_credentials",
     "test_process_stdout_stderr_and_nonzero",
     "test_missing_marker_fails",
@@ -67,7 +68,14 @@ NAMES_C3 = [
     "test_legacy_upgrade_refuses_missing_source",
 ]
 
+EMPTY_EXPORT_CASES = [
+    "test_empty_export_persists_specific_reason[None-JOB_NO_PINNED_ANNOTATIONS]",
+    "test_empty_export_persists_specific_reason[classification-JOB_NO_DETECTION_ANNOTATIONS]",
+    "test_empty_export_persists_specific_reason[detection-JOB_NO_SUPPORTED_IMAGES]",
+]
+
 NAMES_D2 = [
+    *EMPTY_EXPORT_CASES,
     "test_job_complete_and_cas",
     "test_job_cancel_queue_and_running_race",
     "test_job_restart_and_retry_frozen_input",
@@ -88,6 +96,7 @@ NAMES_D2 = [
 ]
 
 NAMES_D3_1 = [
+    *EMPTY_EXPORT_CASES,
     "test_stage6_sqlite_job_blobs",
     "test_stage6_fake_s3_job_blobs",
     "test_job_complete_and_cas",
@@ -149,6 +158,8 @@ NAMES_H22 = [
 ]
 
 NAMES_IJ = [
+    "test_export_eligibility_and_failed_job_display",
+    "test_all_pages_and_legacy_response",
     "test_storage_status_and_diagnostic_button",
     "test_worker_callbacks_run_on_gui_thread_and_release",
     "test_page_utf8_filter_and_protected_thumbnail",

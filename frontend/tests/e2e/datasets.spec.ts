@@ -394,6 +394,10 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   await expect(datasetSelector.locator('option').filter({hasText: renamed + ' (архив)'})).toHaveCount(1)
   await datasetSelector.selectOption(datasetId)
   await versionSelector.selectOption(next)
+  // A re-read of the already selected version leaves the old heading visible.
+  // Navigation is guarded until that request finishes.
+  await expect(versionSelector).toBeEnabled()
+  await expect(versionSelector).toHaveValue(next)
   await expect(page.getByRole('heading', { name: /Версия 2 · published/ })).toBeVisible()
   await expect(page.getByTestId('dataset-class-stats')).toContainText('Historical defect (DEFECT)')
   await expect(page.getByRole('button', { name: 'Создать черновик' })).toBeDisabled()
@@ -401,6 +405,7 @@ test('Stage 5 embedded dataset workspace', async ({ page, request }) => {
   expect(await (await request.get(url, { headers })).json()).toEqual(published)
 
   await page.getByRole('button', { name: 'Аннотации', exact:true }).click()
+  await expect(page.getByLabel('Проект аннотаций')).toBeVisible()
   await page.getByRole('button', { name: 'Помощь по разделу' }).click()
   await expect(page.getByRole('dialog')).toContainText('Открыть серию')
   await page.keyboard.press('Escape')

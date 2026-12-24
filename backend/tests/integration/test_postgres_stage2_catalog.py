@@ -765,7 +765,9 @@ def test_postgres_stage6_h2(pg_schema,tmp_path,monkeypatch):
     with fresh_pg(pg_schema) as (settings,target):
         kill_restore(tmp_path,settings,target,tmp_path/"package")
 
-def test_postgres_stage6_h22(pg_schema,tmp_path,monkeypatch):
+def test_postgres_stage6_h22(pg_schema,tmp_path_factory,monkeypatch):
+    # Keep UUID/SHA256 snapshot paths below MAX_PATH in nested Windows runs.
+    tmp_path = tmp_path_factory.mktemp("h22")
     from tests.support.stage6_h import fresh_pg,fresh_sqlite,compare
     from tests.support.stage6_h22 import old_schema,historical_source,verify_visibility,historical_roundtrip,repeated_cutover,pg_tcp_rollback
     with fresh_pg(pg_schema) as (settings,source):
