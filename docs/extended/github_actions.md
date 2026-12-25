@@ -1,6 +1,6 @@
 # GitHub Actions
 
-[Процесс Dataset Manager CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml) **временно отключён**. До включения новые коммиты проверяйте [локально](testing_guide.md).
+[Процесс Dataset Manager CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml) **включён**. Проверки также можно запустить [локально](testing_guide.md).
 
 В [конфигурации](https://github.com/VorotilovRoman/Dataset_manager/blob/master/.github/workflows/stage1.yml) предусмотрены проверки кода, миграций, клиентов и сборок при push и pull request. Для проверки конкретной версии сравните SHA запуска с SHA коммита и откройте задание `required`.
 

@@ -18,7 +18,7 @@
 [Запуск на Windows](docs/extended/first_run_windows.md) · [Сборка Setup.exe](docs/distribution.md#сборка-установщика) · [Архитектура](docs/extended/architecture.md) · [REST API](docs/extended/api.md) · [Тесты](docs/extended/testing_guide.md)
 
 [![CI master](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml/badge.svg?branch=master&event=push)](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml)
-[GitHub Actions](docs/extended/github_actions.md) временно отключены. Проверки можно запустить локально.
+[GitHub Actions](docs/extended/github_actions.md) проверяет каждый push и pull request. После успешной проверки push в `master` ZIP доступен в артефактах запуска.
 
 ## Хранилище и модель данных
 

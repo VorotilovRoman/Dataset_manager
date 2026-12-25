@@ -17,7 +17,7 @@
 | Автоматизированные тесты | Выполнено | [Контрактные](../backend/tests/contract) и [интеграционные](../backend/tests/integration) |
 | Исключение локальных данных и секретов | Настроено | [Правила Git](../.gitignore), [проверка истории](../scripts/audit_git_history.py) |
 | Описание запуска и бейдж CI | Выполнено | [README](../README.md#для-разработчиков) |
-| CI для push и PR, поставка ZIP из master | Отключено | [Сценарий и условия запуска](extended/github_actions.md) |
+| CI для push и PR, поставка ZIP из master | Включено | [Сценарий и условия запуска](extended/github_actions.md) |
 | Секреты CI/CD | Настроено | [Workflow](https://github.com/VorotilovRoman/Dataset_manager/blob/master/.github/workflows/stage1.yml) использует временные реквизиты для тестов и токен GitHub с ограниченными правами |
 | Публичный доступ к коду | Выполнено | [Ветка master](https://github.com/VorotilovRoman/Dataset_manager/tree/master) |
 | Отправка ссылки в LMS | Нет подтверждения | Статус сдачи доступен в личном кабинете курса |
