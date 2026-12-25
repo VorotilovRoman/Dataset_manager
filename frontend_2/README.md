@@ -1,11 +1,15 @@
-# PySide6
+# Настольный клиент PySide6
 
-Настольный клиент работает через REST API. Поддерживает каталог, галерею, разметку, версии датасетов, задания и экспорт.
+Клиент работает через тот же REST API, что и веб-интерфейс. Можно начать разметку в одном окне и продолжить в другом после сохранения ревизии.
+
+**После установки** откройте ярлык Desktop или `start_desktop.cmd` в папке программы. Нужна комплектация с обоими клиентами.
+
+**Из исходников** сначала [подготовьте окружение и запустите сервер](../docs/extended/first_run_windows.md). В отдельном окне PowerShell из корня проекта выполните
 
 ```powershell
-.\scripts\setup_frontend_2.cmd
-.\scripts\switch_sqlite.cmd
 .\scripts\start_frontend_2.cmd
-.\scripts\test_frontend_2.cmd
 ```
-PyCharm .run/Frontend_2_PySide6.run.xml, локальная .venv; React может работать одновременно. [Руководство](../docs/extended/frontend_2.md), [установка](../docs/extended/first_run_windows.md), [тесты](../docs/extended/testing_guide.md).
+
+Для подключения используйте адрес API и токен из локального `.env`. Тесты клиента запускаются командой `.\scripts\test_frontend_2.cmd`.
+
+[Разметка и экспорт](../docs/README.md) · [Проверки проекта](../docs/extended/testing_guide.md)

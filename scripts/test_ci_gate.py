@@ -10,6 +10,18 @@ import release_idm as release
 
 
 class ReportTests(unittest.TestCase):
+    def test_release_notes_identify_source_and_point_to_packaged_guides(self):
+        sha = "a" * 40
+        version = "candidate-" + sha[:12]
+        text = release.release_notes(version, sha).decode("utf-8")
+        self.assertIn(version, text)
+        self.assertIn(sha, text)
+        for path in ("docs/distribution.md", "docs/README.md", "docs/extended/mvp_candidate.md"):
+            self.assertIn(f"({path})", text)
+            self.assertTrue((release.ROOT / path).is_file())
+        self.assertNotIn("Recent commits", text)
+        self.assertNotIn("DEVELOPMENT.log", text)
+
     def test_missing_skipped_and_failed_required_case(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "report.xml"

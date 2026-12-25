@@ -1,35 +1,29 @@
 # Проверки master
 
-## Обязательная проверка версии перед тестированием
+Выполняйте команды из корня чистой копии в Git Bash на выделенном тестовом ПК или в одноразовой виртуальной машине Windows. Для полного прогона нужны Python 3.12 x64, Git, Docker Desktop с Linux-контейнерами и Inno Setup 6.3+. Оставьте не менее 12 ГиБ на каждом тестовом диске и дополнительное место для Docker.
 
-В корне чистого клона в Git Bash проверьте ветку и обновите её без слияния. При ошибке остановитесь. Сверьте напечатанный полный SHA с согласованным коммитом. Установочные файлы дополнительно проверяйте по SHA-256 из доверенного источника.
+## Полная проверка
 
 ```bash
-test "$(git branch --show-current)" = master &&
-git status --porcelain && test -z "$(git status --porcelain)" &&
-git pull --ff-only origin master &&
-test "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" &&
-git rev-parse HEAD
+git switch master && git pull --ff-only origin master &&
+test -z "$(git status --porcelain)" && git rev-parse HEAD &&
+IDM_MASTER_START_DOCKER=1 ./scripts/test_master_full.cmd &&
+bash scripts/check_mvp.sh --confirm-disposable
 ```
 
-## Выбор сценария
+Первая часть проверяет две установки из исходников и функциональную регрессию. Вторая собирает и проверяет ZIP и Setup, обновление и восстановление. При ошибке цепочка останавливается. Сохраните SHA, `summary.json` и журнал первого неудачного этапа. Перед передачей журналов удалите токены и реквизиты подключения.
 
-| Цель | Команда из корня в Git Bash |
+## Выборочная проверка
+
+| Задача | Команда |
 |---|---|
-| [Установка из исходников и 71 группа регрессии](master_full_gate.md) | `./scripts/test_master_full.cmd` |
-| [Сборка и проверка ZIP и Setup](test_pc.md) | `bash scripts/check_mvp.sh --confirm-disposable` |
-| [Диагностика поставки](distribution_local_acceptance.md) | `bash scripts/check_mvp.sh --diagnose` |
 | Backend | `./scripts/test_backend.cmd` |
-| PySide6 | `./scripts/test_frontend_2.cmd` |
-| React | `npm --prefix frontend run build` |
+| Сборка React | `npm --prefix frontend run build` |
+| Настольный клиент | `./scripts/test_frontend_2.cmd` |
+| Только поставка | `bash scripts/check_mvp.sh --confirm-disposable` |
+| Диагностика последнего сбоя поставки | `bash scripts/check_mvp.sh --diagnose` |
+| Отдельная проверка Compose S3 | `bash scripts/check_mvp.sh --compose-s3 --confirm-disposable` |
 
-Полные проверки выполняйте по одной на выделенном ПК с Windows, Python 3.12 и Docker Desktop. Для сборки Setup нужен Inno Setup 6. Версия Node.js задана в [frontend/.nvmrc](../../frontend/.nvmrc). Для обновления используется зафиксированный предыдущий коммит из истории master.
+При недоступном порте 8000 проверка поставки выбирает свободный порт до 8010. Для обновления используется `ca9084d` при свободном 8000 или `9fc1529` при занятом. Исходную версию показывает поле `previous_commit`.
 
-Для повторного запуска сохраняйте SHA, сводку, журналы и контрольные суммы. Результаты предыдущего коммита действуют только для него. [Приёмка интерфейсов](gui_acceptance.md) и [проверка точных артефактов](release_candidate_acceptance.md) проводятся отдельно.
-
-## Проверка ресурсов
-```powershell
-.\scripts\test_stage3_i_resources_current.cmd --full
-.\scripts\test_stage3_i_resources_target.cmd --full
-```
-Для TARGET нужны 4 CPU, 8 ГиБ, SSD и подтверждённые лимиты Docker. Проверки отказов и seed выполняйте только на тестовой БД.
+Проверка S3 создаёт отдельный отчёт в `%LOCALAPPDATA%\IDM-QA-DIAG`. Она не изменяет исходный результат. Для итоговой [приёмки](release_candidate_acceptance.md) нужны отчёты на одном SHA и файлы именно этой сборки.

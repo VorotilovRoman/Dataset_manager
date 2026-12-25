@@ -90,6 +90,16 @@ def components(lock):
             for k, v in lock["packages"].items() if k}}
 
 
+def release_notes(version, sha):
+    return (f"# Image Dataset Manager {version}\n\n"
+            f"Исходный коммит `{sha}`.\n\n"
+            "В архиве находятся сервер, собранный веб-клиент и настольное приложение PySide6. "
+            "Для установки из ZIP нужны Python 3.12 x64 и интернет.\n\n"
+            "После распаковки откройте [установку](docs/distribution.md), "
+            "[руководство пользователя](docs/README.md) и "
+            "[ограничения MVP](docs/extended/mvp_candidate.md).\n").encode("utf-8")
+
+
 def build(out, version):
     sha = git("rev-parse", "HEAD")
     if os.environ.get("GITHUB_SHA", sha) != sha or git("status", "--porcelain", "--untracked-files=no"):
@@ -113,10 +123,7 @@ def build(out, version):
     os.environ["API_TOKEN"] = "temporary-openapi-build-only"
     from app.main import create_app
     payload["openapi.json"] = encode(create_app().openapi())
-    notes = git("log", "-10", "--format=- %h %s", "HEAD")
-    payload["RELEASE.md"] = (f"# Image Dataset Manager {version}\n\nCommit `{sha}`\n\n"
-                             "Pre-release candidate. See docs/extended/mvp_candidate.md for changes, setup, recovery and limitations.\n\n"
-                             "## Recent commits\n\n" + notes + "\n").encode()
+    payload["RELEASE.md"] = release_notes(version, sha)
     images = sorted({m for key, data in payload.items() if key.endswith(("Dockerfile", "compose.yml"))
                      for m in re.findall(r"[^\s]+@sha256:[0-9a-f]{64}", data.decode())})
     # Build the current contract; verify() still accepts supported historical ZIPs.

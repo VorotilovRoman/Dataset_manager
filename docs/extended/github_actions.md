@@ -1,23 +1,7 @@
-# CI и поставка Image Dataset Manager
+# GitHub Actions
 
-[Запуски GitHub Actions](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml) · [Сценарий](../../.github/workflows/stage1.yml) · [Установка](../distribution.md)
+[Процесс Dataset Manager CI](https://github.com/VorotilovRoman/Dataset_manager/actions/workflows/stage1.yml) **временно отключён**. До включения новые коммиты проверяйте [локально](testing_guide.md).
 
-| Событие | Что выполняется |
-|---|---|
-| Каждый push и pull request | Установка зависимостей, Ruff, аудит истории, тесты backend и Qt, чистая PostgreSQL 17 с миграциями Alembic, сборка React, двойная сборка ZIP и проверка установки из архива |
-| PR, push в master, ручной запуск или push с пометкой `[extended-ci]` | Дополнительно Compose для SQLite, PostgreSQL и S3, проверка upstream MinIO |
-| Push в master после слияния или прямого коммита | После успешного `required` задание `deliver` проверяет имя, SHA-256 и файл контрольной суммы того же ZIP, который прошёл установку, и сверяет внешний файл RELEASE.md с копией в архиве |
+В [конфигурации](https://github.com/VorotilovRoman/Dataset_manager/blob/master/.github/workflows/stage1.yml) предусмотрены проверки кода, миграций, клиентов и сборок при push и pull request. Для проверки конкретной версии сравните SHA запуска с SHA коммита и откройте задание `required`.
 
-## Как получить проверенную сборку
-
-1. Откройте успешный запуск для нужного SHA ветки master. В сводке `deliver` выберите **Download verified ZIP** или скачайте артефакт `Dataset_manager-master-<SHA>-<run_id>-<attempt>`. Срок хранения — 30 дней с учётом лимита репозитория.
-2. Распакуйте внешнюю оболочку Actions. Внутри находятся ZIP приложения, файл `.zip.sha256` и `RELEASE.md`. В Git Bash из этой папки выполните `sha256sum -c *.zip.sha256`.
-3. При несовпадении суммы остановитесь. Артефакты `idm-…` служат для передачи файлов между заданиями до завершения проверок.
-
-При сбое обязательной проверки поставка блокируется. Повторяйте весь запуск после исправления. Статус сборки и её артефакт привязаны к коммиту. Для частного репозитория нужен доступ к GitHub.
-
-## Права и границы
-
-Автоматические задания получают только `contents: read`. Пароль PostgreSQL создаётся на время задания и маскируется в журнале. Для поставки используются временные полномочия Actions. Постоянные токены и доступ к рабочей БД не требуются.
-
-Выбран вариант CD с публикацией артефакта. Рабочие базы не изменяются. Официальный GitHub Release заблокирован. Сборка и проверка Setup.exe запускаются отдельно вручную для точного SHA при `IDM_WINDOWS_GATE=enabled` на выделенных одноразовых Windows-агентах. [Полная приёмка Windows](master_full_gate.md) остаётся отдельной проверкой.
+При успешных `required` и `package` для push в `master` задание `deliver` сохраняет ZIP, SHA-256 и описание сборки. Они доступны на странице запуска в **Artifacts → Dataset_manager-master-…**. Официальный релиз требует отдельного ручного запуска и прав на публикацию.

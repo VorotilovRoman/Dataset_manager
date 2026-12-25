@@ -1,34 +1,30 @@
-# Установка на Windows
+# Установка на Windows x64
 
-Для первого запуска выберите **SQLite**. Отдельный сервер и Docker для неё не нужны.
+## Готовый Setup.exe
 
-## Через Setup.exe
+1. Скачайте [Setup.exe из Git LFS](https://github.com/VorotilovRoman/Dataset_manager/raw/refs/heads/master/installers/windows/Setup.exe) и откройте [контрольную сумму](https://github.com/VorotilovRoman/Dataset_manager/blob/master/installers/windows/Setup.exe.sha256). Версия исходников указана в [source.json](https://github.com/VorotilovRoman/Dataset_manager/blob/master/installers/windows/source.json). Для последних изменений соберите установщик из `master`.
+2. В папке загрузок выполните в PowerShell `Get-FileHash .\Setup.exe -Algorithm SHA256`. Сравните хеш с опубликованным. При несовпадении не запускайте файл. Хеш проверяет целостность файла, цифровая подпись издателя у тестовой сборки отсутствует.
+3. Запустите Setup от обычного пользователя. Выберите язык, оба клиента и **SQLite**. При первой установке оставьте поле восстановления пустым. Python и зависимости уже включены, для SQLite интернет и Docker не нужны.
+4. Откройте **Image Dataset Manager** в меню «Пуск». По умолчанию программа находится в `%LOCALAPPDATA%\DatasetManager`, данные — в подпапке `state`.
 
-1. Проверьте источник файла и сравните SHA-256 с полученной от поставщика суммой. У принятой тестовой сборки нет цифровой подписи. Если Windows запрещает запуск, сохраните сообщение об ошибке.
-2. Запустите установщик от обычного пользователя. Выберите русский или английский язык. По умолчанию данные сохраняются в папке `state` внутри папки программы.
-3. Для первого запуска оставьте оба интерфейса и SQLite. Поле резервной копии оставьте пустым. Параметры Docker появятся только при создании хранилища в Docker.
-4. После установки откройте `start.cmd` в папке программы.
+[Как разметить снимки](README.md) · [Обновление и удаление](extended/upgrade_and_rollback.md) · [Резервные копии](backup.md)
 
-Setup включает Python и зависимости. Для установки с SQLite интернет не требуется.
+## Установка из ZIP
 
-## Из ZIP
-
-Нужны Python 3.12 x64 и интернет. Проверьте архив и файл контрольной суммы, сохраните ZIP и распакуйте его отдельно. В Git Bash из распакованной папки выполните команду, подставив свои пути.
+Используйте собранный архив приложения с контрольной суммой. Кнопка GitHub **Download ZIP** выдаёт исходники. Для установки из дистрибутива нужны Python 3.12 x64 и интернет. Сохраните исходный архив, распакуйте его отдельно и из распакованной папки выполните в Git Bash, заменив пути на свои
 
 ```bash
 bash install.sh --archive "D:/Downloads/Dataset_manager-vX.Y.Z.zip" --install-dir "D:/IDM"
 ```
 
-[Первый запуск](README.md) · [Подключение PostgreSQL или S3](extended/installation_mingw64.md#подключение-существующего-postgresql-или-s3silo) · [Установка из исходников](extended/first_run_windows.md)
-
 ## Сборка установщика
 
-Для Windows x64 нужны Git с Git LFS, Python 3.12 x64 с командой `py`, [Inno Setup 6.3+](https://jrsoftware.org/isdl.php) и интернет. Из корня чистой рабочей копии в **Git Bash** выполните команду для сборки и отправки в `master`.
+Нужны Windows x64, Git, Python 3.12 x64 с командой `py`, [Inno Setup 6.3+](https://jrsoftware.org/isdl.php) и интернет. Из чистой копии проекта в Git Bash выполните
 
 ```bash
-git switch master && git pull --ff-only origin master && py -3.12 scripts/package_windows.py --push
+git switch master && git pull --ff-only origin master && py -3.12 scripts/package_windows.py
 ```
 
-Для локальной сборки уберите `--push`. Скрипт выведет путь к EXE в `%LOCALAPPDATA%\IDM-Builds\<сборка>\setup\dist`. С ключом `--push` он также сохранит в Git `installers/windows/Setup.exe`, SHA-256, список лицензий и сведения об исходном коммите.
+Скрипт подберёт Node.js и Python Runtime и выведет путь к EXE в `%LOCALAPPDATA%\IDM-Builds\<сборка>\setup\dist`. Сборка остаётся локальной. Для обновления установщика в репозитории сопровождающий с правами записи и настроенным Git LFS может добавить `--push` к команде сборки.
 
-[Как работает сборка и как получить EXE из Git](extended/installation_setup_windows.md#автоматическая-сборка)
+[Запуск из исходников](extended/first_run_windows.md) · [Другие хранилища](extended/storage.md)
