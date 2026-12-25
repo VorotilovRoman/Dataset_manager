@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from qa_port import wait_for_qa_port
+from qa_port import available_port, verified_instance
 from install_windows import install
 from installed_dispatch import active_app
 from installed_registration import BASE, key_name
@@ -18,7 +18,7 @@ from test_windows_distribution import manager, state_of
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from idm_launch_ticket import issue  # noqa: E402
-from idm_lifecycle import read_record, backend_busy, runtime_dir  # noqa: E402
+from idm_lifecycle import runtime_dir  # noqa: E402
 
 QT_CHECK = r"""
 import time
@@ -71,7 +71,7 @@ def registration(root: Path, version: str | None) -> None:
 def run(archive: Path, commit: str, out: Path, node: Path) -> None:
     if os.name != "nt":
         raise RuntimeError("Windows only")
-    wait_for_qa_port()
+    available_port()
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     root = out / "client-install"
@@ -93,11 +93,11 @@ def run(archive: Path, commit: str, out: Path, node: Path) -> None:
         record("registry-install", "PASS")
         command(root, "start_backend.cmd")
         runtime = runtime_dir(state)
-        instance = read_record(runtime)
-        if not backend_busy(runtime) or not instance or instance["app"] != str(app):
-            raise RuntimeError("Backend ownership not confirmed")
+        instance = verified_instance(root)
+        port = str(instance["port"])
+        print("[QA] Installed clients on 127.0.0.1:" + port, flush=True)
         try:
-            browser = subprocess.run([str(node), str(ROOT / "frontend/tests/production_launch.mjs")],
+            browser = subprocess.run([str(node), str(ROOT / "frontend/tests/production_launch.mjs"), port],
                                      cwd=ROOT / "frontend", input=issue(runtime, instance["instance"]),
                                      text=True, timeout=90, check=False)
             record("react-local-launch", "PASS" if browser.returncode == 0 else "FAIL")
@@ -105,7 +105,7 @@ def run(archive: Path, commit: str, out: Path, node: Path) -> None:
             record("react-local-launch", "FAIL")
         try:
             env = dict(os.environ, IDM_LOCAL_LAUNCH_TICKET=issue(runtime, instance["instance"]),
-                       IDM_API_URL="http://127.0.0.1:8000", QT_QPA_PLATFORM="offscreen",
+                       IDM_LOCAL_PORT=port, IDM_API_URL="http://127.0.0.1:" + port, QT_QPA_PLATFORM="offscreen",
                        IDM_STATE_ROOT=str(state))
             qt = subprocess.run([str(app / ".venv/Scripts/python.exe"), "-c", QT_CHECK],
                                 cwd=app, env=env, timeout=60, check=False)

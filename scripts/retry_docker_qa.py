@@ -11,9 +11,10 @@ from zipfile import BadZipFile
 from installed_permissions import assert_private_acl, protect_state
 from install_windows import archive_identity
 from qa_retention import MARKER, STAMP, ordinary_tree, require_space
-from qa_triage import engine_probe, ordinary, probe_port
+from qa_triage import engine_probe, ordinary
+from qa_port import available_port
 from qa_volume import fixed_ntfs_roots
-from run_local_distribution import (FULL_BRANCH, FULL_PREVIOUS, Gate, ROOT, check_windows_host,
+from run_local_distribution import (FULL_BRANCH, FULL_PREVIOUS, PORT_PREVIOUS, Gate, ROOT, check_windows_host,
                                     checked_sha, clean_env, git, upstream_minio)
 from setup_bundle import MANIFEST, verify_bundle
 from verify_local_setup_evidence import artifact_digest, digest, read_json, require
@@ -49,7 +50,7 @@ def verify_inputs(run):
     commit = checked_sha(doc["commit"])
     require(doc["workspace"] == str(run) and doc["complete"] is True
             and doc["requested_status"] == "FAIL" and doc["runner_commit"] == commit
-            and doc.get("resumed_from") is None and doc["previous_commit"] == FULL_PREVIOUS,
+            and doc.get("resumed_from") is None and doc["previous_commit"] in (FULL_PREVIOUS, PORT_PREVIOUS),
             "Expected a fresh failed run with the pinned upgrade baseline")
     require(git(ROOT, "merge-base", "HEAD", commit) == commit, "Prior source is not an ancestor")
     for stage in ("zip-current", "zip-previous", "zip-identical", "zip-verify", "setup-build"):
@@ -60,10 +61,10 @@ def verify_inputs(run):
         ordinary_tree(run / folder)
     name = "Dataset_manager-candidate-" + commit[:12] + ".zip"
     current = run / "zip-current" / name
-    previous = run / "zip-previous" / ("Dataset_manager-candidate-" + FULL_PREVIOUS[:12] + ".zip")
+    previous = run / "zip-previous" / ("Dataset_manager-candidate-" + doc["previous_commit"][:12] + ".zip")
     zip_sha = artifact_digest(current)
     require(artifact_digest(run / "zip-repeat" / name) == zip_sha, "ZIP copies differ")
-    for path, expected in ((current, commit), (previous, FULL_PREVIOUS)):
+    for path, expected in ((current, commit), (previous, doc["previous_commit"])):
         require(archive_identity(path) == ("candidate-" + expected[:12], expected), "Wrong archive identity")
     report = run / "setup-build/build-report.json"
     build = read_json(report)
@@ -81,7 +82,7 @@ def verify_inputs(run):
     manifest = verify_bundle(bundle)
     require(manifest["commit"] == commit and manifest["archive"] == name
             and digest(bundle / "release" / name) == zip_sha, "Embedded ZIP mismatch")
-    return commit, current, previous, setup, report, zip_sha, build["setup_sha256"]
+    return commit, current, previous, setup, report, zip_sha, build["setup_sha256"], doc["previous_commit"]
 
 
 def retry(run):
@@ -95,15 +96,15 @@ def retry(run):
     # Refuse a stalled or nonlocal engine before downloads, execution or test installations.
     env = clean_env(run)
     check_engine(env)
-    require(probe_port() == "available", "Port 8000 unavailable")
-    commit, current, previous, setup, report, zip_sha, setup_sha = verify_inputs(run)
+    commit, current, previous, setup, report, zip_sha, setup_sha, baseline = verify_inputs(run)
+    require(available_port() == 8000 or baseline == PORT_PREVIOUS, "Retained legacy ZIP requires 8000")
     print(f"Verified retained artifacts: {commit}. No release acceptance.", flush=True)
     out = Path(tempfile.mkdtemp(prefix="retry-", dir=base))
     protect_state(out)
     (out / "empty.npmrc").touch()
     env = clean_env(out)
     env.update(TMP=str(out), TEMP=str(out), LOCALAPPDATA=str(out))
-    gate = Gate(out, commit, FULL_PREVIOUS)
+    gate = Gate(out, commit, baseline)
     gate.report.update(scope="diagnostic-only", runner_commit=runner, original_run=run.name,
                        minio_source=runner, setup_sha256=setup_sha, zip_sha256=zip_sha)
     gate.full_run = True  # check copied summaries and remove only verified, successful fixtures
@@ -125,7 +126,7 @@ def retry(run):
         gate.windows_step(STAGES[1], [py, "scripts/test_windows_distribution.py", "--setup", setup,
                           "--sha256", setup_sha, "--zip-sha256", zip_sha, "--commit", commit,
                           "--confirm-disposable", "--with-managed-providers", "--previous-archive", previous,
-                          "--previous-commit", FULL_PREVIOUS, "--setup-build-report", report],
+                          "--previous-commit", baseline, "--setup-build-report", report],
                           ROOT, "setup-lifecycle", out / "IQ", env=env)
         upstream_minio(gate, py, ROOT, env)
         gate.report["docker_after_minio"] = engine_probe(env)

@@ -1,42 +1,40 @@
-"""Exclusive loopback preflight for Windows distribution acceptance."""
+"""Probe loopback availability, then use only the installed server's verified endpoint."""
+import errno
 import socket
-import time
-
-ADDRESS = ("127.0.0.1", 8000)
 
 
-def probe():
+def probe(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        listener.bind(ADDRESS)
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        listener.bind(("127.0.0.1", port))
 
 
-def wait_for_qa_port(timeout=300):
-    # The historical ZIP and rollback launcher cannot follow a port override.
-    deadline = time.monotonic() + timeout
-    waiting = False
-    while True:
+def available_port(*, announce=True):
+    from installed_manager import MANAGED_PORTS
+    for port in MANAGED_PORTS:
         try:
-            probe()
+            probe(port)
         except OSError as exc:
             code = getattr(exc, "winerror", None) or exc.errno
-            if code not in (10013, 10048):
+            if code not in (10013, 10048, errno.EACCES, errno.EADDRINUSE):
                 raise
-            if not waiting:
-                from open_installed import diagnose_port
-                print(f"[QA] Upgrade and rollback require 127.0.0.1:8000. "
-                      f"Waiting up to {timeout}s. Close the owning app if safe. "
-                      "No process will be stopped. Ctrl+C cancels.", flush=True)
-                diagnose_port()
-                print("[QA] Waiting for port 8000...", flush=True)
-                waiting = True
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise ValueError("127.0.0.1:8000 still unavailable. Free port 8000 or use "
-                                 "a disposable Windows VM without this reservation. "
-                                 f"Windows error {code}") from exc
-            time.sleep(min(2, remaining))
         else:
-            if waiting:
-                print("[QA] Port 8000 available. Continuing.", flush=True)
-            return
+            if announce and port != 8000:
+                print(f"[QA] 8000 unavailable. Free loopback port: {port}. "
+                      "No process stopped.", flush=True)
+            return port
+    raise ValueError("No free loopback port in 8000-8010. No process stopped.")
+
+
+def verified_instance(root):
+    from installed_dispatch import active_app
+    from installed_manager import (MANAGED_PORTS, backend_busy, installation_state,
+                                   owned_record, ready, runtime_dir)
+    app = active_app(root)
+    runtime = runtime_dir(installation_state(app))
+    record = owned_record(runtime, app)
+    port = record["port"]
+    if port not in MANAGED_PORTS or not backend_busy(runtime) or not ready(record["instance"], port):
+        raise RuntimeError("Cannot confirm installed backend identity and port")
+    return record

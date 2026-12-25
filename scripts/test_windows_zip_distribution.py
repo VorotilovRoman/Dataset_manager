@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from qa_port import wait_for_qa_port
+from qa_port import available_port
 from install_windows import archive_identity, install
 from installed_dispatch import active_app
 from installed_sqlite_backup import verify_snapshot
@@ -46,7 +46,7 @@ def run(archive: Path, commit: str, previous: Path, previous_commit: str, out: P
         raise ValueError("ZIP identity mismatch")
     if previous_commit == commit or archive_identity(archive)[0] == archive_identity(previous)[0]:
         raise ValueError("Upgrade requires two distinct commits and versions")
-    wait_for_qa_port()
+    available_port()
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     first, second = out / "Установка с пробелами", out / "Recovered install"

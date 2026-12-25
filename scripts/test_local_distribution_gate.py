@@ -24,29 +24,48 @@ class PortTests(unittest.TestCase):
     def test_exclusive_loopback_probe(self):
         with patch.object(qa_port.socket, "SO_EXCLUSIVEADDRUSE", 42, create=True), \
              patch.object(qa_port.socket, "socket") as socket:
-            qa_port.wait_for_qa_port()
+            qa_port.probe(8000)
             listener = socket.return_value.__enter__.return_value
             listener.setsockopt.assert_called_once_with(qa_port.socket.SOL_SOCKET, 42, 1)
             listener.bind.assert_called_once_with(("127.0.0.1", 8000))
             socket.return_value.__exit__.assert_called_once()
 
-    def test_conflict_recovers_without_changing_port(self):
+    def test_busy_and_reserved_ports_are_skipped(self):
         with patch.object(qa_port, "probe", side_effect=[OSError(10013, "busy"),
-                                                       OSError(10048, "busy"), None]) as probe, \
-             patch("open_installed.diagnose_port") as diagnose, patch("qa_port.time.sleep") as sleep:
-            qa_port.wait_for_qa_port()
-            self.assertEqual(probe.call_count, 3)
-            diagnose.assert_called_once()
-            self.assertEqual(sleep.call_count, 2)
+                                                       OSError(10048, "busy"), None]) as probe:
+            self.assertEqual(qa_port.available_port(), 8002)
+            self.assertEqual([call.args[0] for call in probe.call_args_list], [8000, 8001, 8002])
 
-    def test_timeout_blocks_and_other_errors_propagate(self):
-        with patch.object(qa_port, "probe", side_effect=OSError(10013, "reserved")), \
-             patch("open_installed.diagnose_port"), self.assertRaisesRegex(ValueError, "8000.*10013"):
-            qa_port.wait_for_qa_port(timeout=0)
-        with patch.object(qa_port, "probe", side_effect=OSError(10049, "address")), \
-             patch("open_installed.diagnose_port") as diagnose, self.assertRaises(OSError):
-            qa_port.wait_for_qa_port()
-        diagnose.assert_not_called()
+    def test_exhaustion_blocks_and_other_errors_propagate(self):
+        with patch.object(qa_port, "probe", side_effect=OSError(10013, "reserved")) as probe:
+            with self.assertRaisesRegex(ValueError, "8000-8010"):
+                qa_port.available_port()
+            self.assertEqual(probe.call_count, 11)
+        with patch.object(qa_port, "probe", side_effect=OSError(10049, "address")), self.assertRaises(OSError):
+            qa_port.available_port()
+
+    def test_verified_endpoint_requires_owner_lock_range_and_nonce(self):
+        import installed_manager as manager
+        record = {"instance": "a" * 32, "port": 8003}
+        with patch("installed_dispatch.active_app", return_value=Path("app")), \
+                patch.object(manager, "installation_state"), patch.object(manager, "runtime_dir"), \
+                patch.object(manager, "owned_record", return_value=record), \
+                patch.object(manager, "backend_busy", return_value=True) as busy, \
+                patch.object(manager, "ready", return_value=True) as ready:
+            self.assertIs(qa_port.verified_instance(Path(".")), record)
+            ready.assert_called_once_with(record["instance"], 8003)
+            ready.return_value = False
+            with self.assertRaises(RuntimeError):
+                qa_port.verified_instance(Path("."))
+            ready.reset_mock()
+            busy.return_value = False
+            with self.assertRaises(RuntimeError):
+                qa_port.verified_instance(Path("."))
+            busy.return_value = True
+            record["port"] = 8011
+            with self.assertRaises(RuntimeError):
+                qa_port.verified_instance(Path("."))
+            ready.assert_not_called()
 
 
 class LocalDistributionTests(unittest.TestCase):
@@ -118,6 +137,11 @@ class LocalDistributionTests(unittest.TestCase):
                 runner.full_arguments(args)
 
     def test_full_automatically_selects_pinned_inputs_and_checks_origin(self):
+        for port, baseline in [(8000, runner.FULL_PREVIOUS), (8001, runner.PORT_PREVIOUS)]:
+            with self.subTest(port=port), patch.object(runner, "available_port", return_value=port):
+                self.check_baseline(baseline)
+
+    def check_baseline(self, baseline):
         args = SimpleNamespace(resume=None, allow_newer_node=False, previous_commit=None,
                                previous_node_dir=None, setup_runtime=None, runtime_sha256=None, iscc=None)
         with tempfile.TemporaryDirectory() as temp:
@@ -128,7 +152,7 @@ class LocalDistributionTests(unittest.TestCase):
             head = "a" * 40
             with patch.object(runner, "ROOT", root), patch.object(runner, "check_windows_host"), \
                     patch.object(runner, "git", side_effect=[runner.FULL_BRANCH, "", head,
-                        head + "\trefs/heads/" + runner.FULL_BRANCH, runner.FULL_PREVIOUS, "24.19.0"]), \
+                        head + "\trefs/heads/" + runner.FULL_BRANCH, baseline, "24.19.0"]), \
                     patch.object(runner.subprocess, "run", return_value=SimpleNamespace(returncode=0)), \
                     patch.object(runner, "full_storage_preflight", return_value={"qa": 20}), \
                     patch.object(runner.shutil, "which", return_value="docker.exe"), \
@@ -139,7 +163,7 @@ class LocalDistributionTests(unittest.TestCase):
                     patch.object(runner, "full_iscc", return_value=compiler):
                 runner.full_arguments(args)
             self.assertEqual(args.full_commit, head)
-            self.assertEqual(args.previous_commit, runner.FULL_PREVIOUS)
+            self.assertEqual(args.previous_commit, baseline)
             self.assertEqual(args.setup_runtime, runtime)
             self.assertEqual(args.iscc, compiler)
             self.assertEqual(args.runtime_sha256, runner.FULL_RUNTIME_SHA256)
@@ -793,7 +817,8 @@ class RetentionAndFailureTests(unittest.TestCase):
 
 
 class PreflightRecoveryTests(unittest.TestCase):
-    def test_storage_preflight_occurs_before_docker_or_runtime(self):
+    @patch.object(runner, "available_port", return_value=8000)
+    def test_storage_preflight_occurs_before_docker_or_runtime(self, _port):
         args = SimpleNamespace(resume=None, allow_newer_node=False, previous_commit=None,
                                previous_node_dir=None, setup_runtime=None, runtime_sha256=None, iscc=None)
         head = "a" * 40

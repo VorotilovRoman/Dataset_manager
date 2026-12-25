@@ -16,7 +16,7 @@ import tempfile
 import time
 from urllib.request import urlopen
 
-from qa_port import wait_for_qa_port
+from qa_port import available_port
 from qa_retention import (InsufficientSpace, cleanup_completed, cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
                           mark_fixture, redirected, require_space, storage_inventory)
 
@@ -29,6 +29,7 @@ BASELINE = "0b4f46af3dc6cf98fc2227e92a832a630b7b84ad"
 SHA = re.compile(r"[a-f0-9]{40}")
 FULL_BRANCH = "master"
 FULL_PREVIOUS = "ca9084dcc82eafbaa654830702248344a5e2fe0e"
+PORT_PREVIOUS = "9fc1529700686d84e65b65c4ac22faa756c43d60"
 FULL_RUNTIME_NAME = "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz"
 FULL_RUNTIME_SHA256 = "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82"
 FULL_RUNTIME_SIZE = 47531873
@@ -204,9 +205,10 @@ def full_arguments(args) -> None:
         raise ValueError("HEAD differs from origin; git pull --ff-only first")
     args.full_commit = commit
     print("QA source/runner: " + commit, flush=True)
-    print("Previous: " + FULL_PREVIOUS, flush=True)
-    previous = git(ROOT, "rev-parse", FULL_PREVIOUS + "^{commit}")
-    if previous != FULL_PREVIOUS or previous == commit or subprocess.run(
+    baseline = FULL_PREVIOUS if available_port() == 8000 else PORT_PREVIOUS
+    print("Previous: " + baseline, flush=True)
+    previous = git(ROOT, "rev-parse", baseline + "^{commit}")
+    if previous != baseline or previous == commit or subprocess.run(
             ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", previous, commit],
             check=False, timeout=60).returncode:
         raise ValueError("Pinned previous QA commit is not a distinct ancestor")
@@ -217,7 +219,7 @@ def full_arguments(args) -> None:
     node, npm = node_tools()
     actual = subprocess.check_output([node, "--version"], text=True, timeout=30).strip()
     required = [(ROOT / "frontend/.nvmrc").read_text().strip(),
-                git(ROOT, "show", FULL_PREVIOUS + ":frontend/.nvmrc").strip()]
+                git(ROOT, "show", baseline + ":frontend/.nvmrc").strip()]
     if any(not node_allowed(actual.lstrip("v"), value.lstrip("v"), False) for value in required):
         raise ValueError("Node version must match both pinned .nvmrc files: " + ", ".join(required))
     subprocess.check_output([npm, "--version"], text=True, timeout=30)
@@ -230,7 +232,7 @@ def full_arguments(args) -> None:
     args.iscc = full_iscc()
     args.setup_runtime = full_runtime(Path(os.environ["LOCALAPPDATA"]) / "IDM-Tools", Path.home() / "Downloads")
     args.runtime_sha256 = FULL_RUNTIME_SHA256
-    args.previous_commit = FULL_PREVIOUS
+    args.previous_commit = previous
     args.with_providers = args.with_offline_upgrade = True
     print("Setup runtime: " + str(args.setup_runtime), flush=True)
     print("Inno Setup: " + str(args.iscc), flush=True)
@@ -451,7 +453,7 @@ def upstream_minio(gate, py, src, env, requires=("dependency-check",)):
 
 def run(args) -> int:
     check_windows_host()
-    wait_for_qa_port()
+    port = available_port()
     control_commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
     if getattr(args, "full", False) and (control_commit != args.full_commit
                                         or git(ROOT, "status", "--porcelain")):
@@ -477,7 +479,9 @@ def run(args) -> int:
             raise ValueError("Resume of requested Setup requires the runtime and compiler arguments again")
     else:
         commit = control_commit
-        previous = checked_sha(args.previous_commit or BASELINE)
+        previous = checked_sha(args.previous_commit or (BASELINE if port == 8000 else PORT_PREVIOUS))
+    if port != 8000 and previous in (BASELINE, FULL_PREVIOUS):
+        raise ValueError("Selected historical ZIP needs 8000. Start a fresh --full run to select a compatible ZIP.")
     if previous == commit or git(ROOT, "rev-parse", previous + "^{commit}") != previous:
         raise ValueError("Previous commit must exist locally and differ from HEAD")
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", previous, commit],
@@ -709,7 +713,7 @@ def main(argv=None) -> int:
     parser.add_argument("--runtime-sha256")
     parser.add_argument("--iscc", type=Path)
     parser.add_argument("--confirm-disposable", required=True, action="store_true",
-                        help="Use only a disposable Windows account/machine and free port 8000")
+                        help="Use only a disposable Windows account/machine and one free port in 8000-8010")
     args = parser.parse_args(argv)
     if args.auto_volume and (not args.full or args.out or args.windows_test_root):
         parser.error("--auto-volume requires --full without manual paths")

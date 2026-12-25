@@ -15,6 +15,7 @@ from PIL import Image
 from install_windows import clean_environment, create_state
 from installed_dispatch import active_app
 from installed_sqlite_backup import atomic_json
+from qa_port import verified_instance
 from test_windows_distribution import database, manager, token
 
 API = "/api/v1"
@@ -29,7 +30,7 @@ def request(root, method, route, *, payload=None, body=None, extra=None, expecte
     if payload is not None:
         body = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    conn = HTTPConnection("127.0.0.1", 8000, timeout=30)
+    conn = HTTPConnection("127.0.0.1", verified_instance(root)["port"], timeout=30)
     try:
         conn.request(method, API + route, body=body, headers=headers)
         response = conn.getresponse()

@@ -294,7 +294,7 @@ def stage_details(root: Path, name: str, commit: str) -> dict:
         value = doc.get(field)
         if type(value) is int and 0 <= value <= 65535:
             result[field] = value
-    if doc.get("provider_step") in ("zip-identity", "port-8000", "local-docker"):
+    if doc.get("provider_step") in ("zip-identity", "port-8000", "managed-port", "local-docker"):
         result["provider_step"] = doc["provider_step"]
     if name == "windows-setup-lifecycle" and isinstance(doc.get("managed_setup_checks"), dict):
         result["managed_passed"] = [mode for mode in ("postgres", "s3")

@@ -4,11 +4,11 @@ import os
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import sys
 
 from distribution_diagnostics import SHA, failures, read_json, log_stage_details, stage_details, failure_hints
+from qa_port import available_port
 from qa_retention import STAMP, redirected
 from qa_volume import fixed_ntfs_roots
 from run_local_distribution import clean_env, ROOT
@@ -86,12 +86,9 @@ def engine_probe(env):
 
 def probe_port():
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            listener.bind(("127.0.0.1", 8000))
-        return "available"
-    except OSError as exc:
-        return getattr(exc, "winerror", None) or exc.errno or "unavailable"
+        return available_port(announce=False)
+    except (OSError, ValueError):
+        return None
 
 
 def setup_markers(run, doc):
@@ -154,7 +151,7 @@ def main():
         raise ValueError("Windows only")
     run = find_failed(Path(os.environ["LOCALAPPDATA"]), fixed_ntfs_roots())
     report = summarize(run)
-    report["current_checks"] = {"port_8000": probe_port(), "docker": engine_probe(clean_env(run))}
+    report["current_checks"] = {"available_loopback_port": probe_port(), "docker": engine_probe(clean_env(run))}
     print(json.dumps(report, indent=2))
 
 

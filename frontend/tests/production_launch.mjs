@@ -1,6 +1,9 @@
 // Production browser smoke. Only an ephemeral ticket is read from stdin.
 import { chromium } from '@playwright/test'
 
+const port = process.argv[2]
+if (!/^80(?:0[0-9]|10)$/.test(port)) throw new Error('Invalid managed port')
+const launch = 'http://127.0.0.1:' + port + '/#idm-launch='
 let ticket = ''
 for await (const chunk of process.stdin) ticket += chunk
 ticket = ticket.trim()
@@ -11,11 +14,11 @@ try {
   const ready = page.waitForResponse(response =>
     new URL(response.url()).pathname === '/api/v1/storage/status' && response.status() === 200,
     { timeout: 20_000 })
-  await Promise.all([ready, page.goto('http://127.0.0.1:8000/#idm-launch=' + ticket)])
+  await Promise.all([ready, page.goto(launch + ticket)])
   await page.getByRole('button', { name: 'Отключиться', exact: true }).waitFor({ timeout: 20_000 })
   if (new URL(page.url()).hash) throw new Error('Ticket fragment not cleared')
   const replay = await browser.newPage()
-  await replay.goto('http://127.0.0.1:8000/#idm-launch=' + ticket)
+  await replay.goto(launch + ticket)
   await replay.getByRole('heading', { name: 'Подключение к API' }).waitFor({ timeout: 20_000 })
   // The rejected exchange is asynchronous; require a real 403 response as well.
   const denied = await replay.evaluate(async value =>

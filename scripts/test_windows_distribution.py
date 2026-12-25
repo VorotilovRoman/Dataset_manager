@@ -17,7 +17,7 @@ import sqlite3
 import subprocess
 import sys
 
-from qa_port import wait_for_qa_port
+from qa_port import available_port, verified_instance
 from installed_sqlite_backup import check_db, verify_snapshot
 from installed_dispatch import active_app
 from installed_state import resolve_state
@@ -111,9 +111,9 @@ def manager(root: Path, action: str):
              app / "scripts" / "installed_manager.py", action], cwd=app)
 
 
-def request(method: str, path: str, token: str | None = None,
+def request(root: Path, method: str, path: str, token: str | None = None,
             payload: dict | None = None) -> tuple[int, bytes]:
-    connection = HTTPConnection("127.0.0.1", 8000, timeout=10)
+    connection = HTTPConnection("127.0.0.1", verified_instance(root)["port"], timeout=10)
     try:
         headers = {"Authorization": "Bearer " + token} if token else {}
         body = None
@@ -151,22 +151,22 @@ def token(root: Path) -> str:
 def check_http(root: Path, domain_id: str | None = None) -> str:
     manager(root, "server")
     try:
-        status, body = request("GET", "/api/v1/health/ready")
+        status, body = request(root, "GET", "/api/v1/health/ready")
         if status != 200 or json.loads(body) != {"status": "ready"}:
             raise RuntimeError("API not ready")
-        if request("GET", "/")[0] != 200 or request("GET", "/api/v1/storage/status")[0] != 401:
+        if request(root, "GET", "/")[0] != 200 or request(root, "GET", "/api/v1/storage/status")[0] != 401:
             raise RuntimeError("Web or auth check failed")
-        if request("GET", "/api/v1/storage/status", token(root))[0] != 200:
+        if request(root, "GET", "/api/v1/storage/status", token(root))[0] != 200:
             raise RuntimeError("Authenticated storage status failed")
-        if request("POST", "/api/v1/storage/self-test", token(root))[0] != 200:
+        if request(root, "POST", "/api/v1/storage/self-test", token(root))[0] != 200:
             raise RuntimeError("Storage self-test failed")
         if domain_id is None:
-            code, body = request("POST", "/api/v1/domains", token(root),
+            code, body = request(root, "POST", "/api/v1/domains", token(root),
                                  {"name": "Distribution acceptance fixture", "slug": "distribution-acceptance"})
             if code != 201:
                 raise RuntimeError("Catalog fixture creation failed")
             domain_id = json.loads(body)["id"]
-        code, body = request("GET", "/api/v1/domains/" + domain_id, token(root))
+        code, body = request(root, "GET", "/api/v1/domains/" + domain_id, token(root))
         if code != 200 or json.loads(body).get("slug") != "distribution-acceptance":
             raise RuntimeError("Persisted catalog fixture unavailable")
         return domain_id
@@ -311,7 +311,7 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
         raise RuntimeError("Windows only")
     if not HEX40.fullmatch(commit) or not HEX64.fullmatch(zip_sha):
         raise ValueError("Invalid source identity")
-    wait_for_qa_port()
+    available_port()
     setup = setup.resolve(strict=True)
     verify_setup(setup, expected)
     out = out.resolve()
