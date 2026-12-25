@@ -279,8 +279,9 @@ def main(argv=None) -> int:
                     stop_backend(APP, runtime)
                     # Child owns the ordinary maintenance lock; parent excludes
                     # the installed backend and competing port users.
+                    from installed_maintenance import maintenance_listener
                     with exclusive(runtime / "installed-backend.lock"):
-                        with bind_listener():
+                        with maintenance_listener(runtime):
                             result = subprocess.run(child, cwd=state, env=child_env(state), check=False)
                 if result.returncode:
                     raise LifecycleError("Canonical operation failed; inspect safe diagnostic above")
@@ -327,7 +328,7 @@ def main(argv=None) -> int:
             else:
                 print("[Server] Checking local service...", flush=True)
                 print("[Logs]", state / "logs", flush=True)
-                instance = ensure_backend(APP, state, runtime, fallback=args.action != "server")
+                instance = ensure_backend(APP, state, runtime, fallback=True)
                 record = owned_record(runtime, APP)
                 url = server_url(record["port"])
                 if record["instance"] != instance or not ready(instance, record["port"]):

@@ -99,6 +99,25 @@ class LifecycleTests(unittest.TestCase):
                 spawn.assert_not_called()
             self.assertEqual(listener.getsockname()[1], port)
 
+    def test_server_command_follows_fallback_without_opening_clients(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            app = root / "versions" / "candidate"
+            (root / "installation.json").write_text("{}")
+            with patch.object(manager, "APP", app), patch.object(manager, "installation_state", return_value=root), \
+                    patch.object(manager, "bind_listener", side_effect=[OSError("occupied"), bind_listener(0)]), \
+                    patch.object(manager, "wait_ready"), patch.object(manager, "spawn") as spawn, \
+                    patch.object(manager, "owned_record", side_effect=lambda *_: {
+                        "instance": spawn.call_args.args[0][-4], "port": 8001}), \
+                    patch.object(manager, "ready", return_value=True) as ready, \
+                    patch.object(manager.webbrowser, "open") as browser:
+                self.assertEqual(manager.main(["server"]), 0)
+                args = spawn.call_args.args[0]
+                self.assertEqual(args[args.index("--managed-port") + 1], "8001")
+                ready.assert_called_once_with(args[args.index("--managed-instance") + 1], 8001)
+                browser.assert_not_called()
+                spawn.assert_called_once()
+
     def test_fallback_clients_share_selected_port(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(manager, "spawn") as spawn, \
                 patch.object(manager, "wait_ready"), patch.object(manager, "bind_listener") as bind, \
