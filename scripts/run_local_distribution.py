@@ -284,7 +284,7 @@ def short_test_directory(base: Path) -> Path:
 
 
 class Gate:
-    def __init__(self, out: Path, commit: str, previous: str, *,
+    def __init__(self, out: Path, commit: str, previous: str | None, *,
                  workspace: Path | None = None, prior: dict | None = None,
                  prior_path: Path | None = None, toolchain: dict | None = None,
                  setup_requested: bool = False):
@@ -444,6 +444,15 @@ class Gate:
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 print("Failure diagnostics unavailable: " + type(exc).__name__, flush=True)
         return 0 if self.report["requested_status"] == "PASS" else 1
+
+
+def compose_step(gate, profile, py, src, env):
+    provider_env = dict(env, IDM_MASTER_CLEAN_BUILD="1", IDM_STAGE65_INSTALL="1",
+                        PYTHONIOENCODING="utf-8:replace")
+    return gate.step("compose-" + profile, [py, "scripts/test_stage1_matrix.py",
+                     "--profile", profile, "--skip-unit", "--with-seed"],
+                     src, requires=("dependency-check", "react-current", "chromium"),
+                     timeout=7200, env=provider_env)
 
 
 def upstream_minio(gate, py, src, env, requires=("dependency-check",)):
@@ -609,12 +618,8 @@ def run(args) -> int:
                       "--confirm-disposable"], src, "client-e2e", short_base,
                       requires=("zip-verify", "chromium"), timeout=3600, env=env)
     if args.with_providers:
-        provider_env = dict(env, IDM_MASTER_CLEAN_BUILD="1", IDM_STAGE65_INSTALL="1")
         for profile in ("sqlite", "postgres", "s3"):
-            gate.step("compose-" + profile, [py, "scripts/test_stage1_matrix.py",
-                      "--profile", profile, "--skip-unit", "--with-seed"],
-                      src, requires=("dependency-check", "react-current", "chromium"),
-                      timeout=7200, env=provider_env)
+            compose_step(gate, profile, py, src, env)
         gate.windows_step("windows-installed-providers", [py, "scripts/test_windows_installed_providers.py",
                           "--archive", current_zip, "--commit", commit, "--confirm-disposable"],
                           src, "installed-providers", short_base, requires=("zip-verify", "dependency-check"),

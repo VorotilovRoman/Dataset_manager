@@ -265,6 +265,21 @@ def require_docker_engine(*, auto_start: bool = False, docker_startup_timeout: i
     return started
 
 
+def prepare_images(base, env, profile):
+    """Build each clean profile once. Never start containers after a failed build."""
+    if env.get("IDM_MASTER_CLEAN_BUILD") != "1":
+        return "--build"
+    print(f'[{profile}] clean Docker build (no layer cache, pull base images)...', flush=True)
+    # Serialize API and UI builds to limit peak memory on Docker Desktop.
+    for component in ("backend", "frontend"):
+        service = f"{component}-{profile}"
+        print(f"[{profile}] building {service}", flush=True)
+        run(base + ["build", "--no-cache", "--pull", service],
+            env=dict(env, BUILDKIT_PROGRESS="plain"))
+    print(f'[{profile}] CLEAN BUILD PASS', flush=True)
+    return "--no-build"
+
+
 def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int,
                      seed: bool = False) -> None:
     _, expected_mode, provider, _ = PROFILES[profile]
@@ -303,15 +318,13 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             config_result = run(base + ['config', '--quiet'], env=env)
             if config_result.returncode != 0:
                 raise RuntimeError('Compose config invalid')
+            build_mode = prepare_images(base, env, profile)
             print(f'[{profile}] start isolated Compose services...', flush=True)
-            if env.get('IDM_MASTER_CLEAN_BUILD') == '1':
-                print(f'[{profile}] clean Docker build (no layer cache, pull base images)...', flush=True)
-                run(base + ['build', '--no-cache', '--pull'], env=env)
-                print(f'[{profile}] CLEAN BUILD PASS', flush=True)
             started_compose_up = True  # An interrupted "up" may create partial resources.
-            started = run(base + ['up', '-d', '--build'], env=env)
+            started = run(base + ['up', '-d', build_mode], env=env)
             if started.returncode:
                 raise RuntimeError(started.stdout)
+            print(f'[{profile}] verify running services...', flush=True)
             running = compose_services(project)
             check_services(running, profile)
             print(f'[{profile}] independent services: {", ".join(sorted(running))}', flush=True)
@@ -387,7 +400,7 @@ def exercise_profile(profile: str, *, browser: bool, desktop: bool, timeout: int
             else:
                 # This project name is unique to this run. Never clean all Docker resources.
                 original_error = sys.exc_info()[0] is not None
-                result = run(base + ['down', '--volumes', '--remove-orphans'], env=env, check=False)
+                result = run(base + ['down', '--volumes', '--remove-orphans', '--rmi', 'local'], env=env, check=False)
                 if result.returncode != 0:
                     print(f'[{profile}] WARNING: Docker cleanup could not be confirmed for '
                           f'disposable project {project}. Once Docker Desktop is running, '

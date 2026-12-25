@@ -92,3 +92,35 @@ def test_seed_report_rejects_incorrect_provider_or_counts():
             report, provider="postgresql", mode="dry-run", status="ok",
             create=empty, skip=empty,
         )
+
+
+def test_clean_compose_build_is_not_repeated(monkeypatch):
+    calls = []
+    monkeypatch.setattr(matrix, "run", lambda command, env: calls.append((command, env)))
+    base = ["docker", "compose"]
+    assert matrix.prepare_images(base, {}, "s3") == "--build"
+    assert not calls
+    assert matrix.prepare_images(base, {"IDM_MASTER_CLEAN_BUILD": "1"}, "s3") == "--no-build"
+    assert [cmd for cmd, _ in calls] == [
+        base + ["build", "--no-cache", "--pull", service]
+        for service in ("backend-s3", "frontend-s3")
+    ]
+    assert all(env["BUILDKIT_PROGRESS"] == "plain" for _, env in calls)
+
+
+def test_build_failure_never_starts_containers(monkeypatch, capsys):
+    calls = []
+
+    def command(argv, **kwargs):
+        calls.append(argv)
+        if "build" in argv:
+            raise matrix.subprocess.CalledProcessError(1, argv)
+        return matrix.subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(matrix, "run", command)
+    monkeypatch.setenv("IDM_MASTER_CLEAN_BUILD", "1")
+    with pytest.raises(matrix.subprocess.CalledProcessError):
+        matrix.exercise_profile("s3", browser=True, desktop=True, seed=True, timeout=1)
+    assert len(calls) == 2 and "build" in calls[-1]
+    assert not any("up" in argv or "down" in argv for argv in calls)
+    assert "CLEAN BUILD PASS" not in capsys.readouterr().out

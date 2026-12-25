@@ -25,6 +25,14 @@ LIMIT = 25
 
 # Never return matched log text: fixed labels can be shared without leaking credentials.
 SIGNATURES = {
+    "compose-isolation": r"Compose isolation failed|Unexpected Compose container",
+    "compose-image": r"no matching manifest|failed to resolve reference|image .* not found|failed to extract layer",
+    "compose-network": r"failed to create network|pool overlaps|address pools have been fully subnetted",
+    "docker-port": r"ports are not available|failed to bind host port|forbidden by its access permissions",
+    "docker-build": r"failed to solve|failed to compute cache key|failed to build:|build failed:",
+    "npm-install": r"npm (?:ERR!|error) (?:code|errno|network|command failed)",
+    "pip-install": r"ERROR: (?:Failed to build|Could not install packages|Cannot install)",
+    "network-transfer": r"ECONNRESET|ETIMEDOUT|EAI_AGAIN|incomplete read|connection aborted",
     "docker-timeout": r"IDM Docker command timed out",
     "docker-runtime": r"failed to create task|OCI runtime create failed|failed to mount|operation not permitted",
     "go-module": r"IDM upstream module (?:download|checksum) failed",
@@ -61,6 +69,10 @@ COMPOSE_PHASES = {
     "validate-config": "validate isolated Compose configuration",
     "start-services": "start isolated Compose services",
     "clean-build": "clean Docker build",
+    "build-backend": "building backend-",
+    "build-frontend": "building frontend-",
+    "build-complete": "CLEAN BUILD PASS",
+    "verify-services": "verify running services",
     "services-running": "independent services:",
     "storage-self-test": "FastAPI + React HTML + storage self-test",
     "react-e2e": "Playwright React -> real API",
@@ -250,6 +262,27 @@ def log_stage_details(log: Path, name: str) -> dict:
                 for stage, marker in phases.items():
                     if marker in line:
                         result["log_checkpoint"] = stage
+            if name.startswith("compose-"):
+                # Older builds logged "start" before build and had no post-up marker.
+                if line.startswith("[command failed] exit="):
+                    if match := re.match(r"\[command failed\] exit=(-?\d{1,10}): docker (compose|ps)\b", line):
+                        result["docker_exit"] = int(match[1])
+                        if match[2] == "ps":
+                            result["log_checkpoint"] = "verify-services"
+                if re.search(r"\[.*?\] Compose up was not attempted", line):
+                    result["up_attempted"] = False
+                if line.startswith("STAGE 1 MATRIX FAILED:"):
+                    if "'up', '-d'" in line:
+                        result["log_checkpoint"] = "start-services"
+                        result["up_attempted"] = True
+                    elif "Compose isolation failed" in line:
+                        result["log_checkpoint"] = "verify-services"
+                if match := re.search(r"exit code: (\d{1,3})\b", line):
+                    result["build_exit"] = int(match[1])
+                for tool, pattern in (("npm", r"npm (?:ERR!|error) code (EAI_AGAIN|ETIMEDOUT|ECONNRESET|EINTEGRITY|EUSAGE|ENOSPC|EACCES|ENOTFOUND)\b"),
+                                      ("http", r"(?:status(?: code)?[: ]+|HTTP/\d\.\d )(4\d\d|5\d\d)\b")):
+                    if match := re.search(pattern, line, re.I):
+                        result[tool + "_code"] = match[1].upper()
             if name == "windows-installed-providers":
                 match = re.match(r"^\[INSTALLED PROVIDERS FAIL\] (RuntimeError|ValueError|FileNotFoundError|"
                                  r"UnicodeDecodeError|JSONDecodeError|KeyError|PermissionError|OSError|"

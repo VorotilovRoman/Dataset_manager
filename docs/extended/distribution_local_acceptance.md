@@ -24,6 +24,16 @@ Windows 10/11 x64, Git, Python 3.12 x64, Node.js по `frontend/.nvmrc`, npm, Do
 
 [Команды запуска, диагностики и очистки](test_pc.md). Коды возврата — 0 при успехе, 1 при сбое или блокировке, 2 при ошибке запуска. Независимые испытания проводятся [отдельно](release_candidate_acceptance.md).
 
+### Если упал только compose-s3
+
+В Git Bash на тестовом ПК с работающим Docker Desktop запустите
+
+```bash
+git pull --ff-only origin master && bash scripts/check_mvp.sh --compose-s3 --confirm-disposable
+```
+
+Скрипт выводит диагностику последнего неудачного прогона, если она доступна. Затем в чистой копии текущего master собирает backend и frontend по очереди с `--no-cache --pull`, проверяет API, Web, Qt, тестовые данные и сохранность объекта после пересоздания backend. Отчёт и журналы остаются в `%LOCALAPPDATA%\IDM-QA-DIAG`. Результат относится только к профилю S3 на указанном SHA. Исходный отчёт не меняется.
+
 ## 3. Дополнительные автоматизированные испытания
 
 Docker Linux Engine должен быть запущен заранее на disposable VM. Без --with-providers контейнеры не запускаются. С этим флагом запускаются существующие изолированные Compose gates sqlite/postgres/s3 и upstream MinIO с уникальными именами и тестовыми данными. Это не автоматизированная приёмка подключения production installer к реальному удалённому хранилищу.

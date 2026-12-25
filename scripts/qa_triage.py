@@ -128,7 +128,8 @@ def summarize(run):
         for entry in failures(run)["failed_stages"]:
             if entry["name"] in ("backend-regression", "backend-evidence"):
                 report["failures"][entry.pop("name")] = entry
-    for name in ("upstream-minio", "windows-installed-providers", "windows-setup-lifecycle"):
+    for name in ("compose-sqlite", "compose-postgres", "compose-s3", "upstream-minio",
+                 "windows-installed-providers", "windows-setup-lifecycle"):
         if doc["results"].get(name, {}).get("status") not in {"FAIL", "ERROR", "TIMEOUT", "BLOCKED"}:
             continue
         log = run / (name + ".log")
