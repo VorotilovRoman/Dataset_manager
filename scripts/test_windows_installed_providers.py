@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 
+from qa_port import wait_for_qa_port
 from install_windows import archive_identity, create_state, install, clean_environment
 from installed_permissions import protect_state, safe_acl_failure
 from installed_profiles import load_profile
@@ -320,9 +321,7 @@ def run(archive: Path, commit: str, out: Path) -> None:
         if archive_identity(archive)[1] != commit:
             raise ValueError("ZIP identity mismatch")
         report["provider_step"] = "port-8000"
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            listener.bind(("127.0.0.1", 8000))
+        wait_for_qa_port()
         report["provider_step"] = "local-docker"
         docker = local_docker()
         report.pop("provider_step")

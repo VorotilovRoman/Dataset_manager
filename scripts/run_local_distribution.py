@@ -9,7 +9,6 @@ import os
 from pathlib import Path, PurePath
 import re
 import shutil
-import socket
 import struct
 import subprocess
 import sys
@@ -17,6 +16,7 @@ import tempfile
 import time
 from urllib.request import urlopen
 
+from qa_port import wait_for_qa_port
 from qa_retention import (InsufficientSpace, cleanup_completed, cleanup_fixtures, compact_old_successes, disk_space, mark_completed_workspace,
                           mark_fixture, redirected, require_space, storage_inventory)
 
@@ -451,6 +451,7 @@ def upstream_minio(gate, py, src, env, requires=("dependency-check",)):
 
 def run(args) -> int:
     check_windows_host()
+    wait_for_qa_port()
     control_commit = checked_sha(git(ROOT, "rev-parse", "HEAD"))
     if getattr(args, "full", False) and (control_commit != args.full_commit
                                         or git(ROOT, "status", "--porcelain")):
@@ -484,9 +485,6 @@ def run(args) -> int:
         raise ValueError("Previous commit must be an ancestor of HEAD")
     node, npm = node_tools()
     old_node, old_npm = node_tools(args.previous_node_dir) if args.previous_node_dir else (node, npm)
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        listener.bind(("127.0.0.1", 8000))
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out = (workspace / ("resume-" + stamp) if workspace is not None else
            args.out.resolve() if args.out else Path(os.environ["LOCALAPPDATA"]) / "IDM-QA" / stamp)

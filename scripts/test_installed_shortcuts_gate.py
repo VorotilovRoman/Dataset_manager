@@ -46,6 +46,20 @@ class ShortcutTests(unittest.TestCase):
             self.assertNotIn("Stop-Process", query)
             self.assertNotIn("CommandLine", query)
 
+    def test_reserved_port_without_listener(self):
+        import open_installed as launcher
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from types import SimpleNamespace
+        with patch.dict(launcher.os.environ, SystemRoot="Windows"), \
+                patch.object(launcher, "bind_listener", side_effect=OSError(10013, "denied")), \
+                patch.object(launcher.subprocess, "run") as run, redirect_stdout(StringIO()) as output:
+            run.side_effect = [SimpleNamespace(stdout=b""),
+                               SimpleNamespace(stdout=b"  7000 7099\r\n 7999 8098  *\r\n")]
+            launcher.diagnose_port()
+            self.assertIn("IPv4 range 7999-8098", output.getvalue())
+            self.assertIn("show", run.call_args.args[0])
+
     def test_existing_install_launch(self):
         import open_installed as launcher
         with tempfile.TemporaryDirectory() as folder:

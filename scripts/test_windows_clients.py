@@ -5,10 +5,10 @@ import argparse
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 
+from qa_port import wait_for_qa_port
 from install_windows import install
 from installed_dispatch import active_app
 from installed_registration import BASE, key_name
@@ -71,9 +71,7 @@ def registration(root: Path, version: str | None) -> None:
 def run(archive: Path, commit: str, out: Path, node: Path) -> None:
     if os.name != "nt":
         raise RuntimeError("Windows only")
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        listener.bind(("127.0.0.1", 8000))
+    wait_for_qa_port()
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     root = out / "client-install"

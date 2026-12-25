@@ -45,6 +45,19 @@ def diagnose_port():
             return
     except (OSError, subprocess.TimeoutExpired):
         pass
+    try:
+        netsh = Path(os.environ["SystemRoot"]) / "System32/netsh.exe"
+        ranges = subprocess.run([str(netsh), "interface", "ipv4", "show", "excludedportrange",
+                                 "protocol=tcp"], capture_output=True, timeout=5, check=True)
+        for line in ranges.stdout.splitlines():
+            match = re.fullmatch(rb"\s*(\d+)\s+(\d+)\s*\*?\s*", line)
+            if match:
+                low, high = map(int, match.groups())
+                if low <= 8000 <= high:
+                    print(f"[Port] Windows excludes TCP port 8000 (IPv4 range {low}-{high}).")
+                    return
+    except (OSError, subprocess.SubprocessError):
+        pass
     print("[Port] No visible listener. Windows may reserve or restrict this port.")
 
 

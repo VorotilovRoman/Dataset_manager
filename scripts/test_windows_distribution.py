@@ -14,10 +14,10 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-import socket
 import subprocess
 import sys
 
+from qa_port import wait_for_qa_port
 from installed_sqlite_backup import check_db, verify_snapshot
 from installed_dispatch import active_app
 from installed_state import resolve_state
@@ -311,9 +311,7 @@ def run(setup: Path, expected: str, zip_sha: str, commit: str, out: Path, *, wit
         raise RuntimeError("Windows only")
     if not HEX40.fullmatch(commit) or not HEX64.fullmatch(zip_sha):
         raise ValueError("Invalid source identity")
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        listener.bind(("127.0.0.1", 8000))
+    wait_for_qa_port()
     setup = setup.resolve(strict=True)
     verify_setup(setup, expected)
     out = out.resolve()

@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
+import qa_port
 import run_local_distribution as runner
 
 from run_local_distribution import (
@@ -17,6 +18,35 @@ from run_local_distribution import (
     check_smoke_path_budget, MAX_SMOKE_ROOT_UNITS,
 )
 from local_distribution_resume import PREPARATION, load_resume, node_allowed, reusable, workspace_lock
+
+
+class PortTests(unittest.TestCase):
+    def test_exclusive_loopback_probe(self):
+        with patch.object(qa_port.socket, "SO_EXCLUSIVEADDRUSE", 42, create=True), \
+             patch.object(qa_port.socket, "socket") as socket:
+            qa_port.wait_for_qa_port()
+            listener = socket.return_value.__enter__.return_value
+            listener.setsockopt.assert_called_once_with(qa_port.socket.SOL_SOCKET, 42, 1)
+            listener.bind.assert_called_once_with(("127.0.0.1", 8000))
+            socket.return_value.__exit__.assert_called_once()
+
+    def test_conflict_recovers_without_changing_port(self):
+        with patch.object(qa_port, "probe", side_effect=[OSError(10013, "busy"),
+                                                       OSError(10048, "busy"), None]) as probe, \
+             patch("open_installed.diagnose_port") as diagnose, patch("qa_port.time.sleep") as sleep:
+            qa_port.wait_for_qa_port()
+            self.assertEqual(probe.call_count, 3)
+            diagnose.assert_called_once()
+            self.assertEqual(sleep.call_count, 2)
+
+    def test_timeout_blocks_and_other_errors_propagate(self):
+        with patch.object(qa_port, "probe", side_effect=OSError(10013, "reserved")), \
+             patch("open_installed.diagnose_port"), self.assertRaisesRegex(ValueError, "8000.*10013"):
+            qa_port.wait_for_qa_port(timeout=0)
+        with patch.object(qa_port, "probe", side_effect=OSError(10049, "address")), \
+             patch("open_installed.diagnose_port") as diagnose, self.assertRaises(OSError):
+            qa_port.wait_for_qa_port()
+        diagnose.assert_not_called()
 
 
 class LocalDistributionTests(unittest.TestCase):
